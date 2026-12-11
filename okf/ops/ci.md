@@ -31,7 +31,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 
 * Separate workflows: `codeql.yml` (Rust, TypeScript, Actions;
   `security-extended`), `mutation.yml` (complete mutation run: every
-  night on `main` at 02:23 UTC, called by the release pull request, or
+  night on `main` at 21:23 UTC (02:23 until 2026-12-11), called by the release pull request, or
   started by hand), `dependencies.yml` (**[D]** `cargo deny` on `main`
   every day at 05:17 UTC, so a crate yanked or flagged while `main` does
   not change is found before work starts; a red run opens or updates the
@@ -113,6 +113,15 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     and `the_mutation_gate_knows_the_timeout_of_every_mutating_job` in
     `crates/xtask/tests/mutation_workflow.rs`. About 20 jobs run at once
     (seen 2026-12-11); the others wait, which costs wall time, not shard time.
+  * **[V]** Runners for pull requests (2026-12-11): a complete run held
+    nearly all of the organisation's 20 runners for hours, so pull requests
+    fell out of the merge queue (CI_TIMEOUT). The shard matrix has
+    `max-parallel: 9`; with the zone V3 job a run uses at most half of the
+    runners. The run then takes about six hours, so the night starts at
+    21:23 UTC and ends before the working day. Test
+    `mutation_runs_leave_half_of_the_runners_to_pull_requests` in
+    `crates/xtask/tests/mutation_workflow.rs`; the shard time gate is
+    unchanged (a waiting shard does not count).
   * 32 shards (2026-12-11): with the test suite grown (baseline test 92 s in
     the morning, 129 s in the afternoon) the 24 shards of a run by hand took
     up to 145 minutes, above the gate's 135; the gate asked for more shards
