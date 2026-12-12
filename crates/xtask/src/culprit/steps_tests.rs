@@ -255,3 +255,40 @@ fn the_api_reads_json_and_text_through_gh() {
     assert!(Api(&host).get("t").unwrap_err().starts_with("gh api t: "));
     assert!(Api(&host).text("x").is_err());
 }
+
+/// A host that keeps every default method, so the defaults are what the real
+/// system uses (only the programs are faked).
+struct Defaults;
+
+impl Host for Defaults {
+    fn gh(&self, _: &[&str]) -> Result<Vec<u8>, String> {
+        Err("no gh".to_owned())
+    }
+
+    fn checkout(&self, _: &str) -> bool {
+        false
+    }
+
+    fn mutants(&self, _: &[String], _: &Path) -> Option<i32> {
+        None
+    }
+}
+
+#[test]
+fn the_default_host_methods_reach_the_real_files_environment_and_temp_folder() {
+    let folder = std::env::temp_dir().join(format!("culprit-defaults-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("a.txt");
+    std::fs::write(&file, "floor 80\n").unwrap();
+    assert_eq!(Defaults.read(&file).as_deref(), Some("floor 80\n"));
+    assert_eq!(Defaults.read(&folder.join("missing.txt")), None);
+    std::fs::remove_dir_all(&folder).unwrap();
+
+    // A set variable is passed through as it is, a missing one is none.
+    assert_eq!(Defaults.env("PATH"), std::env::var("PATH").ok());
+    assert!(Defaults.env("PATH").is_some_and(|path| path.len() > 5));
+    assert_eq!(Defaults.env("CULPRIT_SURELY_UNSET_VARIABLE"), None);
+
+    assert_eq!(Defaults.scratch(), std::env::temp_dir().join("night-culprit-mutants"));
+    assert_eq!(Defaults.print("night-culprit: default print"), Ok(()));
+}

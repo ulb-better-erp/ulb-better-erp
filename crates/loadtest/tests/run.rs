@@ -101,6 +101,18 @@ async fn users_sign_in_read_and_write_and_the_run_passes() {
     );
     assert!(report.total.throughput > 0.0);
     assert_eq!(report.setup.base_url, server.url, "the trailing slash is dropped");
+    // `{iter}` counts each user's steps from 1: every write names a new one.
+    let sections = server.counters.sections.lock().expect("lock").clone();
+    for vu in 1..=3 {
+        let prefix = format!("Last t1-{vu}-");
+        let iters: Vec<u64> = sections
+            .iter()
+            .filter_map(|name| name.strip_prefix(&prefix))
+            .map(|iter| iter.parse().expect("a number"))
+            .collect();
+        assert!(iters.first().is_some_and(|first| *first >= 1), "{sections:?}");
+        assert!(iters.windows(2).all(|pair| pair[0] < pair[1]), "{sections:?}");
+    }
 
     let json: Value = serde_json::from_str(&std::fs::read_to_string(checkout.path("report.json")).expect("json"))
         .expect("valid json");
@@ -167,6 +179,91 @@ async fn timeouts_and_missing_variables_count_as_errors() {
     assert_eq!(setup.errors, 0, "the setup itself answered");
     assert_eq!(report.total.errors, slow.requests + space.requests);
     assert!(!report.passed());
+}
+
+/// The row of `name`, or none.
+fn row<'a>(report: &'a ulb_load::report::Report, name: &str) -> Option<&'a ulb_load::stats::Row> {
+    report.steps.iter().find(|row| row.step == name)
+}
+
+#[tokio::test]
+async fn the_think_time_paces_users_and_the_ramp_up_is_not_measured() {
+    let server = fake::start().await;
+    let checkout = Checkout::new(&spaces(), fake::password());
+    let mut args = args(&server.url, &checkout.0);
+    args.users = 1;
+    args.ramp_up = 0.3;
+    args.duration = 0.6;
+    args.think = 0.2;
+
+    let report = run(args).await.expect("ran");
+
+    // 0.6 s at 0.1 to 0.3 s a pause leaves room for a handful of steps only.
+    let steps: u64 = report.steps.iter().map(|row| row.requests).sum();
+    assert!((1..=8).contains(&steps), "paced: {steps} steps");
+    // The setup ran once, at the start of the ramp-up: not measured.
+    assert!(row(&report, "spaces.index").is_none(), "{:?}", report.steps);
+}
+
+#[tokio::test]
+async fn users_start_spread_over_the_ramp_up() {
+    let server = fake::start().await;
+    let checkout = Checkout::new(&spaces(), fake::password());
+    let mut args = args(&server.url, &checkout.0);
+    args.users = 2;
+    args.ramp_up = 0.6;
+    args.duration = 0.1;
+
+    let report = run(args).await.expect("ran");
+
+    assert_eq!(report.signed_in, 2);
+    let at = server.counters.signed_in_at.lock().expect("lock").clone();
+    let gap = at[1].duration_since(at[0]);
+    assert!(gap >= std::time::Duration::from_millis(250), "the second user starts later: {gap:?}");
+}
+
+#[tokio::test]
+async fn a_failed_sign_in_is_tried_again_until_the_run_ends() {
+    let server = fake::start().await;
+    let checkout = Checkout::new(&spaces(), &fake::wrong_password());
+
+    let mut long = args(&server.url, &checkout.0);
+    long.users = 1;
+    long.ramp_up = 0.0;
+    long.duration = 2.0;
+    let report = run(long).await.expect("ran");
+    let tries = u64::from(ulb_load::runner::SIGN_IN_TRIES);
+    assert_eq!(report.login.errors, tries, "every try while the run lasts");
+
+    let mut over = args(&server.url, &checkout.0);
+    over.users = 1;
+    over.ramp_up = 0.0;
+    over.duration = 0.0;
+    let report = run(over).await.expect("ran");
+    assert_eq!(report.login.errors, 1, "no second try once the run is over");
+}
+
+#[tokio::test]
+async fn a_failed_step_keeps_the_variables_captured_before() {
+    let server = fake::start().await;
+    let scenario = json!({
+        "area": "core",
+        "setup": [ { "name": "spaces.index", "path": "/api/spaces", "capture": { "space_id": "/0/id" } } ],
+        "steps": [
+            { "name": "broken", "path": "/api/nope", "capture": { "space_id": "/0/id" } },
+            { "name": "spaces.show", "path": "/spaces/{space_id}" },
+        ],
+    });
+    let checkout = Checkout::new(&scenario, fake::password());
+    let mut args = args(&server.url, &checkout.0);
+    args.users = 1;
+
+    let report = run(args).await.expect("ran");
+
+    let broken = row(&report, "broken").expect("broken measured");
+    assert_eq!(broken.errors, broken.requests, "404 every time");
+    let show = row(&report, "spaces.show").expect("show measured");
+    assert_eq!(show.outcomes.keys().collect::<Vec<_>>(), ["200"], "{show:?}");
 }
 
 #[tokio::test]

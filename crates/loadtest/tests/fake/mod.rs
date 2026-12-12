@@ -33,6 +33,10 @@ pub fn wrong_password() -> String {
 pub struct Counters {
     pub writes: AtomicU64,
     pub sign_ins: AtomicU64,
+    /// The `name` of every section written, in arrival order.
+    pub sections: std::sync::Mutex<Vec<String>>,
+    /// When each sign-in succeeded.
+    pub signed_in_at: std::sync::Mutex<Vec<std::time::Instant>>,
 }
 
 pub struct Fake {
@@ -150,6 +154,11 @@ async fn answer(request: &Request, counters: &Counters) -> (u16, Vec<String>, St
             let email = input["email"].as_str().unwrap_or_default();
             if input["password"] == password() && email.ends_with("@example.test") {
                 counters.sign_ins.fetch_add(1, Ordering::Relaxed);
+                counters
+                    .signed_in_at
+                    .lock()
+                    .expect("lock")
+                    .push(std::time::Instant::now());
                 (
                     302,
                     vec![
@@ -163,11 +172,18 @@ async fn answer(request: &Request, counters: &Counters) -> (u16, Vec<String>, St
             }
         }
         _ if !request.signed_in() => (302, login, String::new()),
+        // Like the application, the API answers JSON only to a client that asks for it.
+        (_, path) if path.starts_with("/api/") && request.headers.get("accept").map(String::as_str) != Some("application/json") => {
+            (406, vec![], "{}".to_owned())
+        }
         ("GET", "/") => (200, vec![], "<html>home</html>".to_owned()),
         ("GET", "/api/spaces") => (200, vec![], r#"[{"id":5,"name":"Raum"}]"#.to_owned()),
         ("GET", "/spaces/5") => (200, vec![], "<html>space</html>".to_owned()),
         ("POST", "/api/spaces/5/sections") if request.xsrf_ok() => {
             counters.writes.fetch_add(1, Ordering::Relaxed);
+            let input: serde_json::Value = serde_json::from_slice(&request.body).unwrap_or_default();
+            let name = input["name"].as_str().unwrap_or_default().to_owned();
+            counters.sections.lock().expect("lock").push(name);
             (201, vec![], r#"{"id":1}"#.to_owned())
         }
         ("POST", _) => (419, vec![], "{}".to_owned()),

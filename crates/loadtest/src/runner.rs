@@ -389,6 +389,44 @@ mod tests {
     }
 
     #[test]
+    fn every_account_is_used_once_before_any_twice() {
+        for accounts in 1..=5 {
+            let config = config(accounts);
+            let numbers: Vec<String> = (1..=accounts * 2).map(|vu| config.email(vu)).collect();
+            let expected: Vec<String> = (0..accounts * 2)
+                .map(|index| format!("load-{}@example.test", index % accounts + 1))
+                .collect();
+            assert_eq!(numbers, expected, "{accounts} accounts");
+        }
+    }
+
+    /// A server that answers one request with `status` and closes.
+    async fn answering(status: u16) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut buffer = [0; 4096];
+            let _ = stream.read(&mut buffer).await;
+            let head = format!("HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+            let _ = stream.write_all(head.as_bytes()).await;
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_status_from_400_on_is_an_error_below_it_is_not() {
+        let client = client(&config(1)).expect("client");
+        for (status, ok) in [(200, true), (302, true), (399, true), (400, false), (401, false), (500, false)] {
+            let url = answering(status).await;
+            let answer = receive(client.get(url), &mut Jar::default()).await;
+            assert_eq!(answer.outcome, Outcome::Status { status, ok }, "{status}");
+            assert_eq!(answer.body, b"ok");
+        }
+    }
+
+    #[test]
     fn starts_are_spread_over_the_ramp_up() {
         let ramp = Duration::from_secs(4);
         let offsets: Vec<u64> = (1..=4).map(|vu| ramp_offset(ramp, vu, 4).as_secs()).collect();
