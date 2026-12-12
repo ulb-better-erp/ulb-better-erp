@@ -13,7 +13,7 @@ export interface State {
     category: Category;
 }
 
-export type Condition = { type: 'permission'; key: string } | { type: 'assignee' };
+export type Condition = { type: 'permission'; key: string } | { type: 'assignee' } | { type: 'hook'; key: string };
 export type Validator = { type: 'comment' };
 export type PostFunction =
     | { type: 'assign_to_actor' }
@@ -131,11 +131,9 @@ export function fromLabel(definition: Definition, transition: Transition): strin
 export function rulesOf(transition: Transition): string[] {
     const lines: string[] = [];
     for (const condition of transition.conditions) {
-        lines.push(
-            condition.type === 'permission'
-                ? t('workflows.rule.permission', { key: condition.key })
-                : t('workflows.rule.assignee'),
-        );
+        if (condition.type === 'permission') lines.push(t('workflows.rule.permission', { key: condition.key }));
+        else if (condition.type === 'hook') lines.push(t('workflows.rule.condition', { key: condition.key }));
+        else lines.push(t('workflows.rule.assignee'));
     }
     for (const validator of transition.validators) {
         if (validator.type === 'comment') lines.push(t('workflows.rule.comment'));

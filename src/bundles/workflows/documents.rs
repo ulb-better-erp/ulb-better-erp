@@ -17,8 +17,8 @@ use ulb_core::registry as registry_rules;
 
 use super::definitions::{definition_of, latest};
 use super::{
-    FeedbackCall, HookCall, Workflow, WorkflowBinding, WorkflowDocument, WorkflowTransition, WorkflowVersion,
-    feedback_sink, hook,
+    ConditionCall, FeedbackCall, HookCall, Workflow, WorkflowBinding, WorkflowDocument, WorkflowTransition,
+    WorkflowVersion, condition, feedback_sink, hook,
 };
 use crate::org::load_tree;
 use crate::references::{BadgeView, not_found};
@@ -161,21 +161,32 @@ async fn load(id: &RefId) -> laravel::Result<Loaded> {
     })
 }
 
-/// What the engine knows about `user_id` for a document in `space`: the
+/// What the engine knows about `user_id` for `artifact` in `space`: the
 /// permissions the definition's conditions name, held on the space's team
-/// (on the root for an artifact of no space), whether they are its
-/// assignee, and whether they only read it: they see the artifact but not
-/// its space, as a ticket's requester (#37).
-async fn facts(user_id: u64, definition: &Definition, space: Option<u64>, fields: &Fields) -> laravel::Result<Facts> {
-    let named: BTreeSet<&str> = definition
-        .transitions
-        .iter()
-        .flat_map(|transition| &transition.conditions)
-        .filter_map(|condition| match condition {
-            ulb_bundle_workflows::Condition::Permission { key } => Some(key.as_str()),
-            ulb_bundle_workflows::Condition::Assignee {} => None,
-        })
-        .collect();
+/// (on the root for an artifact of no space), the hook conditions it
+/// names that hold (only while their bundle is on for the space), whether
+/// they are its assignee, and whether they only read it: they see the
+/// artifact but not its space, as a ticket's requester (#37).
+async fn facts(
+    user_id: u64,
+    definition: &Definition,
+    artifact: &RefId,
+    space: Option<u64>,
+    fields: &Fields,
+) -> laravel::Result<Facts> {
+    let mut named = BTreeSet::new();
+    let mut hooked = BTreeSet::new();
+    for condition in definition.transitions.iter().flat_map(|transition| &transition.conditions) {
+        match condition {
+            ulb_bundle_workflows::Condition::Permission { key } => {
+                named.insert(key.as_str());
+            }
+            ulb_bundle_workflows::Condition::Hook { key } => {
+                hooked.insert(key.as_str());
+            }
+            ulb_bundle_workflows::Condition::Assignee {} => {}
+        }
+    }
     let mut permissions = BTreeSet::new();
     if !named.is_empty() {
         let tree = load_tree().await?;
@@ -192,6 +203,7 @@ async fn facts(user_id: u64, definition: &Definition, space: Option<u64>, fields
                 .collect();
         }
     }
+    let conditions = held_conditions(user_id, artifact, space, hooked).await?;
     let reader_only = match space {
         Some(space_id) => crate::spaces::require_visible(user_id, space_id).await.is_err(),
         None => false,
@@ -199,8 +211,40 @@ async fn facts(user_id: u64, definition: &Definition, space: Option<u64>, fields
     Ok(Facts {
         permissions,
         is_assignee: fields.assignee == Some(user_id),
+        conditions,
         reader_only,
     })
+}
+
+/// The hook conditions of `keys` that hold for `user_id` on `artifact`.
+/// One that no bundle registers (any more) or whose bundle is off for the
+/// space never holds.
+async fn held_conditions(
+    user_id: u64,
+    artifact: &RefId,
+    space: Option<u64>,
+    keys: BTreeSet<&str>,
+) -> laravel::Result<BTreeSet<String>> {
+    let mut held = BTreeSet::new();
+    if keys.is_empty() {
+        return Ok(held);
+    }
+    let switches = crate::registry::all_switches().await?;
+    for key in keys {
+        let Some(registered) = condition(key) else { continue };
+        if !registry_rules::is_on(registered.bundle, space, &switches, &crate::registry::depends_on) {
+            continue;
+        }
+        let call = ConditionCall {
+            artifact: artifact.to_string(),
+            space,
+            actor_id: user_id,
+        };
+        if (registered.holds)(call).await? {
+            held.insert(key.to_owned());
+        }
+    }
+    Ok(held)
 }
 
 async fn persons(viewer_id: u64, ids: &BTreeSet<u64>) -> laravel::Result<Vec<Person>> {
@@ -231,7 +275,7 @@ pub async fn document(user_id: u64, artifact: &str) -> laravel::Result<DocumentV
 
 async fn view(user_id: u64, located: Located) -> laravel::Result<DocumentView> {
     let loaded = load(&located.id).await?;
-    let facts = facts(user_id, &loaded.definition, located.space, &loaded.fields).await?;
+    let facts = facts(user_id, &loaded.definition, &located.id, located.space, &loaded.fields).await?;
     let history = match &loaded.row {
         Some(row) => {
             WorkflowTransition::query()
@@ -348,7 +392,7 @@ pub async fn transition(
 ) -> laravel::Result<DocumentView> {
     let located = locate(user_id, artifact).await?;
     let loaded = load(&located.id).await?;
-    let facts = facts(user_id, &loaded.definition, located.space, &loaded.fields).await?;
+    let facts = facts(user_id, &loaded.definition, &located.id, located.space, &loaded.fields).await?;
     let input = TransitionInput { comment };
     let transition = check(&loaded.definition, &loaded.fields.state, key, &facts, &input)
         .map_err(|refusal| laravel::abort_with(refusal.status(), refusal.to_string()))?;

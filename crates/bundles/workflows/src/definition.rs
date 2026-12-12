@@ -81,6 +81,13 @@ pub enum Condition {
     /// ignores extra fields of a unit variant in a tagged enum, so every
     /// variant is a struct variant and `deny_unknown_fields` holds.
     Assignee {},
+    /// A condition another bundle registers under `key`, such as
+    /// `approvals.approved` (#44): it holds when that bundle says so, and
+    /// never while the bundle is off for the document's space.
+    Hook {
+        /// The registered key.
+        key: String,
+    },
 }
 
 /// What the input of a transition must carry.
@@ -202,6 +209,9 @@ pub enum DefinitionError {
     /// A hook names a post-function no bundle registers.
     #[error("transition `{0}` runs unknown post-function `{1}`")]
     UnknownHook(String, String),
+    /// A hook condition names a condition no bundle registers.
+    #[error("transition `{0}` needs unknown condition `{1}`")]
+    UnknownCondition(String, String),
     /// A feedback text that is blank, too long, uses an unknown or
     /// unclosed placeholder, or a second feedback on one transition.
     #[error(
@@ -211,13 +221,15 @@ pub enum DefinitionError {
 }
 
 /// What the definition may refer to besides itself: the registered
-/// permission keys and post-function hooks.
+/// permission keys, post-function hooks and conditions.
 #[derive(Debug, Clone, Copy)]
 pub struct Known<'a> {
     /// Registered permission keys.
     pub permissions: &'a [&'a str],
     /// Registered post-function hooks.
     pub hooks: &'a [&'a str],
+    /// Registered hook conditions.
+    pub conditions: &'a [&'a str],
 }
 
 impl Definition {
@@ -343,10 +355,14 @@ fn transition_problems(
         }
     }
     for condition in &transition.conditions {
-        if let Condition::Permission { key } = condition
-            && !known.permissions.contains(&key.as_str())
-        {
-            problems.push(DefinitionError::UnknownPermission(transition.key.clone(), key.clone()));
+        match condition {
+            Condition::Permission { key } if !known.permissions.contains(&key.as_str()) => {
+                problems.push(DefinitionError::UnknownPermission(transition.key.clone(), key.clone()));
+            }
+            Condition::Hook { key } if !known.conditions.contains(&key.as_str()) => {
+                problems.push(DefinitionError::UnknownCondition(transition.key.clone(), key.clone()));
+            }
+            _ => {}
         }
     }
     if feedback_problem(transition) {
