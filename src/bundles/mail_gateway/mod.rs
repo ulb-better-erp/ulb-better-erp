@@ -44,7 +44,7 @@ pub use models::{MailAppointment, MailAttachment, MailMessage, MailboxState};
 pub use smtp::SEND;
 
 use crate::outbox::{self, Recorded};
-use crate::registry::BundleEntry;
+use crate::registry::{BundleEntry, DeclarationCheck};
 
 /// The bundle's key.
 pub const KEY: &str = "mail-gateway";
@@ -72,12 +72,8 @@ pub async fn is_on() -> laravel::Result<bool> {
     ))
 }
 
-/// Problems of the bundle's registrations (inbound subscribers); empty
-/// when all is well.
-#[must_use]
-pub fn check() -> Vec<String> {
-    inbound::check()
-}
+// The inbound subscribers are checked at boot with every declaration.
+inventory::submit! { DeclarationCheck { bundle: KEY, problems: inbound::check } }
 
 /// Records `mail` for sending under the outbox key `key`; call it inside
 /// the transaction of the change that causes the mail. The same key never

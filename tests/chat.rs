@@ -515,3 +515,56 @@ async fn authors_are_named_only_to_who_sees_the_team(app: Application) -> larave
     assert!(app::bundles::chat::authorize_channel(&f.other, f.space.id).await?);
     Ok(())
 }
+
+/// A live server that nobody runs, with a key and secret built at run
+/// time (as in `tests/live.rs`): enough for `/broadcasting/auth` to sign.
+fn with_live_server() -> Application {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.subsec_nanos());
+    let seed = format!("{:x}{nanos:x}", std::process::id());
+    app::testing::configure()
+        .with_env("BROADCAST_CONNECTION", "reverb")
+        .with_env("REVERB_APP_ID", "ulb")
+        .with_env("REVERB_APP_KEY", format!("k{seed}"))
+        .with_env("REVERB_APP_SECRET", format!("s{seed}{seed}"))
+        .with_env("REVERB_HOST", "127.0.0.1")
+        .with_env("REVERB_PORT", "9")
+        .create()
+}
+
+/// Whether the browser's door (`/broadcasting/auth`) lets `user` subscribe
+/// to the chat channel of `space_id`; it must decide exactly like
+/// [`app::bundles::chat::authorize_channel`], so a check that only the
+/// function knows cannot drift from what the live server is told.
+async fn subscribes(app: &Application, user: &User, space_id: u64) -> laravel::Result<bool> {
+    let response = app
+        .post("/broadcasting/auth")
+        .acting_as(user)
+        .json(json!({ "socket_id": "3.97", "channel_name": format!("private-spaces.{space_id}.chat") }))
+        .await;
+    let status = response.status().as_u16();
+    assert!(status == 200 || status == 403, "status {status}");
+    let granted = status == 200;
+    if granted {
+        assert!(response.json()["auth"].as_str().is_some_and(|auth| auth.contains(':')));
+    }
+    assert_eq!(
+        granted,
+        app::bundles::chat::authorize_channel(user, space_id).await?,
+        "door and rule disagree"
+    );
+    Ok(granted)
+}
+
+#[laravel::test(app = with_live_server)]
+async fn the_live_channel_door_decides_like_the_rule(app: Application) -> laravel::Result<()> {
+    let f = fixture().await?;
+    assert!(subscribes(&app, &f.member, f.space.id).await?);
+    assert!(subscribes(&app, &f.other, f.space.id).await?);
+    assert!(!subscribes(&app, &f.stranger, f.space.id).await?);
+    assert!(!subscribes(&app, &f.member, 999_999).await?);
+    set_switch(app::bundles::chat::KEY, f.space.id, false).await?;
+    assert!(!subscribes(&app, &f.member, f.space.id).await?);
+    Ok(())
+}

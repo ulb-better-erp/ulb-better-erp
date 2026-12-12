@@ -1,0 +1,8 @@
+# Every scheduled task: cron expression, task, repeat in seconds within the
+# minute (- for none). tests/console.rs compares it with `schedule:list`, so
+# a task that drops out of the schedule (or changes its pace) fails a test.
+* * * * * gitlab_sync.pull -
+* * * * * gitlab_sync.refresh_oldest -
+* * * * * mail_gateway.poll -
+* * * * * outbox.deliver 10
+0 * * * * app inspire -

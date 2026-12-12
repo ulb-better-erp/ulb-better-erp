@@ -60,10 +60,8 @@ pub async fn publish(space_id: u64, message: Message) {
 ///
 /// A database error.
 pub async fn authorize_channel(user: &User, space_id: u64) -> laravel::Result<bool> {
-    let space = match crate::spaces::require_visible(user.id, space_id).await {
-        Ok(space) => space,
-        Err(error) if error.status() == 404 => return Ok(false),
-        Err(error) => return Err(error),
+    let Some(space) = crate::spaces::find_visible(user.id, space_id).await? else {
+        return Ok(false);
     };
     Ok(
         ulb_core::registry::is_on(super::KEY, Some(space_id), &all_switches().await?, &depends_on)

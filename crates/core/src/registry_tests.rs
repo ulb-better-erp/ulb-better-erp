@@ -117,8 +117,7 @@ fn duplicates_are_refused() {
     ];
     let mut commands = commands.to_vec();
     for command in &mut commands {
-        command.input_schema =
-            json!({ "type": "object", "properties": { "ticket": {}, "id": {} }, "required": ["ticket", "id"] });
+        command.input_schema = json!({ "type": "object", "properties": { "ticket": { "type": "integer" }, "id": { "type": "integer" } }, "required": ["ticket", "id"] });
     }
     assert_eq!(
         check(&commands, &["tickets"]),
@@ -189,10 +188,47 @@ fn the_schema_must_be_an_object_schema_with_every_path_parameter_required() {
 
     missing.input_schema = json!({
         "type": "object",
-        "properties": { "ticket": {}, "note": {} },
+        "properties": { "ticket": { "type": "integer" }, "note": { "type": ["integer", "null"] } },
         "required": ["ticket", "note"],
     });
     assert_eq!(check(&[missing], &["tickets"]), []);
+}
+
+/// A property built as `null` (or `{}`, a wrong type name, an empty list)
+/// tells callers and models nothing: every input property names its type.
+#[test]
+fn every_input_property_names_its_json_type() {
+    for (property, typed) in [
+        (json!({ "type": "string" }), true),
+        (json!({ "type": "integer", "minimum": 1 }), true),
+        (json!({ "type": "number" }), true),
+        (json!({ "type": "boolean" }), true),
+        (json!({ "type": "object" }), true),
+        (json!({ "type": "array" }), true),
+        (json!({ "type": "null" }), true),
+        (json!({ "type": ["integer", "null"] }), true),
+        (Value::Null, false),
+        (json!({}), false),
+        (json!({ "minimum": 1 }), false),
+        (json!({ "type": "int" }), false),
+        (json!({ "type": 1 }), false),
+        (json!({ "type": [] }), false),
+        (json!({ "type": ["integer", "int"] }), false),
+        (json!({ "type": ["int", "integer"] }), false),
+        (json!("string"), false),
+    ] {
+        let mut spec = command("tickets.x", "POST", "/api/x");
+        spec.input_schema = json!({
+            "type": "object",
+            "properties": { "fine": { "type": "string" }, "field": property },
+        });
+        let expected = if typed {
+            vec![]
+        } else {
+            vec![RegistryError::UntypedProperty("tickets.x".into(), "field".into())]
+        };
+        assert_eq!(check(&[spec], &["tickets"]), expected, "{property}");
+    }
 }
 
 #[test]

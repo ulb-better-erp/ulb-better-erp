@@ -395,3 +395,16 @@ async fn without_the_key_every_command_is_refused(app: Application) {
     }
     assert_eq!(GitLabGroupLink::query().get().await.expect("links").len(), 1);
 }
+
+/// The transport's debug form names the instance and never the token, so
+/// a `{:?}` in a log or a panic does not leak it.
+#[test]
+fn the_transport_shows_its_instance_but_never_its_token() {
+    let token = test_token();
+    let shown = format!(
+        "{:?}",
+        app::bundles::gitlab_sync::transport::Http::new("https://gitlab.example.org", &token)
+    );
+    assert_eq!(shown, "Http { base: \"https://gitlab.example.org\", .. }");
+    assert!(!shown.contains(token.as_str()));
+}
