@@ -86,10 +86,14 @@ Acceptance of the bundle and its abuse potential:
 | 28 | telephony | ERP-06 | facilities | - (phone directory, Q10) |
 | 29 | workflows | WF-01 | core | Jira workflows |
 | 30 | integrations | INT-01, INT-04 | workflows | - (webhooks, API tokens) |
+| 31 | software-catalog | CAT-01..05 ([software catalog](/requirements/software-catalog.md)) | gitlab-sync | Backstage (catalog, TechDocs) |
 
 Bundles personnel, skills, training and capacity run only in the shielded
 V3 zone; see [Zones](/architecture/zones.md). Their dependencies on N
 bundles are reads through N's API, not crate dependencies inside one build.
+
+Bundle 31 comes from the owner's message of 2026-12-11 15:37 UTC
+([software catalog](/architecture/software-catalog.md)).
 
 Bundles 29 and 30 come from the owner's message of 17:03 UTC
 ([Integration and document workflows](/architecture/integration-workflows.md)).
@@ -122,6 +126,7 @@ graph TD
   gitlab --> wi[work-items]
   wi --> board
   gitlab --> wiki
+  gitlab --> swc[software-catalog]
   files --> wiki
   wi --> req[requirements]
   approvals --> req
@@ -168,7 +173,7 @@ graph TD
 Topological, the first slice delivers one usable flow per replaced tool:
 
 1. core, gitlab-sync, work-items, board (Jira core flow)
-2. chat, files, wiki (Confluence core flow)
+2. chat, files, wiki, software-catalog (Confluence core flow; documentation from repositories)
 3. workflows, mail-gateway, approvals, sla-workflows, tickets (OTRS / ticket flow)
 4. doctype-engine, personnel, capacity, skills, training, facilities, telephony (the "SAP" part; training needs approvals of step 3)
 5. requirements, stakeholder-portal, penpot-link (requirements management)
