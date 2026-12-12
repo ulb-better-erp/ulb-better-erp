@@ -14,7 +14,7 @@ use serde_json::json;
 use ulb_bundle_workflows::{MAX_COMMENT_CHARS, MAX_LABEL_CHARS};
 
 use super::commands::{no_space_of_workflow, space_of_artifact};
-use super::{KEY, bindings, document, hooks, index, may_manage, show};
+use super::{KEY, bindings, conditions, document, hooks, index, may_manage, show};
 use crate::models::User;
 use crate::registry::{SpaceOf, ViewParam, Views};
 
@@ -41,14 +41,19 @@ pub struct VersionQuery {
     pub version: Option<u64>,
 }
 
-/// The permission keys and hooks a definition may name, for the editor.
+/// The permission keys, hook conditions and hooks a definition may name,
+/// for the editor.
 fn vocabulary() -> serde_json::Value {
     let permissions: Vec<&str> = crate::roles::permissions().iter().map(|entry| entry.key).collect();
+    let conditions: Vec<serde_json::Value> = conditions()
+        .iter()
+        .map(|condition| json!({ "key": condition.key, "description": condition.description }))
+        .collect();
     let hooks: Vec<serde_json::Value> = hooks()
         .iter()
         .map(|hook| json!({ "key": hook.key, "description": hook.description }))
         .collect();
-    json!({ "permissions": permissions, "hooks": hooks, "max_label": MAX_LABEL_CHARS })
+    json!({ "permissions": permissions, "conditions": conditions, "hooks": hooks, "max_label": MAX_LABEL_CHARS })
 }
 
 /// `GET /workflows`: every workflow and every artifact type's binding.

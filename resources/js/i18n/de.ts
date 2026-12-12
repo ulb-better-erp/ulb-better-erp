@@ -258,7 +258,7 @@ export const de = {
         noRules: 'keine',
         editor: 'Definition bearbeiten',
         editorHint:
-            'Zustände (key, label, category), Startzustand (initial) und Übergänge (key, label, from, to, conditions, validators, post_functions) in Textform. Rechte: {permissions}. Erweiterungen: {hooks}.',
+            'Zustände (key, label, category), Startzustand (initial) und Übergänge (key, label, from, to, conditions, validators, post_functions) in Textform. Rechte: {permissions}. Bedingungen: {conditions}. Erweiterungen: {hooks}.',
         definition: 'Definition in Textform',
         saveVersion: 'Als neue Version speichern',
         notJson: 'Die Textform ist nicht lesbar: {message}',
@@ -271,6 +271,7 @@ export const de = {
         rule: {
             permission: 'Recht „{key}“ nötig',
             assignee: 'Nur die zugewiesene Person',
+            condition: 'Bedingung „{key}“ muss erfüllt sein',
             comment: 'Kommentar nötig',
             assignToActor: 'Weist der ausführenden Person zu',
             unassign: 'Entfernt die Zuweisung',

@@ -11,6 +11,7 @@ use crate::definition::{
 const KNOWN: Known<'static> = Known {
     permissions: &["files.upload", "workflows.manage"],
     hooks: &["tickets.close"],
+    conditions: &["approvals.approved"],
 };
 
 /// A review workflow: draft, in review, published, with a global reopen.
@@ -26,7 +27,7 @@ pub fn review() -> Value {
             { "key": "submit", "label": "Zur Prüfung", "from": ["draft"], "to": "review",
               "post_functions": [{ "type": "assign_to_actor" }] },
             { "key": "publish", "label": "Veröffentlichen", "from": ["review"], "to": "published",
-              "conditions": [{ "type": "permission", "key": "workflows.manage" }],
+              "conditions": [{ "type": "permission", "key": "workflows.manage" }, { "type": "hook", "key": "approvals.approved" }],
               "post_functions": [{ "type": "set_resolution", "value": " Erledigt " }, { "type": "hook", "key": "tickets.close" },
                 { "type": "feedback", "message": "Ihre Anfrage {{artifact}} ist {{ state }}." }] },
             { "key": "reject", "label": "Zurückweisen", "from": ["review"], "to": "draft",
@@ -160,6 +161,10 @@ fn reference_cases() -> Vec<(Value, DefinitionError)> {
             DefinitionError::UnknownHook("publish".into(), "no.hook".into()),
         ),
         (
+            edited(|v| v["transitions"][1]["conditions"][1]["key"] = json!("no.condition")),
+            DefinitionError::UnknownCondition("publish".into(), "no.condition".into()),
+        ),
+        (
             edited(|v| v["transitions"][1]["post_functions"][2]["message"] = json!("Stand: {{assignee}}")),
             DefinitionError::BadFeedback("publish".into()),
         ),
@@ -168,7 +173,7 @@ fn reference_cases() -> Vec<(Value, DefinitionError)> {
 
 #[test]
 fn every_error_has_a_case() {
-    let mut covered = [false; 14];
+    let mut covered = [false; 15];
     for (value, expected) in cases().into_iter().chain(reference_cases()) {
         let found = problems(&value);
         match &expected {
@@ -195,6 +200,7 @@ fn every_error_has_a_case() {
             DefinitionError::UnknownPermission(..) => 11,
             DefinitionError::UnknownHook(..) => 12,
             DefinitionError::BadFeedback(_) => 13,
+            DefinitionError::UnknownCondition(..) => 14,
         };
         covered[index] = true;
         assert_ne!(expected.to_string(), "");
@@ -252,7 +258,7 @@ fn no_tagged_variant_accepts_an_extra_field() {
         }
     }
     // Every variant of the three enums occurs in the fixture.
-    assert_eq!(checked, 9);
+    assert_eq!(checked, 10);
 }
 
 #[test]

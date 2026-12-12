@@ -4497,12 +4497,21 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "ulb-bundle-approvals",
  "ulb-bundle-chat",
  "ulb-bundle-files",
  "ulb-bundle-gitlab-sync",
  "ulb-bundle-mail-gateway",
  "ulb-bundle-tickets",
  "ulb-bundle-workflows",
+ "ulb-core",
+]
+
+[[package]]
+name = "ulb-bundle-approvals"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
  "ulb-core",
 ]
 

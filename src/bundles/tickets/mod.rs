@@ -10,6 +10,7 @@
 //! opens or closes a space's desk: who holds `spaces.manage` for its team.
 //! Who writes a request: every signed-in account, to an open desk.
 
+mod approvals;
 mod artifact;
 mod classes;
 mod commands;
