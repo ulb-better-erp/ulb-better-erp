@@ -156,7 +156,13 @@ async fn the_cards_show_the_teams_work_items_newest_first(app: Application) -> l
 async fn the_full_page_shows_thread_details_gitlab_and_files(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
-    both(&app, &org.lead, "work_items.files.store", &attach_input(&org.item, "Notiz.txt")).await;
+    both(
+        &app,
+        &org.lead,
+        "work_items.files.store",
+        &attach_input(&org.item, "Notiz.txt"),
+    )
+    .await;
     app.get(format!("/work-items/{}", org.item.id))
         .acting_as(&org.member)
         .await
@@ -182,7 +188,10 @@ async fn the_full_page_shows_thread_details_gitlab_and_files(app: Application) -
         .acting_as(&org.stranger)
         .await
         .assert_not_found();
-    app.get("/work-items/999999").acting_as(&org.member).await.assert_not_found();
+    app.get("/work-items/999999")
+        .acting_as(&org.member)
+        .await
+        .assert_not_found();
     Ok(())
 }
 
@@ -214,7 +223,13 @@ async fn without_a_space_the_page_names_why_thread_and_files_are_missing(app: Ap
             "files_refused",
             "Das Team dieses Arbeitspakets hat keinen Raum, also keinen Ort für Dateien.",
         );
-    let (status, body) = both(&app, &above, "work_items.files.index", &json!({ "item_id": org.spaceless.id })).await;
+    let (status, body) = both(
+        &app,
+        &above,
+        "work_items.files.index",
+        &json!({ "item_id": org.spaceless.id }),
+    )
+    .await;
     assert_eq!(status, 409, "{body}");
     Ok(())
 }
@@ -225,7 +240,13 @@ async fn without_a_space_the_page_names_why_thread_and_files_are_missing(app: Ap
 async fn a_lead_attaches_files_that_members_list_on_both_doors(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
-    let (status, created) = both(&app, &org.lead, "work_items.files.store", &attach_input(&org.item, "a.txt")).await;
+    let (status, created) = both(
+        &app,
+        &org.lead,
+        "work_items.files.store",
+        &attach_input(&org.item, "a.txt"),
+    )
+    .await;
     assert_eq!(status, 201, "{created}");
     assert_eq!(created["name"], "a.txt");
     assert_eq!(created["space_id"], org.space.id);
@@ -234,7 +255,13 @@ async fn a_lead_attaches_files_that_members_list_on_both_doors(app: Application)
         .await?
         .expect("row");
     assert_eq!(file.origin, "work-item");
-    let (status, listed) = both(&app, &org.member, "work_items.files.index", &json!({ "item_id": org.item.id })).await;
+    let (status, listed) = both(
+        &app,
+        &org.member,
+        "work_items.files.index",
+        &json!({ "item_id": org.item.id }),
+    )
+    .await;
     assert_eq!(status, 200);
     let names: Vec<&str> = listed["files"]
         .as_array()
@@ -249,7 +276,13 @@ async fn a_lead_attaches_files_that_members_list_on_both_doors(app: Application)
         format!("/files/spaces/{}/{}", org.space.id, listed["files"][0]["id"])
     );
     // Another work item of the team has none of them.
-    let (_, other) = both(&app, &org.member, "work_items.files.index", &json!({ "item_id": org.older.id })).await;
+    let (_, other) = both(
+        &app,
+        &org.member,
+        "work_items.files.index",
+        &json!({ "item_id": org.older.id }),
+    )
+    .await;
     assert_eq!(other["files"], json!([]));
     assert_eq!(WorkItemFile::query().count().await?, 2);
     Ok(())
@@ -259,11 +292,29 @@ async fn a_lead_attaches_files_that_members_list_on_both_doors(app: Application)
 async fn attaching_needs_the_upload_right_and_a_visible_work_item(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
-    let (status, body) = both(&app, &org.member, "work_items.files.store", &attach_input(&org.item, "a.txt")).await;
+    let (status, body) = both(
+        &app,
+        &org.member,
+        "work_items.files.store",
+        &attach_input(&org.item, "a.txt"),
+    )
+    .await;
     assert_eq!(status, 403, "{body}");
-    let (status, _) = both(&app, &org.stranger, "work_items.files.store", &attach_input(&org.item, "a.txt")).await;
+    let (status, _) = both(
+        &app,
+        &org.stranger,
+        "work_items.files.store",
+        &attach_input(&org.item, "a.txt"),
+    )
+    .await;
     assert_eq!(status, 404);
-    let (status, _) = both(&app, &org.stranger, "work_items.files.index", &json!({ "item_id": org.item.id })).await;
+    let (status, _) = both(
+        &app,
+        &org.stranger,
+        "work_items.files.index",
+        &json!({ "item_id": org.item.id }),
+    )
+    .await;
     assert_eq!(status, 404);
     // The right comes before the content: a member learns nothing about it.
     let bad = json!({ "item_id": org.item.id, "name": "a.txt", "content": "not base64!" });
@@ -282,7 +333,13 @@ async fn files_switched_off_in_the_space_leave_the_work_item_without_files(app: 
     let _disk = storage::fake("local")?;
     let org = org().await?;
     set_switch("files", org.space.id, false).await?;
-    let (status, body) = both(&app, &org.lead, "work_items.files.store", &attach_input(&org.item, "a.txt")).await;
+    let (status, body) = both(
+        &app,
+        &org.lead,
+        "work_items.files.store",
+        &attach_input(&org.item, "a.txt"),
+    )
+    .await;
     assert_eq!(status, 409, "{body}");
     app.get(format!("/work-items/{}", org.item.id))
         .acting_as(&org.lead)
@@ -290,7 +347,10 @@ async fn files_switched_off_in_the_space_leave_the_work_item_without_files(app: 
         .assert_ok()
         .assert_inertia()
         .equals("files", Value::Null)
-        .equals("files_refused", "Dateien sind im Raum dieses Arbeitspakets ausgeschaltet.")
+        .equals(
+            "files_refused",
+            "Dateien sind im Raum dieses Arbeitspakets ausgeschaltet.",
+        )
         .equals("thread", true);
     set_switch("chat", org.space.id, false).await?;
     app.get(format!("/work-items/{}", org.item.id))
@@ -314,7 +374,13 @@ async fn the_bundle_switched_off_in_the_space_hides_cards_page_and_files(app: Ap
         .acting_as(&org.lead)
         .await
         .assert_not_found();
-    let (status, _) = both(&app, &org.lead, "work_items.files.index", &json!({ "item_id": org.item.id })).await;
+    let (status, _) = both(
+        &app,
+        &org.lead,
+        "work_items.files.index",
+        &json!({ "item_id": org.item.id }),
+    )
+    .await;
     assert!(status == 403 || status == 404, "{status}");
     Ok(())
 }

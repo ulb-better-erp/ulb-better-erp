@@ -97,7 +97,9 @@ async fn show(
         _ => false,
     };
     let panels: Vec<&str> = Panel::ALL.iter().map(|panel| panel.key()).collect();
-    let space_json = space.as_ref().map(|space| json!({ "id": space.id, "name": space.name }));
+    let space_json = space
+        .as_ref()
+        .map(|space| json!({ "id": space.id, "name": space.name }));
     // The chat column shows the space chat; the page's own thread panel
     // shows the work item's thread there (CHT-04).
     let chat = space

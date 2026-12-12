@@ -177,7 +177,9 @@ pub async fn attach(user_id: u64, item: &WorkItem, name: &str, bytes: Vec<u8>) -
             space_file_id: view.id
         })
         .await?;
-        SpaceFile::find(view.id).await?.ok_or_else(|| laravel::abort_with(500, "file row vanished"))
+        SpaceFile::find(view.id)
+            .await?
+            .ok_or_else(|| laravel::abort_with(500, "file row vanished"))
     })
     .await?;
     Ok(ItemFileView::from(file))

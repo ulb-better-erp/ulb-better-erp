@@ -8,7 +8,9 @@ use ulb_bundle_files::{self as file_rules, MAX_API_BYTES, MAX_NAME_BYTES};
 
 use super::{KEY, attach, files_of, files_space, visible_space};
 use crate::bundles::gitlab_sync::items::visible_item;
-use crate::registry::{Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json};
+use crate::registry::{
+    Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
+};
 
 fn item_property() -> Value {
     json!({ "type": "integer", "minimum": 1 })
@@ -99,7 +101,11 @@ fn store(call: Call) -> CommandFuture {
         // to who may not attach.
         crate::bundles::files::require_upload(call.user.id, &files_space(call.user.id, &item).await?).await?;
         let bytes = file_rules::decode(&input.content).map_err(|error| {
-            let status = if matches!(error, file_rules::FileError::TooLargeForApi) { 413 } else { 422 };
+            let status = if matches!(error, file_rules::FileError::TooLargeForApi) {
+                413
+            } else {
+                422
+            };
             laravel::abort_with(status, error.to_string())
         })?;
         to_json(attach(call.user.id, &item, &input.name, bytes).await?)
