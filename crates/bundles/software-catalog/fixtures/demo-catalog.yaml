@@ -1,0 +1,208 @@
+# Demo set of the software catalog (#336): two domains of an invented
+# library, their systems, components, APIs and resources. Owners are the
+# GitLab groups of the gitlab-sync demo set. No names of persons.
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+    name: recherche
+    title: Recherche und Katalog
+    description: Alles, womit Nutzende Medien finden.
+spec:
+    owner: katalogdienste
+---
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+    name: digitale-sammlungen
+    title: Digitale Sammlungen
+    description: Digitalisate, ihre Metadaten und ihre Anzeige.
+spec:
+    owner: digitale-sammlungen
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+    name: katalogsuche
+    title: Katalogsuche
+    description: Suche im Bestand mit Index, Oberfläche und Schnittstellen.
+spec:
+    owner: katalogdienste
+    domain: recherche
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+    name: viewer
+    title: Viewer für Digitalisate
+    description: Zeigt Handschriften und Drucke seitenweise an.
+spec:
+    owner: digitale-sammlungen
+    domain: digitale-sammlungen
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+    name: opac
+    title: OPAC
+    description: |
+        Die Rechercheoberfläche für alle Nutzenden.
+        Sucht über die Katalog-API im Suchindex.
+    tags:
+        - web
+        - typescript
+    links:
+        - url: https://katalog.example.test
+          title: Produktion
+        - url: https://katalog-staging.example.test
+          title: Staging
+    annotations:
+        backstage.io/techdocs-ref: dir:.
+        gitlab.com/project-slug: ulb-demo/katalogdienste/katalog
+spec:
+    type: website
+    lifecycle: production
+    owner: katalogdienste
+    system: katalogsuche
+    consumesApis:
+        - katalog-rest
+    dependsOn:
+        - component:katalog-backend
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+    name: katalog-backend
+    title: Katalog-Backend
+    description: Beantwortet Suchanfragen und liefert Titeldaten.
+    tags:
+        - java
+spec:
+    type: service
+    lifecycle: production
+    owner: katalogdienste
+    system: katalogsuche
+    providesApis:
+        - katalog-rest
+    dependsOn:
+        - resource:suchindex
+        - resource:katalog-datenbank
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+    name: harvester
+    title: OAI-Harvester
+    description: Holt nachts neue und geänderte Titel und füllt den Index.
+    tags:
+        - python
+spec:
+    type: service
+    lifecycle: production
+    owner: katalogdienste
+    system: katalogsuche
+    consumesApis:
+        - oai-pmh
+    dependsOn:
+        - resource:suchindex
+        - resource:katalog-datenbank
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+    name: katalog-rest
+    title: Katalog-API
+    description: Suche und Titelanzeige als REST-Schnittstelle.
+spec:
+    type: openapi
+    lifecycle: production
+    owner: katalogdienste
+    system: katalogsuche
+    definition: |
+        openapi: 3.0.0
+        info:
+          title: Katalog-API
+          version: 1.0.0
+        paths:
+          /titel:
+            get:
+              summary: Titel suchen
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+    name: oai-pmh
+    title: OAI-PMH des Verbunds
+    description: Liefert Titeldaten des Verbunds im Format MARC 21.
+spec:
+    type: oai-pmh
+    lifecycle: production
+    owner: katalogdienste
+    system: katalogsuche
+    definition: 'https://www.openarchives.org/OAI/openarchivesprotocol.html'
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+    name: suchindex
+    title: Suchindex
+    description: Volltextindex aller Titel.
+spec:
+    type: search-index
+    owner: katalogdienste
+    system: katalogsuche
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+    name: katalog-datenbank
+    title: Katalog-Datenbank
+    description: Titeldaten und Exemplare.
+spec:
+    type: database
+    owner: katalogdienste
+    system: katalogsuche
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+    name: iiif-viewer
+    title: IIIF-Viewer
+    description: Blättert durch Digitalisate und zeigt ihre Metadaten.
+    tags:
+        - web
+    annotations:
+        backstage.io/techdocs-ref: dir:.
+        gitlab.com/project-slug: ulb-demo/digitale-sammlungen/viewer
+spec:
+    type: website
+    lifecycle: experimental
+    owner: digitale-sammlungen
+    system: viewer
+    consumesApis:
+        - iiif-image
+    dependsOn:
+        - resource:bildspeicher
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+    name: iiif-image
+    title: IIIF Image API
+    description: Liefert Bildausschnitte in jeder Größe.
+spec:
+    type: iiif
+    lifecycle: production
+    owner: digitale-sammlungen
+    system: viewer
+    definition: 'https://iiif.io/api/image/3.0/'
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+    name: bildspeicher
+    title: Bildspeicher
+    description: Die Master-Dateien der Digitalisate.
+spec:
+    type: object-storage
+    owner: digitale-sammlungen
+    system: viewer

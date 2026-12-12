@@ -46,6 +46,20 @@ interface Entry<S> {
 
 const ID = /^[a-z][a-z0-9-]*(\.[a-z][a-zA-Z0-9-]*)+(:[A-Za-z0-9._-]+)?$/;
 
+/**
+ * Any text as the `:key` of a UI ID: letters, digits, `.` and `-` stay, every other character becomes
+ * `_` and its code in hex with `_` after it, so two texts never give one key (`a:b` is `a_3a_b`). Keys
+ * that come from data (a catalog reference `component:default/opac`, a URL) go through it;
+ * `ui-ids.test.ts` checks that template slots of such fields do.
+ */
+export function uiKey(text: string): string {
+    let key = '';
+    for (const char of text) {
+        key += /[A-Za-z0-9.-]/.test(char) ? char : `_${(char.codePointAt(0) ?? 0).toString(16)}_`;
+    }
+    return key === '' ? '_' : key;
+}
+
 /** Throws on an ID that breaks the naming rule; IDs are part of the bridge contract. */
 export function checkId(id: string): void {
     if (!ID.test(id)) {
@@ -92,7 +106,10 @@ class Table<S extends { id: string }> {
     }
 
     list(): { spec: S; element: Element | null }[] {
-        return [...this.entries.values()].map((entry) => ({ spec: entry.spec, element: entry.element() }));
+        return [...this.entries.values()].map((entry) => ({
+            spec: entry.spec,
+            element: entry.element(),
+        }));
     }
 
     find(id: string): { spec: S; element: Element | null } | undefined {
