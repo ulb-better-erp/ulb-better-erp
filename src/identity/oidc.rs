@@ -114,3 +114,21 @@ pub async fn account_for(profile: &social::User) -> laravel::Result<Result<User,
 fn is_mail_requester(user: &User) -> bool {
     user.account_kind() == AccountKind::Requester && user.password.is_none() && user.provider.is_none()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_driver_names_the_configured_endpoints() {
+        let endpoints = OidcEndpoints {
+            authorize: "https://idp.test/authorize".to_owned(),
+            token: "https://idp.test/token".to_owned(),
+            userinfo: "https://idp.test/userinfo".to_owned(),
+        };
+        let driver = Oidc::new(Some(endpoints));
+        assert_eq!(driver.authorize_url(), "https://idp.test/authorize");
+        assert_eq!(driver.token_url(), "https://idp.test/token");
+        assert_eq!(Oidc::new(None).token_url(), "");
+    }
+}

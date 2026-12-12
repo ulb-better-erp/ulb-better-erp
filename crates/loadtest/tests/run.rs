@@ -89,6 +89,11 @@ async fn users_sign_in_read_and_write_and_the_run_passes() {
     assert_eq!(report.signed_in, 3);
     assert_eq!(server.counters.sign_ins.load(Ordering::Relaxed), 3);
     assert!(server.counters.writes.load(Ordering::Relaxed) > 0, "the write step ran");
+    // Every write of a user is a new iteration, so its `{iter}` differs.
+    let names = server.counters.names.lock().expect("names").clone();
+    let distinct: std::collections::BTreeSet<&String> = names.iter().collect();
+    assert_eq!(distinct.len(), names.len(), "{names:?}");
+    assert!(names.len() > 3, "a user wrote more than once: {names:?}");
     let names: Vec<&str> = report.steps.iter().map(|row| row.step.as_str()).collect();
     for step in ["home", "sections.store", "spaces.show"] {
         assert!(names.contains(&step), "{step} measured: {names:?}");
@@ -167,6 +172,63 @@ async fn timeouts_and_missing_variables_count_as_errors() {
     assert_eq!(setup.errors, 0, "the setup itself answered");
     assert_eq!(report.total.errors, slow.requests + space.requests);
     assert!(!report.passed());
+}
+
+#[tokio::test]
+async fn every_answer_from_400_is_an_error_and_the_sign_in_is_tried_again() {
+    let server = fake::start().await;
+    let checkout = Checkout::new(&spaces(), fake::password());
+    let mut args = args(&format!("{}/broken", server.url), &checkout.0);
+    args.users = 1;
+    args.duration = 0.3;
+
+    let report = run(args).await.expect("ran");
+
+    assert_eq!(report.signed_in, 0);
+    assert!(report.login.requests >= 2, "tried again: {:?}", report.login);
+    assert_eq!(report.login.errors, report.login.requests, "{:?}", report.login);
+    assert_eq!(report.login.outcomes.keys().collect::<Vec<_>>(), ["400"]);
+}
+
+#[tokio::test]
+async fn a_user_pauses_between_steps() {
+    let server = fake::start().await;
+    let checkout = Checkout::new(&spaces(), fake::password());
+    let mut args = args(&server.url, &checkout.0);
+    args.users = 1;
+    args.ramp_up = 0.0;
+    args.duration = 0.5;
+    args.think = 0.1;
+
+    let report = run(args).await.expect("ran");
+
+    // A mean pause of 100 ms (at least 50) allows at most about ten steps.
+    assert!(report.total.requests >= 1, "{:?}", report.total);
+    assert!(report.total.requests <= 15, "paused: {:?}", report.total);
+}
+
+#[tokio::test]
+async fn a_failed_answer_keeps_the_variables_captured_before() {
+    let server = fake::start().await;
+    let scenario = json!({
+        "area": "core",
+        "setup": [ { "name": "spaces.index", "path": "/api/spaces", "capture": { "space_id": "/0/id" } } ],
+        "steps": [
+            { "name": "broken", "path": "/api/nope", "capture": { "space_id": "/0/id" } },
+            { "name": "spaces.show", "path": "/spaces/{space_id}" },
+        ],
+    });
+    let checkout = Checkout::new(&scenario, fake::password());
+    let mut args = args(&server.url, &checkout.0);
+    args.users = 1;
+
+    let report = run(args).await.expect("ran");
+
+    let row = |name: &str| report.steps.iter().find(|row| row.step == name).expect("row");
+    assert_eq!(row("broken").outcomes.keys().collect::<Vec<_>>(), ["404"]);
+    let space = row("spaces.show");
+    assert!(space.requests > 0, "{space:?}");
+    assert_eq!(space.errors, 0, "space_id survived the failed capture: {space:?}");
 }
 
 #[tokio::test]

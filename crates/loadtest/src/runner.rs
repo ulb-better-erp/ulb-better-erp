@@ -87,12 +87,11 @@ pub async fn run(config: Config, plan: Plan) -> Result<Measured, String> {
     let client = client(&config)?;
     let (config, plan) = (Arc::new(config), Arc::new(plan));
     let start = Instant::now();
-    let steady = start + config.ramp_up;
-    let end = steady + config.duration;
+    let (steady, end) = window(start, &config);
     let mut users = Vec::new();
     for vu in 1..=config.users {
         let (config, plan, client) = (Arc::clone(&config), Arc::clone(&plan), client.clone());
-        let begin = start + ramp_offset(config.ramp_up, vu, config.users);
+        let begin = begin(start, &config, vu);
         users.push(tokio::spawn(async move {
             let user = User {
                 vu,
@@ -117,6 +116,18 @@ pub async fn run(config: Config, plan: Plan) -> Result<Measured, String> {
         signed_in,
         window: config.duration,
     })
+}
+
+/// The measured window of a run that starts at `start`: from the end of the
+/// ramp-up to `duration` later.
+fn window(start: Instant, config: &Config) -> (Instant, Instant) {
+    let steady = start + config.ramp_up;
+    (steady, steady + config.duration)
+}
+
+/// When user `vu` of a run that starts at `start` begins.
+fn begin(start: Instant, config: &Config, vu: u64) -> Instant {
+    start + ramp_offset(config.ramp_up, vu, config.users)
 }
 
 /// When user `vu` of `users` starts: evenly spread over the ramp-up.
@@ -375,17 +386,29 @@ mod tests {
 
     #[test]
     fn users_reuse_accounts_round_robin() {
-        let config = config(2);
+        let config = config(3);
         let emails: Vec<String> = (1..=4).map(|vu| config.email(vu)).collect();
         assert_eq!(
             emails,
             [
                 "load-1@example.test",
                 "load-2@example.test",
-                "load-1@example.test",
-                "load-2@example.test"
+                "load-3@example.test",
+                "load-1@example.test"
             ]
         );
+    }
+
+    #[test]
+    fn the_window_follows_the_ramp_up_and_users_start_spread() {
+        let config = config(1);
+        let start = Instant::now();
+        assert_eq!(
+            window(start, &config),
+            (start + Duration::from_secs(4), start + Duration::from_secs(5))
+        );
+        assert_eq!(begin(start, &config, 1), start);
+        assert_eq!(begin(start, &config, 3), start + Duration::from_secs(2));
     }
 
     #[test]

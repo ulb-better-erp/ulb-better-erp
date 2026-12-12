@@ -93,6 +93,27 @@ async fn a_returning_user_is_found_by_subject_not_by_address(app: Application) -
 }
 
 #[laravel::test(app = with_idp)]
+async fn a_new_subject_is_a_new_account_beside_other_accounts_of_the_provider(app: Application) -> laravel::Result<()> {
+    let other = create!(User::factory().of_kind(AccountKind::Staff) {
+        provider: laravel::auth::social::Provider::from("oidc"),
+        provider_id: "sub-other",
+    })
+    .await?;
+    // A local account whose provider id happens to equal the new subject.
+    create!(User::factory().of_kind(AccountKind::Staff) { provider_id: "sub-9" }).await?;
+    let _idp = social::fake().with("oidc", social::User::fake("sub-9").verified_email("nine@example.test"));
+
+    app.get("/auth/oidc/callback").await.assert_authenticated();
+    let me = User::first_where(User::email.eq("nine@example.test"))
+        .await?
+        .expect("a new account");
+    assert_ne!(me.id, other.id);
+    app.assert_database_count("users", 3).await;
+
+    Ok(())
+}
+
+#[laravel::test(app = with_idp)]
 async fn an_existing_account_is_never_linked_by_address(app: Application) -> laravel::Result<()> {
     let local = User::factory().create().await?;
     let _idp = social::fake().with("oidc", social::User::fake("sub-3").verified_email(&local.email));

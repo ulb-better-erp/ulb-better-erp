@@ -89,6 +89,39 @@ async fn every_outbox_kind_and_bundle_is_reported(app: Application) {
     assert!(text.contains("ulb_bundle_on{bundle=\"chat\"} 0"), "{text}");
 }
 
+/// Each kind and status gets its own count, and the oldest due entry's age
+/// counts from now.
+#[laravel::test(app = with_token)]
+async fn the_snapshot_counts_per_kind_and_status_and_ages_from_now(app: Application) {
+    app.freeze_second();
+    outbox::record("mail.send", "metrics-age", &json!({})).await.unwrap();
+    let mut row = outbox::OutboxEntry::query()
+        .filter(outbox::OutboxEntry::dedupe_key.eq("metrics-age"))
+        .first()
+        .await
+        .unwrap()
+        .expect("recorded");
+    let due = laravel::now().timestamp() - 120.seconds();
+    laravel::model::update!(row { available_at: due }).await.unwrap();
+
+    let snapshot = app::http::metrics::snapshot().await.unwrap();
+
+    let count = |kind: &str, status: &str| {
+        snapshot
+            .outbox
+            .iter()
+            .find(|(k, s, _)| k == kind && *s == status)
+            .map(|(_, _, count)| *count)
+    };
+    assert_eq!(count("mail.send", Status::Pending.as_str()), Some(1));
+    for (kind, status, rows) in &snapshot.outbox {
+        if (kind.as_str(), *status) != ("mail.send", Status::Pending.as_str()) {
+            assert_eq!(*rows, 0, "{kind} {status}");
+        }
+    }
+    assert_eq!(snapshot.outbox_oldest_due_seconds, 120);
+}
+
 #[laravel::test(app = with_token)]
 async fn every_metric_of_the_alert_rules_exists(app: Application) {
     app.get("/no-such-page").await.assert_not_found();

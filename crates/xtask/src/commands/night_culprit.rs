@@ -4,5 +4,8 @@
 pub const USAGE: &str = "<plan <run-id> | bisect <plan.json> | issue <result.json>>";
 
 pub fn run(args: &[String]) -> Result<(), Vec<String>> {
-    crate::culprit::run(args)
+    match crate::culprit::run(args)? {
+        Some(line) => crate::print(&format!("{line}\n")),
+        None => Ok(()),
+    }
 }

@@ -303,7 +303,7 @@ pub fn issue_text(outcome: &Outcome) -> (String, String) {
 /// # Errors
 ///
 /// Fails on a wrong command line or a failing step.
-pub fn run(args: &[String]) -> Result<(), Vec<String>> {
+pub fn run(args: &[String]) -> Result<Option<String>, Vec<String>> {
     steps::run(&shell::System, args).map_err(|error| vec![error])
 }
 

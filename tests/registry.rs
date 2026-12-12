@@ -1075,9 +1075,20 @@ async fn the_registry_lists_bundles_switches_and_commands(app: Application) {
         .find(|bundle| bundle["key"] == DEPENDENT)
         .cloned();
     assert_eq!(
-        dependent.map(|bundle| (bundle["on"].clone(), bundle["off_by"].clone())),
+        dependent
+            .as_ref()
+            .map(|bundle| (bundle["on"].clone(), bundle["off_by"].clone())),
         Some((json!(false), json!(BUNDLE)))
     );
+    // A bundle lists only its own space switches, never the instance switch.
+    assert_eq!(dependent.map(|bundle| bundle["spaces"].clone()), Some(json!([])));
+    let own = body["bundles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|bundle| bundle["key"] == BUNDLE)
+        .map(|bundle| bundle["spaces"].clone());
+    assert_eq!(own, Some(json!([{ "space_id": 7, "on": false }])));
     assert!(body["commands"].as_array().into_iter().flatten().any(|command| {
         *command
             == json!({
