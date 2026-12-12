@@ -1,6 +1,4 @@
 {
     "area": "approvals",
-    "steps": [
-        { "name": "api.approvals.rules.index", "weight": 10, "path": "/api/approval-rules" }
-    ]
+    "steps": [{ "name": "api.approvals.rules.index", "weight": 10, "path": "/api/approval-rules" }]
 }

@@ -354,17 +354,12 @@ fn transition_problems(
             problems.push(DefinitionError::UnknownState(transition.key.clone(), state.clone()));
         }
     }
-    for condition in &transition.conditions {
-        match condition {
-            Condition::Permission { key } if !known.permissions.contains(&key.as_str()) => {
-                problems.push(DefinitionError::UnknownPermission(transition.key.clone(), key.clone()));
-            }
-            Condition::Hook { key } if !known.conditions.contains(&key.as_str()) => {
-                problems.push(DefinitionError::UnknownCondition(transition.key.clone(), key.clone()));
-            }
-            _ => {}
-        }
-    }
+    problems.extend(
+        transition
+            .conditions
+            .iter()
+            .filter_map(|condition| condition_problem(transition, condition, known)),
+    );
     if feedback_problem(transition) {
         problems.push(DefinitionError::BadFeedback(transition.key.clone()));
     }
@@ -381,6 +376,20 @@ fn transition_problems(
             }
             _ => {}
         }
+    }
+}
+
+/// The problem of one condition: a permission or hook condition nobody
+/// registers.
+fn condition_problem(transition: &Transition, condition: &Condition, known: Known<'_>) -> Option<DefinitionError> {
+    match condition {
+        Condition::Permission { key } if !known.permissions.contains(&key.as_str()) => {
+            Some(DefinitionError::UnknownPermission(transition.key.clone(), key.clone()))
+        }
+        Condition::Hook { key } if !known.conditions.contains(&key.as_str()) => {
+            Some(DefinitionError::UnknownCondition(transition.key.clone(), key.clone()))
+        }
+        _ => None,
     }
 }
 

@@ -118,7 +118,10 @@ async fn applicable(id: &RefId, space: Option<u64>) -> laravel::Result<(bool, Ve
         .iter()
         .map(rule_of)
         .collect();
-    let applying = rules::applicable(&all, id.prefix(), space).into_iter().cloned().collect();
+    let applying = rules::applicable(&all, id.prefix(), space)
+        .into_iter()
+        .cloned()
+        .collect();
     Ok((true, applying))
 }
 
@@ -177,7 +180,9 @@ async fn roles_held(user_id: u64, space: Option<u64>) -> laravel::Result<BTreeSe
         Some(space_id) => crate::spaces::Space::find(space_id).await?.map(|space| space.team_id),
         None => tree.root(),
     };
-    let Some(target) = target else { return Ok(BTreeSet::new()) };
+    let Some(target) = target else {
+        return Ok(BTreeSet::new());
+    };
     let assignments = RoleAssignment::query()
         .filter(RoleAssignment::user_id.eq(user_id))
         .get()

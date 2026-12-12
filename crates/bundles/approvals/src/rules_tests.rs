@@ -26,7 +26,12 @@ fn tree() -> OrgTree {
         kind: kind.into(),
     };
     OrgTree::new(
-        vec![kind("directorate", false), kind("department", false), kind("team", false), kind("institute", true)],
+        vec![
+            kind("directorate", false),
+            kind("department", false),
+            kind("team", false),
+            kind("institute", true),
+        ],
         vec![
             unit(ROOT, None, "directorate"),
             unit(DEPARTMENT, Some(ROOT), "department"),
@@ -81,7 +86,10 @@ fn a_rule_names_only_a_type_that_names_its_writers() {
 #[test]
 fn the_rules_are_limited() {
     assert_eq!(check_rule(Some("TK"), None, &["TK"], MAX_RULES - 1), Ok(()));
-    assert_eq!(check_rule(Some("TK"), None, &["TK"], MAX_RULES), Err(RuleError::TooMany));
+    assert_eq!(
+        check_rule(Some("TK"), None, &["TK"], MAX_RULES),
+        Err(RuleError::TooMany)
+    );
 }
 
 #[test]
@@ -139,8 +147,14 @@ fn only_a_holder_of_an_applicable_role_approves() {
     assert_eq!(approve(&both, &set(&[]), &set(&[99]), false), Err(Refusal::NoRole));
     assert_eq!(Refusal::NoRole.status(), 403);
     assert_eq!(ids(&approve(&both, &set(&[]), &set(&[HEAD]), false).unwrap()), [1]);
-    assert_eq!(ids(&approve(&both, &set(&[]), &set(&[HEAD, REVIEW]), false).unwrap()), [1, 2]);
-    assert_eq!(ids(&approve(&both, &set(&[1]), &set(&[HEAD, REVIEW]), false).unwrap()), [2]);
+    assert_eq!(
+        ids(&approve(&both, &set(&[]), &set(&[HEAD, REVIEW]), false).unwrap()),
+        [1, 2]
+    );
+    assert_eq!(
+        ids(&approve(&both, &set(&[1]), &set(&[HEAD, REVIEW]), false).unwrap()),
+        [2]
+    );
     // A role of a rule that does not apply here approves nothing.
     let other = applicable(&rules, "WI", None);
     assert_eq!(approve(&other, &set(&[]), &set(&[HEAD]), false), Err(Refusal::NoRule));

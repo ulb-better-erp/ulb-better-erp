@@ -17,8 +17,8 @@
 use std::collections::BTreeSet;
 
 use thiserror::Error;
-use ulb_core::org::{OrgTree, UnitId};
 use ulb_core::org::roles::reaches;
+use ulb_core::org::{OrgTree, UnitId};
 
 /// The bundle's key.
 pub const KEY: &str = "approvals";

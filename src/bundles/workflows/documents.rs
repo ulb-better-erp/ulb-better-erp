@@ -176,7 +176,11 @@ async fn facts(
 ) -> laravel::Result<Facts> {
     let mut named = BTreeSet::new();
     let mut hooked = BTreeSet::new();
-    for condition in definition.transitions.iter().flat_map(|transition| &transition.conditions) {
+    for condition in definition
+        .transitions
+        .iter()
+        .flat_map(|transition| &transition.conditions)
+    {
         match condition {
             ulb_bundle_workflows::Condition::Permission { key } => {
                 named.insert(key.as_str());

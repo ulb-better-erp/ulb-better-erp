@@ -116,7 +116,10 @@ pub fn writer_problems() -> Vec<String> {
     let mut problems = Vec::new();
     for (index, source) in all.iter().enumerate() {
         if all[..index].iter().any(|other| other.prefix == source.prefix) {
-            problems.push(format!("writers of artifact type `{}` are registered twice", source.prefix));
+            problems.push(format!(
+                "writers of artifact type `{}` are registered twice",
+                source.prefix
+            ));
         }
         match crate::references::type_of(source.prefix) {
             None => problems.push(format!("writers of unknown artifact type `{}`", source.prefix)),

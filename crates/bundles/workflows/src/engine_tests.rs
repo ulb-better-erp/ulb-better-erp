@@ -120,10 +120,19 @@ fn a_hook_condition_holds_only_when_its_bundle_says_so() {
         ..manager()
     };
     assert_eq!(keys(&definition, "review", &unapproved), ["reject", "reopen"]);
-    let refused = check(&definition, "review", "publish", &unapproved, &TransitionInput::default());
+    let refused = check(
+        &definition,
+        "review",
+        "publish",
+        &unapproved,
+        &TransitionInput::default(),
+    );
     assert_eq!(
         refused,
-        Err(Refusal::Condition("publish".into(), "a condition of the workflow does not hold"))
+        Err(Refusal::Condition(
+            "publish".into(),
+            "a condition of the workflow does not hold"
+        ))
     );
     assert_eq!(refused.map(|_| ()).unwrap_err().status(), 403);
     let other = Facts {

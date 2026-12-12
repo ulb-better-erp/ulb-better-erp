@@ -42,7 +42,9 @@ pub struct RuleView {
 pub(super) fn place(tree: &OrgTree, space: Option<&Space>) -> laravel::Result<UnitId> {
     match space {
         Some(space) => Ok(space.team_id),
-        None => tree.root().ok_or_else(|| laravel::abort_with(500, "the organisation has no root")),
+        None => tree
+            .root()
+            .ok_or_else(|| laravel::abort_with(500, "the organisation has no root")),
     }
 }
 
@@ -185,7 +187,9 @@ pub async fn delete(user_id: u64, rule_id: u64) -> laravel::Result<()> {
     let unit = place(&tree, space.as_ref())?;
     require_manage(user_id, &tree, unit).await?;
     let id = rule.id.cast_signed();
-    db::query!("DELETE FROM approval_rules WHERE id = {id}").update().await?;
+    db::query!("DELETE FROM approval_rules WHERE id = {id}")
+        .update()
+        .await?;
     Ok(())
 }
 

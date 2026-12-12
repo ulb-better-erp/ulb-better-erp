@@ -196,7 +196,10 @@ async fn a_rule_binds_a_role_to_a_type_and_or_a_space(app: Application) -> larav
     // rule twice.
     let refused = [
         (json!({ "role_id": org.leitung }), 422),
-        (json!({ "role_id": org.leitung, "artifact_type": null, "space": null }), 422),
+        (
+            json!({ "role_id": org.leitung, "artifact_type": null, "space": null }),
+            422,
+        ),
         (json!({ "role_id": org.leitung, "artifact_type": "ORG" }), 422),
         (by_type.clone(), 409),
         (by_both.clone(), 409),
@@ -209,11 +212,23 @@ async fn a_rule_binds_a_role_to_a_type_and_or_a_space(app: Application) -> larav
     }
 
     // Removing a rule removes it from the list.
-    let (status, body) = call(&app, &org.admin, "approvals.rules.destroy", &json!({ "rule_id": ids[0] })).await;
+    let (status, body) = call(
+        &app,
+        &org.admin,
+        "approvals.rules.destroy",
+        &json!({ "rule_id": ids[0] }),
+    )
+    .await;
     assert_eq!(status, 200, "{body}");
     let (_, listed) = call(&app, &org.member, "approvals.rules.index", &json!({})).await;
     assert_eq!(listed["rules"].as_array().map(Vec::len), Some(2));
-    let (status, _) = call(&app, &org.admin, "approvals.rules.destroy", &json!({ "rule_id": ids[0] })).await;
+    let (status, _) = call(
+        &app,
+        &org.admin,
+        "approvals.rules.destroy",
+        &json!({ "rule_id": ids[0] }),
+    )
+    .await;
     assert_eq!(status, 404);
     Ok(())
 }
@@ -242,8 +257,14 @@ async fn only_managers_change_rules_where_they_take_effect(app: Application) -> 
     assert_eq!(status, 422, "{body}");
     // Removing needs the same right as adding.
     let destroy = json!({ "rule_id": rule });
-    assert_eq!(call(&app, &org.member, "approvals.rules.destroy", &destroy).await.0, 403);
-    assert_eq!(call(&app, &org.stranger, "approvals.rules.destroy", &destroy).await.0, 404);
+    assert_eq!(
+        call(&app, &org.member, "approvals.rules.destroy", &destroy).await.0,
+        403
+    );
+    assert_eq!(
+        call(&app, &org.stranger, "approvals.rules.destroy", &destroy).await.0,
+        404
+    );
     assert_eq!(call(&app, &org.lead, "approvals.rules.destroy", &destroy).await.0, 200);
     // A stranger sees no rule of a space they do not see.
     add_rule(&app, &org.admin, own).await;
@@ -259,7 +280,12 @@ async fn only_managers_change_rules_where_they_take_effect(app: Application) -> 
 #[laravel::test]
 async fn whoever_wrote_a_document_cannot_approve_it(app: Application) -> laravel::Result<()> {
     let org = org().await?;
-    add_rule(&app, &org.admin, json!({ "role_id": org.leitung, "artifact_type": "TK" })).await;
+    add_rule(
+        &app,
+        &org.admin,
+        json!({ "role_id": org.leitung, "artifact_type": "TK" }),
+    )
+    .await;
     // The lead requested it: a writer.
     let requested = ticket(&org.space, Some(&org.lead)).await?;
     let (status, body) = approve(&app, &org.lead, &requested).await;
@@ -292,7 +318,10 @@ async fn whoever_wrote_a_document_cannot_approve_it(app: Application) -> laravel
     assert_eq!(body["approved"], true);
     assert_eq!(body["rules"][0]["approval"]["approver"]["id"], org.head.id);
     assert_eq!(
-        Approval::query().filter(Approval::artifact.eq(plain.as_str())).count().await?,
+        Approval::query()
+            .filter(Approval::artifact.eq(plain.as_str()))
+            .count()
+            .await?,
         1
     );
     Ok(())
@@ -306,9 +335,17 @@ async fn only_a_holder_of_an_applicable_role_approves(app: Application) -> larav
     let (status, body) = approve(&app, &org.head, &artifact).await;
     assert_eq!(status, 422, "{body}");
     let none = show(&app, &org.member, &artifact).await;
-    assert_eq!((none["approvable"].clone(), none["approved"].clone()), (json!(true), json!(false)));
+    assert_eq!(
+        (none["approvable"].clone(), none["approved"].clone()),
+        (json!(true), json!(false))
+    );
     // A rule of team one's space: it applies there, not in team two's.
-    add_rule(&app, &org.admin, json!({ "role_id": org.leitung, "space": org.space.id })).await;
+    add_rule(
+        &app,
+        &org.admin,
+        json!({ "role_id": org.leitung, "space": org.space.id }),
+    )
+    .await;
     let elsewhere = ticket(&org.other_space, None).await?;
     assert_eq!(approve(&app, &org.head, &elsewhere).await.0, 422);
     // A member without the role, a department member without the role,
@@ -352,10 +389,18 @@ async fn only_a_holder_of_an_applicable_role_approves(app: Application) -> larav
 #[laravel::test]
 async fn a_document_whose_type_names_no_writers_is_never_approved(app: Application) -> laravel::Result<()> {
     let org = org().await?;
-    add_rule(&app, &org.admin, json!({ "role_id": org.leitung, "space": org.space.id })).await;
+    add_rule(
+        &app,
+        &org.admin,
+        json!({ "role_id": org.leitung, "space": org.space.id }),
+    )
+    .await;
     let unit = format!("ORG-{}", org.space.team_id);
     let body = show(&app, &org.head, &unit).await;
-    assert_eq!((body["approvable"].clone(), body["rules"].clone()), (json!(false), json!([])));
+    assert_eq!(
+        (body["approvable"].clone(), body["rules"].clone()),
+        (json!(false), json!([]))
+    );
     let (status, body) = approve(&app, &org.head, &unit).await;
     assert_eq!(status, 422, "{body}");
     assert!(!approvals::is_approved(&unit, Some(org.space.id)).await?);
@@ -366,7 +411,12 @@ async fn a_document_whose_type_names_no_writers_is_never_approved(app: Applicati
 #[laravel::test]
 async fn approvers_are_named_only_to_who_sees_them(app: Application) -> laravel::Result<()> {
     let org = org().await?;
-    add_rule(&app, &org.admin, json!({ "role_id": org.leitung, "artifact_type": "TK" })).await;
+    add_rule(
+        &app,
+        &org.admin,
+        json!({ "role_id": org.leitung, "artifact_type": "TK" }),
+    )
+    .await;
     let artifact = ticket(&org.space, None).await?;
     assert_eq!(approve(&app, &org.lead, &artifact).await.0, 200);
     let command = registry::command("approvals.show").or_abort(500)?;
@@ -433,8 +483,16 @@ async fn approvals_are_workflow_conditions(app: Application) -> laravel::Result<
     .await;
     assert_eq!(status, 201, "{created}");
     let binding = json!({ "artifact_type": "TK", "workflow_id": created["id"] });
-    assert_eq!(call(&app, &org.admin, "workflows.bindings.update", &binding).await.0, 200);
-    add_rule(&app, &org.admin, json!({ "role_id": org.leitung, "artifact_type": "TK" })).await;
+    assert_eq!(
+        call(&app, &org.admin, "workflows.bindings.update", &binding).await.0,
+        200
+    );
+    add_rule(
+        &app,
+        &org.admin,
+        json!({ "role_id": org.leitung, "artifact_type": "TK" }),
+    )
+    .await;
     let artifact = ticket(&org.space, Some(&org.member)).await?;
     assert_eq!(transition(&app, &org.member, &artifact, "submit").await.0, 200);
     let document = json!({ "artifact": artifact });

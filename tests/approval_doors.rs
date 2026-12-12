@@ -122,7 +122,12 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
             call(&app, door, user, name, &input).await
         };
         let space = org.spaces[door];
-        let (status, rule) = run(&org.admin, "approvals.rules.store", json!({ "role_id": org.leitung, "space": space })).await;
+        let (status, rule) = run(
+            &org.admin,
+            "approvals.rules.store",
+            json!({ "role_id": org.leitung, "space": space }),
+        )
+        .await;
         assert_eq!(status, 201, "door {door}: {rule}");
         let (status, other) = run(
             &org.admin,
@@ -150,8 +155,16 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
     // Refusals answer alike: a member may not add rules or approve, a rule
     // exists already, an approved ticket has nothing left.
     for (user, name, input) in [
-        (&org.member, "approvals.rules.store", json!({ "role_id": org.leitung, "space": org.spaces[0] })),
-        (&org.admin, "approvals.rules.store", json!({ "role_id": org.leitung, "space": org.spaces[0] })),
+        (
+            &org.member,
+            "approvals.rules.store",
+            json!({ "role_id": org.leitung, "space": org.spaces[0] }),
+        ),
+        (
+            &org.admin,
+            "approvals.rules.store",
+            json!({ "role_id": org.leitung, "space": org.spaces[0] }),
+        ),
         (&org.admin, "approvals.rules.store", json!({ "role_id": org.leitung })),
         (&org.member, "approvals.approve", json!({ "artifact": org.tickets[0] })),
         (&org.lead, "approvals.approve", json!({ "artifact": org.tickets[0] })),
@@ -161,7 +174,11 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
         let (status, body) = call(&app, 0, user, name, &input).await;
         assert!(status >= 400, "{name}: {body}");
         let (mcp_status, mcp_body) = call(&app, 1, user, name, &input).await;
-        assert_eq!((status, &body["message"]), (mcp_status, &mcp_body["message"]), "{name} {input}");
+        assert_eq!(
+            (status, &body["message"]),
+            (mcp_status, &mcp_body["message"]),
+            "{name} {input}"
+        );
     }
     Ok(())
 }
