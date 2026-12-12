@@ -42,7 +42,10 @@ Decided by Claude under the owner's delegation; overridable.
   serde ignores extra fields of unit variants (found with #38, test
   `no_tagged_variant_accepts_an_extra_field`).
 * **Conditions:** `permission` (the actor holds the key on the document's
-  team, on the root for an artifact of no space) and `assignee`.
+  team, on the root for an artifact of no space), `assignee`, and `hook`:
+  a condition another bundle registers (`ConditionHook`, #44, such as
+  `approvals.approved`); it never holds while its bundle is off for the
+  space.
   **Validators:** `comment`. **Post-functions:** `assign_to_actor`,
   `unassign`, `set_resolution`, `clear_resolution`, and `hook`: a
   post-function another bundle registers (`PostHook` with

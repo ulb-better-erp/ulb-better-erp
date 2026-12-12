@@ -81,6 +81,7 @@ async fn space(team: &OrgUnit, name: &str) -> laravel::Result<(u64, String)> {
 async fn org() -> laravel::Result<Org> {
     let root = unit(None, "directorate", false).await?;
     let team = unit(Some(&root), "team", true).await?;
+    let other_team = unit(Some(&team), "subteam", true).await?;
     let admin = join(&root).await?;
     app::roles::give_root_role(app::roles::ADMINISTRATION, |_| true, admin.id, root.id).await?;
     let lead = join(&team).await?;
@@ -90,7 +91,7 @@ async fn org() -> laravel::Result<Org> {
         .or_abort(500)?
         .id;
     let (first, first_ticket) = space(&team, "Discovery").await?;
-    let (second, second_ticket) = space(&team, "Katalog").await?;
+    let (second, second_ticket) = space(&other_team, "Katalog").await?;
     Ok(Org {
         member: join(&team).await?,
         admin,
