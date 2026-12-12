@@ -166,7 +166,7 @@ export const de = {
         list: 'Arbeitspakete',
         empty: 'Das Team dieses Raums hat noch keine Arbeitspakete.',
         kind: 'Arbeitspaket',
-        openCard: '{ref} {title}',
+        openCard: '{ref} {title} {state}',
         mode: 'Details öffnen als',
         modes: {
             quick: 'Kurzansicht',

@@ -78,14 +78,17 @@ export default function Index({ space, items }: Props) {
                         <li key={item.id}>
                             <ActionButton
                                 uiId={`work-items.card:${item.id}`}
-                                label={t('workItems.openCard', { ref: item.id, title: item.title })}
+                                label={t('workItems.openCard', {
+                                    ref: item.id,
+                                    title: item.title,
+                                    state: item.state_label,
+                                })}
                                 aria-haspopup={mode === 'quick' ? 'dialog' : undefined}
                                 expanded={mode === 'full' ? undefined : selected?.id === item.id}
                                 onPress={() => open(item)}
                                 className="flex w-full flex-wrap items-center gap-2 rounded-md border border-zinc-300 p-2 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
                             >
-                                <span className="font-mono text-sm">{item.id}</span>
-                                <span>{item.title}</span>
+                                <span className="font-mono text-sm">{item.id}</span> <span>{item.title}</span>{' '}
                                 <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium dark:bg-zinc-700">
                                     {item.state_label}
                                 </span>
