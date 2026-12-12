@@ -184,6 +184,7 @@ and MCP alike ([registry](/architecture/registry.md)).
 | Command | REST | What |
 |---|---|---|
 | `gitlab_sync.health` | `GET /api/gitlab/health` | The health check; console `gitlab:health` (exit 1 unless `ok` or `not_configured`) |
+| `gitlab_sync.links.store` (console) | `gitlab:link <unit> <group id>` | Same check as below while GitLab is configured; before that stored unchecked with `--path` (and `--department`), for an instance set up ahead of its GitLab (#35) |
 | `gitlab_sync.structure` | `GET /api/gitlab/structure` | Department -> teams -> projects with linked units and problems |
 | `gitlab_sync.links.store` | `POST /api/gitlab/links` | Link a unit to the root group or a team group |
 | `gitlab_sync.links.destroy` | `DELETE /api/gitlab/links/{link_id}` | Remove a link |

@@ -1,0 +1,7 @@
+{
+    "area": "wiki",
+    "steps": [
+        { "name": "page.wiki", "weight": 10, "path": "/wiki/spaces/{space_id}" },
+        { "name": "api.wiki.index", "weight": 10, "path": "/api/spaces/{space_id}/wiki" }
+    ]
+}

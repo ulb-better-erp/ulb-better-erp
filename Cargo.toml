@@ -40,6 +40,7 @@ ulb-bundle-files = { path = "crates/bundles/files" }
 ulb-bundle-gitlab-sync = { path = "crates/bundles/gitlab-sync" }
 ulb-bundle-mail-gateway = { path = "crates/bundles/mail-gateway" }
 ulb-bundle-tickets = { path = "crates/bundles/tickets" }
+ulb-bundle-wiki = { path = "crates/bundles/wiki" }
 ulb-bundle-workflows = { path = "crates/bundles/workflows" }
 ulb-core = { path = "crates/core" }
 
