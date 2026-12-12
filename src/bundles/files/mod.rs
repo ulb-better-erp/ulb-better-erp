@@ -99,7 +99,7 @@ fn rejected(error: &FileError) -> laravel::Error {
 }
 
 /// `403` unless `user_id` holds [`UPLOAD`] on the team of `space`.
-async fn require_upload(user_id: u64, space: &Space) -> laravel::Result<()> {
+pub(crate) async fn require_upload(user_id: u64, space: &Space) -> laravel::Result<()> {
     let tree = load_tree().await?;
     crate::roles::actor(user_id)
         .await?

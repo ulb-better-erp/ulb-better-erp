@@ -218,7 +218,7 @@ pub(super) fn item_space(call: &Call) -> SpaceFuture<'_> {
 }
 
 /// Work item `number`, `404` unless `user` sees it.
-pub(super) async fn visible_item(user: &User, number: u64) -> laravel::Result<WorkItem> {
+pub async fn visible_item(user: &User, number: u64) -> laravel::Result<WorkItem> {
     let item = WorkItem::find(number).await?.or_abort(404)?;
     laravel::abort_if(visible_units(user.id, &[item.org_unit_id]).await?.is_empty(), 404)?;
     Ok(item)

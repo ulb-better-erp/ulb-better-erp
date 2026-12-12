@@ -1,0 +1,14 @@
+[package]
+name = "ulb-bundle-work-items"
+version = "0.0.0"
+description = "Bundle work-items: rules for a work item's cards, short info and full page, free of the web framework."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
