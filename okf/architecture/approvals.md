@@ -64,8 +64,14 @@ Proposed by Claude under the owner's delegation; overridable.
   role's owner the caller sees.
 * **Add, remove a rule:** `approvals.manage` where it takes effect: on the
   space's team for a rule with a space, on the root for a type in every
-  space. A role whose owner does not contain the space is refused (`422`):
-  it would take no effect there.
+  space. A role whose owner does not contain that place is refused
+  (`422`): it would take no effect there, so a rule of every space needs a
+  role of the root. Rights run before the shape checks, so a caller
+  without rights learns nothing about the rules; the 500-rule limit is
+  part of the insert statement.
+* **Transition race:** the workflow checks hook conditions again inside
+  the transaction that moves the state, so an approval withdrawn between
+  view and click refuses the transition.
 * **See a document's approvals:** whoever sees the artifact (`404` alike
   for a missing and a hidden one). Approvers are named only to who sees
   them as persons (RCH-02).
@@ -75,7 +81,7 @@ Proposed by Claude under the owner's delegation; overridable.
 | # | Risk | Answer | Test |
 |---|---|---|---|
 | A1 | The author approves their own document, with the right role or through another door | The four-eyes rule is checked on the server before the role, for every door; writing after approving voids the approval | `whoever_wrote_a_document_cannot_approve_it` |
-| A2 | Someone without the role approves, or a role takes effect outside its owner | Roles held by the permission rule; space rules refuse roles of another part of the organisation | `only_a_holder_of_an_applicable_role_approves`, `a_role_holds_where_a_permission_of_it_would_hold`, `only_managers_change_rules_where_they_take_effect` |
+| A2 | Someone without the role approves, or a role takes effect outside its owner | Roles held by the permission rule; a rule refuses a role that does not take effect everywhere it applies (a rule of every space needs a role of the root, found in review) | `only_a_holder_of_an_applicable_role_approves`, `a_role_holds_where_a_permission_of_it_would_hold`, `only_managers_change_rules_where_they_take_effect` |
 | A3 | A gated transition runs without approval, or while the bundle is off | The condition is evaluated on the server; unknown or switched-off conditions never hold | `approvals_are_workflow_conditions`, `a_hook_condition_holds_only_when_its_bundle_says_so` |
 | A4 | Another institute learns that a document or space exists | `404` alike for hidden and missing artifacts, spaces and rules | `only_a_holder_of_an_applicable_role_approves`, `only_managers_change_rules_where_they_take_effect` |
 | A5 | Approvers of a team shown to the level above | Named only to who sees the person | `approvers_are_named_only_to_who_sees_them` |

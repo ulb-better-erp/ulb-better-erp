@@ -111,10 +111,11 @@ pub async fn index(user_id: u64) -> laravel::Result<Vec<RuleView>> {
 ///
 /// # Errors
 ///
-/// `422` for a rule without a target, a type that cannot be approved, or
-/// too many rules; `404` for a role or space the caller does not see;
-/// `403` without [`MANAGE`] where the rule takes effect; `422` for a role
-/// that does not take effect in the space; `409` for a rule that exists.
+/// `404` for a role or space the caller does not see; `403` without
+/// [`MANAGE`] where the rule takes effect; `422` for a role that does not
+/// take effect everywhere the rule applies, a rule without a target, a
+/// type that cannot be approved, or too many rules; `409` for a rule that
+/// exists.
 pub async fn create(
     user_id: u64,
     role_id: u64,
@@ -122,9 +123,6 @@ pub async fn create(
     space_id: Option<u64>,
 ) -> laravel::Result<RuleView> {
     let artifact_type = artifact_type.map(str::trim).filter(|kind| !kind.is_empty());
-    let existing = usize::try_from(ApprovalRule::query().count().await?).unwrap_or(MAX_RULES);
-    check_rule(artifact_type, space_id, &approvable(), existing)
-        .map_err(|error| laravel::abort_with(422, error.to_string()))?;
     let tree = load_tree().await?;
     let space = match space_id {
         Some(space_id) => Some(crate::spaces::require_visible(user_id, space_id).await?),
@@ -133,27 +131,41 @@ pub async fn create(
     let role = visible_role(user_id, &tree, role_id).await?;
     let unit = place(&tree, space.as_ref())?;
     require_manage(user_id, &tree, unit).await?;
-    if space.is_some() && !tree.is_within(unit, role.org_unit_id) {
+    // The role must take effect wherever the rule applies: in the space,
+    // or, for a rule of every space, everywhere (a role of the root). Else
+    // documents outside the role's part could never be approved.
+    if !tree.is_within(unit, role.org_unit_id) {
         return Err(laravel::abort_with(
             422,
-            "the role belongs to another part of the organisation and takes no effect in this space",
+            "the role belongs to a part of the organisation and takes no effect everywhere the rule applies",
         ));
     }
-    let (role, kind, space_ref, creator, now) = (
+    let existing = usize::try_from(ApprovalRule::query().count().await?).unwrap_or(MAX_RULES);
+    check_rule(artifact_type, space_id, &approvable(), existing)
+        .map_err(|error| laravel::abort_with(422, error.to_string()))?;
+    let (role, kind, space_ref, creator, now, max) = (
         role.id.cast_signed(),
         artifact_type,
         space_id.map(u64::cast_signed),
         user_id.cast_signed(),
         laravel::now().timestamp(),
+        i64::try_from(MAX_RULES).unwrap_or(i64::MAX),
     );
+    // One statement: the limit holds also when two managers add at once.
     let inserted = db::query!(
         "INSERT INTO approval_rules (role_id, artifact_type, space_id, created_by, created_at, updated_at)
-         VALUES ({role}, {kind}, {space_ref}, {creator}, {now}, {now}) ON CONFLICT DO NOTHING"
+         SELECT {role}, {kind}, {space_ref}, {creator}, {now}, {now}
+         WHERE (SELECT count(*) FROM approval_rules) < {max} ON CONFLICT DO NOTHING"
     )
     .update()
     .await?;
     if inserted == 0 {
-        return Err(laravel::abort_with(409, "this approval rule exists already"));
+        let full = usize::try_from(ApprovalRule::query().count().await?).unwrap_or(MAX_RULES) >= MAX_RULES;
+        return Err(if full {
+            laravel::abort_with(422, ulb_bundle_approvals::RuleError::TooMany.to_string())
+        } else {
+            laravel::abort_with(409, "this approval rule exists already")
+        });
     }
     let rule = ApprovalRule::query()
         .filter(ApprovalRule::role_id.eq(role_id))
@@ -173,7 +185,7 @@ pub async fn create(
 ///
 /// # Errors
 ///
-/// `404` for a rule the caller does not see (its space hidden); `403`
+/// `404` for a rule the caller does not see (its space or role hidden); `403`
 /// without [`MANAGE`] where it takes effect; a database error.
 pub async fn delete(user_id: u64, rule_id: u64) -> laravel::Result<()> {
     let rule = ApprovalRule::find(rule_id)
@@ -184,6 +196,7 @@ pub async fn delete(user_id: u64, rule_id: u64) -> laravel::Result<()> {
         Some(space_id) => Some(crate::spaces::require_visible(user_id, space_id).await?),
         None => None,
     };
+    visible_role(user_id, &tree, rule.role_id).await?;
     let unit = place(&tree, space.as_ref())?;
     require_manage(user_id, &tree, unit).await?;
     let id = rule.id.cast_signed();

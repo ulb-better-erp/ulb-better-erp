@@ -251,7 +251,16 @@ async fn only_managers_change_rules_where_they_take_effect(app: Application) -> 
     assert_eq!(add_rule(&app, &org.member, mine.clone()).await.0, 403);
     // A stranger does not learn that the space exists.
     assert_eq!(add_rule(&app, &org.stranger, mine.clone()).await.0, 404);
-    // A role of team two takes no effect in team one's space.
+    // A role of team two takes no effect in team one's space, nor for a
+    // rule of every space (found in review: documents outside team two
+    // could never be approved).
+    for input in [
+        json!({ "role_id": org.foreign_role, "artifact_type": "TK" }),
+        json!({ "role_id": org.foreign_role, "artifact_type": "TK", "space": org.other_space.id }),
+    ] {
+        let expected = if input.get("space").is_some() { 201 } else { 422 };
+        assert_eq!(add_rule(&app, &org.admin, input.clone()).await.0, expected, "{input}");
+    }
     let foreign = json!({ "role_id": org.foreign_role, "space": org.space.id });
     let (status, body) = add_rule(&app, &org.admin, foreign).await;
     assert_eq!(status, 422, "{body}");

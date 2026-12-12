@@ -10,7 +10,7 @@ use laravel::db;
 use laravel::model::create;
 use serde::Serialize;
 use ulb_bundle_workflows::{
-    Definition, Facts, Fields, State, TransitionInput, Validator, apply, available, check, feedback,
+    Definition, Facts, Fields, Refusal, State, TransitionInput, Validator, apply, available, check, feedback,
 };
 use ulb_core::reference::RefId;
 use ulb_core::registry as registry_rules;
@@ -403,7 +403,23 @@ pub async fn transition(
     let (after, hooks) = apply(transition, &loaded.fields, user_id);
     let switches = crate::registry::all_switches().await?;
     let id = &located.id;
+    let hooked: BTreeSet<&str> = transition
+        .conditions
+        .iter()
+        .filter_map(|condition| match condition {
+            ulb_bundle_workflows::Condition::Hook { key } => Some(key.as_str()),
+            _ => None,
+        })
+        .collect();
     laravel::db::transaction(async |_tx| {
+        // Hook conditions read other bundles' rows (approvals): checked
+        // again inside the transaction, so a withdrawn approval between
+        // the check and the write refuses the transition.
+        let held = held_conditions(user_id, id, located.space, hooked.clone()).await?;
+        if held.len() < hooked.len() {
+            let refusal = Refusal::Condition(transition.key.clone(), "a condition of the workflow does not hold");
+            return Err(laravel::abort_with(refusal.status(), refusal.to_string()));
+        }
         let row = row_of(id, &loaded).await?;
         let (row_id, from, to, now) = (
             row.id.cast_signed(),
