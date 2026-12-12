@@ -67,7 +67,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 * **[E]** The release pull request runs the mutation setup of the reference
   (nova-imperium `mutation.yml`, read 2026-12-08) (owner, 18:19 UTC).
   **[V]** Port to Rust:
-  * Taken over: complete run in parallel shards (24 since #304), a gate job that merges
+  * Taken over: complete run in parallel shards (32 since 2026-12-11, 24 before), a gate job that merges
     the shard reports and checks the total score (break below 80 %) and
     every per-file floor of `mutation-floors.txt`; the merged report kept
     30 days as artifact `mutation-report`, the source for raising floors;
@@ -111,8 +111,12 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     report above 75 % of that (`--shard-timeout-minutes`, a night before a
     shard is cut off). Checks: `every_sharded_cargo_mutants_call_distributes_round_robin`
     and `the_mutation_gate_knows_the_timeout_of_every_mutating_job` in
-    `crates/xtask/tests/mutation_workflow.rs`. Not verified yet: whether 25 jobs
-    stay within the organisation's concurrency limit (extra jobs wait).
+    `crates/xtask/tests/mutation_workflow.rs`. About 20 jobs run at once
+    (seen 2026-12-11); the others wait, which costs wall time, not shard time.
+  * 32 shards (2026-12-11): with the test suite grown (baseline test 92 s in
+    the morning, 129 s in the afternoon) the 24 shards of a run by hand took
+    up to 145 minutes, above the gate's 135; the gate asked for more shards
+    as designed. 32 shards bring a shard to about 110 minutes.
     First balanced run (2026-12-11, by hand): shards took 50 to 102
     minutes, 20 ran at once, the rest waited; one shard lost its hosted
     runner after 101 minutes. Since then `mutation-rerun.yml` re-runs the

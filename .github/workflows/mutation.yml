@@ -1,6 +1,6 @@
 name: Mutation tests (complete)
 
-# The complete cargo-mutants run of the workspace in 24 shards, as in the
+# The complete cargo-mutants run of the workspace in 32 shards, as in the
 # reference project (nova-imperium, mutation.yml). It runs every night on main
 # as the safety net, and for the release pull request; pull requests, the
 # merge queue and pushes to main run no mutation tests (owner, 2026-12-08;
@@ -39,7 +39,41 @@ jobs:
             matrix:
                 # The number of shards lives here only; cargo-mutants numbers
                 # them from 0 (`--shard k/n`).
-                shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+                shard:
+                    [
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        7,
+                        8,
+                        9,
+                        10,
+                        11,
+                        12,
+                        13,
+                        14,
+                        15,
+                        16,
+                        17,
+                        18,
+                        19,
+                        20,
+                        21,
+                        22,
+                        23,
+                        24,
+                        25,
+                        26,
+                        27,
+                        28,
+                        29,
+                        30,
+                        31,
+                    ]
         services:
             postgres:
                 image: postgres:18-alpine

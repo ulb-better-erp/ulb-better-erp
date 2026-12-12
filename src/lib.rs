@@ -37,6 +37,7 @@ pub mod bundles {
     pub mod gitlab_sync;
     pub mod mail_gateway;
     pub mod sla_workflows;
+    pub mod software_catalog;
     pub mod tickets;
     pub mod workflows;
 }
