@@ -277,63 +277,6 @@ async fn an_unknown_demo_space_is_missing(_app: Application) {
     assert!(refused.is_err());
 }
 
-/// A second database session, outside the application's pool (as in
-/// `tests/events.rs`).
-async fn second_session() -> db::sqlx::PgConnection {
-    use db::sqlx::Connection as _;
-    use db::sqlx::postgres::{PgConnectOptions, PgConnection};
-
-    let database: String = db::query!("SELECT current_database()")
-        .scalar()
-        .await
-        .expect("database")
-        .expect("a name");
-    let config = laravel::config();
-    let source = &config.database.connections[&config.database.default].source;
-    let laravel::config::database::Source::Url(url) = source else {
-        panic!("the test database is configured by URL");
-    };
-    let options: PgConnectOptions = url.parse().expect("a PostgreSQL URL");
-    PgConnection::connect_with(&options.database(&database))
-        .await
-        .expect("a second session")
-}
-
-/// Two demo runs at once inserted the same demo account twice (the e2e
-/// projects seed in parallel): a run waits until the other one is done.
-#[laravel::test]
-async fn a_demo_run_waits_for_the_one_already_running(_app: Application) {
-    use db::sqlx::Connection as _;
-
-    let mut other = second_session().await;
-    db::sqlx::query("SELECT pg_advisory_lock($1)")
-        .bind(demo::DEMO_LOCK)
-        .execute(&mut other)
-        .await
-        .expect("the other run's lock");
-    let waiting = laravel::task::spawn(async {
-        let sets = demo::selection(&["core-identity".to_owned()]).expect("a set");
-        let context = demo::DemoContext {
-            password: laravel::hash::make("a demo password long enough").await?,
-            renew_passwords: false,
-        };
-        demo::run(&sets, &context).await
-    });
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert!(!waiting.is_finished(), "the run waits for the other one");
-    db::sqlx::query("SELECT pg_advisory_unlock($1)")
-        .bind(demo::DEMO_LOCK)
-        .execute(&mut other)
-        .await
-        .expect("unlock");
-    tokio::time::timeout(std::time::Duration::from_secs(30), waiting)
-        .await
-        .expect("the run goes on once the other is done")
-        .expect("task")
-        .expect("the run succeeds");
-    other.close().await.expect("close");
-}
-
 #[laravel::test]
 async fn demo_seed_refuses_an_unknown_set(app: Application) {
     app.command_args(["demo:seed", "--only", "nothing"])

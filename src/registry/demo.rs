@@ -139,31 +139,18 @@ pub fn check_environment(app_env: &str) -> Result<(), String> {
     ))
 }
 
-/// Key of the PostgreSQL advisory lock held while seeding; spells
-/// `ulb_demo`, far from the small keys of the write locks.
-pub const DEMO_LOCK: i64 = 0x756c_625f_6465_6d6f;
-
-/// Runs `sets` in the given order, one run at a time: two runs at once (the
-/// e2e projects seed in parallel) would both find a demo row missing and
-/// insert it twice.
+/// Runs `sets` in the given order.
 ///
 /// # Errors
 ///
 /// The first set that fails, named.
 pub async fn run(sets: &[&'static DemoSet], context: &DemoContext) -> laravel::Result<()> {
-    laravel::db::transaction(async |tx| {
-        let key = DEMO_LOCK;
-        laravel::db::query!(tx, "SELECT pg_advisory_xact_lock({key})")
-            .statement()
-            .await?;
-        for set in sets {
-            (set.seed)(context)
-                .await
-                .map_err(|error| laravel::abort_with(500, format!("demo set `{}`: {error}", set.key)))?;
-        }
-        Ok(())
-    })
-    .await
+    for set in sets {
+        (set.seed)(context)
+            .await
+            .map_err(|error| laravel::abort_with(500, format!("demo set `{}`: {error}", set.key)))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
