@@ -7,6 +7,10 @@
 
 use std::fmt;
 
+pub mod checklists;
+pub mod flow;
+pub mod links;
+
 /// The bundle's key.
 pub const KEY: &str = "work-items";
 
@@ -28,11 +32,25 @@ pub enum Panel {
     GitLab,
     /// The files attached to the work item.
     Files,
+    /// Links to other work items (WI-05).
+    Links,
+    /// The checklist (WI-04).
+    Checklist,
+    /// Flow figures and the timeline of events (WI-07).
+    History,
 }
 
 impl Panel {
     /// Every panel, in reading order.
-    pub const ALL: [Self; 4] = [Self::Thread, Self::Details, Self::GitLab, Self::Files];
+    pub const ALL: [Self; 7] = [
+        Self::Thread,
+        Self::Details,
+        Self::GitLab,
+        Self::Files,
+        Self::Links,
+        Self::Checklist,
+        Self::History,
+    ];
 
     /// The key the page uses: `thread`, `details`, `gitlab`, `files`.
     #[must_use]
@@ -42,6 +60,9 @@ impl Panel {
             Self::Details => "details",
             Self::GitLab => "gitlab",
             Self::Files => "files",
+            Self::Links => "links",
+            Self::Checklist => "checklist",
+            Self::History => "history",
         }
     }
 }

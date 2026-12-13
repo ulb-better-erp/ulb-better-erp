@@ -10,6 +10,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 use ulb_bundle_files::MAX_API_BYTES;
+use ulb_bundle_work_items::links::LinkKind;
 use ulb_bundle_work_items::{self as rules, Panel};
 
 use super::commands::item_space;
@@ -54,14 +55,21 @@ async fn cards(
     Params(params): Params<BTreeMap<String, String>>,
 ) -> laravel::Result<Page> {
     let space = require_visible(user.id, id_param(&params, "space_id")?).await?;
-    let items: Vec<Value> = WorkItem::query()
+    let rows = WorkItem::query()
         .filter(WorkItem::org_unit_id.eq(space.team_id))
         .order_by(WorkItem::id.desc())
         .limit(rules::CARDS)
         .get()
-        .await?
+        .await?;
+    let blocked = super::links::blocked_among(&rows.iter().map(|item| item.id).collect::<Vec<_>>()).await?;
+    let items: Vec<Value> = rows
         .into_iter()
-        .map(card)
+        .map(|item| {
+            let is_blocked = blocked.contains(&item.id);
+            let mut value = card(item);
+            value["blocked"] = json!(is_blocked);
+            value
+        })
         .collect();
     Ok(inertia::render(
         "work-items/Index",
@@ -96,6 +104,9 @@ async fn show(
         (Some(space), Some(_)) => crate::bundles::files::require_upload(user.id, space).await.is_ok(),
         _ => false,
     };
+    let links = super::links::links_of(&user, &item).await?;
+    let checklist = super::checklists::of_work_item(&user, item.id).await?;
+    let flow = super::flow::flow_of(item.id).await?;
     let panels: Vec<&str> = Panel::ALL.iter().map(|panel| panel.key()).collect();
     let space_json = space
         .as_ref()
@@ -119,6 +130,10 @@ async fn show(
             may_attach => may_attach,
             max_upload => MAX_API_BYTES,
             panels => panels,
+            links => links,
+            checklist => checklist,
+            flow => flow,
+            link_kinds => LinkKind::ALL.iter().map(|kind| kind.key()).collect::<Vec<_>>(),
             chat => chat,
         },
     ))

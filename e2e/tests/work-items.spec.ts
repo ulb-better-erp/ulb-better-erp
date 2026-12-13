@@ -93,3 +93,68 @@ test('the docked mode shows the short info below the cards and is remembered', a
     await expect(mode(page, 'Unten angedockt')).toHaveAttribute('aria-pressed', 'true');
     await expect(mode(page, 'Kurzansicht')).toHaveAttribute('aria-pressed', 'false');
 });
+
+// Issue #23 (WI-04, WI-05, WI-07): links with a blocked hint, a checklist, the flow and the timeline.
+
+async function openFull(page: Page, title: string) {
+    await openCards(page);
+    await mode(page, 'Ganze Seite').click();
+    await page
+        .getByRole('list', { name: 'Arbeitspakete' })
+        .getByRole('button', { name: new RegExp(title) })
+        .click();
+    await expect(page).toHaveURL(/\/work-items\/\d+$/);
+}
+
+test('a link "blockiert" marks the other card as blocked until it is removed', async ({ page }) => {
+    // Both projects would link the same two demo work items at once.
+    test.skip(test.info().project.name !== 'desktop', 'one project links the shared demo items');
+    const other = 'Normdaten nachladen';
+    await openCards(page);
+    await mode(page, 'Ganze Seite').click();
+    const otherCard = page
+        .getByRole('list', { name: 'Arbeitspakete' })
+        .getByRole('button', { name: new RegExp(other) });
+    const number = /WI-(\d+)/.exec((await otherCard.getAttribute('aria-label')) ?? '')?.[1] ?? '';
+    await openFull(page, TITLE);
+    const links = page.getByRole('main').getByRole('region', { name: 'Verknüpfungen' });
+    await links.getByRole('textbox', { name: /Nummer eines Arbeitspakets/ }).fill(number);
+    await links.getByRole('button', { name: 'Verknüpfen als: blockiert' }).click();
+    await expect(links.getByRole('link', { name: `WI-${number} ${other}` })).toBeVisible();
+    await openCards(page);
+    await expect(
+        page
+            .getByRole('list', { name: 'Arbeitspakete' })
+            .getByRole('button', { name: new RegExp(`${other}.*Blockiert`) }),
+    ).toBeVisible();
+    await openFull(page, other);
+    const fromOther = page.getByRole('main').getByRole('region', { name: 'Verknüpfungen' });
+    await expect(fromOther.getByText('Blockiert', { exact: true })).toBeVisible();
+    await expect(fromOther.getByText('wird blockiert von', { exact: true })).toBeVisible();
+    await fromOther.getByRole('button', { name: /Verknüpfung mit WI-\d+ entfernen/ }).click();
+    await expect(fromOther.getByText('Noch keine Verknüpfungen.')).toBeVisible();
+});
+
+test('a checklist is kept on the full page, and the history shows flow and events', async ({ page }) => {
+    await openFull(page, TITLE);
+    const main = page.getByRole('main');
+    const checklist = main.getByRole('region', { name: 'Checkliste' });
+    const text = `Prüfen ${test.info().project.name} ${Date.now().toString(36)}`;
+    await checklist.getByRole('textbox', { name: 'Neuer Eintrag' }).fill(text);
+    await checklist.getByRole('button', { name: 'Hinzufügen' }).click();
+    const box = checklist.getByRole('checkbox', { name: text });
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await expect(box).toBeChecked();
+    await expect(checklist.getByText(/\d+ von \d+ erledigt/)).toBeVisible();
+    await checklist.getByRole('button', { name: `Eintrag „${text}“ entfernen` }).click();
+    await expect(checklist.getByRole('checkbox', { name: text })).toHaveCount(0);
+    const history = main.getByRole('region', { name: 'Verlauf' });
+    await expect(history.getByText('Durchlaufzeit')).toBeVisible();
+    await expect(history.getByText('Flusseffizienz')).toBeVisible();
+    await expect(history.getByRole('heading', { name: 'Ereignisse' })).toBeVisible();
+    await expect(
+        history.getByRole('list', { name: 'Ereignisse' }).or(history.getByText('Noch keine Ereignisse.')),
+    ).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
