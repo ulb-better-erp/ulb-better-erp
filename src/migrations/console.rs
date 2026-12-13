@@ -73,18 +73,42 @@ async fn migrate_safe(
         Ok(status)
     })
     .await;
-    match status {
-        Ok(status) if status.success() => {
+    match judge(status) {
+        Ok(()) => {
             let Some((login, password)) = runtime else { return Ok(0) };
             Ok(super::runtime_login::create(&login, &password, console).await)
         }
-        Ok(status) => {
-            console.error(format!("migrate failed: {status}"));
+        Err(problem) => {
+            console.error(problem);
             Ok(1)
         }
-        Err(error) => {
-            console.error(error.to_string());
-            Ok(1)
+    }
+}
+
+/// What the run of the child `migrate --force` means: nothing to report
+/// when it succeeded, else the message for the operator.
+fn judge(status: laravel::Result<std::process::ExitStatus>) -> Result<(), String> {
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("migrate failed: {status}")),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::process::ExitStatusExt as _;
+
+    #[test]
+    fn only_a_successful_child_lets_the_command_go_on() {
+        assert_eq!(judge(Ok(std::process::ExitStatus::from_raw(0))), Ok(()));
+        // A raw wait status: exit code in the second byte.
+        for code in [1, 2, 101] {
+            let failed = judge(Ok(std::process::ExitStatus::from_raw(code << 8)));
+            assert_eq!(failed, Err(format!("migrate failed: exit status: {code}")));
         }
+        let error = judge(Err(laravel::abort_with(500, "migrate: not found")));
+        assert!(error.is_err_and(|problem| problem.contains("migrate: not found")));
     }
 }
