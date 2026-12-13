@@ -95,7 +95,7 @@ so no DAG carries its own logic and the SQL is tested without Airflow.
 
 | Issue | Slice | After |
 |---|---|---|
-| #374 | Declare the bundle (crate, stub, switch, demo set) | - |
+| #374 | Declare the glue module (comment-only stub, this design pull request); crate, switch and demo set come with the first slice | - |
 | #375 | Warehouse, Superset, Airflow as compose services; `cargo xtask bi-compose` | #374 |
 | #376 | Medallion layers, manifest, first pipeline, demo pipeline | #375, #367 |
 | #370 | Dataset registry and the data-class gate | #374, #367 |
