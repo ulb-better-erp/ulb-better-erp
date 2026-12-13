@@ -51,6 +51,15 @@ files in `bi/` (manifest, SQL, the one DAG factory, Superset exports).
   by its own Postgres role; a higher role implies the lower ones. A
   Superset database connection uses exactly one of these roles, so even a
   Superset mistake cannot read above the connection's class.
+* **[D]** Bronze and silver are DuckLake tables, read and written by the
+  pipeline login only; gold tables are plain Postgres tables. Found
+  2026-12-13 and reproduced: pg_ducklake 1.0.2 does not check table-level
+  `SELECT` grants on DuckLake tables (its `docs/access_control.md`), and
+  readers on local storage would need `pg_read_server_files`. Rights hold
+  only on plain tables.
+* **[D]** The pipeline login, holding the file roles DuckLake needs, counts
+  as administrator of the warehouse server, so Superset's metadata runs on
+  its own server and network ([Docker](/ops/docker.md), #375).
 * **[V]** Zone N holds V1 and V2 only. V3 data never leaves zone V3
   ([zones](/architecture/zones.md)); a V3 BI stack is a separate deployment
   later. V4 is never loaded; a V4 flag purges the artifact's rows.
@@ -63,9 +72,9 @@ files in `bi/` (manifest, SQL, the one DAG factory, Superset exports).
   engine can be swapped without touching pipelines.
 * **[V]** Superset, Airflow and the warehouse are compose services from
   official images pinned by digest; our image stays FROM scratch.
-* **Open (Q-BI-1, #378):** the Airflow UI as our own view through its REST
-  API plus a link (recommended), as an iframe with a custom auth manager
-  ([airflow-auth]), or both.
+* **[E]** Airflow UI (Q-BI-1, #378): our own view through its REST API with
+  our roles, plus a link to the full Airflow UI for data engineers; no
+  iframe (owner, 2026-12-13 18:29 UTC: "Eigene Ansicht plus Link").
 
 # Data flow
 
@@ -75,6 +84,7 @@ graph LR
   bronze[bronze<br/>raw JSON] --> silver[silver<br/>conformed, class column]
   silver --> g1[gold_v1]
   silver --> g2[gold_v2]
+  silver -. DuckLake tables .- bronze
   g1 --> ss[Superset]
   g2 --> ss
   ss -- guest token after gate --> ui[Platform page]
@@ -100,7 +110,7 @@ so no DAG carries its own logic and the SQL is tested without Airflow.
 | #376 | Medallion layers, manifest, first pipeline, demo pipeline | #375, #367 |
 | #370 | Dataset registry and the data-class gate | #374, #367 |
 | #377 | Superset dashboards embedded with guest tokens | #375, #370 |
-| #378 | Airflow processing view | #376, Q-BI-1 |
+| #378 | Airflow processing view | #376 |
 
 # Abuse potential [V]
 
@@ -109,11 +119,13 @@ so no DAG carries its own logic and the SQL is tested without Airflow.
 | B1 | A guest token for a dashboard with a dataset above the viewer's clearance | Token minted only after `visible` for every dataset of the dashboard | Open, #377 |
 | B2 | A guest uses Superset as a query tool (SQL Lab, explore, export) | Guest role without these permissions; checked against Superset's role export | Open, #377 |
 | B3 | Injection through row-level-security clauses | Clauses built from ids by the bundle, never from text | Open, #377 |
-| B4 | A Superset connection or role reads above its class | One role per class, live catalog check in CI | Open, #376 |
+| B4 | A Superset connection or role reads above its class | One role per class on plain gold tables (DuckLake ignores grants); an attempted read per role and table in CI | Open, #376 |
 | B5 | V3 or V4 data in the zone N warehouse | Loader refuses a source whose class the zone does not admit; V4 never | Open, #376 |
 | B6 | The pipeline account sees more than it may | Read-only technical account, cleared by four eyes (#369) | Open, #376 |
-| B7 | A widened CSP or a public BI port | Only `frame-src` gains one origin; `bi-compose` refuses published ports | Open, #375 |
+| B7 | A widened CSP or a public BI port | Only `frame-src` gains one origin; only `proxy-bi` publishes ports (`compose-zones`); Superset's own CSP names only the platform as frame ancestor | `crates/xtask/src/compose_zones.rs`, `tests/bi/smoke.sh` |
 | B8 | A leaked guest token | At most 5 minutes, never stored, one dashboard | Open, #377 |
-| B9 | The Airflow UI as a backdoor around our roles | Depends on Q-BI-1; recommended: our own view with our checks | Open, #378 |
+| B9 | The Airflow UI as a backdoor around our roles | Our own view with our checks (Q-BI-1); the full UI only for data engineers with their own sign-in | Open, #378 |
 | B10 | Data of a V4-flagged or deleted artifact stays in a layer | Purge on `v4.flagged` and deletion in every layer | Open, #376 |
 | B11 | Probing dashboards or pipelines by id | Hidden and missing answer the same `404` on both doors | Open, #370 |
+| B12 | The pipeline login (admin-equivalent on `bi-db` through the file roles) alters Superset's guest role or reaches the platform's database | Superset's metadata on its own server and network; no BI service on a network of `db`; each consumer mounts only its own secrets | `the_bi_stack_never_shares_a_network_with_the_platform`, `a_restricted_service_meets_only_whom_it_names`, `every_reader_mounts_only_its_own_secrets_directory` |
+| B13 | A secret in the configuration or an unpinned image swapped upstream | Secrets only as files; every image and `FROM` pinned by digest | `a_secret_is_never_a_value`, `every_image_and_every_from_is_pinned_by_digest` |

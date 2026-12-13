@@ -1,0 +1,21 @@
+# Proxy of the BI platform (compose.bi.yaml, #375): Superset and Airflow on
+# their own origins (own ports here, own host names in production), never
+# under the platform's origin, so a fault in either cannot run script as
+# the platform. Caddy replaces X-Forwarded-For with the address it sees.
+{
+	admin off
+	auto_https off
+}
+
+:8088 {
+	reverse_proxy superset:8088
+}
+
+:8089 {
+	reverse_proxy airflow-api:8080
+}
+
+# Health of the proxy itself, for Compose.
+:8079 {
+	respond /up 200
+}

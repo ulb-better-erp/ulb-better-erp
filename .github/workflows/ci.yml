@@ -807,10 +807,42 @@ jobs:
                   PR: ${{ github.event.pull_request.number }}
               run: cargo xtask conflicts --pr "$PR" --summary "$GITHUB_STEP_SUMMARY"
 
+    bi:
+        name: BI platform
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - run: rustup show active-toolchain || rustup toolchain install
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - name: hadolint
+              run: docker run --rm -i hadolint/hadolint:v2.16.1 hadolint --failure-threshold warning - < docker/bi/superset.Dockerfile
+            # compose.bi.yaml (#375, okf/ops/docker.md): the zone rules on the
+            # whole setup, then the BI rules (pinned images, secrets as files,
+            # away from the platform's database, memory budget).
+            - name: Rules of the BI stack
+              run: |
+                  docker compose -f compose.yaml -f compose.bi.yaml --profile demo config --format json > compose-bi.json
+                  cargo xtask compose-zones compose-bi.json
+                  cargo xtask bi-compose compose-bi.json budgets.json docker/bi/superset.Dockerfile
+            - name: The BI stack starts healthy and keeps its separations
+              run: |
+                  args="-f compose.yaml -f compose.bi.yaml"
+                  docker compose $args build superset
+                  docker compose $args up -d --no-build --wait --wait-timeout 600 proxy-bi airflow-scheduler airflow-dag-processor \
+                    || { docker compose $args ps -a; docker compose $args logs --no-color; exit 1; }
+                  docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
+                  tests/bi/smoke.sh
+                  docker compose $args down -v
+
     gate:
         name: CI Gate
         if: always()
-        needs: [changes, docs, rust, frontend, e2e, upgrade, mutation, image, security, conflicts]
+        needs: [changes, docs, rust, frontend, e2e, upgrade, mutation, image, bi, security, conflicts]
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
