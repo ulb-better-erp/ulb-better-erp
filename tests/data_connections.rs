@@ -1,6 +1,7 @@
 //! Connections cleared per class (#369, DAC-01, `okf/architecture/data-access.md`):
 //! an outbox entry for a connection not cleared for its data is held; raising
-//! a clearance needs a second person; REST and MCP answer alike. The fixture
+//! a clearance needs a second person; jobs and webhooks read only while
+//! cleared; REST and MCP answer alike. The fixture
 //! handlers `dactest.*` exist only in this test binary. The pure rules are
 //! tested in `crates/core/src/data_access_tests.rs`.
 
@@ -8,9 +9,10 @@ mod doors;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use app::http::webhooks::{Inbound, Webhook, WebhookFuture};
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
-use app::outbox::connections::{self, DataConnection};
+use app::outbox::connections::{self, DataConnection, ScheduledFlow};
 use app::outbox::{self, Connection, Delivery, HandlerFuture, OutboxEntry, OutboxHandler};
 use app::registry::Command;
 use app::roles::{Role, RoleAssignment, RolePermission};
@@ -35,6 +37,21 @@ inventory::submit! {
         run: send,
         connection: Connection::External { kind: "dactest", carries: InformationClass::V2 },
     }
+}
+
+const DACTEST: Connection = Connection::External {
+    kind: "dactest",
+    carries: InformationClass::V2,
+};
+
+inventory::submit! { ScheduledFlow { job: "dactest.read", connection: DACTEST } }
+
+fn hook(_: Inbound) -> WebhookFuture {
+    Box::pin(async { Ok(laravel::http::StatusCode::OK) })
+}
+
+inventory::submit! {
+    Webhook { bundle: "gitlab-sync", path: "/webhooks/dactest", handle: hook, connection: DACTEST }
 }
 
 /// The root unit and two holders of the clearing key there.
@@ -288,4 +305,95 @@ async fn only_key_holders_at_the_root_see_and_clear_connections(app: Application
         .await
         .unwrap();
     assert!(stored.iter().all(|row| row.requested_by.is_none()));
+}
+
+/// Every `#[job(name = "...")]` in the application's sources, with its file.
+fn jobs_in_sources() -> Vec<(String, String)> {
+    fn walk(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                for part in text.split("#[job(name = \"").skip(1) {
+                    let name = part.split('"').next().unwrap().to_owned();
+                    found.push((name, text.clone()));
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut found,
+    );
+    found
+}
+
+/// A job that reads from or sends to another system without the check
+/// would bypass the clearance (D1): every job declares its flow, and an
+/// external one asks `admit` with its own name in the same file.
+#[test]
+fn every_job_declares_its_flow_and_external_ones_ask_first() {
+    let jobs = jobs_in_sources();
+    assert!(
+        jobs.len() >= 7,
+        "the scan finds the jobs: {:?}",
+        jobs.iter().map(|job| &job.0).collect::<Vec<_>>()
+    );
+    for (name, text) in &jobs {
+        let flow = connections::flow(name).unwrap_or_else(|| panic!("job `{name}` declares no ScheduledFlow"));
+        if matches!(flow.connection, Connection::External { .. }) {
+            assert!(
+                text.contains(&format!("connections::admit(\"{name}\")")),
+                "job `{name}` is external but does not call connections::admit(\"{name}\")"
+            );
+        }
+    }
+    for declared in inventory::iter::<ScheduledFlow> {
+        assert!(
+            declared.job.starts_with("dactest.") || jobs.iter().any(|(name, _)| name == declared.job),
+            "ScheduledFlow for `{}` names no job",
+            declared.job
+        );
+    }
+}
+
+#[laravel::test]
+async fn a_job_reads_only_while_its_connection_is_cleared(app: Application) {
+    let org = org().await;
+    assert!(!connections::admit("dactest.read").await, "V2 data, cleared for V1");
+    assert!(
+        !connections::admit("dactest.undeclared").await,
+        "no declaration, no read"
+    );
+    assert!(connections::admit("outbox.deliver").await, "internal");
+    for user in [&org.first, &org.second] {
+        both(
+            &app,
+            user,
+            "data_access.connections.clear",
+            json!({ "kind": "dactest", "class": "V2" }),
+        )
+        .await;
+    }
+    assert!(connections::admit("dactest.read").await);
+}
+
+#[laravel::test]
+async fn a_webhook_is_not_taken_while_its_connection_is_not_cleared(app: Application) {
+    let org = org().await;
+    let post = || async { app.post("/webhooks/dactest").json(json!({})).await.status().as_u16() };
+    assert_eq!(post().await, 404);
+    for user in [&org.first, &org.second] {
+        both(
+            &app,
+            user,
+            "data_access.connections.clear",
+            json!({ "kind": "dactest", "class": "V2" }),
+        )
+        .await;
+    }
+    assert_eq!(post().await, 200);
 }

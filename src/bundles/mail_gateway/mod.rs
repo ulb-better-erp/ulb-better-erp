@@ -158,9 +158,14 @@ pub async fn send_template(
 #[derive(Debug, Queueable)]
 pub struct PollMailboxes;
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "mail_gateway.poll", connection: crate::outbox::connections::MAIL } }
+
 #[job(name = "mail_gateway.poll", timeout = 4.minutes())]
 impl PollMailboxes {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("mail_gateway.poll").await {
+            return Ok(());
+        }
         let report = poll().await?;
         for error in &report.errors {
             tracing::warn!(%error, "mail gateway poll");

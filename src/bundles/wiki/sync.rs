@@ -287,9 +287,14 @@ pub async fn pull(space: &Space) -> laravel::Result<PullReport> {
 #[derive(Debug, Queueable)]
 pub struct PullWikis;
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "wiki.pull", connection: crate::outbox::connections::GITLAB } }
+
 #[job(name = "wiki.pull", timeout = 4.minutes())]
 impl PullWikis {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("wiki.pull").await {
+            return Ok(());
+        }
         if connect().is_err() {
             return Ok(());
         }

@@ -341,6 +341,9 @@ pub async fn retry(id: u64) -> laravel::Result<Result<(), String>> {
 #[derive(Debug, Queueable)]
 pub struct DeliverDueOutbox;
 
+// Each entry is checked against its own handler's connection (`attempt`).
+inventory::submit! { connections::ScheduledFlow { job: "outbox.deliver", connection: Connection::Internal } }
+
 #[job(name = "outbox.deliver", timeout = 4.minutes())]
 impl DeliverDueOutbox {
     async fn handle(self) -> laravel::Result<()> {

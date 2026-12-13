@@ -13,6 +13,12 @@
 //!   two kinds the platform sent to before this rule (GitLab, mail), so
 //!   their deliveries go on; V1 for every other kind, so a new connection
 //!   kind sends nothing above open data until someone clears it.
+//! * The same rule holds for data coming in: every queued job declares a
+//!   [`ScheduledFlow`] and an external one asks [`admit`] before it reads;
+//!   every webhook declares its connection (`http::webhooks::Webhook`). A
+//!   read above the clearance does not happen. The test
+//!   `every_job_declares_its_flow_and_external_ones_ask_first` scans the
+//!   sources for `#[job(name = ...)]`.
 //! * Lowering a clearance needs `data_access.connections.clear` at the
 //!   root. Raising it needs the key and a second person: the first call
 //!   records the request, a call by another holder of the key for the same
@@ -127,6 +133,56 @@ pub async fn held(connection: Connection) -> Option<String> {
             "held: the connection `{kind}` is cleared up to {cleared}, the data is {carries} (data_access.connections.clear)"
         )),
         Err(error) => Some(format!("held: clearance of `{kind}` unknown: {error}")),
+    }
+}
+
+/// GitLab, for intranet data (work items, wiki pages, catalog files).
+pub const GITLAB: Connection = Connection::External {
+    kind: "gitlab",
+    carries: InformationClass::V2,
+};
+
+/// The mail server, for intranet data (tickets, appointments).
+pub const MAIL: Connection = Connection::External {
+    kind: "mail",
+    carries: InformationClass::V2,
+};
+
+/// The data flow of one queued job (#369): [`Connection::Internal`], or
+/// the external system it reads from or sends to and the class of that
+/// data. Declared with `inventory::submit!` next to the job.
+#[derive(Debug)]
+pub struct ScheduledFlow {
+    /// The job's name, as in `#[job(name = ...)]`.
+    pub job: &'static str,
+    /// Where its data comes from or goes to.
+    pub connection: Connection,
+}
+
+inventory::collect!(ScheduledFlow);
+
+/// The declared flow of `job`, if any.
+#[must_use]
+pub fn flow(job: &str) -> Option<&'static ScheduledFlow> {
+    inventory::iter::<ScheduledFlow>
+        .into_iter()
+        .find(|flow| flow.job == job)
+}
+
+/// Whether `job` may exchange its data now. A job without a declaration
+/// never may; an external one only while its connection is cleared for
+/// the data. A refusal is logged; the job then does nothing this run.
+pub async fn admit(job: &str) -> bool {
+    let reason = match flow(job) {
+        None => Some(format!("held: the job `{job}` declares no ScheduledFlow")),
+        Some(flow) => held(flow.connection).await,
+    };
+    match reason {
+        None => true,
+        Some(reason) => {
+            tracing::warn!(job, %reason, "data flow held");
+            false
+        }
     }
 }
 
