@@ -1,0 +1,19 @@
+[package]
+name = "ulb-bundle-wiki"
+version = "0.0.0"
+description = "Bundle wiki: the wiki of a team space stored in the GitLab group wiki of the team, free of the web framework."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+ulb-bundle-gitlab-sync = { path = "../gitlab-sync" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints]
+workspace = true

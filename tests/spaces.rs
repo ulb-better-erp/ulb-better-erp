@@ -329,6 +329,8 @@ async fn the_space_page_shows_sections_and_slots(app: Application) -> laravel::R
             "space.slots",
             json!([
                 { "slot": "board", "href": format!("/demo-board/spaces/{}", central.id) },
+                // The wiki bundle (#35) fills its slot.
+                { "slot": "wiki", "href": format!("/wiki/spaces/{}", central.id) },
                 // The real files bundle fills its slot too (#33).
                 { "slot": "files", "href": format!("/files/spaces/{}", central.id) },
                 // So does the chat bundle (#30).

@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { checkId } from './registry';
+import { checkId, uiKey } from './registry';
 
 // A UI ID built from a template literal is only checked when the component renders: `checkId` throws
 // and the whole page goes blank. Found in #31: `chat.suggest:${thread}:${key}` had a second colon and
@@ -41,5 +41,52 @@ describe('UI IDs built from templates', () => {
             }),
         );
         expect(broken).toEqual([]);
+    });
+});
+
+// Found in #336: a catalog reference (`component:default/opac`) or a URL in a key slot holds `:` and `/`,
+// which the `WI-4` sample above never shows. A slot fed by a text-like field must pass through `uiKey`.
+const TEXT_FIELD = /\.(ref|target|url|href|path|name|title|label|text|value)$/;
+
+/** The `${...}` slots of every `uiId` template of the source that read a text-like field unwrapped. */
+function unwrappedTextSlots(source: string): string[] {
+    return [...source.matchAll(/uiId=\{`([^`]*)`\}/g)].flatMap((match) =>
+        [...match[1].matchAll(/\$\{([^}]*)\}/g)]
+            .map((slot) => slot[1].trim())
+            .filter((slot) => TEXT_FIELD.test(slot) && !slot.startsWith('uiKey(')),
+    );
+}
+
+describe('UI ID keys from data', () => {
+    it('turns any text into a valid key, never two texts into one', () => {
+        const samples = [
+            '',
+            'opac',
+            'component:default/opac',
+            'a:b',
+            'a/b',
+            'a_3a_b',
+            'a b',
+            'ä€😀',
+            'https://x.y/?a=1#b',
+            '_',
+        ];
+        for (const sample of samples) expect(() => checkId(`area.name:${uiKey(sample)}`)).not.toThrow();
+        expect(new Set(samples.map(uiKey)).size).toBe(samples.length);
+        expect(uiKey('TK-3.1')).toBe('TK-3.1');
+    });
+
+    it('finds text-like slots outside uiKey', () => {
+        expect(
+            unwrappedTextSlots('<A uiId={`x.open:${entity.ref}`} /> <B uiId={`x.y:${uiKey(view.target)}`} />'),
+        ).toEqual(['entity.ref']);
+        expect(unwrappedTextSlots('<A uiId={`x.open:${file.id}`} />')).toEqual([]);
+    });
+
+    it('wraps every text-like slot of every page in uiKey', () => {
+        const unwrapped = sources(JS).flatMap((path) =>
+            unwrappedTextSlots(readFileSync(path, 'utf8')).map((slot) => `${relative(JS, path)}: ${slot}`),
+        );
+        expect(unwrapped).toEqual([]);
     });
 });

@@ -1,10 +1,10 @@
-@import 'tailwindcss';
+/* Classes come only from the web client and the page frame, never from Rust code or data: a
+   `"lowercase"` in a crate grew the CSS past its budget (#336). `source(none)` turns off scanning the
+   whole repository. */
+@import 'tailwindcss' source(none);
 
 @source '../js';
-
-@source not '../../src';
-@source not '../../storage';
-@source not '../../target';
+@source '../views';
 
 /* Dark only by the switch, never by the system mode (UX-02). */
 @custom-variant dark (&:where(.dark, .dark *));

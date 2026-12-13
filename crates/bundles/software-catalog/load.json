@@ -1,0 +1,8 @@
+{
+    "area": "software-catalog",
+    "steps": [
+        { "name": "page.software_catalog.index", "weight": 2, "path": "/catalog" },
+        { "name": "api.software_catalog.index", "weight": 10, "path": "/api/catalog" },
+        { "name": "api.software_catalog.search", "weight": 5, "path": "/api/catalog?kind=component&q=katalog" }
+    ]
+}

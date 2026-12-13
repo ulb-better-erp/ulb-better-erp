@@ -17,6 +17,9 @@ pub struct Facts {
     pub permissions: BTreeSet<String>,
     /// Whether the actor is the document's assignee.
     pub is_assignee: bool,
+    /// The hook conditions that hold for the actor and the document,
+    /// among those the definition's conditions name.
+    pub conditions: BTreeSet<String>,
     /// Whether the actor only reads the document: they see the artifact
     /// but not its space, as the requester of a ticket. A reader runs no
     /// transition, whatever the workflow's conditions say (#37).
@@ -28,6 +31,7 @@ impl Facts {
         match condition {
             Condition::Permission { key } => self.permissions.contains(key),
             Condition::Assignee {} => self.is_assignee,
+            Condition::Hook { key } => self.conditions.contains(key),
         }
     }
 }
@@ -103,6 +107,7 @@ fn condition_text(condition: &Condition) -> &'static str {
     match condition {
         Condition::Permission { .. } => "a permission is missing",
         Condition::Assignee {} => "only the assignee may run it",
+        Condition::Hook { .. } => "a condition of the workflow does not hold",
     }
 }
 

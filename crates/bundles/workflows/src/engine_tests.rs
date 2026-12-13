@@ -15,6 +15,7 @@ fn manager() -> Facts {
     Facts {
         permissions: BTreeSet::from(["workflows.manage".to_owned()]),
         is_assignee: true,
+        conditions: BTreeSet::from(["approvals.approved".to_owned()]),
         reader_only: false,
     }
 }
@@ -62,6 +63,10 @@ fn available_and_check_agree_for_every_state_transition_and_actor() {
             reader_only: true,
             ..manager()
         },
+        Facts {
+            conditions: BTreeSet::new(),
+            ..manager()
+        },
     ];
     for state in &definition.states {
         for facts in &actors {
@@ -102,6 +107,39 @@ fn check_refuses_in_a_fixed_order() {
         check(&definition, "review", "reject", &Facts::default(), &none),
         Err(Refusal::Condition("reject".into(), "only the assignee may run it"))
     );
+}
+
+/// A hook condition of another bundle (`approvals.approved`, #44) holds
+/// only when the facts name it: the manager without it neither sees nor
+/// runs the transition.
+#[test]
+fn a_hook_condition_holds_only_when_its_bundle_says_so() {
+    let definition = definition();
+    let unapproved = Facts {
+        conditions: BTreeSet::new(),
+        ..manager()
+    };
+    assert_eq!(keys(&definition, "review", &unapproved), ["reject", "reopen"]);
+    let refused = check(
+        &definition,
+        "review",
+        "publish",
+        &unapproved,
+        &TransitionInput::default(),
+    );
+    assert_eq!(
+        refused,
+        Err(Refusal::Condition(
+            "publish".into(),
+            "a condition of the workflow does not hold"
+        ))
+    );
+    assert_eq!(refused.map(|_| ()).unwrap_err().status(), 403);
+    let other = Facts {
+        conditions: BTreeSet::from(["other.condition".to_owned()]),
+        ..unapproved
+    };
+    assert!(check(&definition, "review", "publish", &other, &TransitionInput::default()).is_err());
 }
 
 #[test]

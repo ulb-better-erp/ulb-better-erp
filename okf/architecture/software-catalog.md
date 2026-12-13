@@ -62,19 +62,43 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 | #340 | Documentation pages from repositories (TechDocs-like) | #337 |
 | #341 | Dependency graph and impact list | #336 |
 
-# Planned abuse checks
+# Store and doors (#336) [V]
 
-Completed as the section "Abuse potential" with named tests by the first
-slice that adds the crate (`cargo xtask abuse-tests`):
+* Table `catalog_entities` (class V2): the complete reference
+  `kind:namespace/name` (lower case, unique), the kind, the document as
+  `jsonb` (unknown fields kept), the `source` (`demo`; a GitLab project
+  and path from #337). `store_source` makes a source's content exactly the
+  given entities with one `INSERT ... ON CONFLICT (entity_ref) DO UPDATE
+  ... WHERE source = EXCLUDED.source` per entity: a reference another
+  source holds is a conflict and stays with the first (Backstage's rule).
+* Commands `software_catalog.index` (filters kind, owner, part_of,
+  lifecycle, type, q; with the facets) and `software_catalog.show`
+  (`/api/catalog/{kind}/{namespace}/{name}`, relations from both ends,
+  the canonical YAML); pages `/catalog` and
+  `/catalog/{kind}/{namespace}/{name}`. Everyone signed in reads; there is
+  no write door until #339.
+* The list is computed in memory from all rows (`view::list`): the
+  catalog of one department is hundreds of entities, not thousands **[V]**.
+* A path value of digits arrives as a number (`rest_input`); names such as
+  `2024` are read as text (`names_of_digits_are_found_like_any_other`).
+* UI keys from data go through `uiKey` (`resources/js/ui/registry.ts`): a
+  reference holds `:` and `/`, which the UI ID rule refuses; the check in
+  `resources/js/ui/ui-ids.test.ts` finds template slots of text-like fields
+  outside `uiKey`.
+* Tailwind reads classes only from `resources/js` and `resources/views`
+  (`source(none)` in `resources/css/app.css`): a `"lowercase"` in this
+  crate had become a CSS class (`resources/js/build/css-sources.test.ts`).
 
-* Script and HTML in YAML or Markdown from repositories: shown as text,
-  Markdown sanitised with an allow-list (generic test over tags and
-  attributes not allowed).
-* YAML bombs and huge files: size and alias limits before parsing.
-* Reading arbitrary hosts or repositories (SSRF): only projects of linked
-  teams, no URL input.
-* Merge requests in repositories the user may not manage, or in masses:
-  `software_catalog.manage` on the owning unit through web, REST and MCP
-  (parity), rate limit per user; GitLab review stays the gate.
-* Information classes: docs and entities of V3 repositories only in zone
-  V3; graph leaves out what the reader may not see.
+# Abuse potential [V]
+
+| # | Risk | Answer | Test |
+|---|---|---|---|
+| C1 | Rights bypass through REST or MCP | Read-only commands, both doors compared; the switch blocks both and the pages | `mcp_answers_like_rest`, `every_switch_blocks_every_command_and_view_of_its_bundle` |
+| C2 | YAML bombs and huge files fill the memory | Size, node (aliases counted), depth and document limits before and while building the tree | `aliases_count_every_node_they_stand_for`, `every_limit_refuses_with_its_own_error` |
+| C3 | Script through YAML text or links | Text is shown as text (React); only absolute `http`/`https` URLs become links, others are listed as text | `only_absolute_web_urls_are_links`, `only_web_links_become_links_and_unknown_fields_are_named` |
+| C4 | One repository takes over another's entity | A reference stays with the source that stored it first; a source only changes and removes its own | `a_source_replaces_its_own_entities_and_never_takes_another_ones` |
+| C5 | A written file loses or changes data of a hand-written one | Unknown fields kept; canonical writer, round trip over generated files | `generated_files_round_trip_through_write_and_read`, `canonical_order_never_changes_a_value` |
+| C6 | Reading arbitrary hosts or repositories (SSRF) | Only projects of linked teams, no URL input | Open, #337 |
+| C7 | Merge requests in repositories the user may not manage, or in masses | `software_catalog.manage` on the owning unit on every door, write limit, GitLab review stays the gate | Open, #339 |
+| C8 | Script through Markdown docs from repositories | Sanitiser with an allow-list | Open, #340 |
+| C9 | Information-class leak: docs or entities of V3 repositories in zone N | Class per entity, graph leaves out what the reader may not see | Open, #338 |

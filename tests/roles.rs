@@ -905,6 +905,10 @@ const WITHOUT_PERSONS: &[(&str, &str)] = &[
 /// unit template above does not fit; each with the test that proves RCH-02.
 const PERSONS_TESTED_ELSEWHERE: &[(&str, &str)] = &[
     (
+        "approvals.show",
+        "tests/approvals.rs approvers_are_named_only_to_who_sees_them",
+    ),
+    (
         "files.index",
         "tests/files.rs uploaders_are_named_only_to_who_sees_them",
     ),

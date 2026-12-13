@@ -19,7 +19,11 @@ const transition: Transition = {
     label: 'Freigeben',
     from: ['pruefung'],
     to: 'freigegeben',
-    conditions: [{ type: 'permission', key: 'workflows.manage' }, { type: 'assignee' }],
+    conditions: [
+        { type: 'permission', key: 'workflows.manage' },
+        { type: 'assignee' },
+        { type: 'hook', key: 'approvals.approved' },
+    ],
     validators: [{ type: 'comment' }],
     post_functions: [
         { type: 'assign_to_actor' },
@@ -63,6 +67,7 @@ describe('workflow helpers', () => {
         expect(rulesOf(transition)).toEqual([
             'Recht „workflows.manage“ nötig',
             'Nur die zugewiesene Person',
+            'Bedingung „approvals.approved“ muss erfüllt sein',
             'Kommentar nötig',
             'Weist der ausführenden Person zu',
             'Entfernt die Zuweisung',

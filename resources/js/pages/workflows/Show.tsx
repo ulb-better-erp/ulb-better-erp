@@ -32,7 +32,12 @@ interface Props {
         bound_to: string[];
     };
     can_manage: boolean;
-    vocabulary: { permissions: string[]; hooks: { key: string; description: string }[]; max_label: number };
+    vocabulary: {
+        permissions: string[];
+        conditions: { key: string; description: string }[];
+        hooks: { key: string; description: string }[];
+        max_label: number;
+    };
 }
 
 // One workflow (issue 38, WF-01): its states and transitions, its versions, and the editor whose save is a
@@ -61,6 +66,7 @@ export default function Show({ workflow, can_manage, vocabulary }: Props) {
     }
 
     const hooks = vocabulary.hooks.map((hook) => hook.key).join(', ');
+    const conditions = vocabulary.conditions.map((condition) => condition.key).join(', ');
     return (
         <Page title={workflow.name}>
             <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">
@@ -141,6 +147,7 @@ export default function Show({ workflow, can_manage, vocabulary }: Props) {
             <p className="mb-2 max-w-prose text-sm text-zinc-700 dark:text-zinc-300">
                 {t('workflows.editorHint', {
                     permissions: vocabulary.permissions.join(', '),
+                    conditions: conditions === '' ? t('workflows.noHooks') : conditions,
                     hooks: hooks === '' ? t('workflows.noHooks') : hooks,
                 })}
             </p>
