@@ -89,6 +89,8 @@ test('a page linked with a work item shows on both sides, each with the files of
     await linked.getByRole('button', { name: /^Verknüpfung mit WI-\d+ lösen$/ }).click();
     await expect(linked.getByText('Noch mit keinem Arbeitspaket verknüpft.')).toBeVisible();
     await expect(
-        page.getByRole('region', { name: 'Dateien der Seite' }).getByRole('link', { name: `${pageFile} herunterladen` }),
+        page
+            .getByRole('region', { name: 'Dateien der Seite' })
+            .getByRole('link', { name: `${pageFile} herunterladen` }),
     ).toBeVisible();
 });
