@@ -39,8 +39,16 @@ pub const CREATE_KIND: &str = "gitlab.issue.create";
 /// Outbox kind: send a change of a work item to GitLab.
 pub const UPDATE_KIND: &str = "gitlab.issue.update";
 
-inventory::submit! { OutboxHandler { kind: CREATE_KIND, run: deliver_create } }
-inventory::submit! { OutboxHandler { kind: UPDATE_KIND, run: deliver_update } }
+inventory::submit! { OutboxHandler {
+    kind: CREATE_KIND,
+    run: deliver_create,
+    connection: crate::outbox::Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+} }
+inventory::submit! { OutboxHandler {
+    kind: UPDATE_KIND,
+    run: deliver_update,
+    connection: crate::outbox::Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+} }
 
 /// The outcome of a failed GitLab call: a retry where one can help.
 fn failed(failure: &Failure) -> Outcome {

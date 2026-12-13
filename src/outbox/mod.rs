@@ -14,11 +14,17 @@
 //!   retried (`outbox:retry`); over REST and MCP as `core.outbox.failed`
 //!   and `core.outbox.retry` with the key `core.outbox.manage` (#152).
 //!
+//! * Every handler declares its [`Connection`]: internal, or the external
+//!   system it sends to and the class of the data it carries. An entry for
+//!   a connection not cleared for that class is held (#369,
+//!   `okf/architecture/data-access.md`); see [`connections`].
+//!
 //! The rules (names, backoff, states) live in the framework-free core
 //! (`ulb_core::outbox`).
 
 mod classes;
 mod commands;
+pub mod connections;
 mod console;
 mod models;
 
@@ -30,6 +36,7 @@ use laravel::queue::{Queueable, job};
 use laravel::schedule::{self, Schedule};
 use laravel::time::Timestamp;
 use serde_json::Value;
+use ulb_core::InformationClass;
 use ulb_core::outbox::{self as rules, DedupeKey, Kind, Next, Outcome, RetryPolicy, Status};
 
 pub use models::OutboxEntry;
@@ -66,6 +73,25 @@ pub struct OutboxHandler {
     /// (`ulb_core::outbox::LEASE_SECONDS`) and never panics on a bad
     /// payload: it answers [`Outcome::Reject`].
     pub run: fn(Delivery) -> HandlerFuture,
+    /// Where the data goes (DAC-01): a required field, so a new handler
+    /// cannot leave it out.
+    pub connection: Connection,
+}
+
+/// Where an outbox handler sends data (DAC-01, #369).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Connection {
+    /// Stays inside the platform (hands over to another part).
+    Internal,
+    /// Leaves the platform to an external system.
+    External {
+        /// The connection kind, such as `gitlab` or `mail`: lower-case
+        /// letters, digits and `-` ([`connections::kind_is_valid`]).
+        kind: &'static str,
+        /// The class of the data the handler sends. An entry is delivered
+        /// only while the connection is cleared for it.
+        carries: InformationClass,
+    },
 }
 
 inventory::collect!(OutboxHandler);
@@ -91,6 +117,22 @@ pub fn check() -> Vec<String> {
         .filter_map(|kind| Kind::new(kind).err())
         .map(|error| error.to_string())
         .collect();
+    for handler in inventory::iter::<OutboxHandler> {
+        if let Connection::External { kind, carries } = handler.connection {
+            if !connections::kind_is_valid(kind) {
+                problems.push(format!(
+                    "handler `{}` names the connection kind `{kind}`; use 2 to 32 of a-z, 0-9 and '-', starting with a letter",
+                    handler.kind
+                ));
+            }
+            if carries == InformationClass::V4 {
+                problems.push(format!(
+                    "handler `{}` carries V4 data, which is never processed",
+                    handler.kind
+                ));
+            }
+        }
+    }
     kinds.sort_unstable();
     for pair in kinds.windows(2) {
         if pair[0] == pair[1] {
@@ -198,6 +240,14 @@ async fn attempt(entry: &OutboxEntry) -> Next {
         (None, _) => Outcome::Reject(format!("no outbox handler for kind `{}`", entry.kind)),
         (Some(_), Err(error)) => Outcome::Reject(format!("payload is not JSON: {error}")),
         (Some(handler), Ok(payload)) => {
+            if let Some(held) = connections::held(handler.connection).await {
+                return rules::after_attempt(
+                    &RetryPolicy::DEFAULT,
+                    attempt,
+                    Outcome::Retry(held),
+                    laravel::now().timestamp().as_second(),
+                );
+            }
             let delivery = Delivery {
                 id: entry.id,
                 key: entry.dedupe_key.clone(),
