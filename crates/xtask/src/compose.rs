@@ -13,6 +13,9 @@ pub mod zones;
 #[path = "compose_storage.rs"]
 pub mod storage;
 
+#[path = "compose_bi.rs"]
+pub mod bi;
+
 /// The memory limit budget in bytes, from `budgets.json`
 /// (`compose_memory_limit_bytes`).
 ///
