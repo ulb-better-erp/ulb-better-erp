@@ -630,3 +630,45 @@ async fn the_form_refuses_a_longer_text_than_the_longest_id(app: Application) {
         .assert_redirect_back_with_errors(&["to"]);
     assert!(ReferenceLink::all().await.unwrap().is_empty());
 }
+
+#[laravel::test]
+async fn the_links_of_an_id_are_exactly_those_with_it_at_an_end(_app: Application) {
+    // Ends that share a prefix or a number with others, on both sides.
+    let pairs = [
+        (("FX", 1), ("FX", 2)),
+        (("FX", 2), ("SW", 1)),
+        (("FX", 3), ("SW", 2)),
+        (("SW", 1), ("SW", 3)),
+        (("FX", 4), ("SW", 4)),
+    ];
+    for ((a_prefix, a_number), (b_prefix, b_number)) in pairs {
+        create!(ReferenceLink {
+            a_prefix: a_prefix,
+            a_number: a_number,
+            b_prefix: b_prefix,
+            b_number: b_number,
+            created_by: None::<u64>,
+        })
+        .await
+        .unwrap();
+    }
+    for prefix in ["FX", "SW"] {
+        for number in 1..=5_u64 {
+            let me = ulb_core::reference::RefId::new(prefix, number).unwrap();
+            let mut found: Vec<((String, u64), (String, u64))> = app::testing::links_touching(&me)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|row| ((row.a_prefix, row.a_number), (row.b_prefix, row.b_number)))
+                .collect();
+            found.sort();
+            let mut expected: Vec<((String, u64), (String, u64))> = pairs
+                .iter()
+                .filter(|(a, b)| *a == (prefix, number) || *b == (prefix, number))
+                .map(|((ap, an), (bp, bn))| (((*ap).to_owned(), *an), ((*bp).to_owned(), *bn)))
+                .collect();
+            expected.sort();
+            assert_eq!(found, expected, "{prefix}-{number}");
+        }
+    }
+}

@@ -10,7 +10,7 @@
 //! `ulb_core::reference`.
 
 mod commands;
-mod links;
+pub(crate) mod links;
 mod org_units;
 mod views;
 
