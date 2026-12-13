@@ -3,7 +3,7 @@ import { type Page } from '@playwright/test';
 import { uiState } from '../driver/bridge';
 import { cli } from './cli';
 import { expect, test } from './fixtures';
-import { focusOrderProblems, targetTooSmall } from './keyboard';
+import { focusOrderProblems, tabStops, targetTooSmall } from './keyboard';
 import { serverPagePaths } from './pages';
 
 // Keyboard and pointer walk of the design system (#227; okf/design/checks.md).
@@ -71,6 +71,21 @@ async function openMenuOnPhone(page: Page) {
     if (menu?.visible && menu.enabled && menu.on !== true) await page.locator('[data-ui-id="shell.menu"]').click();
 }
 
+test('only enabled actions and editable fields are expected tab stops', () => {
+    const state = {
+        actions: [
+            { id: 'on', enabled: true, visible: true },
+            { id: 'off', enabled: false, visible: true },
+        ],
+        fields: [
+            { id: 'edit', editable: true, visible: true },
+            { id: 'disabled', editable: false, visible: true },
+            { id: 'hidden', editable: true, visible: false },
+        ],
+    };
+    expect(tabStops(state)).toEqual(['on', 'edit']);
+});
+
 test('focus order compares reached and listed IDs', () => {
     expect(focusOrderProblems(['a', 'b', 'c'], ['x', 'a', 'b', 'c'])).toEqual([]);
     expect(focusOrderProblems(['a', 'b'], ['a'])).toEqual(['b not reachable by Tab']);
@@ -110,12 +125,7 @@ for (const visitor of ['signed in', 'signed out'] as const) {
                         continue;
                     await openMenuOnPhone(page);
                     const state = await uiState(page);
-                    const listed = [
-                        ...state.actions
-                            .filter((action) => action.enabled && action.visible)
-                            .map((action) => action.id),
-                        ...state.fields.filter((field) => field.visible).map((field) => field.id),
-                    ];
+                    const listed = tabStops(state);
                     const domOrder = await page.evaluate(
                         (ids) =>
                             [...document.querySelectorAll<HTMLElement>('[data-ui-id]')]
