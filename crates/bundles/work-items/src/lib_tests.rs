@@ -14,7 +14,10 @@ fn pages_hold_a_hundred_entries() {
 #[test]
 fn the_full_page_shows_thread_details_gitlab_and_files_in_this_order() {
     let keys: Vec<String> = Panel::ALL.iter().map(ToString::to_string).collect();
-    assert_eq!(keys, ["thread", "details", "gitlab", "files"]);
+    assert_eq!(
+        keys,
+        ["thread", "details", "gitlab", "files", "links", "checklist", "history"]
+    );
     assert_eq!(Panel::GitLab.key(), "gitlab");
 }
 

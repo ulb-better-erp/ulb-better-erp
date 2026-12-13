@@ -87,17 +87,30 @@ pub enum Outcome {
 /// A [`Failure`] of GitLab (no answer, refused, another status), or an
 /// answer of another shape: the catalog keeps what it has.
 pub async fn read_project(transport: &impl Transport, project: u64, known: Option<&str>) -> Result<Outcome, Failure> {
+    let Some(entry) = file_entry(transport, project).await? else {
+        return Ok(Outcome::Missing);
+    };
+    if known == Some(entry.id.as_str()) {
+        return Ok(Outcome::Unchanged);
+    }
+    let found: Blob = api::fetch(transport, &blob(project, &entry.id)).await?;
+    Ok(decode(entry.id, &found))
+}
+
+/// The tree entry of the file at the top of the default branch; `None`
+/// without one (or in an empty repository).
+async fn file_entry(transport: &impl Transport, project: u64) -> Result<Option<TreeEntry>, Failure> {
     let entries: Vec<TreeEntry> = match api::fetch_all(transport, &tree(project)).await {
         Ok(entries) => entries,
         // GitLab's answer for a repository without a commit.
-        Err(Failure::NotFound(_)) => return Ok(Outcome::Missing),
+        Err(Failure::NotFound(_)) => return Ok(None),
         Err(failure) => return Err(failure),
     };
     let Some(entry) = entries
         .into_iter()
         .find(|entry| entry.kind == "blob" && entry.name == FILE_NAME)
     else {
-        return Ok(Outcome::Missing);
+        return Ok(None);
     };
     if !is_object_id(&entry.id) {
         return Err(Failure::Invalid(format!(
@@ -105,11 +118,22 @@ pub async fn read_project(transport: &impl Transport, project: u64, known: Optio
             entry.id
         )));
     }
-    if known == Some(entry.id.as_str()) {
-        return Ok(Outcome::Unchanged);
-    }
+    Ok(Some(entry))
+}
+
+/// The text of the file at the top of the default branch now (#339: the
+/// base of a change); `None` without one.
+///
+/// # Errors
+///
+/// A [`Failure`] of GitLab, or [`Failure::Invalid`] for a file that is too
+/// large or no text.
+pub async fn current_text(transport: &impl Transport, project: u64) -> Result<Option<String>, Failure> {
+    let Some(entry) = file_entry(transport, project).await? else {
+        return Ok(None);
+    };
     let found: Blob = api::fetch(transport, &blob(project, &entry.id)).await?;
-    Ok(decode(entry.id, &found))
+    text_of(&found).map(Some).map_err(Failure::Invalid)
 }
 
 fn decode(blob: String, found: &Blob) -> Outcome {

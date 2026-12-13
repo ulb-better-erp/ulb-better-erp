@@ -11,9 +11,18 @@ import Shell from '../../shell/Shell';
 import { ActionAnchor, ActionButton, Field, FieldError } from '../../ui/controls';
 import { primaryAction } from '../../ui/surfaces';
 import { base64OfDataUrl } from '../../work-items/detailMode';
+import {
+    type Checklist,
+    ChecklistPanel,
+    type Flow,
+    HistoryPanel,
+    type LinkKind,
+    type LinkRow,
+    LinksPanel,
+} from '../../work-items/Panels';
 import type { WorkItemCard } from '../../work-items/types';
 
-type Panel = 'thread' | 'details' | 'gitlab' | 'files';
+type Panel = 'thread' | 'details' | 'gitlab' | 'files' | 'links' | 'checklist' | 'history';
 
 interface FileRow {
     id: number;
@@ -44,6 +53,10 @@ interface Props {
     may_attach: boolean;
     max_upload: number;
     panels: Panel[];
+    links: { links: LinkRow[]; blocked: boolean };
+    checklist: Checklist;
+    flow: Flow;
+    link_kinds: LinkKind[];
 }
 
 const panelTitle: Record<Panel, TextKey> = {
@@ -51,6 +64,9 @@ const panelTitle: Record<Panel, TextKey> = {
     details: 'workItems.panels.details',
     gitlab: 'workItems.panels.gitlab',
     files: 'workItems.panels.files',
+    links: 'workItems.panels.links',
+    checklist: 'workItems.panels.checklist',
+    history: 'workItems.panels.history',
 };
 
 function readAsBase64(file: File): Promise<string> {
@@ -100,6 +116,20 @@ function PanelBody({ panel, ...props }: Props & { panel: Panel }) {
             return <GitLab {...props} />;
         case 'files':
             return <Files {...props} />;
+        case 'links':
+            return (
+                <LinksPanel
+                    number={props.item.number}
+                    links={props.links.links}
+                    blocked={props.links.blocked}
+                    kinds={props.link_kinds}
+                    mayWrite={props.checklist.may_write}
+                />
+            );
+        case 'checklist':
+            return <ChecklistPanel checklist={props.checklist} />;
+        case 'history':
+            return <HistoryPanel artifact={props.item.id} flow={props.flow} />;
     }
 }
 

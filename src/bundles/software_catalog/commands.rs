@@ -4,7 +4,7 @@
 use serde_json::{Map, Value, json};
 use ulb_bundle_software_catalog::view::{Filter, MAX_QUERY};
 
-use super::{KEY, detail, find, listing, update_meta};
+use super::{KEY, change, detail, find, listing, update_meta};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -167,5 +167,52 @@ fn run_meta_update(call: Call) -> CommandFuture {
         )
         .await?;
         to_json(shown)
+    })
+}
+
+fn change_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "kind": text_property("Kind of the entity, such as component"),
+            "namespace": text_property("Namespace, usually default"),
+            "name": text_property("Name of the entity"),
+            "fields": {
+                "type": "object",
+                "description": "The fields to change by path, such as metadata.title, spec.owner or spec.dependsOn \
+                    (the page lists a kind's fields; texts are strings, tags and references lists of strings, links a \
+                    list of {url, title}). An empty value removes a field; a field not given stays.",
+            },
+        },
+        "required": ["kind", "namespace", "name", "fields"],
+        "additionalProperties": false,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "software_catalog.change", method: Method::Post,
+        path: "/api/catalog/{kind}/{namespace}/{name}/changes", status: 202,
+        description: "Asks for a change of a catalog entity read from a GitLab project: the platform opens a merge \
+            request with the edited catalog-info.yaml in that project (never merged by the platform). Needs \
+            software_catalog.manage on the owning team; at most 20 changes per hour. Returns the change and its \
+            state (pending until GitLab has the merge request).",
+        input_schema: change_schema, run: run_change,
+    }
+}
+inventory::submit! {
+    CommandSpace { command: "software_catalog.change", space: SpaceOf::Object(no_space_of_entity) }
+}
+
+fn run_change(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let part = |name: &str| text_of(&call.input, name).ok_or_else(|| laravel::abort(404));
+        let fields = call
+            .input
+            .get("fields")
+            .and_then(Value::as_object)
+            .ok_or_else(|| laravel::abort_with(422, "fields: is a map of field paths to values"))?;
+        let (entity, _) = find(&part("kind")?, &part("namespace")?, &part("name")?).await?;
+        to_json(change::request(call.user.id, &entity, fields).await?)
     })
 }

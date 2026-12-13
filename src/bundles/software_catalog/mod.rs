@@ -13,6 +13,7 @@
 //!   ([`sync`], #337). Each source has a row in `catalog_sources`: its
 //!   state, what it refused, which references another source held first.
 
+pub mod change;
 mod commands;
 mod demo;
 pub mod meta;
@@ -27,7 +28,7 @@ use ulb_bundle_software_catalog::view::{self, Detail, Facets, Filter, Summary};
 use ulb_bundle_software_catalog::{self as rules, Entity, EntityRef};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{CatalogEntity, CatalogEntityMeta, CatalogSource};
+pub use models::{CatalogChange, CatalogEntity, CatalogEntityMeta, CatalogSource};
 
 use crate::org::OrgUnit;
 use crate::registry::BundleEntry;
@@ -53,6 +54,12 @@ impl Classified for CatalogEntity {
 /// The extra information of an entity: intranet data like the entity;
 /// stakeholders name accounts by id only, named to who sees them [D].
 impl Classified for CatalogEntityMeta {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// A change asked for and its merge request: intranet data like the
+/// entity; who asked is an account id, named only to who sees them [D].
+impl Classified for CatalogChange {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
@@ -170,6 +177,10 @@ pub struct Shown {
     pub conflicts_with: Vec<String>,
     /// The extra information (#338), persons named only to who sees them.
     pub meta: meta::MetaView,
+    /// The latest changes asked for (#339), newest first.
+    pub changes: Vec<change::ChangeView>,
+    /// Whether the viewer may ask for a change (#339).
+    pub may_change: bool,
 }
 
 /// The entity `kind:namespace/name` with its relations, its source and its
@@ -199,6 +210,8 @@ pub async fn detail(viewer_id: u64, kind: &str, namespace: &str, name: &str) -> 
             .collect(),
         origin,
         meta: meta::view(viewer_id, &reference, source_row.as_ref()).await?,
+        changes: change::changes_of(&reference).await?,
+        may_change: change::may_change(viewer_id, &reference, source_row.as_ref()).await?,
     })
 }
 

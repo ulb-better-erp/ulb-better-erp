@@ -6,12 +6,14 @@
 //! * [`entity`]: references, validation per kind, relations, key order.
 //! * [`view`]: what the pages and commands show (list, filters, detail).
 //! * [`gitlab`]: the `catalog-info.yaml` of a GitLab project, read by blob id.
+//! * [`change`]: an edit as a merge request (fields per kind, file rewritten).
 //! * [`meta`]: what the department records beside the file (DocType-like fields).
 //! * [`read_file`] and [`write_file`]: a whole file, several documents.
 //!
 //! The glue (store, commands, pages, demo set) is the application module
 //! `crate::bundles::software_catalog` (`okf/architecture/software-catalog.md`).
 
+pub mod change;
 pub mod entity;
 pub mod gitlab;
 pub mod meta;
@@ -76,3 +78,6 @@ pub fn write_file(documents: &[Value]) -> String {
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod transport_tests;

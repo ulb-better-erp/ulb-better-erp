@@ -131,7 +131,7 @@ export function literalTextHits(source: string): Hit[] {
     const letters = /[A-Za-zÄÖÜäöüß]{2,}/;
     return lines.flatMap((text, index) => {
         const hits: Hit[] = [];
-        for (const match of text.matchAll(/>([^<>{}=():;]+)</g)) {
+        for (const match of text.matchAll(/(?<!=)>([^<>{}=():;]+)</g)) {
             if (letters.test(match[1]!))
                 hits.push({ line: index + 1, rule: 'DS-TXT-01', what: `literal text "${match[1]!.trim()}"` });
         }
@@ -306,6 +306,8 @@ describe('design rules: the checks themselves', () => {
         expect(literalTextHits("<p>{t('home.welcome')}</p>")).toEqual([]);
         expect(literalTextHits('<span>{a} · </span>')).toEqual([]);
         expect(literalTextHits('const x = useState<Theme>(() => a);')).toEqual([]);
+        // An arrow's return type is code, not text between tags.
+        expect(literalTextHits('run: () => Promise<unknown>,')).toEqual([]);
         expect(literalTextHits('<p aria-labelledby="raeume">')).toEqual([]);
     });
 

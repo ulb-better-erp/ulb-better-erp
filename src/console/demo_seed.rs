@@ -53,12 +53,23 @@ pub async fn demo_seed(
         console.error(format!("The password needs at least {MIN_PASSWORD_CHARS} characters."));
         return Ok(1);
     }
-    let fresh = User::first_where(User::email.eq(ADMIN)).await?.is_none();
     let context = DemoContext {
         password: laravel::hash::make(&password).await?,
         renew_passwords: !generated,
     };
-    demo::run(&sets, &context).await?;
+    // One run at a time, all or nothing: two runs at once (Playwright
+    // workers each seed in `beforeAll`) both created the same demo accounts
+    // and the second failed on the unique address (#339).
+    let fresh = laravel::db::transaction(async |tx| {
+        let key = demo::DEMO_LOCK;
+        laravel::db::query!(tx, "SELECT pg_advisory_xact_lock({key})")
+            .statement()
+            .await?;
+        let fresh = User::first_where(User::email.eq(ADMIN)).await?.is_none();
+        demo::run(&sets, &context).await?;
+        Ok::<_, laravel::Error>(fresh)
+    })
+    .await?;
     let keys: Vec<&str> = sets.iter().map(|set| set.key).collect();
     console.success(format!("Demo data of {} sets: {}.", sets.len(), keys.join(", ")));
     console.success(format!("Demo accounts: {ACCOUNTS_HINT}"));

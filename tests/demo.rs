@@ -230,6 +230,28 @@ async fn demo_seed_runs_twice_and_fills_every_table(app: Application) {
     );
 }
 
+/// Two runs at once (each Playwright worker seeds) must not both create the
+/// demo accounts: a run holds the demo lock until it commits, so the other
+/// waits and finds the rows (#339). The test transaction keeps the lock, so
+/// it is visible here after the run.
+#[laravel::test]
+async fn demo_seed_holds_the_demo_lock_until_it_commits(app: Application) {
+    let file = password_file("lock");
+    app.command_args(["demo:seed", "--only", "core-identity", "--password-file", &file])
+        .await
+        .assert_successful();
+    std::fs::remove_file(&file).unwrap();
+    let key = app::registry::demo::DEMO_LOCK;
+    let held: Option<i64> = laravel::db::query!(
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+             AND ((classid::bigint << 32) | objid::bigint) = {key}"
+    )
+    .scalar()
+    .await
+    .expect("locks");
+    assert_eq!(held, Some(1));
+}
+
 #[laravel::test]
 async fn demo_seed_lists_its_sets_without_writing(app: Application) {
     app.command_args(["demo:seed", "--list"])

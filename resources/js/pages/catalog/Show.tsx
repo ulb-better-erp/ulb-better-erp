@@ -15,6 +15,8 @@ import {
     type Shown,
 } from '../../catalog/types';
 import Meta from '../../catalog/Meta';
+import { ChangeEditor, Changes } from '../../catalog/Change';
+import type { ChangeForm } from '../../catalog/change';
 import { t } from '../../i18n';
 import Page from '../../shell/Page';
 import { uiKey } from '../../ui/registry';
@@ -25,6 +27,8 @@ interface Props {
     entity: Shown;
     /** What the edit form offers; only for who may edit (issue 338). */
     choices: Choices | null;
+    /** The change form; only for who may ask for a change (issue 339). */
+    change_form: ChangeForm | null;
 }
 
 const muted = 'text-sm text-zinc-600 dark:text-zinc-400';
@@ -192,7 +196,7 @@ function FileLinks({ entity }: { entity: Detail }) {
 }
 
 // One catalog entity (issue 336): fields, relations from both ends, links and its catalog-info.yaml.
-export default function Show({ entity, choices }: Props) {
+export default function Show({ entity, choices, change_form }: Props) {
     const kind = kindKey(entity.kind);
     return (
         <Page title={entity.title}>
@@ -273,6 +277,8 @@ export default function Show({ entity, choices }: Props) {
 
             <Meta reference={entity.ref} meta={entity.meta} choices={choices} />
             <Origin entity={entity} />
+            <Changes changes={entity.changes} />
+            {change_form !== null && <ChangeEditor reference={entity.ref} form={change_form} />}
             <Relations entity={entity} />
             <Pairs label={t('catalog.annotations')} pairs={entity.annotations} />
             <Pairs label={t('catalog.labels')} pairs={entity.labels} />

@@ -88,6 +88,13 @@ impl Serialize for EntityRef {
     }
 }
 
+impl<'de> serde::Deserialize<'de> for EntityRef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse_full(&text).ok_or_else(|| serde::de::Error::custom(format!("no reference: {text}")))
+    }
+}
+
 impl EntityRef {
     /// Reads `[kind:][namespace/]name` as Backstage's `parseEntityRef`
     /// does: a missing kind is `default_kind` (none: the kind is
@@ -193,7 +200,7 @@ pub struct Problem {
 }
 
 impl Problem {
-    fn new(field: &str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(field: &str, message: impl Into<String>) -> Self {
         Self {
             field: field.to_owned(),
             message: message.into(),
@@ -244,12 +251,12 @@ impl Relation {
 
 /// How a reference field of `spec` is read.
 #[derive(Debug, Clone, Copy)]
-struct RefField {
-    name: &'static str,
-    list: bool,
-    default_kind: Option<&'static str>,
+pub(crate) struct RefField {
+    pub(crate) name: &'static str,
+    pub(crate) list: bool,
+    pub(crate) default_kind: Option<&'static str>,
     /// Kinds a target may have; empty: any.
-    kinds: &'static [&'static str],
+    pub(crate) kinds: &'static [&'static str],
     relation: Relation,
 }
 
@@ -293,7 +300,7 @@ const OWNER: RefField = RefField {
 const DEPENDS: [&str; 2] = ["component", "resource"];
 
 /// The required text fields and the reference fields of `kind`'s spec.
-fn spec_rules(kind: Kind) -> (&'static [&'static str], Vec<RefField>) {
+pub(crate) fn spec_rules(kind: Kind) -> (&'static [&'static str], Vec<RefField>) {
     match kind {
         Kind::Component => (
             &["type", "lifecycle"],
