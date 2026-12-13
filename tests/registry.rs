@@ -1088,8 +1088,15 @@ async fn the_registry_lists_bundles_switches_and_commands(app: Application) {
             .collect();
         assert_eq!(bundle["spaces"], json!(expected), "{}", bundle["key"]);
     }
-    let own = body["bundles"].as_array().into_iter().flatten().find(|bundle| bundle["key"] == BUNDLE);
-    assert_eq!(own.map(|bundle| bundle["spaces"].clone()), Some(json!([{ "space_id": 7, "on": false }])));
+    let own = body["bundles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|bundle| bundle["key"] == BUNDLE);
+    assert_eq!(
+        own.map(|bundle| bundle["spaces"].clone()),
+        Some(json!([{ "space_id": 7, "on": false }]))
+    );
     assert!(body["commands"].as_array().into_iter().flatten().any(|command| {
         *command
             == json!({

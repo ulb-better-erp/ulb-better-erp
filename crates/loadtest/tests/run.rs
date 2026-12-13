@@ -219,7 +219,10 @@ async fn users_start_spread_over_the_ramp_up() {
     assert_eq!(report.signed_in, 2);
     let at = server.counters.signed_in_at.lock().expect("lock").clone();
     let gap = at[1].duration_since(at[0]);
-    assert!(gap >= std::time::Duration::from_millis(250), "the second user starts later: {gap:?}");
+    assert!(
+        gap >= std::time::Duration::from_millis(250),
+        "the second user starts later: {gap:?}"
+    );
 }
 
 #[tokio::test]

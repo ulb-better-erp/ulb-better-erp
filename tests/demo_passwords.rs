@@ -59,7 +59,10 @@ async fn only_a_password_file_renews_the_passwords_of_existing_demo_accounts(app
     app.command_args(["demo:seed", "--only", "core-identity"])
         .await
         .assert_successful();
-    assert!(admin_has_password_of(&second).await, "without a file the password stays");
+    assert!(
+        admin_has_password_of(&second).await,
+        "without a file the password stays"
+    );
     std::fs::remove_file(&first).unwrap();
     std::fs::remove_file(&second).unwrap();
 }

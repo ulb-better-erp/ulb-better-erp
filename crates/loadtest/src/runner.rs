@@ -418,7 +418,14 @@ mod tests {
     #[tokio::test]
     async fn a_status_from_400_on_is_an_error_below_it_is_not() {
         let client = client(&config(1)).expect("client");
-        for (status, ok) in [(200, true), (302, true), (399, true), (400, false), (401, false), (500, false)] {
+        for (status, ok) in [
+            (200, true),
+            (302, true),
+            (399, true),
+            (400, false),
+            (401, false),
+            (500, false),
+        ] {
             let url = answering(status).await;
             let answer = receive(client.get(url), &mut Jar::default()).await;
             assert_eq!(answer.outcome, Outcome::Status { status, ok }, "{status}");

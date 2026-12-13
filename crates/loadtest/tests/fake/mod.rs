@@ -173,7 +173,10 @@ async fn answer(request: &Request, counters: &Counters) -> (u16, Vec<String>, St
         }
         _ if !request.signed_in() => (302, login, String::new()),
         // Like the application, the API answers JSON only to a client that asks for it.
-        (_, path) if path.starts_with("/api/") && request.headers.get("accept").map(String::as_str) != Some("application/json") => {
+        (_, path)
+            if path.starts_with("/api/")
+                && request.headers.get("accept").map(String::as_str) != Some("application/json") =>
+        {
             (406, vec![], "{}".to_owned())
         }
         ("GET", "/") => (200, vec![], "<html>home</html>".to_owned()),

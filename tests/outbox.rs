@@ -364,7 +364,13 @@ async fn a_claimed_entry_holds_its_lease_while_the_handler_runs(app: Application
     outbox::deliver_due(10).await.unwrap_or_else(|error| panic!("{error}"));
     let held: Vec<i64> = LEASES
         .lock()
-        .map(|leases| leases.iter().filter(|(key, _)| key == "lease-held").map(|(_, at)| *at).collect())
+        .map(|leases| {
+            leases
+                .iter()
+                .filter(|(key, _)| key == "lease-held")
+                .map(|(_, at)| *at)
+                .collect()
+        })
         .unwrap_or_default();
     let lease_end = laravel::now().timestamp().as_second() + ulb_core::outbox::LEASE_SECONDS;
     assert_eq!(held, [lease_end], "no other worker takes it before the lease ends");

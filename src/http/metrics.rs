@@ -323,7 +323,11 @@ mod tests {
         for token in &tokens {
             for given in &tokens {
                 let header = format!("Bearer {given}");
-                assert_eq!(authorized(Some(token), Some(&header)), token == given, "{token} / {given}");
+                assert_eq!(
+                    authorized(Some(token), Some(&header)),
+                    token == given,
+                    "{token} / {given}"
+                );
             }
         }
     }

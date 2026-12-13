@@ -16,7 +16,12 @@ fn problems(place: &str, schema: &Value, found: &mut Vec<String>) {
     if !DESCRIBING.iter().any(|keyword| object.contains_key(*keyword)) {
         found.push(format!("{place}: names no type: {schema}"));
     }
-    for (name, property) in object.get("properties").and_then(Value::as_object).into_iter().flatten() {
+    for (name, property) in object
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
         problems(&format!("{place}.{name}"), property, found);
     }
     if let Some(items) = object.get("items") {

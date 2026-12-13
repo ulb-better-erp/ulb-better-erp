@@ -198,8 +198,17 @@ async fn call(app: &Application, door: Door, user: &User, name: &str, input: Val
 async fn assert_holders_named(body: &Value) {
     for assignment in body.as_array().into_iter().flatten() {
         let id = assignment["user_id"].as_u64().unwrap_or_default();
-        let holder = User::query().find(id).await.unwrap().unwrap_or_else(|| panic!("user {id}"));
-        assert_eq!(assignment["user_name"], holder.name.as_str(), "assignment {}", assignment["id"]);
+        let holder = User::query()
+            .find(id)
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("user {id}"));
+        assert_eq!(
+            assignment["user_name"],
+            holder.name.as_str(),
+            "assignment {}",
+            assignment["id"]
+        );
     }
 }
 

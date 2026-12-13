@@ -269,7 +269,10 @@ async fn the_whole_code_flow_reaches_the_token_and_user_info_endpoints(app: Appl
     let user = User::first_where(User::provider_id.eq("sub-flow"))
         .await?
         .expect("account created from the user info");
-    assert_eq!((user.email.as_str(), user.name.as_str()), ("flow@example.test", "Flow Test"));
+    assert_eq!(
+        (user.email.as_str(), user.name.as_str()),
+        ("flow@example.test", "Flow Test")
+    );
     http.assert_sent(|request| request.url() == format!("{IDP}/token"));
     http.assert_sent(|request| request.url() == format!("{IDP}/userinfo"));
     Ok(())
@@ -288,10 +291,15 @@ async fn each_subject_of_the_provider_gets_its_own_account(app: Application) -> 
         provider_id: "sub-mine",
     })
     .await?;
-    let _idp = social::fake().with("oidc", social::User::fake("sub-mine").verified_email("mine@example.test"));
+    let _idp = social::fake().with(
+        "oidc",
+        social::User::fake("sub-mine").verified_email("mine@example.test"),
+    );
 
     app.get("/auth/oidc/callback").await.assert_authenticated();
-    let mine = User::first_where(User::email.eq("mine@example.test")).await?.expect("a new account");
+    let mine = User::first_where(User::email.eq("mine@example.test"))
+        .await?
+        .expect("a new account");
     assert_ne!(mine.id, other_subject.id);
     assert_ne!(mine.id, other_provider.id);
     app.assert_database_count("users", 3).await;
