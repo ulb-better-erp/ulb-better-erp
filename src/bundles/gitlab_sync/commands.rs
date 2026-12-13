@@ -159,33 +159,44 @@ fn link_error(error: &LinkError) -> laravel::Error {
     laravel::abort_with(status, error.to_string())
 }
 
+/// Stores `link` after checking it against GitLab's `structure` and the
+/// links stored so far; the stored row.
+///
+/// # Errors
+///
+/// `404` for an unknown unit, `422` for a link the rules refuse; database
+/// errors.
+pub async fn store_link(structure: &Structure, link: Link) -> laravel::Result<GitLabGroupLink> {
+    let tree = load_tree().await?;
+    structure::check_link(&tree, &links(&stored().await?), structure, link).map_err(|error| link_error(&error))?;
+    let (path, level) = if link.group == structure.department.group.id {
+        (structure.department.group.full_path.clone(), "department")
+    } else {
+        let team = structure.teams.iter().find(|team| team.group.id == link.group);
+        (
+            team.map(|team| team.group.full_path.clone()).unwrap_or_default(),
+            "team",
+        )
+    };
+    create!(GitLabGroupLink {
+        org_unit_id: link.unit,
+        group_id: link.group,
+        group_path: path,
+        level: level
+    })
+    .await
+}
+
 fn link_store(call: Call) -> CommandFuture {
     Box::pin(async move {
         require_manage(&call.user).await?;
         let input: LinkInput = call.input()?;
         let structure = fetch_structure().await?;
-        let tree = load_tree().await?;
         let link = Link {
             unit: input.org_unit_id,
             group: input.group_id,
         };
-        structure::check_link(&tree, &links(&stored().await?), &structure, link).map_err(|error| link_error(&error))?;
-        let (path, level) = if link.group == structure.department.group.id {
-            (structure.department.group.full_path.clone(), "department")
-        } else {
-            let team = structure.teams.iter().find(|team| team.group.id == link.group);
-            (
-                team.map(|team| team.group.full_path.clone()).unwrap_or_default(),
-                "team",
-            )
-        };
-        let row = create!(GitLabGroupLink {
-            org_unit_id: link.unit,
-            group_id: link.group,
-            group_path: path,
-            level: level
-        })
-        .await?;
+        let row = store_link(&structure, link).await?;
         Ok(json!({
             "id": row.id,
             "org_unit_id": row.org_unit_id,
