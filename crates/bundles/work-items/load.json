@@ -1,0 +1,7 @@
+{
+    "area": "work-items",
+    "setup": [
+        { "name": "setup.work_items.spaces", "path": "/api/spaces", "capture": { "space_id": "/[name=Lasttest]/id" } }
+    ],
+    "steps": [{ "name": "page.work_items.cards", "weight": 5, "path": "/work-items/spaces/{space_id}" }]
+}

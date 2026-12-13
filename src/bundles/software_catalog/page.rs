@@ -10,7 +10,7 @@ use laravel::prelude::*;
 use serde_json::{Map, Value};
 
 use super::commands::{filter_of, no_space_of_entity, text_of};
-use super::{KEY, detail, listing};
+use super::{KEY, detail, listing, meta};
 use crate::models::User;
 use crate::registry::{SpaceOf, ViewParam, Views};
 
@@ -72,7 +72,7 @@ async fn index(Authenticated(_user): Authenticated<User>, Query(query): Query<Li
 
 /// `GET /catalog/{kind}/{namespace}/{name}`: one entity.
 async fn show(
-    Authenticated(_user): Authenticated<User>,
+    Authenticated(user): Authenticated<User>,
     Params(params): Params<BTreeMap<String, String>>,
 ) -> laravel::Result<Page> {
     let input: Map<String, Value> = params
@@ -80,10 +80,19 @@ async fn show(
         .map(|(key, value)| (key, Value::String(value)))
         .collect();
     let part = |name: &str| text_of(&input, name).or_abort(404);
+    let entity = detail(user.id, &part("kind")?, &part("namespace")?, &part("name")?).await?;
+    // The form's choices only for who may edit: units, and the persons the
+    // editor sees (RCH-02).
+    let choices = if entity.meta.may_edit {
+        Some(meta::choices(user.id).await?)
+    } else {
+        None
+    };
     Ok(inertia::render(
         "catalog/Show",
         props! {
-            entity => detail(&part("kind")?, &part("namespace")?, &part("name")?).await?,
+            entity => entity,
+            choices => choices,
         },
     ))
 }

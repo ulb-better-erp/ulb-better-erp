@@ -1,0 +1,422 @@
+//! Extra information on catalog entities (#338, CAT-04): the fields of the
+//! definition `catalog-entity-meta` (`ulb_bundle_software_catalog::meta`),
+//! stored per entity reference.
+//!
+//! * **Class:** an entity's `information_class` hides it wherever this
+//!   build's zone does not admit the class (V3 in zone N); V4 is refused.
+//! * **Owning team:** an organisation unit. A team other than the one whose
+//!   GitLab project holds the file is shown as a problem, not corrected.
+//! * **Stakeholders:** persons and units with a role. A person is named only
+//!   to whom RCH-02 shows that person (`org::persons_seen_by`); an edit
+//!   keeps the persons the editor does not see.
+//! * **Edit:** `software_catalog.manage` on the owning team (or, without
+//!   one, on the team of the file's project, else the root); a new owning
+//!   team needs the key there too.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+use ulb_bundle_software_catalog::meta::{self as rules, Definition, FieldType, Party, Stakeholder};
+
+use super::models::{CatalogEntityMeta, CatalogSource};
+use crate::models::User;
+use crate::org::{OrgUnit, OrgUnitMember, load_tree, persons_seen_by};
+use crate::roles::PermissionEntry;
+use crate::zones::ZONE;
+
+/// The key that lets a team edit the extra information of its entities.
+pub const MANAGE: &str = "software_catalog.manage";
+
+inventory::submit! {
+    PermissionEntry {
+        key: MANAGE,
+        root_only: false,
+        description: "Edit the extra information of software catalog entities (information class, owning team, \
+            stakeholders) whose owning team is this unit or below.",
+    }
+}
+
+/// The bundled definition; `500` if it breaks its own rules (a test reads it).
+///
+/// # Errors
+///
+/// `500`.
+pub fn definition() -> laravel::Result<Definition> {
+    rules::bundled().map_err(|problem| laravel::abort_with(500, problem))
+}
+
+/// The stored values of every entity, by reference.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn all_values() -> laravel::Result<BTreeMap<String, Map<String, Value>>> {
+    Ok(CatalogEntityMeta::query()
+        .get()
+        .await?
+        .into_iter()
+        .map(|row| (row.entity_ref, row.field_values.0))
+        .collect())
+}
+
+/// The stored values of `reference` (empty when none are stored).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn values_of(reference: &str) -> laravel::Result<Map<String, Value>> {
+    Ok(
+        CatalogEntityMeta::first_where(CatalogEntityMeta::entity_ref.eq(reference))
+            .await?
+            .map(|row| row.field_values.0)
+            .unwrap_or_default(),
+    )
+}
+
+/// Whether this build's zone admits an entity with `values`.
+#[must_use]
+pub fn admitted(values: Option<&Map<String, Value>>) -> bool {
+    ZONE.admits(values.map_or_else(Default::default, rules::class_of))
+}
+
+/// A unit or a person as a page names it; a person the viewer does not see
+/// has neither id nor name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PartyView {
+    /// `person` or `unit`.
+    pub kind: &'static str,
+    pub id: Option<u64>,
+    pub name: Option<String>,
+}
+
+/// One stakeholder as the page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StakeholderView {
+    /// The field it is stored in.
+    pub field: String,
+    pub party: PartyView,
+    pub role: String,
+}
+
+/// The extra information as the entity page shows it.
+#[derive(Debug, Clone, Serialize)]
+pub struct MetaView {
+    pub definition: Definition,
+    /// The values; stakeholder fields are in `stakeholders` instead.
+    pub values: Map<String, Value>,
+    /// Names of the units the values name, by id.
+    pub units: BTreeMap<u64, String>,
+    pub stakeholders: Vec<StakeholderView>,
+    /// What does not fit, one sentence each.
+    pub problems: Vec<String>,
+    /// Whether the viewer may edit it.
+    pub may_edit: bool,
+}
+
+fn stakeholder_fields(definition: &Definition) -> Vec<&str> {
+    definition
+        .fields
+        .iter()
+        .filter(|field| field.kind == FieldType::Stakeholders)
+        .map(|field| field.key.as_str())
+        .collect()
+}
+
+fn unit_fields(definition: &Definition) -> Vec<&str> {
+    definition
+        .fields
+        .iter()
+        .filter(|field| field.kind == FieldType::OrgUnit)
+        .map(|field| field.key.as_str())
+        .collect()
+}
+
+async fn unit_name(id: u64) -> laravel::Result<Option<String>> {
+    Ok(OrgUnit::find(id).await?.map(|unit| unit.name))
+}
+
+/// The unit whose key decides an edit: the owning team, else the team of
+/// the file's project, else the root.
+async fn deciding_unit(values: &Map<String, Value>, source: Option<&CatalogSource>) -> laravel::Result<Option<u64>> {
+    if let Some(owner) = rules::owner_of(values) {
+        return Ok(Some(owner));
+    }
+    if let Some(unit) = source.and_then(|source| source.org_unit_id) {
+        return Ok(Some(unit));
+    }
+    Ok(load_tree().await?.root())
+}
+
+/// Whether `user_id` holds [`MANAGE`] on `unit`.
+async fn manages(user_id: u64, unit: Option<u64>) -> laravel::Result<bool> {
+    let Some(unit) = unit else { return Ok(false) };
+    let tree = load_tree().await?;
+    Ok(crate::roles::actor(user_id).await?.holds(&tree, MANAGE, unit))
+}
+
+/// The extra information of `reference` as `viewer_id` sees it.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn view(viewer_id: u64, reference: &str, source: Option<&CatalogSource>) -> laravel::Result<MetaView> {
+    let definition = definition()?;
+    let stored = values_of(reference).await?;
+    let shown_fields = stakeholder_fields(&definition);
+    let mut values = rules::check(&definition, &Map::new()).unwrap_or_default();
+    values.extend(stored.clone());
+    let mut entries: Vec<(String, Stakeholder)> = Vec::new();
+    for field in &shown_fields {
+        values.remove(*field);
+        entries.extend(
+            rules::stakeholders_of(&stored, field)
+                .into_iter()
+                .map(|entry| ((*field).to_owned(), entry)),
+        );
+    }
+    let stakeholders = stakeholder_views(viewer_id, entries).await?;
+    let mut units = BTreeMap::new();
+    for id in unit_fields(&definition)
+        .iter()
+        .filter_map(|field| values.get(*field).and_then(Value::as_u64))
+    {
+        if let Some(name) = unit_name(id).await? {
+            units.insert(id, name);
+        }
+    }
+    let problems = owner_problems(&values, source, &units).await?;
+    let may_edit = manages(viewer_id, deciding_unit(&stored, source).await?).await?;
+    Ok(MetaView {
+        definition,
+        values,
+        units,
+        stakeholders,
+        problems,
+        may_edit,
+    })
+}
+
+async fn stakeholder_views(
+    viewer_id: u64,
+    entries: Vec<(String, Stakeholder)>,
+) -> laravel::Result<Vec<StakeholderView>> {
+    let persons: BTreeSet<u64> = entries
+        .iter()
+        .filter_map(|(_, entry)| match entry.party {
+            Party::Person(id) => Some(id),
+            Party::Unit(_) => None,
+        })
+        .collect();
+    let seen = persons_seen_by(viewer_id, &persons).await?;
+    let mut views = Vec::with_capacity(entries.len());
+    for (field, entry) in entries {
+        let party = match entry.party {
+            Party::Person(id) if seen.contains(&id) => PartyView {
+                kind: "person",
+                id: Some(id),
+                name: User::find(id).await?.map(|user| user.name),
+            },
+            Party::Person(_) => PartyView {
+                kind: "person",
+                id: None,
+                name: None,
+            },
+            Party::Unit(id) => PartyView {
+                kind: "unit",
+                id: Some(id),
+                name: unit_name(id).await?,
+            },
+        };
+        views.push(StakeholderView {
+            field,
+            party,
+            role: entry.role,
+        });
+    }
+    Ok(views)
+}
+
+/// The owning team differs from the team of the file's GitLab project.
+async fn owner_problems(
+    values: &Map<String, Value>,
+    source: Option<&CatalogSource>,
+    units: &BTreeMap<u64, String>,
+) -> laravel::Result<Vec<String>> {
+    let (Some(owner), Some(team)) = (rules::owner_of(values), source.and_then(|source| source.org_unit_id)) else {
+        return Ok(Vec::new());
+    };
+    if owner == team {
+        return Ok(Vec::new());
+    }
+    let owner_name = units.get(&owner).cloned().unwrap_or_else(|| format!("unit {owner}"));
+    let team_name = unit_name(team).await?.unwrap_or_else(|| format!("unit {team}"));
+    Ok(vec![format!(
+        "the owning team {owner_name} is not {team_name}, the team whose GitLab project holds the file"
+    )])
+}
+
+fn refused(refusals: &[rules::Refusal]) -> laravel::Error {
+    let text: Vec<String> = refusals
+        .iter()
+        .map(|refusal| format!("{}: {}", refusal.field, refusal.message))
+        .collect();
+    laravel::abort_with(422, text.join("; "))
+}
+
+/// Every unit and person the checked values name exists.
+async fn check_parties(definition: &Definition, values: &Map<String, Value>) -> laravel::Result<()> {
+    for field in unit_fields(definition) {
+        if let Some(id) = values.get(field).and_then(Value::as_u64)
+            && OrgUnit::find(id).await?.is_none()
+        {
+            return Err(laravel::abort_with(422, format!("{field}: no organisation unit {id}")));
+        }
+    }
+    for field in stakeholder_fields(definition) {
+        for entry in rules::stakeholders_of(values, field) {
+            let known = match entry.party {
+                Party::Person(id) => User::find(id).await?.is_some(),
+                Party::Unit(id) => OrgUnit::find(id).await?.is_some(),
+            };
+            if !known {
+                return Err(laravel::abort_with(
+                    422,
+                    format!("{field}: names no known person or unit"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the stakeholders of `stored` that `editor_id` does not see: an
+/// edit cannot drop a person the editor was never shown.
+async fn keep_unseen(
+    editor_id: u64,
+    definition: &Definition,
+    stored: &Map<String, Value>,
+    values: &mut Map<String, Value>,
+) -> laravel::Result<()> {
+    for field in stakeholder_fields(definition) {
+        let old = rules::stakeholders_of(stored, field);
+        let persons: BTreeSet<u64> = old
+            .iter()
+            .filter_map(|entry| match entry.party {
+                Party::Person(id) => Some(id),
+                Party::Unit(_) => None,
+            })
+            .collect();
+        let seen = persons_seen_by(editor_id, &persons).await?;
+        let mut new = rules::stakeholders_of(values, field);
+        for entry in old {
+            let unseen = matches!(entry.party, Party::Person(id) if !seen.contains(&id));
+            if unseen && !new.contains(&entry) {
+                new.push(entry);
+            }
+        }
+        if new.is_empty() {
+            values.remove(field);
+        } else {
+            let value = serde_json::to_value(new).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+            values.insert(field.to_owned(), value);
+        }
+    }
+    Ok(())
+}
+
+/// Replaces the extra information of `reference` by `input`, checked by the
+/// definition.
+///
+/// # Errors
+///
+/// `403` without [`MANAGE`] on the deciding unit (and on a new owning
+/// team); `422` for refused values or unknown parties; a database error.
+pub async fn update(
+    editor_id: u64,
+    reference: &str,
+    source: Option<&CatalogSource>,
+    input: &Map<String, Value>,
+) -> laravel::Result<()> {
+    let definition = definition()?;
+    let stored = values_of(reference).await?;
+    if !manages(editor_id, deciding_unit(&stored, source).await?).await? {
+        return Err(laravel::abort_with(403, format!("needs {MANAGE} on the owning team")));
+    }
+    let mut values = rules::check(&definition, input).map_err(|refusals| refused(&refusals))?;
+    check_parties(&definition, &values).await?;
+    let new_owner = rules::owner_of(&values);
+    if new_owner.is_some() && new_owner != rules::owner_of(&stored) && !manages(editor_id, new_owner).await? {
+        return Err(laravel::abort_with(
+            403,
+            format!("needs {MANAGE} on the new owning team"),
+        ));
+    }
+    keep_unseen(editor_id, &definition, &stored, &mut values).await?;
+    store(reference, &values).await
+}
+
+/// Stores checked `values` for `reference` (one statement).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn store(reference: &str, values: &Map<String, Value>) -> laravel::Result<()> {
+    let json = serde_json::to_string(values).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO catalog_entity_meta (entity_ref, field_values, created_at, updated_at)
+         VALUES ({reference}, CAST({json} AS jsonb), {now}, {now})
+         ON CONFLICT (entity_ref) DO UPDATE SET field_values = EXCLUDED.field_values, updated_at = EXCLUDED.updated_at"
+    )
+    .statement()
+    .await?;
+    Ok(())
+}
+
+/// A unit or person the form offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Choice {
+    pub id: u64,
+    pub name: String,
+}
+
+/// What the edit form offers: every unit, and the persons `editor_id`
+/// sees (RCH-02), both by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Choices {
+    pub units: Vec<Choice>,
+    pub persons: Vec<Choice>,
+}
+
+/// The form's choices for `editor_id`.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn choices(editor_id: u64) -> laravel::Result<Choices> {
+    let mut units: Vec<Choice> = OrgUnit::query()
+        .get()
+        .await?
+        .into_iter()
+        .map(|unit| Choice {
+            id: unit.id,
+            name: unit.name,
+        })
+        .collect();
+    units.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    let members: BTreeSet<u64> = OrgUnitMember::query()
+        .pluck(OrgUnitMember::user_id)
+        .await?
+        .into_iter()
+        .collect();
+    let seen = persons_seen_by(editor_id, &members).await?;
+    let mut persons = Vec::with_capacity(seen.len());
+    for id in seen {
+        if let Some(user) = User::find(id).await? {
+            persons.push(Choice { id, name: user.name });
+        }
+    }
+    persons.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    Ok(Choices { units, persons })
+}

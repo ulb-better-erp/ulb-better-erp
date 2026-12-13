@@ -1,10 +1,10 @@
-//! The stored rows of the bundle `software-catalog` (#336, #337). Model only:
+//! The stored rows of the bundle `software-catalog` (#336, #337, #338). Model only:
 //! the rules are in `ulb_bundle_software_catalog`, the class in `mod.rs`.
 
 use laravel::db::Json;
 use laravel::model::model;
 use laravel::time::Timestamp;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// One Backstage entity as its file holds it.
 #[model(table = "catalog_entities")]
@@ -42,6 +42,19 @@ pub struct CatalogSource {
     /// References another source already held.
     pub conflicts: Json<Vec<String>>,
     pub checked_at: Timestamp,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// The extra information of one entity (#338): the values of the fields of
+/// the definition `catalog-entity-meta`, checked by
+/// `ulb_bundle_software_catalog::meta`.
+#[model(table = "catalog_entity_meta")]
+pub struct CatalogEntityMeta {
+    pub id: u64,
+    /// `kind:namespace/name`, lower case.
+    pub entity_ref: String,
+    pub field_values: Json<Map<String, Value>>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

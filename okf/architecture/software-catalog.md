@@ -124,6 +124,36 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   transport (`api`), as `BundleEntry::depends_on` declares; the glue uses
   gitlab-sync's `commands` (structure, links, the operator check).
 
+# Extra information (#338) [V]
+
+* What the department records beside the file (CAT-04) is data: the
+  definition `catalog-entity-meta` (crate `fixtures/catalog-entity-meta.json`)
+  lists the fields with key, label and type (`text`, `select`, `org_unit`,
+  `stakeholders`). A new field there appears in the form, REST and MCP
+  without code. The class field `information_class` must be a required
+  select of V1 to V3 (Informationsklasse, [E] Peter 2026-12-11; V4 is
+  refused, it never enters this platform).
+* Table `catalog_entity_meta` (one row per lowercase entity reference,
+  values as JSON). Values are checked against the definition: unknown
+  fields refused, empty ones dropped, defaults filled; a stakeholder is a
+  person or a unit with a role, at most 50, no pair twice.
+* An entity whose class the zone does not admit (`ZONE.admits`, so V3 in
+  zone N) is left out of list, search, page and relations, on every door.
+* Edit: `software_catalog.meta.update` (`PUT
+  /api/catalog/{kind}/{namespace}/{name}/meta`) needs
+  `software_catalog.manage` on the deciding unit (the owning team, else
+  the team of the file's GitLab project, else the department) and, when
+  the owning team changes, on the new one too. An edit that raises the
+  class above the zone answers that the entity is now hidden.
+* Persons are named by RCH-02: a stakeholder person the viewer does not see
+  shows as "person (not visible)" without id; an edit keeps those persons,
+  so an editor never removes who they cannot see. The form offers every
+  unit and the persons the editor sees.
+* An owning team other than the team whose project holds the file is shown
+  as a problem on the page (not refused: hand-overs happen).
+* Two edits at once: the last save wins for the whole set (no merge); the
+  E2E test edits from one project only for that reason.
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |
@@ -135,6 +165,7 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 | C5 | A written file loses or changes data of a hand-written one | Unknown fields kept; canonical writer, round trip over generated files | `generated_files_round_trip_through_write_and_read`, `canonical_order_never_changes_a_value` |
 | C6 | Reading arbitrary hosts or repositories (SSRF) | Only projects of linked teams on the configured instance, no URL input; only a Git object id from GitLab's answer goes into a path | `only_a_git_object_id_goes_into_the_blob_request`, `reading_needs_the_operator_and_a_gitlab` |
 | C10 | A huge or hostile file from a repository | Size checked before and after decoding, then the YAML limits (C2); a file that does not read orphans, never half-stores | `a_blob_is_checked_before_it_is_read`, `a_broken_file_and_a_project_that_left_orphan_too` |
+| C9 | Information-class leak: entities of V3 repositories in zone N, or V4 data | Class per entity (V4 refused), every door and relation leaves out what the zone does not admit; persons named only to who sees them | `v4_is_refused_and_v3_is_hidden_in_zone_n`, `stakeholders_are_named_only_to_who_sees_them` |
+| C11 | An editor removes stakeholders they cannot see, or moves an entity to a team they do not manage | Hidden persons kept on save; the key is needed on the old and the new owning team | `an_edit_keeps_the_persons_the_editor_does_not_see`, `editing_needs_the_key_on_the_owning_team` |
 | C7 | Merge requests in repositories the user may not manage, or in masses | `software_catalog.manage` on the owning unit on every door, write limit, GitLab review stays the gate | Open, #339 |
 | C8 | Script through Markdown docs from repositories | Sanitiser with an allow-list | Open, #340 |
-| C9 | Information-class leak: docs or entities of V3 repositories in zone N | Class per entity, graph leaves out what the reader may not see | Open, #338 |

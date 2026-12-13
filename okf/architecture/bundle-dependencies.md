@@ -34,6 +34,8 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-10T14:50:00Z }
   confirm with the owner).
 * **[V]** Chat mails a mention only while mail-gateway is on and has
   SMTP (#29); without it, mentions stay in-app.
+* **[V]** Work items show files only while files is on in the team's
+  space, and a thread only while chat is on there (#22).
 * Cost: every switch check reads all rows of the small `bundle_switches`
   table (one query); cache when the load test shows a need.
 

@@ -90,14 +90,7 @@ pub async fn links_of(user_id: u64, id: &str) -> laravel::Result<Result<(BadgeVi
     let Some(badge) = resolve_one(user_id, &me).await? else {
         return Ok(Err(Refusal::NotFound));
     };
-    let (prefix, number) = (me.prefix(), me.number());
-    let rows = ReferenceLink::query()
-        .filter(
-            (ReferenceLink::a_prefix.eq(prefix) & ReferenceLink::a_number.eq(number))
-                | (ReferenceLink::b_prefix.eq(prefix) & ReferenceLink::b_number.eq(number)),
-        )
-        .get()
-        .await?;
+    let rows = links_touching(&me).await?;
     let mut others: Vec<RefId> = rows
         .iter()
         .filter_map(ReferenceLink::ends)
@@ -115,6 +108,24 @@ pub async fn links_of(user_id: u64, id: &str) -> laravel::Result<Result<(BadgeVi
         );
     }
     Ok(Ok((badge, links)))
+}
+
+/// The stored links with `me` at either end, unfiltered by visibility: never
+/// answer a caller with it, only through [`links_of`]. Reachable outside the
+/// crate only as `app::testing::links_touching`.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn links_touching(me: &RefId) -> laravel::Result<Vec<ReferenceLink>> {
+    let (prefix, number) = (me.prefix(), me.number());
+    ReferenceLink::query()
+        .filter(
+            (ReferenceLink::a_prefix.eq(prefix) & ReferenceLink::a_number.eq(number))
+                | (ReferenceLink::b_prefix.eq(prefix) & ReferenceLink::b_number.eq(number)),
+        )
+        .get()
+        .await
 }
 
 /// Links `from` and `to` for `user_id`, who must see both.

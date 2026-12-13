@@ -23,7 +23,4 @@ exclude_re = [
     "replace \\| with \\^ in base64",
     # Equivalent: two Instants of a run are never equal to the nanosecond.
     "replace < with <= in User<'_>::live",
-    # Equivalent: rules::other_end drops every row that does not end at the
-    # reference, so a looser filter only reads more rows.
-    "replace & with \\| in links_of",
 ]
