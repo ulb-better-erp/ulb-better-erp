@@ -15,13 +15,16 @@ test('the approval panel shows the RACI parts and who approved', async ({ browse
     const account = newAccount('Freigaben');
     cli(['org:join', account.email, 'Abteilung 1.1']);
     const page = await signIn(browser, baseURL, account);
-    const spaces = (await (await page.request.get('/api/spaces')).json()) as { id: number; name: string }[];
-    const space = spaces.find((entry) => entry.name === 'Katalogdienste');
-    expect(space).toBeDefined();
-    const listed = (await (await page.request.get(`/api/spaces/${space?.id}/tickets`)).json()) as {
-        tickets: { id: number; subject: string }[];
-    };
-    const ticket = listed.tickets.find((entry) => entry.subject === 'Titel doppelt im Katalog');
+    // The demo space of Team 1.1.1 is whatever space that team has (here the shared "Raum Team 1.1.1"),
+    // so the ticket is looked up in every space the viewer sees.
+    const spaces = (await (await page.request.get('/api/spaces')).json()) as { id: number }[];
+    let ticket: { id: number; subject: string } | undefined;
+    for (const space of spaces) {
+        const response = await page.request.get(`/api/spaces/${space.id}/tickets`);
+        if (!response.ok()) continue;
+        const listed = (await response.json()) as { tickets: { id: number; subject: string }[] };
+        ticket ??= listed.tickets.find((entry) => entry.subject === 'Titel doppelt im Katalog');
+    }
     expect(ticket).toBeDefined();
 
     await page.goto(`/workflows/documents/TK-${ticket?.id}`);

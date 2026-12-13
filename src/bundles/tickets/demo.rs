@@ -9,10 +9,10 @@ use ulb_bundle_tickets::handling::Status;
 use ulb_bundle_tickets::rules::Side;
 
 use super::routing::TicketAssignment;
-use super::{Channel, KEY, Requester, Ticket, TicketDesk, TicketEntry, TicketTextBlock, add_entry, open_ticket};
+use super::{Channel, KEY, Requester, Ticket, TicketEntry, TicketTextBlock, add_entry, open_ticket};
 use crate::identity::demo::account;
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
-use crate::spaces::Space;
+use crate::spaces::demo_space as space;
 
 /// Space and the name of its desk.
 const DESKS: [(&str, &str); 2] = [
@@ -79,29 +79,21 @@ inventory::submit! {
     }
 }
 
-async fn space(name: &str) -> laravel::Result<Space> {
-    Space::first_where(Space::name.eq(name))
-        .await?
-        .ok_or_else(|| laravel::abort_with(500, format!("demo space `{name}` is missing")))
-}
-
 fn seed_tickets(_: &DemoContext) -> DemoFuture<'_> {
     Box::pin(async {
         for (name, desk) in DESKS {
-            let space = space(name).await?;
-            if TicketDesk::query()
-                .filter(TicketDesk::space_id.eq(space.id))
-                .count()
-                .await?
-                == 0
-            {
-                create!(TicketDesk {
-                    space_id: space.id,
-                    name: desk,
-                    open: true
-                })
-                .await?;
-            }
+            // One statement: in the e2e run the demo space is shared, and a
+            // spec may save its desk at the same moment (unique space).
+            let space_id =
+                i64::try_from(space(name).await?.id).map_err(|_| laravel::abort_with(500, "space ID out of range"))?;
+            let now = laravel::now().timestamp();
+            laravel::db::query!(
+                "INSERT INTO ticket_desks (space_id, name, open, created_at, updated_at)
+                 VALUES ({space_id}, {desk}, TRUE, {now}, {now})
+                 ON CONFLICT (space_id) DO NOTHING"
+            )
+            .statement()
+            .await?;
         }
         for demo in TICKETS {
             let space = space(demo.space).await?;

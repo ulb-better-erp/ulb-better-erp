@@ -1,4 +1,8 @@
 //! Demo set `core-spaces`: one space for each demo team.
+//!
+//! A team holds one space. When a team already has one under another name
+//! (the e2e setup names it "Raum Team 1.1.1"), the demo keeps it, so other
+//! demo sets find a demo space through its team: [`demo_space`].
 
 use ulb_core::InformationClass;
 
@@ -34,4 +38,25 @@ fn seed_spaces(_: &DemoContext) -> DemoFuture<'_> {
         }
         Ok(())
     })
+}
+
+/// The space of the demo team that `name` stands for in [`SPACES`],
+/// whatever that space is called.
+///
+/// # Errors
+///
+/// `name` is no demo space, or its team has no space (500).
+pub async fn demo_space(name: &str) -> laravel::Result<Space> {
+    let team = SPACES
+        .iter()
+        .find(|(_, space, _)| *space == name)
+        .map(|(team, ..)| *team);
+    let space = match team {
+        Some(team) => match unit_by_ref(team).await? {
+            Ok(unit) => Space::first_where(Space::team_id.eq(unit.id)).await?,
+            Err(_) => None,
+        },
+        None => None,
+    };
+    space.ok_or_else(|| laravel::abort_with(500, format!("demo space `{name}` is missing")))
 }

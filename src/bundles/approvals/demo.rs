@@ -49,9 +49,7 @@ fn seed_approvals(_: &DemoContext) -> DemoFuture<'_> {
         // RACI (#45): tickets name their parts by RACI; the team's lead is
         // informed about the tickets of Katalogdienste.
         set_method(admin.id, TICKETS, Method::Raci.key()).await?;
-        let space = crate::spaces::Space::first_where(crate::spaces::Space::name.eq(INFORMED))
-            .await?
-            .ok_or_else(|| laravel::abort_with(500, format!("demo space `{}` is missing", INFORMED)))?;
+        let space = crate::spaces::demo_space(INFORMED).await?;
         let informed = ApprovalRule::query()
             .filter(ApprovalRule::role_id.eq(lead.id))
             .get()
