@@ -217,10 +217,12 @@ async fn users_start_spread_over_the_ramp_up() {
     let report = run(args).await.expect("ran");
 
     assert_eq!(report.signed_in, 2);
-    let at = server.counters.signed_in_at.lock().expect("lock").clone();
+    // Each user's first request: the second comes half the ramp-up (300 ms)
+    // after the first, less whatever delayed the first one.
+    let at = server.counters.login_pages_at.lock().expect("lock").clone();
     let gap = at[1].duration_since(at[0]);
     assert!(
-        gap >= std::time::Duration::from_millis(250),
+        gap >= std::time::Duration::from_millis(200),
         "the second user starts later: {gap:?}"
     );
 }

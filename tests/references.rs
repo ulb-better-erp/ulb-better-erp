@@ -655,7 +655,7 @@ async fn the_links_of_an_id_are_exactly_those_with_it_at_an_end(_app: Applicatio
     for prefix in ["FX", "SW"] {
         for number in 1..=5_u64 {
             let me = ulb_core::reference::RefId::new(prefix, number).unwrap();
-            let mut found: Vec<((String, u64), (String, u64))> = references::links_touching(&me)
+            let mut found: Vec<((String, u64), (String, u64))> = app::testing::links_touching(&me)
                 .await
                 .unwrap()
                 .into_iter()

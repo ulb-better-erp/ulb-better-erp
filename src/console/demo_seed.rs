@@ -98,7 +98,8 @@ mod tests {
         let drawn: std::collections::BTreeSet<char> = (0..40)
             .flat_map(|_| random_password().unwrap().chars().collect::<Vec<_>>())
             .collect();
-        // 960 draws from 32 characters miss one with a chance below 1e-12.
+        // 960 uniform draws (24 of 32 bytes, `% 32`) miss one of the 32
+        // characters with a chance of about 2e-12.
         assert_eq!(drawn.len(), 32, "{drawn:?}");
     }
 }

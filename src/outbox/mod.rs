@@ -98,11 +98,17 @@ pub fn check(kinds: &[&str]) -> Vec<String> {
         .map(|error| error.to_string())
         .collect();
     kinds.sort_unstable();
-    for pair in kinds.windows(2) {
-        if pair[0] == pair[1] {
-            problems.push(format!("kind `{}` has more than one outbox handler", pair[0]));
-        }
-    }
+    let mut doubled: Vec<&str> = kinds
+        .windows(2)
+        .filter(|pair| pair[0] == pair[1])
+        .map(|pair| pair[0])
+        .collect();
+    doubled.dedup();
+    problems.extend(
+        doubled
+            .into_iter()
+            .map(|kind| format!("kind `{kind}` has more than one outbox handler")),
+    );
     problems
 }
 
@@ -329,6 +335,12 @@ mod tests {
     #[test]
     fn invalid_and_doubled_kinds_are_problems() {
         assert_eq!(check(&["mail.send", "gitlab.push"]), Vec::<String>::new());
+        let thrice = check(&["mail.send", "mail.send", "mail.send"]);
+        assert_eq!(
+            thrice,
+            ["kind `mail.send` has more than one outbox handler"],
+            "once per kind"
+        );
         let problems = check(&["mail.send", "Not A Kind", "mail.send"]);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(

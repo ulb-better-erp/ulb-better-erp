@@ -35,8 +35,8 @@ pub struct Counters {
     pub sign_ins: AtomicU64,
     /// The `name` of every section written, in arrival order.
     pub sections: std::sync::Mutex<Vec<String>>,
-    /// When each sign-in succeeded.
-    pub signed_in_at: std::sync::Mutex<Vec<std::time::Instant>>,
+    /// When each `GET /login` arrived: the first request of a user.
+    pub login_pages_at: std::sync::Mutex<Vec<std::time::Instant>>,
 }
 
 pub struct Fake {
@@ -140,25 +140,27 @@ async fn serve(mut stream: TcpStream, counters: &Counters) -> std::io::Result<()
 async fn answer(request: &Request, counters: &Counters) -> (u16, Vec<String>, String) {
     let login = vec!["location: /login".to_owned()];
     match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/login") => (
-            200,
-            vec![
-                "set-cookie: XSRF-TOKEN=tok%3D; path=/; max-age=7200".to_owned(),
-                "set-cookie: sess=guest; path=/; httponly".to_owned(),
-            ],
-            "<html>login</html>".to_owned(),
-        ),
+        ("GET", "/login") => {
+            counters
+                .login_pages_at
+                .lock()
+                .expect("lock")
+                .push(std::time::Instant::now());
+            (
+                200,
+                vec![
+                    "set-cookie: XSRF-TOKEN=tok%3D; path=/; max-age=7200".to_owned(),
+                    "set-cookie: sess=guest; path=/; httponly".to_owned(),
+                ],
+                "<html>login</html>".to_owned(),
+            )
+        }
         ("POST", "/login") if !request.xsrf_ok() => (419, vec![], "{}".to_owned()),
         ("POST", "/login") => {
             let input: serde_json::Value = serde_json::from_slice(&request.body).unwrap_or_default();
             let email = input["email"].as_str().unwrap_or_default();
             if input["password"] == password() && email.ends_with("@example.test") {
                 counters.sign_ins.fetch_add(1, Ordering::Relaxed);
-                counters
-                    .signed_in_at
-                    .lock()
-                    .expect("lock")
-                    .push(std::time::Instant::now());
                 (
                     302,
                     vec![

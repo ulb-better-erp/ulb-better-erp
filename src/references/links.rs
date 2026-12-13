@@ -110,7 +110,9 @@ pub async fn links_of(user_id: u64, id: &str) -> laravel::Result<Result<(BadgeVi
     Ok(Ok((badge, links)))
 }
 
-/// The stored links with `me` at either end, unfiltered by visibility.
+/// The stored links with `me` at either end, unfiltered by visibility: never
+/// answer a caller with it, only through [`links_of`]. Reachable outside the
+/// crate only as `app::testing::links_touching`.
 ///
 /// # Errors
 ///

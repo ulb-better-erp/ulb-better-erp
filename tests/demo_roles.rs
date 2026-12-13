@@ -46,15 +46,10 @@ async fn the_demo_admin_joins_the_root_unit_beside_other_members(app: Applicatio
             .unwrap();
         }
     }
-    let admin_in_root = members_of(root).await.contains(&admin.id);
-    if admin_in_root {
-        // core-org placed the admin already: take it out to see core-roles add it.
-        OrgUnitMember::query()
-            .filter(OrgUnitMember::org_unit_id.eq(root) & OrgUnitMember::user_id.eq(admin.id))
-            .delete()
-            .await
-            .unwrap();
-    }
+    assert!(
+        !members_of(root).await.contains(&admin.id),
+        "core-org leaves the admin out of the root: core-roles adds it"
+    );
 
     for _ in 0..2 {
         app.command_args(["demo:seed", "--only", "core-roles"])
