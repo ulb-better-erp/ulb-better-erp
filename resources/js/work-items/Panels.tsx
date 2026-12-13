@@ -4,6 +4,7 @@ import { type FormEvent, Fragment, useEffect, useState } from 'react';
 import { command, CommandError } from '../http/command';
 import { t } from '../i18n';
 import { ActionButton, ActionLink, Alert, Field, FieldError } from '../ui/controls';
+import { clearSent } from '../ui/fields';
 import Icon from '../ui/Icon';
 import { primaryAction } from '../ui/surfaces';
 import { fullPagePath } from './detailMode';
@@ -40,14 +41,19 @@ function messageOf(failure: unknown): string {
     return failure instanceof CommandError ? failure.message : String(failure);
 }
 
-/** Runs a change, then reloads `only` the props it touched; the error stays for the form. */
+/**
+ * Runs a change, then reloads `only` the props it touched; the error stays for the form.
+ * Resolves to whether the change went through, so a failed send keeps the typed text (DS-FRM-05).
+ */
 async function change(run: () => Promise<unknown>, only: string[], fail: (message: string | null) => void) {
     fail(null);
     try {
         await run();
         router.reload({ only });
+        return true;
     } catch (failure) {
         fail(messageOf(failure));
+        return false;
     }
 }
 
@@ -67,12 +73,14 @@ export function LinksPanel({
 }) {
     const [error, setError] = useState<string | null>(null);
     const [to, setTo] = useState('');
-    const add = (kind: LinkKind) =>
+    const add = (kind: LinkKind) => {
+        const sent = to;
         void change(
-            () => command('POST', `/api/work-items/${number}/links`, { to: Number(to), kind }),
+            () => command('POST', `/api/work-items/${number}/links`, { to: Number(sent), kind }),
             ['links'],
             setError,
-        ).then(() => setTo(''));
+        ).then((done) => done && setTo(clearSent(sent)));
+    };
     const noRight = mayWrite ? null : t('workItems.noWriteRight');
     return (
         <>
@@ -149,7 +157,10 @@ export function ChecklistPanel({ checklist }: { checklist: Checklist }) {
     const noRight = checklist.may_write ? null : t('workItems.noWriteRight');
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        void change(() => command('POST', base, { text }), ['checklist'], setError).then(() => setText(''));
+        const sent = text;
+        void change(() => command('POST', base, { text: sent }), ['checklist'], setError).then(
+            (done) => done && setText(clearSent(sent)),
+        );
     };
     return (
         <>
