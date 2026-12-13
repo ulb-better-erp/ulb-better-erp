@@ -154,7 +154,7 @@ export const de = {
         openShort: 'Kurzinfo zu {ref} öffnen',
         openFull: 'Groß öffnen',
         close: 'Schließen',
-        class: 'Informationsklasse {class}',
+        class: 'Vertraulichkeitsklasse {class}',
         links: 'Verknüpfungen',
         noLinks: 'Noch keine Verknüpfungen.',
         linkTo: 'Mit Eintrag verknüpfen (Nummer wie WI-405)',
@@ -253,7 +253,7 @@ export const de = {
     },
     spaces: {
         team: 'Team: {team}',
-        class: 'Informationsklasse {class}',
+        class: 'Vertraulichkeitsklasse {class}',
         sections: 'Services',
         noSections: 'Noch keine Services.',
         slots: 'Bereiche',

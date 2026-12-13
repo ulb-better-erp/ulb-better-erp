@@ -1,8 +1,8 @@
 ---
 type: Architecture
 title: Spaces
-description: Spaces (Räume) of teams with their services as sections, the information class of a space, the slots board, wiki, files and chat that bundles fill, the navigation, and the commands of core slice #10.
-tags: [architecture, core, spaces, slots, information-classes]
+description: Spaces (Räume) of teams with their services as sections, the confidentiality class of a space, the slots board, wiki, files and chat that bundles fill, the navigation, and the commands of core slice #10.
+tags: [architecture, core, spaces, slots, confidentiality-classes]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T20:15:00Z }
 sources:

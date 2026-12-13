@@ -101,7 +101,7 @@ Superseded state below ("n8n, how smooth it can be") is kept for the record.
   expressions referring to earlier nodes, execution list with replay,
   credentials managed apart from flows.
 * **Nodes are tools (AUT-04):** every node declares its inputs, outputs,
-  reversibility (AUT-11) and information class limits. Built-in first set:
+  reversibility (AUT-11) and confidentiality class limits. Built-in first set:
   platform commands (generated from the command layer, so every bundle
   brings its nodes), HTTP request, webhook in/out, schedule, mail
   send/receive via the mail gateway, GitLab, branch/merge/loop, code

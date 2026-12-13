@@ -152,7 +152,7 @@ subscribers (tickets) and their rights, not through this bundle. The bundle
 has no space: only its instance switch counts; off, the poll reads nothing
 and outbox entries wait.
 
-# Information class [D]
+# Confidentiality class [D]
 
 Rows are V2 (intranet): a requester's mail holds personal data; an
 appointment names staff, times and rooms. The gateway

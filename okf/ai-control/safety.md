@@ -11,7 +11,7 @@ sources:
     title: S6 only available in a test environment
   - id: zones
     resource: /architecture/zones.md
-    title: Two zones for information classes (SEC-01..04 [E], design [D])
+    title: Two zones for confidentiality classes (SEC-01..04 [E], design [D])
   - id: ref
     resource: so-arbeiten-wir.md (nova-imperium summary, uploaded 2026-12-08)
     title: Abuse review per feature, text from issues is data

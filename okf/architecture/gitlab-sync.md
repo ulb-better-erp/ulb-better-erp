@@ -225,7 +225,7 @@ How the bundle meets the acceptance criteria every bundle shares
 | The switch blocks an action and a view | Generic over every bundle: `every_switch_blocks_every_command_and_view_of_its_bundle` (all 10 commands, writes and reads, on both doors, tools hidden); beyond commands, the scheduled pull, the refresh jobs and the webhook check the switch (G7) |
 | Every command on REST and MCP | Generic: `every_api_route_is_a_command_and_every_command_a_route`, `mcp_lists_every_command_while_all_bundles_are_on`, `every_get_command_answers_alike_on_both_doors`, `every_write_command_refuses_alike_on_both_doors`; every command of the bundle, writes included, with a completeness check in `every_command_of_the_bundle_answers_alike_on_both_doors` (`tests/gitlab_sync_doors.rs`) |
 | Abuse potential completed | The section below, G1 to G15; `cargo xtask abuse-tests` checks every named test exists and, since #17, that every bundle crate has its page with this section |
-| Information classes | Every table V2 (`check-classes`; `links_are_intranet`, `work_items_and_the_cursor_are_intranet`, `merge_requests_environments_and_refreshes_are_intranet`) |
+| Confidentiality classes | Every table V2 (`check-classes`; `links_are_intranet`, `work_items_and_the_cursor_are_intranet`, `merge_requests_environments_and_refreshes_are_intranet`) |
 | Playwright | No page yet: the work items' pages and their browser tests come with the bundle `work-items` (#22) |
 
 # Abuse potential [D]

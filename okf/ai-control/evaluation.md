@@ -56,7 +56,7 @@ All entries are **[V]** unless marked.
 * **Anonymous persona:** every seed set has a persona without sign-in; it
   must see V1 (open data) only and nothing of V2 (default class, intranet),
   checked in UI, product MCP, search and badges.
-* **Information classes:** an artifact flagged "möglicherweise V4" is
+* **Confidentiality classes:** an artifact flagged "möglicherweise V4" is
   hidden for every persona except the review role; generated negative
   checks in UI, product MCP, search and badges ([Zones](/architecture/zones.md)).
 * Checks are Playwright specs, so the same file runs in CI without an AI.

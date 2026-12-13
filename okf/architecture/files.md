@@ -74,5 +74,5 @@ Decided by Claude under the owner's delegation; overridable.
 | F4 | Stored XSS: an uploaded HTML file opened on the platform's origin | Download always `attachment`, `X-Content-Type-Options: nosniff`, type never from the name | `downloads_are_attachments_that_browsers_do_not_sniff` |
 | F5 | Disk filling and mass uploads | 10 MiB per file (1 MiB over REST and MCP), checked before decoding; one write limit per account on both doors (#237) | `oversized_base64_is_refused_before_decoding`, `rest_carries_up_to_one_mebibyte_and_the_page_up_to_ten`, `every_write_command_is_limited_per_account_on_both_doors` |
 | F6 | Persons of a team shown to the level above | Uploader named only to who sees the person | `uploaders_are_named_only_to_who_sees_them` |
-| F7 | Information-class leak: a V3 space's files in zone N | Zone N refuses V3 spaces; rows are `Classified` | `zone_n_refuses_v3_and_v4_spaces`, `crates/xtask/src/classes.rs` |
+| F7 | Confidentiality-class leak: a V3 space's files in zone N | Zone N refuses V3 spaces; rows are `Classified` | `zone_n_refuses_v3_and_v4_spaces`, `crates/xtask/src/classes.rs` |
 | F8 | No quota per space or team | Not yet: the write limit caps the rate, not the total | Open, #32 |
