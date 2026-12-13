@@ -4523,6 +4523,7 @@ dependencies = [
  "ulb-bundle-software-catalog",
  "ulb-bundle-tickets",
  "ulb-bundle-wiki",
+ "ulb-bundle-work-items",
  "ulb-bundle-workflows",
  "ulb-core",
 ]
@@ -4608,6 +4609,13 @@ dependencies = [
  "serde_json",
  "tokio",
  "ulb-bundle-gitlab-sync",
+]
+
+[[package]]
+name = "ulb-bundle-work-items"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
 ]
 
 [[package]]
