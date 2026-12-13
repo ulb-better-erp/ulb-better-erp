@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { partLabel, personName, roleName, stateLabel, statusPath, type RuleState } from './api';
+import { partLabel, personName, roleName, stateLabel, statusPath, unnamedLabel, type RuleState } from './api';
 
 const rule: RuleState = {
     rule_id: 1,
@@ -25,7 +25,7 @@ describe('approval helpers', () => {
     });
 
     it('names every state and hides what the viewer may not see', () => {
-        for (const state of ['approved', 'open', 'wrote', 'involved'] as const) {
+        for (const state of ['approved', 'done', 'open', 'wrote', 'involved'] as const) {
             expect(stateLabel(state)).not.toMatch(/^approvals\./);
         }
         expect(personName(null)).not.toBe('');
@@ -33,6 +33,11 @@ describe('approval helpers', () => {
         expect(personName({ id: 3, name: 'Anna' })).toBe('Anna');
         expect(roleName(rule)).not.toBe('');
         expect(roleName({ ...rule, role: 'Leitung' })).toBe('Leitung');
+    });
+
+    it('counts the holders not named in singular and plural', () => {
+        expect(unnamedLabel(1)).toBe('eine weitere Person');
+        expect(unnamedLabel(3)).toBe('3 weitere Personen');
     });
 
     it('builds the path of a document', () => {

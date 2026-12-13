@@ -5,7 +5,7 @@ import { command } from '../http/command';
 import { t } from '../i18n';
 
 export type Part = 'do' | 'approve' | 'consult' | 'inform';
-export type HolderState = 'approved' | 'open' | 'wrote' | 'involved';
+export type HolderState = 'approved' | 'done' | 'open' | 'wrote' | 'involved';
 
 export interface Person {
     id: number;
@@ -64,4 +64,9 @@ export function personName(person: Person | null): string {
 /** The role of a rule, or a neutral word when the viewer does not see its owner. */
 export function roleName(rule: RuleState): string {
     return rule.role ?? t('approvals.hiddenRole');
+}
+
+/** The holders not named, in German: "eine weitere Person" or "3 weitere Personen". */
+export function unnamedLabel(count: number): string {
+    return count === 1 ? t('approvals.unnamedOne') : t('approvals.unnamed', { count: String(count) });
 }

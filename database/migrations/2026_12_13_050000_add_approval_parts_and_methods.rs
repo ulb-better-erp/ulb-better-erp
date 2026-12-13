@@ -15,6 +15,15 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     )
     .statement()
     .await?;
+    // One role may play several parts for one target (approve tickets and
+    // be informed about them), each once.
+    tx.query("DROP INDEX approval_rules_unique").statement().await?;
+    tx.query(
+        "CREATE UNIQUE INDEX approval_rules_unique ON approval_rules (role_id, artifact_type, space_id, part) \
+         NULLS NOT DISTINCT",
+    )
+    .statement()
+    .await?;
     tx.schema()
         .create("approval_methods", |table| {
             table.id();

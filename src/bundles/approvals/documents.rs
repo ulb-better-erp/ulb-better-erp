@@ -56,9 +56,10 @@ pub const MAX_HOLDERS: usize = 50;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Holder {
     pub person: Person,
-    /// `approved` (their approval counts), `open` (may approve),
-    /// `wrote` (wrote the document, never approves) or `involved` (a part
-    /// that does not approve).
+    /// `approved` (their approval counts), `done` (another holder's
+    /// approval counts for the rule), `open` (may approve), `wrote` (wrote
+    /// the document, never approves) or `involved` (a part that does not
+    /// approve).
     pub state: &'static str,
 }
 
@@ -259,19 +260,50 @@ async fn persons(viewer_id: u64, ids: &BTreeSet<u64>) -> laravel::Result<Vec<Per
 }
 
 /// The holders of each of `role_ids` where a document of `space` lives:
-/// whoever holds the role there by the permission rule, sorted by id.
+/// whoever holds the role there by the permission rule, sorted by id. A
+/// fixed number of queries, however many hold the roles.
 async fn holders(space: Option<u64>, role_ids: &BTreeSet<u64>) -> laravel::Result<BTreeMap<u64, Vec<u64>>> {
+    let mut by_role: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    if role_ids.is_empty() {
+        return Ok(by_role);
+    }
+    let tree = load_tree().await?;
+    let target = match space {
+        Some(space_id) => crate::spaces::Space::find(space_id).await?.map(|space| space.team_id),
+        None => tree.root(),
+    };
+    let Some(target) = target else { return Ok(by_role) };
+    let wanted: Vec<u64> = role_ids.iter().copied().collect();
     let assignments = RoleAssignment::query()
-        .filter(RoleAssignment::role_id.is_in(role_ids.iter().copied().collect::<Vec<_>>()))
+        .filter(RoleAssignment::role_id.is_in(wanted.clone()))
         .get()
         .await?;
+    let roles = Role::query().filter(Role::id.is_in(wanted)).get().await?;
     let users: BTreeSet<u64> = assignments.iter().map(|assignment| assignment.user_id).collect();
-    let mut by_role: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    let members = crate::org::OrgUnitMember::query()
+        .filter(crate::org::OrgUnitMember::user_id.is_in(users.iter().copied().collect::<Vec<_>>()))
+        .get()
+        .await?;
     for user in users {
-        for role in roles_held(user, space).await? {
-            if role_ids.contains(&role) {
-                by_role.entry(role).or_default().push(user);
-            }
+        let units: Vec<u64> = members
+            .iter()
+            .filter(|member| member.user_id == user)
+            .map(|member| member.org_unit_id)
+            .collect();
+        let grants: Vec<rules::RoleGrant> = assignments
+            .iter()
+            .filter(|assignment| assignment.user_id == user)
+            .filter_map(|assignment| {
+                let role = roles.iter().find(|role| role.id == assignment.role_id)?;
+                Some(rules::RoleGrant {
+                    role_id: role.id,
+                    scope: assignment.org_unit_id,
+                    owner: role.org_unit_id,
+                })
+            })
+            .collect();
+        for role in rules::roles_held(&tree, &units, &grants, target) {
+            by_role.entry(role).or_default().push(user);
         }
     }
     Ok(by_role)
@@ -289,6 +321,12 @@ fn holder_state(rule: &Rule, user: u64, known: &Known) -> &'static str {
         "approved"
     } else if known.writers.contains(&user) {
         "wrote"
+    } else if known
+        .counting
+        .iter()
+        .any(|approval| approval.approval_rule_id == rule.id)
+    {
+        "done"
     } else {
         "open"
     }

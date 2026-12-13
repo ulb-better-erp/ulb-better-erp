@@ -300,6 +300,7 @@ export const de = {
         failed: 'Freigabe nicht möglich: {message}',
         by: 'Freigegeben von {person} am {at}',
         unnamed: '{count} weitere Personen',
+        unnamedOne: 'eine weitere Person',
         somePerson: 'eine Person',
         unknownUser: 'gelöschtes Konto',
         hiddenRole: 'eine Rolle',
@@ -320,6 +321,7 @@ export const de = {
         state: {
             approved: 'hat freigegeben',
             open: 'kann freigeben',
+            done: 'Freigabe liegt schon vor',
             wrote: 'hat mitgeschrieben, gibt nicht frei',
             involved: 'beteiligt',
         },

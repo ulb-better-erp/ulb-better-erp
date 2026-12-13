@@ -62,9 +62,10 @@ pub async fn set_method(user_id: u64, prefix: &str, method: &str) -> laravel::Re
         .root()
         .ok_or_else(|| laravel::abort_with(500, "the organisation has no root"))?;
     crate::roles::require(user_id, &tree, MANAGE, root).await?;
+    let prefix = prefix.trim();
     let prefix = approvable()
         .into_iter()
-        .find(|known| *known == prefix.trim())
+        .find(|known| *known == prefix)
         .ok_or_else(|| laravel::abort_with(422, format!("documents of type `{prefix}` cannot be approved")))?;
     let method = Method::parse(method.trim())
         .ok_or_else(|| laravel::abort_with(422, "the method is raci or daci"))?

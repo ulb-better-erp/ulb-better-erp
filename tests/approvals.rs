@@ -580,7 +580,8 @@ async fn raci_and_daci_name_the_parts_and_only_approvers_gate(app: Application) 
     assert_eq!(watched["rules"][0]["letter"], "I", "{watched}");
     assert_eq!(approve(&app, &org.head, &artifact).await.0, 422);
     let gate = json!({ "role_id": org.leitung, "artifact_type": "TK", "part": "approve" });
-    assert_eq!(add_rule(&app, &org.admin, gate).await.0, 201);
+    assert_eq!(add_rule(&app, &org.admin, gate.clone()).await.0, 201);
+    assert_eq!(add_rule(&app, &org.admin, gate).await.0, 409, "each part once");
     let lead_do = json!({ "role_id": org.leitung, "artifact_type": "TK", "space": org.space.id, "part": "do" });
     assert_eq!(add_rule(&app, &org.admin, lead_do).await.0, 201);
     let body = show(&app, &org.member, &artifact).await;
@@ -674,6 +675,14 @@ async fn the_panel_shows_the_state_per_role_and_person(app: Application) -> lara
     ];
     both.sort();
     assert_eq!(informed, both);
+    // Another holder of an approved rule has nothing left to give.
+    let plain = ticket(&org.space, Some(&org.member)).await?;
+    assert_eq!(approve(&app, &org.lead, &plain).await.0, 200);
+    let mut got = states(&show(&app, &org.admin, &plain).await, 0);
+    got.sort();
+    let mut done = vec![(org.lead.id, "approved".to_owned()), (org.head.id, "done".to_owned())];
+    done.sort();
+    assert_eq!(got, done);
     // The level above sees the states, not the team's persons (RCH-02).
     let above = show(&app, &org.above, &artifact).await;
     assert_eq!(above["rules"][0]["approval"]["approver"], Value::Null);

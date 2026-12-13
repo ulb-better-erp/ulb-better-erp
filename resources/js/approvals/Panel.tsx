@@ -5,7 +5,7 @@ import { command } from '../http/command';
 import { t } from '../i18n';
 import { ActionButton, Alert } from '../ui/controls';
 import { primaryAction, sheet } from '../ui/surfaces';
-import { load, partLabel, personName, roleName, stateLabel, statusPath, type Status } from './api';
+import { load, partLabel, personName, roleName, stateLabel, statusPath, unnamedLabel, type Status } from './api';
 
 // The approval panel beside a document (#45, ANF-08): per role its part (RACI or DACI), and per person
 // who holds it their state. Renders nothing while loading or when the document has no approvals to show.
@@ -59,7 +59,7 @@ export default function Panel({ artifact }: { artifact: string }) {
                                     {personName(holder.person)}: {stateLabel(holder.state)}
                                 </li>
                             ))}
-                            {rule.unnamed > 0 && <li>{t('approvals.unnamed', { count: String(rule.unnamed) })}</li>}
+                            {rule.unnamed > 0 && <li>{unnamedLabel(rule.unnamed)}</li>}
                         </ul>
                         {rule.approval !== null && (
                             <p className="text-zinc-600 dark:text-zinc-400">

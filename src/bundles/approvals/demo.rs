@@ -16,7 +16,7 @@ use crate::roles::{LEAD, Role};
 const TICKETS: &str = "TK";
 
 /// The space whose leads are informed about every document (RACI's I).
-const INFORMED: (&str,) = ("Katalogdienste",);
+const INFORMED: &str = "Katalogdienste";
 
 /// The demo ticket the lead approves, and the lead.
 const DEMO_APPROVAL: (&str, &str) = ("Titel doppelt im Katalog", "anna.weber@example.org");
@@ -24,7 +24,7 @@ const DEMO_APPROVAL: (&str, &str) = ("Titel doppelt im Katalog", "anna.weber@exa
 inventory::submit! {
     DemoSet {
         key: KEY,
-        depends_on: &["core-identity", "core-org", "core-roles", "tickets", "workflows"],
+        depends_on: &["core-identity", "core-org", "core-roles", "core-spaces", "tickets", "workflows"],
         description: "Tickets on RACI: role Leitung approves them (A) and is informed in Katalogdienste (I); the lead of \
             Abteilung 1.1 approved one ticket",
         seed: seed_approvals,
@@ -49,9 +49,9 @@ fn seed_approvals(_: &DemoContext) -> DemoFuture<'_> {
         // RACI (#45): tickets name their parts by RACI; the team's lead is
         // informed about the tickets of Katalogdienste.
         set_method(admin.id, TICKETS, Method::Raci.key()).await?;
-        let space = crate::spaces::Space::first_where(crate::spaces::Space::name.eq(INFORMED.0))
+        let space = crate::spaces::Space::first_where(crate::spaces::Space::name.eq(INFORMED))
             .await?
-            .ok_or_else(|| laravel::abort_with(500, format!("demo space `{}` is missing", INFORMED.0)))?;
+            .ok_or_else(|| laravel::abort_with(500, format!("demo space `{}` is missing", INFORMED)))?;
         let informed = ApprovalRule::query()
             .filter(ApprovalRule::role_id.eq(lead.id))
             .get()
