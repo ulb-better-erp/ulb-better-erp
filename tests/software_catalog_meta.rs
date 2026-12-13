@@ -283,6 +283,30 @@ fn names(body: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// The stakeholder entries without the units: a unit id may equal an
+/// account id by chance, it is a different table.
+fn persons_only(body: &Value) -> Value {
+    body["meta"]["stakeholders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["party"]["kind"] != "unit")
+        .cloned()
+        .collect()
+}
+
+/// Whether a JSON value holds `number` as a number or as a whole string.
+/// A substring search found id 5 inside id 15 and failed at random.
+fn carries_number(value: &Value, number: u64) -> bool {
+    match value {
+        Value::Number(n) => n.as_u64() == Some(number),
+        Value::String(s) => s.trim() == number.to_string(),
+        Value::Array(items) => items.iter().any(|v| carries_number(v, number)),
+        Value::Object(map) => map.values().any(|v| carries_number(v, number)),
+        _ => false,
+    }
+}
+
 #[laravel::test]
 async fn stakeholders_are_named_only_to_who_sees_them(app: Application) {
     let org = org().await;
@@ -313,9 +337,7 @@ async fn stakeholders_are_named_only_to_who_sees_them(app: Application) {
     );
     assert!(!body.to_string().contains(&org.member.name), "the name appears nowhere");
     assert!(
-        !body["meta"]["stakeholders"]
-            .to_string()
-            .contains(&format!("{}", org.member.id)),
+        !carries_number(&persons_only(&body), org.member.id),
         "nor the account id"
     );
 }
