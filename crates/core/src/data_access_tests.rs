@@ -92,7 +92,16 @@ fn a_dataset_has_the_class_of_its_highest_source_and_needs_one() {
     assert_eq!(dataset_class(&[]), Err(DataAccessError::NoSource));
     for a in InformationClass::ALL {
         for b in InformationClass::ALL {
-            let sources = [Source { class: a, owner: TEAM_A }, Source { class: b, owner: TEAM_B }];
+            let sources = [
+                Source {
+                    class: a,
+                    owner: TEAM_A,
+                },
+                Source {
+                    class: b,
+                    owner: TEAM_B,
+                },
+            ];
             assert_eq!(dataset_class(&sources), Ok(a.max(b)));
         }
     }
@@ -117,7 +126,11 @@ fn a_raised_class_or_a_lowered_clearance_never_widens_a_transfer() {
                 assert_eq!(allowed, zone.admits(data) && data <= cleared, "{zone} {data} {cleared}");
                 assert_eq!(
                     link_state(zone, data, cleared),
-                    if allowed { LinkState::Linked } else { LinkState::Suspended }
+                    if allowed {
+                        LinkState::Linked
+                    } else {
+                        LinkState::Suspended
+                    }
                 );
                 for higher in InformationClass::ALL.into_iter().filter(|class| *class >= data) {
                     for lower in InformationClass::ALL.into_iter().filter(|class| *class <= cleared) {
@@ -161,13 +174,29 @@ fn a_clearance_follows_the_keys_held_on_the_unit() {
     for zone in ZONES {
         assert_eq!(clearance_of(&nobody, &tree, zone, TEAM_A), V1);
         assert_eq!(clearance_of(&v2, &tree, zone, TEAM_A), V2);
-        assert_eq!(clearance_of(&v2, &tree, zone, TEAM_B), V1, "a key on a sibling gives nothing");
-        assert_eq!(clearance_of(&v2, &tree, zone, DEPARTMENT), V1, "a key below gives nothing above");
+        assert_eq!(
+            clearance_of(&v2, &tree, zone, TEAM_B),
+            V1,
+            "a key on a sibling gives nothing"
+        );
+        assert_eq!(
+            clearance_of(&v2, &tree, zone, DEPARTMENT),
+            V1,
+            "a key below gives nothing above"
+        );
     }
     assert_eq!(clearance_of(&v3, &tree, Zone::V3, TEAM_A), V3);
-    assert_eq!(clearance_of(&v3, &tree, Zone::N, TEAM_A), V2, "V3 implies V2, zone N admits no more");
+    assert_eq!(
+        clearance_of(&v3, &tree, Zone::N, TEAM_A),
+        V2,
+        "V3 implies V2, zone N admits no more"
+    );
     let department = actor(DEPARTMENT, vec![grant(DEPARTMENT, &[READ_V2])]);
-    assert_eq!(clearance_of(&department, &tree, Zone::N, TEAM_B), V2, "a key covers the units below");
+    assert_eq!(
+        clearance_of(&department, &tree, Zone::N, TEAM_B),
+        V2,
+        "a key covers the units below"
+    );
 }
 
 #[test]
@@ -186,8 +215,7 @@ fn a_clearance_never_exceeds_the_zone_and_more_grants_never_lower_it() {
                 if clearance > V1 {
                     let key = read_key(clearance).unwrap();
                     assert!(
-                        actor.holds(&tree, key, unit)
-                            || (clearance == V2 && actor.holds(&tree, READ_V3, unit)),
+                        actor.holds(&tree, key, unit) || (clearance == V2 && actor.holds(&tree, READ_V3, unit)),
                         "{clearance} on {unit} without a key"
                     );
                 }
@@ -208,7 +236,13 @@ fn check_view(actor: &Actor, tree: &OrgTree, zone: Zone, sources: [Source; 2]) {
     assert!(!shown || class < V4);
     assert!(!shown || zone == Zone::V3 || class <= V2);
     for raised in InformationClass::ALL.into_iter().filter(|class| *class >= first.class) {
-        let raised_sources = [Source { class: raised, owner: first.owner }, second];
+        let raised_sources = [
+            Source {
+                class: raised,
+                owner: first.owner,
+            },
+            second,
+        ];
         assert!(shown || !may_view(actor, tree, zone, &raised_sources));
     }
 }
@@ -237,9 +271,20 @@ fn a_dataset_is_never_shown_below_a_source_class() {
 fn open_data_is_shown_to_everyone_signed_in() {
     let tree = tree();
     let nobody = actor(TEAM_B, vec![]);
-    let open = [Source { class: V1, owner: TEAM_A }];
+    let open = [Source {
+        class: V1,
+        owner: TEAM_A,
+    }];
     for zone in ZONES {
         assert!(may_view(&nobody, &tree, zone, &open));
-        assert!(!may_view(&nobody, &tree, zone, &[Source { class: V2, owner: TEAM_A }]));
+        assert!(!may_view(
+            &nobody,
+            &tree,
+            zone,
+            &[Source {
+                class: V2,
+                owner: TEAM_A
+            }]
+        ));
     }
 }
