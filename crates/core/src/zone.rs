@@ -9,7 +9,9 @@
 //! * [`Secret`], [`verify`]: the second factor, a time-based one-time
 //!   password (RFC 6238) asked once per session in zone V3;
 //! * [`access`]: what a request gets in a zone, from these facts;
-//! * [`reader`]: zone V3's read-only account on zone N's API (#159).
+//! * [`reader`]: zone V3's read-only account on zone N's API (#159);
+//! * [`data_access`]: the data class of a service decides connections and
+//!   BI display (#367).
 //!
 //! The zone itself comes from the build (cargo feature `zone-v3` of the
 //! application), never from a setting.
@@ -27,6 +29,9 @@ use crate::org::roles::Actor;
 
 #[path = "zone_reader.rs"]
 pub mod reader;
+
+#[path = "data_access.rs"]
+pub mod data_access;
 
 // ---------------------------------------------------------------------------
 // IP ranges

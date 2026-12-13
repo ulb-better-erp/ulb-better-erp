@@ -1,0 +1,148 @@
+---
+type: Architecture
+title: Data access by confidentiality class
+description: How the data confidentiality class of a service decides which external systems it may be connected to and who sees its BI data and metrics; clearance keys, connections, datasets, slices and abuse potential.
+tags: [architecture, security, confidentiality, permissions, integrations, metrics, bi]
+status: draft
+generated: { by: claude-code/opus-5.5, at: 2026-12-13T18:00:00Z }
+sources:
+  - id: owner-1734
+    resource: project thread, 2026-12-13 17:34 UTC
+    title: "Und die Anbindung an dienste und die Anzeige der bi Daten werden anhand der Daten Vertraulichkeit definiert. Heißt wir brauchen ein Recht ausführliches rechte system."
+  - id: owner-1704
+    resource: project chat, 2026-12-13 17:04 UTC
+    title: Vertraulichkeitsklasse per service, separately for data, software code and documentation (software catalog, Q13)
+---
+
+# Requirements
+
+| ID | Requirement | Marker |
+|---|---|---|
+| DAC-01 | Connecting the platform to services (integrations) is defined by the **data** confidentiality class of the service: "die Anbindung an dienste ... werden anhand der Daten Vertraulichkeit definiert" ([owner-1734]) | [E] |
+| DAC-02 | The display of BI data is defined by the data confidentiality class ([owner-1734]) | [E] |
+| DAC-03 | This needs a fairly detailed permission system: "wir brauchen ein Recht ausführliches rechte system" ([owner-1734]) | [E] |
+
+Related: SEC-01..09 ([zones](/architecture/zones.md)), roles and RCH-02
+([roles](/architecture/roles.md)), KPI-01..05 (metrics only for the
+department head until released, [map](/requirements/map.md)), INT-01..06
+([integration workflows](/architecture/integration-workflows.md)), CAT-04
+and the three confidentiality classes per service
+([software catalog](/architecture/software-catalog.md)).
+
+# Terms
+
+* **Data class of a service**: the catalog field that `governs: data`
+  (bundled: `confidentiality_data`, V1..V3, V4 refused). Until PR 363 it is
+  only recorded; with slice DAC-S2 it governs.
+* **Connection** (Anbindung): one external system the platform exchanges a
+  service's data with, in either direction: a Grafana instance, a GitLab
+  instance, a mail server, a webhook target, an AI client over MCP, a
+  flow's HTTP step.
+* **Dataset**: what a BI view shows (a metric, a panel, a report). It names
+  the services it is computed from.
+* **Clearance**: the class a person may read for a unit's services.
+
+# Design [V]
+
+Proposed by Claude, consistent with the zone design [D] and the role model
+[D]; the clearance model is the owner's decision (section 5).
+
+## 1. One rule set, pure, in core
+
+`ulb_core::zone::data_access` (no framework) holds every rule below as a pure
+function; bundles only call it. Same input, same answer; each rule has a
+property test over all classes and generated trees.
+
+## 2. The class of data that moves or is shown
+
+* A dataset's class is the **highest** data class of its source services
+  (`dataset_class`). A dataset without a source service is refused at
+  registration, so nothing escapes the rule by naming no source.
+* A service without a catalog entry or without a data class counts as V2
+  (the platform default: nothing becomes public by omission).
+* The zone decides first: a class the zone does not admit (V3 in zone N)
+  is never read, sent or shown there (`Zone::admits`). V4 never.
+* The class can only be lowered through a classified view (SEC-09): a
+  definition with aggregation over at least 5 people, released with four
+  eyes, versioned, lineage kept. No other path lowers it.
+
+## 3. Connections (DAC-01): no transfer above the clearance of the target
+
+* Each connection is a row: kind (`grafana`, `gitlab`, `mail`, `webhook`,
+  `mcp-client`, `flow-http`), address, and **cleared up to** a class
+  (default V1 for a new connection). Raising the clearance needs the key
+  `data_access.connections.clear` at the root **and** a second person's
+  approval (four-eyes, approvals bundle); lowering needs only the key.
+* A service may be linked to a connection only when its data class is not
+  higher than the connection's clearance (`may_transfer(data, cleared,
+  zone)`). The rule is checked when the link is made **and again at every
+  transfer** (outbox send, sync pull, webhook delivery, MCP answer), so a
+  later change of a class takes effect at once.
+* If a service's data class is raised above a linked connection, or the
+  connection's clearance is lowered, the link is **suspended**, not
+  deleted: no transfer, shown as a problem on the service page and in the
+  connection list, an event in the history. It resumes when the classes
+  fit again.
+* Every outgoing outbox kind and every inbound sync declares which
+  connection kind it uses (`DataFlow { kind, connection }`, declared next
+  to the handler with `inventory::submit!`). A kind without a declaration
+  fails the test `every_data_flow_declares_its_connection`, so a new
+  integration cannot bypass the rule.
+* AI clients over MCP are connections too: an MCP answer carrying service
+  data obeys the same rule as a webhook.
+
+## 4. BI display (DAC-02): who sees a dataset
+
+A dataset is shown to a viewer only when **all** hold:
+
+1. the zone admits the dataset's class;
+2. for **every** source service, the viewer's clearance on its owning
+   unit is at least that service's class (section 5), and no narrowing of
+   the service leaves the viewer out;
+3. the report release rules allow it (KPI-02, KPI-04, KPI-05: the
+   department head always, the division every 6 months and the directorate
+   yearly, only after the department head's release; nobody can force it).
+
+A dataset the viewer may not see answers `404` on every door, and in
+lists it is left out without a count (an empty panel would tell that data
+exists). Every BI read command is classified like the RCH-02 person views:
+`every_bi_read_command_declares_its_datasets` fails for one that does not.
+
+## 5. Clearance keys (Q-DAC-1)
+
+**[E]** Owner, 2026-12-13 17:39 UTC (decision card): a role key per class
+plus a per-service narrowing.
+
+* Permission keys `data_access.read.v2` and `data_access.read.v3`, held
+  through the normal roles on the service's owning unit (the key holds
+  for the unit and every unit below; roles narrow and never widen; rule 1:
+  nobody grants what they do not hold). V1 needs no key. A higher key
+  implies the lower class; the zone caps it (`data_access.read.v3` counts
+  as V2 in zone N). Built: `ulb_core::zone::data_access::clearance_of`.
+* Each service can additionally **narrow** who of the key holders reads
+  its data (a list of units or persons); the list can only restrict,
+  never widen (#371).
+
+# Slices
+
+| Slice | Content | After |
+|---|---|---|
+| DAC-S1 | Core rules `ulb_core::zone::data_access` (dataset class, may_transfer, clearance, suspension state), permission keys, property tests | - |
+| DAC-S2 | Catalog: `governs: data` on the confidentiality field type; `app::data_access::data_class(service)` | PR 363 |
+| DAC-S3 | Connections: table, commands, four-eyes clearance, link and suspension, `DataFlow` declaration for every outbox kind and sync, check at transfer | S1, S2 |
+| DAC-S4 | BI datasets: registration with source services, display gate, classification test of BI read commands | S1, S2, metrics-reports bundle |
+| DAC-S5 | Per-service narrowing of clearance (Q-DAC-1) | S1, S2 |
+
+# Abuse potential [V]
+
+| # | Risk | Answer | Test |
+|---|---|---|---|
+| D1 | A new integration sends data without a check | every outbox kind and sync declares its connection; check at transfer | `every_data_flow_declares_its_connection` |
+| D2 | Class raised after linking, data still flows | check at every transfer; link suspended | `a_raised_class_suspends_every_link_above_it` |
+| D3 | Someone clears a connection for V3 alone | key at root and four eyes; V3 only in zone V3 | `clearing_a_connection_needs_a_second_person`, `v3_is_never_transferred_in_zone_n` |
+| D4 | A dataset with a hidden source shows its numbers | dataset class is the maximum over all sources; clearance on every source's unit | `a_dataset_is_never_shown_below_a_source_class` (property) |
+| D5 | A dataset without sources escapes the rule | registration refuses it | `a_dataset_without_a_source_is_refused` |
+| D6 | Panel existence leaks data | hidden datasets are left out without a count, `404` alone | `a_hidden_dataset_is_indistinguishable_from_none` |
+| D7 | Someone grants themselves a clearance | rule 1 of the role model | `nobody_grants_a_clearance_they_do_not_hold` (S3); core: `a_clearance_never_exceeds_the_zone_and_more_grants_never_lower_it` |
+| D8 | REST, MCP and the UI differ | one command, every test runs both doors | all DAC feature tests |
+| D9 | The division sees a team's metrics before the release | KPI-05 gate after the clearance gate | `the_division_sees_no_metric_before_the_release` |
