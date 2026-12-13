@@ -4587,6 +4587,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "ulb-bundle-gitlab-sync",
+ "ulb-core",
  "yaml-rust2",
 ]
 

@@ -1,0 +1,25 @@
+{
+    "name": "catalog-entity-meta",
+    "label": "Zusatzangaben",
+    "description": "What the department records about a catalog entity beside its catalog-info.yaml (CAT-04). Fields are data: a new field here appears in the form, the API and MCP without code.",
+    "fields": [
+        {
+            "key": "information_class",
+            "label": "Informationsklasse",
+            "type": "select",
+            "options": ["V1", "V2", "V3"],
+            "default": "V2",
+            "required": true
+        },
+        {
+            "key": "owning_unit",
+            "label": "Betreuendes Team",
+            "type": "org_unit"
+        },
+        {
+            "key": "stakeholders",
+            "label": "Stakeholder",
+            "type": "stakeholders"
+        }
+    ]
+}

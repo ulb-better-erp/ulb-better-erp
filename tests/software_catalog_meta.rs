@@ -1,0 +1,402 @@
+//! Bundle `software-catalog`, slice #338 (CAT-04): extra information on
+//! catalog entities from the definition `catalog-entity-meta`: information
+//! class (V4 refused, V3 hidden in zone N), owning team, stakeholders
+//! (named only to who sees them, RCH-02), on REST and MCP alike.
+
+mod doors;
+
+use app::bundles::software_catalog::store_source;
+use app::bundles::software_catalog::sync::{READ, SourceRow, put_source};
+use app::models::User;
+use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
+use app::registry::Command;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+use ulb_bundle_software_catalog::read_file;
+
+const PORTAL: &str = "component:default/portal";
+
+fn command(name: &str) -> &'static Command {
+    app::registry::command(name).unwrap_or_else(|| panic!("{name} is registered"))
+}
+
+async fn kind(key: &str) -> OrgUnitKind {
+    create!(OrgUnitKind {
+        key: key,
+        label: key,
+        isolated: false,
+        owns_services: false
+    })
+    .await
+    .expect("kind")
+}
+
+async fn unit(parent: Option<&OrgUnit>, kind: &OrgUnitKind, name: &str) -> OrgUnit {
+    create!(OrgUnit {
+        parent_id: parent.map(|p| p.id),
+        kind_id: kind.id,
+        name: name
+    })
+    .await
+    .expect("unit")
+}
+
+async fn join(unit: &OrgUnit) -> User {
+    let user = User::factory().create().await.expect("account");
+    create!(OrgUnitMember {
+        org_unit_id: unit.id,
+        user_id: user.id
+    })
+    .await
+    .expect("member");
+    user
+}
+
+/// Department with teams Web and Daten; the lead of Web holds every key
+/// that is not root-only (so `software_catalog.manage`) on Web.
+struct Org {
+    department: OrgUnit,
+    web: OrgUnit,
+    data: OrgUnit,
+    lead: User,
+    member: User,
+    above: User,
+}
+
+async fn org() -> Org {
+    let root = unit(None, &kind("directorate").await, "Organisation").await;
+    let department = unit(Some(&root), &kind("department").await, "IT").await;
+    let team = kind("team").await;
+    let web = unit(Some(&department), &team, "Web").await;
+    let data = unit(Some(&department), &team, "Daten").await;
+    let lead = join(&web).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, lead.id, web.id)
+        .await
+        .expect("role");
+    Org {
+        member: join(&web).await,
+        above: join(&department).await,
+        lead,
+        department,
+        web,
+        data,
+    }
+}
+
+/// The portal, read from the GitLab project of team `team`.
+async fn portal(team: &OrgUnit) {
+    let text = "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: portal\n  title: Webportal\n\
+                spec:\n  type: website\n  lifecycle: production\n  owner: web\n";
+    let entities = read_file(text).expect("reads").entities;
+    store_source("gitlab:101", &entities).await.expect("store");
+    put_source(&SourceRow {
+        source: "gitlab:101",
+        project: Some(101),
+        unit: Some(team.id),
+        path: "ulb/it/web/portal",
+        web_url: Some("https://git.example.test/ulb/it/web/portal"),
+        state: READ,
+        blob: None,
+        problem: None,
+        refused: &[],
+        conflicts: &[],
+    })
+    .await
+    .expect("source");
+}
+
+fn at(reference: &str) -> Value {
+    let (kind, rest) = reference.split_once(':').expect("ref");
+    let (namespace, name) = rest.split_once('/').expect("ref");
+    json!({ "kind": kind, "namespace": namespace, "name": name })
+}
+
+async fn show(app: &Application, user: &User) -> (u16, Value) {
+    let rest = doors::rest(app, user, command("software_catalog.show"), &at(PORTAL)).await;
+    let mcp = doors::tool(app, user, command("software_catalog.show"), &at(PORTAL)).await;
+    assert_eq!(rest.0, mcp.0, "REST {} MCP {}", rest.1, mcp.1);
+    if rest.0 == 200 {
+        assert_eq!(rest.1, mcp.1, "REST and MCP alike");
+    }
+    rest
+}
+
+async fn update(app: &Application, user: &User, values: Value, mcp: bool) -> (u16, Value) {
+    let mut input = at(PORTAL);
+    input["values"] = values;
+    let command = command("software_catalog.meta.update");
+    if mcp {
+        doors::tool(app, user, command, &input).await
+    } else {
+        doors::rest(app, user, command, &input).await
+    }
+}
+
+#[laravel::test]
+async fn the_fields_come_from_the_definition(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let (status, body) = show(&app, &org.member).await;
+    assert_eq!(status, 200, "{body}");
+    let keys: Vec<&str> = body["meta"]["definition"]["fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|field| field["key"].as_str())
+        .collect();
+    assert_eq!(keys, ["information_class", "owning_unit", "stakeholders"]);
+    assert_eq!(
+        body["meta"]["values"],
+        json!({ "information_class": "V2" }),
+        "defaults shown"
+    );
+    assert_eq!(body["meta"]["may_edit"], false);
+    let (status, body) = show(&app, &org.lead).await;
+    assert_eq!(
+        (status, body["meta"]["may_edit"].clone()),
+        (200, json!(true)),
+        "the team's lead"
+    );
+
+    let (status, body) = update(
+        &app,
+        &org.lead,
+        json!({ "information_class": "V1", "owning_unit": org.web.id }),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["meta"]["values"],
+        json!({ "information_class": "V1", "owning_unit": org.web.id })
+    );
+    assert_eq!(body["meta"]["units"][org.web.id.to_string()], "Web");
+    let (status, body) = update(&app, &org.lead, json!({ "farbe": "rot" }), false).await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (422, Some("farbe: is no field of the definition"))
+    );
+}
+
+#[laravel::test]
+async fn v4_is_refused_and_v3_is_hidden_in_zone_n(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let (status, body) = update(&app, &org.lead, json!({ "information_class": "V4" }), false).await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (422, Some("information_class: V4 is never processed by the platform"))
+    );
+    let (status, body) = update(&app, &org.lead, json!({ "information_class": "V3" }), false).await;
+    assert_eq!(
+        (status, body),
+        (
+            200,
+            json!({ "ref": PORTAL, "hidden": true,
+                    "reason": "zone N does not admit V3: the entity is no longer shown here" })
+        ),
+        "stored, and no longer shown in zone N"
+    );
+    for user in [&org.member, &org.lead] {
+        assert_eq!(show(&app, user).await.0, 404);
+        let list = doors::rest(&app, user, command("software_catalog.index"), &json!({}))
+            .await
+            .1;
+        assert_eq!(list["total"], 0, "hidden from the list");
+    }
+    app.get("/catalog/component/default/portal")
+        .acting_as(&org.member)
+        .await
+        .assert_status(404);
+}
+
+#[laravel::test]
+async fn editing_needs_the_key_on_the_owning_team(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    assert_eq!(update(&app, &org.member, json!({}), false).await.0, 403);
+    assert_eq!(update(&app, &org.above, json!({}), true).await.0, 403);
+    let (status, body) = update(&app, &org.lead, json!({ "owning_unit": org.data.id }), false).await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (403, Some("needs software_catalog.manage on the new owning team"))
+    );
+    let (status, body) = update(&app, &org.lead, json!({ "owning_unit": 999_999 }), false).await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (422, Some("owning_unit: no organisation unit 999999"))
+    );
+    let head = join(&org.department).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, head.id, org.department.id)
+        .await
+        .expect("role");
+    assert_eq!(
+        update(&app, &head, json!({ "owning_unit": org.data.id }), false)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        update(&app, &org.lead, json!({ "owning_unit": org.web.id }), false)
+            .await
+            .0,
+        403,
+        "the key on the owning team decides now"
+    );
+}
+
+#[laravel::test]
+async fn a_owning_team_other_than_the_files_team_is_a_problem(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let head = join(&org.department).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, head.id, org.department.id)
+        .await
+        .expect("role");
+    let (_, body) = update(&app, &head, json!({ "owning_unit": org.web.id }), false).await;
+    assert_eq!(body["meta"]["problems"], json!([]));
+    let (_, body) = update(&app, &head, json!({ "owning_unit": org.data.id }), false).await;
+    assert_eq!(
+        body["meta"]["problems"],
+        json!(["the owning team Daten is not Web, the team whose GitLab project holds the file"])
+    );
+    assert_eq!(
+        body["meta"]["values"]["owning_unit"], org.data.id,
+        "shown, not corrected"
+    );
+}
+
+fn names(body: &Value) -> Vec<Value> {
+    body["meta"]["stakeholders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| {
+            json!([
+                entry["party"]["kind"],
+                entry["party"]["id"],
+                entry["party"]["name"],
+                entry["role"]
+            ])
+        })
+        .collect()
+}
+
+#[laravel::test]
+async fn stakeholders_are_named_only_to_who_sees_them(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let (status, body) = update(
+        &app,
+        &org.lead,
+        json!({ "stakeholders": [
+            { "person": org.member.id, "role": "Fachverantwortung" },
+            { "unit": org.data.id, "role": "Betrieb" },
+        ] }),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let named = json!(["person", org.member.id, org.member.name, "Fachverantwortung"]);
+    let unit = json!(["unit", org.data.id, "Daten", "Betrieb"]);
+    for viewer in [&org.member, &org.lead] {
+        assert_eq!(names(&show(&app, viewer).await.1), [named.clone(), unit.clone()]);
+    }
+    let hidden = json!(["person", null, null, "Fachverantwortung"]);
+    let (status, body) = show(&app, &org.above).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        names(&body),
+        [hidden, unit.clone()],
+        "RCH-02: the level above sees no persons below"
+    );
+    assert!(!body.to_string().contains(&org.member.name), "the name appears nowhere");
+    assert!(
+        !body["meta"]["stakeholders"]
+            .to_string()
+            .contains(&format!("{}", org.member.id)),
+        "nor the account id"
+    );
+}
+
+#[laravel::test]
+async fn an_edit_keeps_the_persons_the_editor_does_not_see(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    // The head of the department holds only the catalog key: no
+    // `org.people.view`, so the persons of Web stay hidden (RCH-02).
+    let head = join(&org.department).await;
+    app::roles::give_root_role(
+        "Katalogpflege",
+        |entry| entry.key == "software_catalog.manage",
+        head.id,
+        org.department.id,
+    )
+    .await
+    .expect("role");
+    update(
+        &app,
+        &org.lead,
+        json!({ "stakeholders": [{ "person": org.member.id, "role": "Fachverantwortung" }] }),
+        false,
+    )
+    .await;
+    let (status, body) = update(
+        &app,
+        &head,
+        json!({ "stakeholders": [{ "unit": org.web.id, "role": "Betrieb" }] }),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let (_, body) = show(&app, &org.lead).await;
+    assert_eq!(
+        names(&body),
+        [
+            json!(["unit", org.web.id, "Web", "Betrieb"]),
+            json!(["person", org.member.id, org.member.name, "Fachverantwortung"]),
+        ]
+    );
+    let (status, body) = update(
+        &app,
+        &org.lead,
+        json!({ "stakeholders": [{ "person": 999_999, "role": "x" }] }),
+        false,
+    )
+    .await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (422, Some("stakeholders: names no known person or unit"))
+    );
+}
+
+#[laravel::test]
+async fn the_page_offers_the_form_only_to_who_may_edit(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let response = app.get("/catalog/component/default/portal").acting_as(&org.lead).await;
+    let page = response.assert_ok().assert_inertia();
+    let choices = page.prop("choices").cloned().unwrap_or_default();
+    let units: Vec<&str> = choices["units"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|unit| unit["name"].as_str())
+        .collect();
+    assert_eq!(units, ["Daten", "IT", "Organisation", "Web"]);
+    let persons: Vec<u64> = choices["persons"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|person| person["id"].as_u64())
+        .collect();
+    assert!(persons.contains(&org.member.id), "the lead sees their team");
+    assert!(!persons.contains(&org.above.id), "not the level above");
+    app.get("/catalog/component/default/portal")
+        .acting_as(&org.member)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("choices", Value::Null);
+}

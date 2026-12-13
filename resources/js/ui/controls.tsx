@@ -6,6 +6,7 @@ import {
     type ButtonHTMLAttributes,
     type ComponentProps,
     type InputHTMLAttributes,
+    type SelectHTMLAttributes,
     type TextareaHTMLAttributes,
     type ReactNode,
     type RefObject,
@@ -243,6 +244,51 @@ export function TextArea({
             aria-invalid={error !== null ? true : undefined}
             aria-describedby={error !== null ? errorId : undefined}
         />
+    );
+}
+
+type SelectProps = Omit<
+    SelectHTMLAttributes<HTMLSelectElement>,
+    'aria-label' | 'aria-invalid' | 'aria-describedby' | 'children' | 'multiple'
+> & {
+    uiId: string;
+    /** Accessible name; set as `aria-label` unless `labelled` says a `<label>` around the field names it. */
+    label: string;
+    labelled?: boolean;
+    /** The choices in order: the value sent and the text shown. */
+    options: { value: string; label: string }[];
+} & FieldErrorLink;
+
+/** A choice from a fixed list, registered like `Field` with the type `select`; the bridge fills it by value. */
+export function Select({
+    uiId,
+    label,
+    labelled = false,
+    error = null,
+    errorId,
+    required = false,
+    options,
+    ...rest
+}: SelectProps) {
+    if (error !== null && !errorId) throw new Error(`Select ${uiId} shows an error without the id of its FieldError`);
+    const ref = useRef<HTMLSelectElement>(null);
+    const spec: FieldSpec = { id: uiId, label, type: 'select', required, error };
+    useRegistration(uiRegistry.fields, spec, ref);
+    return (
+        <select
+            {...rest}
+            ref={ref}
+            required={required}
+            aria-label={labelled ? undefined : label}
+            aria-invalid={error !== null ? true : undefined}
+            aria-describedby={error !== null ? errorId : undefined}
+        >
+            {options.map((option) => (
+                <option key={option.value} value={option.value}>
+                    {option.label}
+                </option>
+            ))}
+        </select>
     );
 }
 

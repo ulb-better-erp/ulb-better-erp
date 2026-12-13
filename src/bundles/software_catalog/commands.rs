@@ -4,7 +4,7 @@
 use serde_json::{Map, Value, json};
 use ulb_bundle_software_catalog::view::{Filter, MAX_QUERY};
 
-use super::{KEY, detail, listing};
+use super::{KEY, detail, find, listing, update_meta};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -69,12 +69,6 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "software_catalog.show", space: SpaceOf::Object(no_space_of_entity) } }
-inventory::submit! {
-    ShowsNoPersons {
-        command: "software_catalog.show",
-        reason: "an entity names teams and Backstage references from repositories, never a platform account",
-    }
-}
 
 /// The text in `name`: a path or query value of digits arrives as a number
 /// (`ulb_core::registry::rest_input`), so a name such as `2024` is text too.
@@ -105,7 +99,7 @@ pub(super) fn filter_of(input: &Map<String, Value>) -> Filter {
 pub(super) fn no_space_of_entity(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
         let part = |name: &str| text_of(&call.input, name).ok_or_else(|| laravel::abort(404));
-        detail(&part("kind")?, &part("namespace")?, &part("name")?).await?;
+        find(&part("kind")?, &part("namespace")?, &part("name")?).await?;
         Ok(None)
     })
 }
@@ -117,6 +111,61 @@ fn run_index(call: Call) -> CommandFuture {
 fn run_show(call: Call) -> CommandFuture {
     Box::pin(async move {
         let part = |name: &str| text_of(&call.input, name).ok_or_else(|| laravel::abort(404));
-        to_json(detail(&part("kind")?, &part("namespace")?, &part("name")?).await?)
+        to_json(detail(call.user.id, &part("kind")?, &part("namespace")?, &part("name")?).await?)
+    })
+}
+
+fn meta_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "kind": text_property("Kind of the entity, such as component"),
+            "namespace": text_property("Namespace, usually default"),
+            "name": text_property("Name of the entity"),
+            "values": {
+                "type": "object",
+                "description": "The values of the fields of the definition catalog-entity-meta (software_catalog.show \
+                    returns it under meta.definition): information_class V1 to V3, owning_unit (an organisation unit \
+                    id), stakeholders as a list of {person: account id or unit: unit id, role}. Replaces all values; \
+                    an empty value removes a field.",
+            },
+        },
+        "required": ["kind", "namespace", "name", "values"],
+        "additionalProperties": false,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "software_catalog.meta.update", method: Method::Put,
+        path: "/api/catalog/{kind}/{namespace}/{name}/meta", status: 200,
+        description: "Replaces the extra information of a catalog entity: information class (V1 to V3; V4 is \
+            refused), owning team, stakeholders and the other fields of the definition. Needs \
+            software_catalog.manage on the owning team (and on a new one). Returns the entity as \
+            software_catalog.show does.",
+        input_schema: meta_schema, run: run_meta_update,
+    }
+}
+inventory::submit! {
+    CommandSpace { command: "software_catalog.meta.update", space: SpaceOf::Object(no_space_of_entity) }
+}
+
+fn run_meta_update(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let part = |name: &str| text_of(&call.input, name).ok_or_else(|| laravel::abort(404));
+        let values = call
+            .input
+            .get("values")
+            .and_then(Value::as_object)
+            .ok_or_else(|| laravel::abort_with(422, "values: is a map of field values"))?;
+        let shown = update_meta(
+            call.user.id,
+            &part("kind")?,
+            &part("namespace")?,
+            &part("name")?,
+            values,
+        )
+        .await?;
+        to_json(shown)
     })
 }

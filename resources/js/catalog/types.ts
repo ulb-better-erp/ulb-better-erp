@@ -72,6 +72,7 @@ export interface Shown extends Detail {
     origin: SourceView | null;
     orphan: boolean;
     conflicts_with: string[];
+    meta: MetaView;
 }
 
 export const stateLabels: Record<SourceState, TextKey> = {
@@ -146,4 +147,118 @@ export function listPath(filter: Filter, change: Filter | Record<string, null> =
 /** The name part of a full reference, for short display: `group:default/katalog` is `katalog`. */
 export function shortName(reference: string): string {
     return reference.slice(reference.indexOf('/') + 1);
+}
+
+// The extra information of an entity (issue 338): fields defined as data in catalog-entity-meta.json.
+export type MetaField =
+    | { key: string; label: string; required: boolean; default: unknown; type: 'text'; max_length: number | null }
+    | { key: string; label: string; required: boolean; default: unknown; type: 'select'; options: string[] }
+    | { key: string; label: string; required: boolean; default: unknown; type: 'org_unit' }
+    | { key: string; label: string; required: boolean; default: unknown; type: 'stakeholders' };
+
+export interface MetaDefinition {
+    name: string;
+    label: string;
+    description: string;
+    fields: MetaField[];
+}
+
+/** A unit or person; a person the viewer does not see has neither id nor name. */
+export interface PartyView {
+    kind: 'person' | 'unit';
+    id: number | null;
+    name: string | null;
+}
+
+export interface StakeholderView {
+    field: string;
+    party: PartyView;
+    role: string;
+}
+
+export interface MetaView {
+    definition: MetaDefinition;
+    values: Record<string, unknown>;
+    units: Record<string, string>;
+    stakeholders: StakeholderView[];
+    problems: string[];
+    may_edit: boolean;
+}
+
+export interface Choice {
+    id: number;
+    name: string;
+}
+
+/** What the edit form offers: every unit, and the persons the editor sees. */
+export interface Choices {
+    units: Choice[];
+    persons: Choice[];
+}
+
+/** One stakeholder row of the form: `unit:3` or `person:5` (empty = not chosen yet) and the role. */
+export interface StakeholderRow {
+    party: string;
+    role: string;
+}
+
+export interface MetaForm {
+    scalars: Record<string, string>;
+    rows: Record<string, StakeholderRow[]>;
+}
+
+/** A stored scalar as text: strings and numbers as they are, anything else as JSON. */
+function asText(value: unknown): string {
+    if (value === undefined || value === null) return '';
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number' || typeof value === 'boolean') return `${value}`;
+    return JSON.stringify(value);
+}
+
+/** The text a stored value is shown as: a unit's name for an org_unit field, else the value itself. */
+export function shownValue(field: MetaField, meta: MetaView): string | null {
+    const value = asText(meta.values[field.key]);
+    if (value === '') return null;
+    if (field.type === 'org_unit') return meta.units[value] ?? value;
+    return value;
+}
+
+/** The form filled from what is stored; persons the editor does not see are not in it (the server keeps them). */
+export function formOf(meta: MetaView): MetaForm {
+    const form: MetaForm = { scalars: {}, rows: {} };
+    for (const field of meta.definition.fields) {
+        if (field.type === 'stakeholders') {
+            form.rows[field.key] = meta.stakeholders
+                .filter((view) => view.field === field.key && view.party.id !== null)
+                .map((view) => ({ party: `${view.party.kind}:${view.party.id}`, role: view.role }));
+        } else {
+            form.scalars[field.key] = asText(meta.values[field.key]);
+        }
+    }
+    return form;
+}
+
+/** The input of `software_catalog.meta.update`: empty fields and rows without a party are left out. */
+export function valuesOf(definition: MetaDefinition, form: MetaForm): Record<string, unknown> {
+    const values: Record<string, unknown> = {};
+    for (const field of definition.fields) {
+        if (field.type === 'stakeholders') {
+            const rows = (form.rows[field.key] ?? []).flatMap((row) => {
+                const [kind, id] = row.party.split(':');
+                if ((kind !== 'unit' && kind !== 'person') || id === undefined || id === '') return [];
+                return [{ [kind]: Number(id), role: row.role.trim() }];
+            });
+            if (rows.length > 0) values[field.key] = rows;
+            continue;
+        }
+        const value = (form.scalars[field.key] ?? '').trim();
+        if (value === '') continue;
+        values[field.key] = field.type === 'org_unit' ? Number(value) : value;
+    }
+    return values;
+}
+
+/** The address of `software_catalog.meta.update` for a full reference `kind:namespace/name`. */
+export function metaPath(reference: string): string {
+    return `/api${entityPath(reference)}/meta`;
 }

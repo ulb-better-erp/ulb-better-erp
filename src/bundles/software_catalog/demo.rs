@@ -49,8 +49,9 @@ fn demo_row<'a>(source: &'a str, path: &'a str, state: &'a str, problem: Option<
 inventory::submit! {
     DemoSet {
         key: KEY,
-        depends_on: &[],
-        description: "A software catalog of two domains with systems, components, APIs and resources",
+        depends_on: &["core-org", "core-identity"],
+        description: "A software catalog of two domains with systems, components, APIs and resources; the OPAC \
+            with owning team and stakeholders",
         seed: seed_catalog,
     }
 }
@@ -63,7 +64,7 @@ fn seed_catalog(_: &DemoContext) -> DemoFuture<'_> {
         let orphan = entities_of(ORPHAN).map_err(|message| laravel::abort_with(500, message))?;
         store_source(ORPHAN_SOURCE, &orphan).await?;
         put_source(&demo_row(ORPHAN_SOURCE, "demo/altkatalog", MISSING, Some(FILE_GONE))).await?;
-        Ok(())
+        seed_meta().await
     })
 }
 
@@ -80,3 +81,29 @@ fn entities_of(text: &str) -> Result<Vec<Entity>, String> {
 #[cfg(test)]
 #[path = "demo_tests.rs"]
 mod tests;
+
+/// The OPAC's extra information (#338): owned by Team 1.1.1, a person of
+/// that team and Team 1.1.2 as stakeholders.
+async fn seed_meta() -> laravel::Result<()> {
+    let unit = |reference: &'static str| async move {
+        crate::org::unit_by_ref(reference)
+            .await?
+            .map_err(|problem| laravel::abort_with(500, problem))
+    };
+    let owner = unit("Team 1.1.1").await?;
+    let operations = unit("Team 1.1.2").await?;
+    let person = crate::identity::demo::account("ben.schulz@example.org").await?;
+    let input = serde_json::json!({
+        "information_class": "V2",
+        "owning_unit": owner.id,
+        "stakeholders": [
+            { "person": person.id, "role": "Fachverantwortung" },
+            { "unit": operations.id, "role": "Betrieb der Suchindizes" },
+        ],
+    });
+    let definition = super::meta::definition()?;
+    let values =
+        ulb_bundle_software_catalog::meta::check(&definition, input.as_object().unwrap_or(&serde_json::Map::new()))
+            .map_err(|refusals| laravel::abort_with(500, format!("demo meta: {refusals:?}")))?;
+    super::meta::store("component:default/opac", &values).await
+}

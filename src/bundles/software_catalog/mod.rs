@@ -15,6 +15,7 @@
 
 mod commands;
 mod demo;
+pub mod meta;
 mod models;
 mod page;
 pub mod sync;
@@ -26,7 +27,7 @@ use ulb_bundle_software_catalog::view::{self, Detail, Facets, Filter, Summary};
 use ulb_bundle_software_catalog::{self as rules, Entity, EntityRef};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{CatalogEntity, CatalogSource};
+pub use models::{CatalogEntity, CatalogEntityMeta, CatalogSource};
 
 use crate::org::OrgUnit;
 use crate::registry::BundleEntry;
@@ -49,22 +50,31 @@ impl Classified for CatalogEntity {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
+/// The extra information of an entity: intranet data like the entity;
+/// stakeholders name accounts by id only, named to who sees them [D].
+impl Classified for CatalogEntityMeta {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
 /// Where entities were read and what the files refused: intranet data,
 /// like the entities [D].
 impl Classified for CatalogSource {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
-/// Every stored entity, as the rules read it. A row the rules refuse now
-/// (stored under older rules) is left out, never shown half.
+/// Every stored entity this build's zone admits, as the rules read it. A
+/// row the rules refuse now (stored under older rules) is left out, never
+/// shown half; so is an entity whose class the zone does not admit (#338).
 ///
 /// # Errors
 ///
 /// A database error.
 pub async fn entities() -> laravel::Result<Vec<Entity>> {
     let rows = CatalogEntity::query().get().await?;
+    let values = meta::all_values().await?;
     Ok(rows
         .iter()
+        .filter(|row| meta::admitted(values.get(&row.entity_ref)))
         .filter_map(|row| rules::entity::read(&row.document.0).ok())
         .collect())
 }
@@ -158,15 +168,47 @@ pub struct Shown {
     pub orphan: bool,
     /// Paths of the other sources that declare it too; they were not taken.
     pub conflicts_with: Vec<String>,
+    /// The extra information (#338), persons named only to who sees them.
+    pub meta: meta::MetaView,
 }
 
-/// The entity `kind:namespace/name` with its relations and its source;
-/// `404` when the catalog does not hold it.
+/// The entity `kind:namespace/name` with its relations, its source and its
+/// extra information as `viewer_id` sees them; `404` when the catalog does
+/// not hold it (or the zone does not admit it).
 ///
 /// # Errors
 ///
 /// `404`; a database error.
-pub async fn detail(kind: &str, namespace: &str, name: &str) -> laravel::Result<Shown> {
+pub async fn detail(viewer_id: u64, kind: &str, namespace: &str, name: &str) -> laravel::Result<Shown> {
+    let (entity, all) = find(kind, namespace, name).await?;
+    let reference = entity.reference.to_string();
+    let row = CatalogEntity::first_where(CatalogEntity::entity_ref.eq(reference.as_str())).await?;
+    let source_row = match &row {
+        Some(row) => CatalogSource::first_where(CatalogSource::source.eq(row.source.as_str())).await?,
+        None => None,
+    };
+    let all_sources = sources().await?;
+    let origin = row.and_then(|row| all_sources.iter().find(|source| source.source == row.source).cloned());
+    Ok(Shown {
+        detail: view::detail(&entity, &all),
+        orphan: origin.as_ref().is_some_and(|origin| origin.state != sync::READ),
+        conflicts_with: all_sources
+            .iter()
+            .filter(|source| source.conflicts.contains(&reference))
+            .map(|source| source.path.clone())
+            .collect(),
+        origin,
+        meta: meta::view(viewer_id, &reference, source_row.as_ref()).await?,
+    })
+}
+
+/// The entity `kind:namespace/name` and the whole catalog; `404` when the
+/// catalog does not hold it.
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn find(kind: &str, namespace: &str, name: &str) -> laravel::Result<(Entity, Vec<Entity>)> {
     let wanted = EntityRef {
         kind: kind.to_lowercase(),
         namespace: namespace.to_lowercase(),
@@ -176,21 +218,59 @@ pub async fn detail(kind: &str, namespace: &str, name: &str) -> laravel::Result<
     let entity = all
         .iter()
         .find(|entity| entity.reference == wanted)
+        .cloned()
         .ok_or_else(|| laravel::abort(404))?;
+    Ok((entity, all))
+}
+
+/// What an edit answers: the entity as shown, or that this zone no longer
+/// shows it (its new class is not admitted here, such as V3 in zone N).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(untagged)]
+pub enum Updated {
+    Shown(Box<Shown>),
+    Hidden {
+        r#ref: String,
+        hidden: bool,
+        reason: String,
+    },
+}
+
+/// Replaces the extra information of an entity (#338): see [`meta::update`].
+///
+/// # Errors
+///
+/// `404` for an entity the catalog does not hold; as [`meta::update`].
+pub async fn update_meta(
+    editor_id: u64,
+    kind: &str,
+    namespace: &str,
+    name: &str,
+    input: &serde_json::Map<String, serde_json::Value>,
+) -> laravel::Result<Updated> {
+    let (entity, _) = find(kind, namespace, name).await?;
     let reference = entity.reference.to_string();
     let row = CatalogEntity::first_where(CatalogEntity::entity_ref.eq(reference.as_str())).await?;
-    let all_sources = sources().await?;
-    let origin = row.and_then(|row| all_sources.iter().find(|source| source.source == row.source).cloned());
-    Ok(Shown {
-        detail: view::detail(entity, &all),
-        orphan: origin.as_ref().is_some_and(|origin| origin.state != sync::READ),
-        conflicts_with: all_sources
-            .iter()
-            .filter(|source| source.conflicts.contains(&reference))
-            .map(|source| source.path.clone())
-            .collect(),
-        origin,
-    })
+    let source = match &row {
+        Some(row) => CatalogSource::first_where(CatalogSource::source.eq(row.source.as_str())).await?,
+        None => None,
+    };
+    meta::update(editor_id, &reference, source.as_ref(), input).await?;
+    let values = meta::values_of(&reference).await?;
+    if !meta::admitted(Some(&values)) {
+        let class = ulb_bundle_software_catalog::meta::class_of(&values);
+        return Ok(Updated::Hidden {
+            reason: format!(
+                "zone {} does not admit {class}: the entity is no longer shown here",
+                crate::zones::ZONE
+            ),
+            r#ref: reference,
+            hidden: true,
+        });
+    }
+    Ok(Updated::Shown(Box::new(
+        detail(editor_id, kind, namespace, name).await?,
+    )))
 }
 
 /// What storing a source changed.
