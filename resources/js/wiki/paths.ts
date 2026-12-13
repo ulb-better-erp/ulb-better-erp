@@ -15,3 +15,14 @@ export function fieldOf(form: FormData, name: string): string {
     const value = form.get(name);
     return typeof value === 'string' ? value : '';
 }
+
+/** The command path of a page's links (`wiki.links.*`), or of its link with work item `itemNumber`. */
+export function linksPath(spaceId: number, pageId: number, itemNumber?: number): string {
+    const links = `${pagesPath(spaceId, pageId)}/links`;
+    return itemNumber === undefined ? links : `${links}/${itemNumber}`;
+}
+
+/** The command path that attaches a file to a page (`wiki.files.store`). */
+export function pageFilesPath(spaceId: number, pageId: number): string {
+    return `${pagesPath(spaceId, pageId)}/files`;
+}

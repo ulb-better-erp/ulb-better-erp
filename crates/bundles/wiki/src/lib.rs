@@ -281,6 +281,70 @@ pub const fn worth_retrying(failure: &Failure) -> bool {
     ulb_bundle_gitlab_sync::items::worth_retrying(failure)
 }
 
+/// Most work items one page links, and most pages one work item is linked
+/// to: a page names the work it documents, not a team's whole backlog.
+pub const MAX_LINKS: u64 = 50;
+
+/// Most files a page lists of its own, newest first, like a work item.
+pub const MAX_FILES: u64 = 100;
+
+/// Why a wiki page and a work item cannot be linked (#36, CHT-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkRefusal {
+    /// The work item belongs to another team than the page's space: its
+    /// files and the page's would be shown to people of the other team.
+    OtherTeam,
+    /// The bundle `work-items` is switched off in the page's space.
+    WorkItemsOff,
+    /// The page links [`MAX_LINKS`] work items, or the work item is linked
+    /// to [`MAX_LINKS`] pages, already.
+    TooMany,
+}
+
+impl LinkRefusal {
+    /// The HTTP status, the same on REST and MCP: `422` for a link that
+    /// can never be made, `409` for one that the space's state refuses now.
+    #[must_use]
+    pub const fn status(self) -> u16 {
+        match self {
+            Self::OtherTeam => 422,
+            Self::WorkItemsOff | Self::TooMany => 409,
+        }
+    }
+}
+
+impl std::fmt::Display for LinkRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OtherTeam => f.write_str("Das Arbeitspaket gehört nicht zum Team dieses Raums."),
+            Self::WorkItemsOff => f.write_str("Arbeitspakete sind in diesem Raum ausgeschaltet."),
+            Self::TooMany => write!(
+                f,
+                "Eine Seite verknüpft höchstens {MAX_LINKS} Arbeitspakete, ein Arbeitspaket höchstens {MAX_LINKS} Seiten."
+            ),
+        }
+    }
+}
+
+/// Whether the page of the space of team `space_team` may be linked to a
+/// work item of team `item_team`, while `work_items_on` says whether the
+/// bundle `work-items` is on in the space. Only within one team: a link
+/// shows each side's files on the other one level deep, so both sides must
+/// be seen by the same people.
+///
+/// # Errors
+///
+/// The first [`LinkRefusal`] that applies.
+pub const fn check_link(space_team: u64, item_team: u64, work_items_on: bool) -> Result<(), LinkRefusal> {
+    if !work_items_on {
+        return Err(LinkRefusal::WorkItemsOff);
+    }
+    if space_team != item_team {
+        return Err(LinkRefusal::OtherTeam);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

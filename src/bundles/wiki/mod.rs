@@ -17,6 +17,7 @@
 
 mod commands;
 mod demo;
+pub mod links;
 pub mod models;
 mod page;
 pub mod sync;
@@ -29,7 +30,7 @@ use ulb_bundle_wiki::{self as rules, Refusal, Text};
 use ulb_core::space::Slot;
 use ulb_core::{Classified, InformationClass};
 
-pub use models::WikiPage;
+pub use models::{WikiPage, WikiPageFile, WikiPageLink};
 
 use crate::bundles::gitlab_sync::models::GitLabGroupLink;
 use crate::bundles::gitlab_sync::settings::GitLab;
@@ -70,6 +71,23 @@ inventory::submit! {
 /// zone V3, because zone N refuses V3 spaces.
 impl Classified for WikiPage {
     const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Which work items a page documents: intranet like both sides [D] (#36).
+impl Classified for WikiPageLink {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Which page a file of its space belongs to: intranet like the page and
+/// the file [D] (#36).
+impl Classified for WikiPageFile {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// The page `page_id` in the wiki of space `space_id`.
+#[must_use]
+pub fn wiki_path(space_id: u64, page_id: u64) -> String {
+    format!("/wiki/spaces/{space_id}?page={page_id}")
 }
 
 /// `pending`: a change waits for GitLab.

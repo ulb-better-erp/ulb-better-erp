@@ -96,6 +96,17 @@ async fn show(
         (Some(space), Some(_)) => crate::bundles::files::require_upload(user.id, space).await.is_ok(),
         _ => false,
     };
+    // The wiki pages linked with the work item and their files (#36), while
+    // the wiki is on in the team's space.
+    let wiki_on = match &space {
+        Some(space) => super::is_on_in(crate::bundles::wiki::KEY, space.id).await?,
+        None => false,
+    };
+    let wiki = if wiki_on {
+        Some(crate::bundles::wiki::links::pages_of(&user, &item).await?)
+    } else {
+        None
+    };
     let panels: Vec<&str> = Panel::ALL.iter().map(|panel| panel.key()).collect();
     let space_json = space
         .as_ref()
@@ -120,6 +131,7 @@ async fn show(
             max_upload => MAX_API_BYTES,
             panels => panels,
             chat => chat,
+            wiki => wiki,
         },
     ))
 }
