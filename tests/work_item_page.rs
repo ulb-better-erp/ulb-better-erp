@@ -174,7 +174,10 @@ async fn the_full_page_shows_thread_details_gitlab_and_files(app: Application) -
         .equals("space.name", "Web")
         .equals("thread", true)
         .equals("chat.space_id", org.space.id)
-        .equals("panels", json!(["thread", "details", "gitlab", "files"]))
+        .equals(
+            "panels",
+            json!(["thread", "details", "gitlab", "files", "links", "checklist", "history"]),
+        )
         .equals("delivery.id", format!("WI-{}", org.item.id))
         .equals("files.0.name", "Notiz.txt")
         .equals("files_refused", Value::Null)
