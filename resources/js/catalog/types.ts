@@ -47,9 +47,52 @@ export interface Detail extends Summary {
     other_links: string[];
     annotations: [string, string][];
     labels: [string, string][];
+    file_url: string | null;
+    edit_url: string | null;
     relations: RelationView[];
     not_shown: string[];
     yaml: string;
+}
+
+export type SourceState = 'read' | 'missing' | 'broken' | 'gone';
+
+// A place entities are read from (issue 337): a GitLab project's file or the demo set.
+export interface SourceView {
+    source: string;
+    path: string;
+    web_url: string | null;
+    team: string | null;
+    state: SourceState;
+    problem: string | null;
+    refused: string[];
+    conflicts: string[];
+}
+
+export interface Shown extends Detail {
+    origin: SourceView | null;
+    orphan: boolean;
+    conflicts_with: string[];
+}
+
+export const stateLabels: Record<SourceState, TextKey> = {
+    read: 'catalog.stateLabel.read',
+    missing: 'catalog.stateLabel.missing',
+    broken: 'catalog.stateLabel.broken',
+    gone: 'catalog.stateLabel.gone',
+};
+
+/** Why an entity is an orphan, by the state of its source; `null` for a source that is read. */
+export function orphanText(state: SourceState): TextKey | null {
+    switch (state) {
+        case 'missing':
+            return 'catalog.orphan.missing';
+        case 'broken':
+            return 'catalog.orphan.broken';
+        case 'gone':
+            return 'catalog.orphan.gone';
+        default:
+            return null;
+    }
 }
 
 export type Filter = Partial<Record<'kind' | 'owner' | 'part_of' | 'lifecycle' | 'type' | 'q', string>>;

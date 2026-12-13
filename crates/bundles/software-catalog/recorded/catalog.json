@@ -1,0 +1,95 @@
+{
+    "description": "Shapes as documented for GitLab's REST API v4 (repository tree, repository blobs); ids, paths and contents made up. Projects of the healthy cassette of gitlab-sync: 101 holds a valid catalog-info.yaml (three entities, one refused document), 102 a file that is no YAML, 103 no file, 104 an empty repository (GitLab answers 404 for its tree).",
+    "interactions": [
+        {
+            "target": "/api/v4/projects/101/repository/tree?per_page=100&page=1",
+            "status": 200,
+            "next_page": "",
+            "body": [
+                {
+                    "id": "1e2d3c4b5a69788796a5b4c3d2e1f00112233445",
+                    "name": "src",
+                    "type": "tree",
+                    "path": "src",
+                    "mode": "040000"
+                },
+                {
+                    "id": "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
+                    "name": "README.md",
+                    "type": "blob",
+                    "path": "README.md",
+                    "mode": "100644"
+                },
+                {
+                    "id": "5f1c3a0b9d7e2468ac13579bdf02468ace13579b",
+                    "name": "catalog-info.yaml",
+                    "type": "blob",
+                    "path": "catalog-info.yaml",
+                    "mode": "100644"
+                }
+            ]
+        },
+        {
+            "target": "/api/v4/projects/101/repository/blobs/5f1c3a0b9d7e2468ac13579bdf02468ace13579b",
+            "status": 200,
+            "body": {
+                "size": 641,
+                "encoding": "base64",
+                "content": "YXBpVmVyc2lvbjogYmFja3N0YWdlLmlvL3YxYWxwaGExCmtpbmQ6IENvbXBvbmVudAptZXRhZGF0YToKICBuYW1lOiBwb3J0YWwKICB0aXRsZTogV2VicG9ydGFsCiAgZGVzY3JpcHRpb246IERhcyBXZWJwb3J0YWwgZGVyIEJpYmxpb3RoZWsuCnNwZWM6CiAgdHlwZTogd2Vic2l0ZQogIGxpZmVjeWNsZTogcHJvZHVjdGlvbgogIG93bmVyOiB3ZWIKICBzeXN0ZW06IGF1ZnRyaXR0CiAgZGVwZW5kc09uOgogICAgLSByZXNvdXJjZTpwb3J0YWwtZGIKLS0tCmFwaVZlcnNpb246IGJhY2tzdGFnZS5pby92MWFscGhhMQpraW5kOiBTeXN0ZW0KbWV0YWRhdGE6CiAgbmFtZTogYXVmdHJpdHQKc3BlYzoKICBvd25lcjogd2ViCi0tLQphcGlWZXJzaW9uOiBiYWNrc3RhZ2UuaW8vdjFhbHBoYTEKa2luZDogUmVzb3VyY2UKbWV0YWRhdGE6CiAgbmFtZTogcG9ydGFsLWRiCnNwZWM6CiAgdHlwZTogZGF0YWJhc2UKICBvd25lcjogd2ViCiAgc3lzdGVtOiBhdWZ0cml0dAotLS0KYXBpVmVyc2lvbjogYmFja3N0YWdlLmlvL3YxYWxwaGExCmtpbmQ6IENvbXBvbmVudAptZXRhZGF0YToKICBuYW1lOiAia2VpbiBnw7xsdGlnZXIgTmFtZSIKc3BlYzoKICB0eXBlOiBzZXJ2aWNlCiAgbGlmZWN5Y2xlOiBwcm9kdWN0aW9uCiAgb3duZXI6IHdlYgo=",
+                "sha": "5f1c3a0b9d7e2468ac13579bdf02468ace13579b"
+            }
+        },
+        {
+            "target": "/api/v4/projects/102/repository/tree?per_page=100&page=1",
+            "status": 200,
+            "next_page": "",
+            "body": [
+                {
+                    "id": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+                    "name": "catalog-info.yaml",
+                    "type": "blob",
+                    "path": "catalog-info.yaml",
+                    "mode": "100644"
+                }
+            ]
+        },
+        {
+            "target": "/api/v4/projects/102/repository/blobs/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+            "status": 200,
+            "body": {
+                "size": 79,
+                "encoding": "base64",
+                "content": "YXBpVmVyc2lvbjogYmFja3N0YWdlLmlvL3YxYWxwaGExCmtpbmQ6IENvbXBvbmVudAptZXRhZGF0YToge25hbWU6IGNsaQpzcGVjOiBbCg==",
+                "sha": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+            }
+        },
+        {
+            "target": "/api/v4/projects/103/repository/tree?per_page=100&page=1",
+            "status": 200,
+            "next_page": "",
+            "body": [
+                {
+                    "id": "aa11bb22cc33dd44ee55ff6600778899aabbccdd",
+                    "name": "catalog-info.yml.example",
+                    "type": "blob",
+                    "path": "catalog-info.yml.example",
+                    "mode": "100644"
+                },
+                {
+                    "id": "bb22cc33dd44ee55ff6600778899aabbccddeeff",
+                    "name": "catalog-info.yaml",
+                    "type": "tree",
+                    "path": "catalog-info.yaml",
+                    "mode": "040000"
+                }
+            ]
+        },
+        {
+            "target": "/api/v4/projects/104/repository/tree?per_page=100&page=1",
+            "status": 404,
+            "body": {
+                "message": "404 Tree Not Found"
+            }
+        }
+    ]
+}

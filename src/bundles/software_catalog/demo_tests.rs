@@ -1,8 +1,9 @@
-use super::{DEMO, entities_of};
+use super::{DEMO, ORPHAN, entities_of};
 
 #[test]
 fn the_demo_catalog_reads_without_problems() {
     assert_eq!(entities_of(DEMO).unwrap().len(), 14);
+    assert_eq!(entities_of(ORPHAN).unwrap().len(), 1);
 }
 
 #[test]

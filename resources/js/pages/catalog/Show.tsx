@@ -5,10 +5,13 @@ import {
     kindKey,
     listPath,
     relationLabels,
+    orphanText,
     shortName,
+    stateLabels,
     type Detail,
     type Relation,
     type RelationView,
+    type Shown,
 } from '../../catalog/types';
 import { t } from '../../i18n';
 import Page from '../../shell/Page';
@@ -17,7 +20,7 @@ import Shell from '../../shell/Shell';
 import { ActionAnchor, ActionLink } from '../../ui/controls';
 
 interface Props {
-    entity: Detail;
+    entity: Shown;
 }
 
 const muted = 'text-sm text-zinc-600 dark:text-zinc-400';
@@ -90,6 +93,100 @@ function Relations({ entity }: { entity: Detail }) {
     );
 }
 
+/** Why the entity is an orphan, and which other sources describe it too (issue 337). */
+function Notices({ entity }: { entity: Shown }) {
+    const origin = entity.origin;
+    const why = origin === null ? null : orphanText(origin.state);
+    return (
+        <>
+            {entity.orphan && why !== null && (
+                <div className="mb-4 max-w-prose rounded-md border border-zinc-300 p-3 dark:border-zinc-700">
+                    <p>{t(why)}</p>
+                    {origin !== null && origin.problem !== null && (
+                        <p className="font-mono text-sm">{origin.problem}</p>
+                    )}
+                </div>
+            )}
+            {entity.conflicts_with.length > 0 && (
+                <p className="mb-4 max-w-prose">
+                    {t('catalog.conflictsWith', { paths: entity.conflicts_with.join(', ') })}
+                </p>
+            )}
+        </>
+    );
+}
+
+/** Where the entity was read (issue 337): the project, its team and state, the file in GitLab. */
+function Origin({ entity }: { entity: Shown }) {
+    const origin = entity.origin;
+    return (
+        <>
+            {origin !== null && (
+                <>
+                    <h2 className="mt-6 mb-2 text-lg font-semibold">{t('catalog.origin')}</h2>
+                    <dl className="mb-2 grid max-w-md grid-cols-[auto_1fr] gap-x-3 text-sm">
+                        <dt>{t('catalog.source')}</dt>
+                        <dd>
+                            {origin.web_url === null ? (
+                                <span className="font-mono">{origin.path}</span>
+                            ) : (
+                                <ActionAnchor
+                                    uiId="catalog.project"
+                                    label={t('catalog.openProject', { path: origin.path })}
+                                    href={origin.web_url}
+                                    rel="noopener noreferrer"
+                                    className={linkClass}
+                                >
+                                    {origin.path}
+                                </ActionAnchor>
+                            )}
+                        </dd>
+                        {origin.team !== null && (
+                            <>
+                                <dt>{t('catalog.team')}</dt>
+                                <dd>{origin.team}</dd>
+                            </>
+                        )}
+                        <dt>{t('catalog.state')}</dt>
+                        <dd>{t(stateLabels[origin.state])}</dd>
+                    </dl>
+                </>
+            )}
+            <FileLinks entity={entity} />
+        </>
+    );
+}
+
+function FileLinks({ entity }: { entity: Detail }) {
+    if (entity.file_url === null && entity.edit_url === null) return null;
+    return (
+        <ul className="flex flex-col gap-2">
+            {entity.file_url !== null && (
+                <li>
+                    <ActionAnchor
+                        uiId="catalog.file"
+                        label={t('catalog.viewFile')}
+                        href={entity.file_url}
+                        rel="noopener noreferrer"
+                        className={linkClass}
+                    />
+                </li>
+            )}
+            {entity.edit_url !== null && (
+                <li>
+                    <ActionAnchor
+                        uiId="catalog.edit"
+                        label={t('catalog.editFile')}
+                        href={entity.edit_url}
+                        rel="noopener noreferrer"
+                        className={linkClass}
+                    />
+                </li>
+            )}
+        </ul>
+    );
+}
+
 // One catalog entity (issue 336): fields, relations from both ends, links and its catalog-info.yaml.
 export default function Show({ entity }: Props) {
     const kind = kindKey(entity.kind);
@@ -103,6 +200,7 @@ export default function Show({ entity }: Props) {
                     {entity.description}
                 </p>
             )}
+            <Notices entity={entity} />
             <dl className="mb-6 grid max-w-md grid-cols-[auto_1fr] gap-x-3 text-sm">
                 <dt>{t('catalog.field.kind')}</dt>
                 <dd>{kind === null ? entity.kind_label : t(kind)}</dd>
@@ -169,6 +267,7 @@ export default function Show({ entity }: Props) {
                 <p className={`${muted} mt-2`}>{t('catalog.otherLinks', { links: entity.other_links.join(', ') })}</p>
             )}
 
+            <Origin entity={entity} />
             <Relations entity={entity} />
             <Pairs label={t('catalog.annotations')} pairs={entity.annotations} />
             <Pairs label={t('catalog.labels')} pairs={entity.labels} />

@@ -1,4 +1,4 @@
-//! The stored rows of the bundle `software-catalog` (#336). Model only:
+//! The stored rows of the bundle `software-catalog` (#336, #337). Model only:
 //! the rules are in `ulb_bundle_software_catalog`, the class in `mod.rs`.
 
 use laravel::db::Json;
@@ -16,6 +16,32 @@ pub struct CatalogEntity {
     pub document: Json<Value>,
     /// Where it was read: `demo`, later a GitLab project and path (#337).
     pub source: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A place entities are read from (#337): a GitLab project's
+/// `catalog-info.yaml` or the demo set, its state and what it refused.
+#[model(table = "catalog_sources")]
+pub struct CatalogSource {
+    pub id: u64,
+    /// `gitlab:<project id>` or `demo`; the entities' `source`.
+    pub source: String,
+    pub gitlab_project_id: Option<u64>,
+    /// The organisation unit of the team whose project holds the file.
+    pub org_unit_id: Option<u64>,
+    /// The project's path, such as `ulb/it/web/portal`.
+    pub path: String,
+    pub web_url: Option<String>,
+    /// `read`, `missing`, `broken` or `gone`.
+    pub state: String,
+    pub blob_id: Option<String>,
+    pub problem: Option<String>,
+    /// The refused documents, one sentence each.
+    pub refused: Json<Vec<String>>,
+    /// References another source already held.
+    pub conflicts: Json<Vec<String>>,
+    pub checked_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

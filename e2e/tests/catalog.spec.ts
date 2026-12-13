@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { cli } from './cli';
 import { expect, test } from './fixtures';
 
-// Acceptance criteria of issue #336 a user can see: the catalog lists the demo entities, filters by kind
+// Acceptance criteria of issues #336 and #337 a user can see: the catalog lists the demo entities, filters by kind
 // and words, and an entity page shows its relations from both ends and its catalog-info.yaml. The format
 // rules, the store and REST/MCP parity are tested in crates/bundles/software-catalog and
 // tests/software_catalog.rs.
@@ -48,4 +48,20 @@ test('an entity shows its relations from both ends and its catalog-info.yaml', a
     await expect(page.locator('pre')).toContainText('kind: API');
     await page.getByRole('link', { name: 'Zurück zum Katalog' }).click();
     await expect(page).toHaveURL(/\/catalog$/);
+});
+
+test('an entity whose file is gone stays as an orphan and says why', async ({ page }) => {
+    await page.goto('/catalog');
+    const sources = page.getByRole('region', { name: 'Probleme beim Einlesen' });
+    await expect(sources).toContainText('demo/altkatalog');
+    await expect(sources).toContainText('Datei fehlt');
+    await page
+        .getByRole('list', { name: 'Einträge des Katalogs' })
+        .getByRole('link', { name: '„Alter Katalog“ öffnen' })
+        .click();
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Alter Katalog');
+    await expect(page.getByText('Verwaist: Die catalog-info.yaml fehlt im Repository.')).toBeVisible();
+    await expect(page.getByRole('definition').filter({ hasText: 'Datei fehlt' })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

@@ -62,6 +62,10 @@ pub struct Detail {
     pub other_links: Vec<String>,
     pub annotations: Vec<(String, String)>,
     pub labels: Vec<(String, String)>,
+    /// The file it was read from (`backstage.io/view-url`), a web URL.
+    pub file_url: Option<String>,
+    /// Where that file is edited (`backstage.io/edit-url`), a web URL.
+    pub edit_url: Option<String>,
     pub relations: Vec<RelationView>,
     /// Fields the platform keeps but does not show, as paths.
     pub not_shown: Vec<String>,
@@ -245,10 +249,22 @@ pub fn detail(entity: &Entity, all: &[Entity]) -> Detail {
         other_links,
         annotations: texts(entity.document.pointer("/metadata/annotations")),
         labels: texts(entity.document.pointer("/metadata/labels")),
+        file_url: web_annotation(entity, "backstage.io/view-url"),
+        edit_url: web_annotation(entity, "backstage.io/edit-url"),
         relations,
         not_shown: not_shown(&entity.document),
         yaml: crate::write_file(std::slice::from_ref(&entity.document)),
     }
+}
+
+/// The annotation `key` when it is a web URL.
+fn web_annotation(entity: &Entity, key: &str) -> Option<String> {
+    let annotations = entity.document.get("metadata")?.get("annotations")?;
+    annotations
+        .get(key)?
+        .as_str()
+        .filter(|url| entity::is_web_url(url))
+        .map(str::to_owned)
 }
 
 fn links_of(entity: &Entity) -> (Vec<Link>, Vec<String>) {
