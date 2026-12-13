@@ -42,7 +42,7 @@ export default function ShortInfo({
                         uiId={`work-items.gitlab:${item.id}`}
                         label={t('workItems.gitlabIssue')}
                         href={item.web_url}
-                        className="underline"
+                        className="inline-flex py-1 underline"
                     />
                 )}
             </p>

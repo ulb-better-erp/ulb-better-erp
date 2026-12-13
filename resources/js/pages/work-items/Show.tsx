@@ -131,7 +131,7 @@ function GitLab({ item, delivery }: Props) {
                         uiId={`work-items.gitlab:${item.id}`}
                         label={t('workItems.gitlabIssue')}
                         href={item.web_url}
-                        className="underline"
+                        className="inline-flex py-1 underline"
                     />
                 )}
             </p>
@@ -146,7 +146,7 @@ function GitLab({ item, delivery }: Props) {
                                 uiId={`work-items.merge-request:${request.project_id}-${request.iid}`}
                                 label={`!${request.iid} ${request.title}`}
                                 href={request.web_url}
-                                className="underline"
+                                className="inline-flex py-1 underline"
                             />{' '}
                             ({request.state})
                             {request.pipeline !== null && (
@@ -201,7 +201,7 @@ function Files({ item, files, files_refused, may_attach, max_upload }: Props) {
                                 uiId={`work-items.file:${file.id}`}
                                 label={t('files.download', { name: file.name })}
                                 href={file.url}
-                                className="underline"
+                                className="inline-flex py-1 underline"
                             >
                                 {file.name}
                             </ActionAnchor>{' '}
