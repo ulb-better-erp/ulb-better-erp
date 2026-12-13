@@ -1078,6 +1078,18 @@ async fn the_registry_lists_bundles_switches_and_commands(app: Application) {
         dependent.map(|bundle| (bundle["on"].clone(), bundle["off_by"].clone())),
         Some((json!(false), json!(BUNDLE)))
     );
+    // Each bundle lists the space switches of its own, never the instance's.
+    let switches = registry::all_switches().await.unwrap();
+    for bundle in body["bundles"].as_array().into_iter().flatten() {
+        let expected: Vec<Value> = switches
+            .iter()
+            .filter(|switch| bundle["key"] == switch.bundle && switch.space != 0)
+            .map(|switch| json!({ "space_id": switch.space, "on": switch.enabled }))
+            .collect();
+        assert_eq!(bundle["spaces"], json!(expected), "{}", bundle["key"]);
+    }
+    let own = body["bundles"].as_array().into_iter().flatten().find(|bundle| bundle["key"] == BUNDLE);
+    assert_eq!(own.map(|bundle| bundle["spaces"].clone()), Some(json!([{ "space_id": 7, "on": false }])));
     assert!(body["commands"].as_array().into_iter().flatten().any(|command| {
         *command
             == json!({

@@ -194,6 +194,15 @@ async fn call(app: &Application, door: Door, user: &User, name: &str, input: Val
     }
 }
 
+/// Every listed assignment names its holder as the account is named.
+async fn assert_holders_named(body: &Value) {
+    for assignment in body.as_array().into_iter().flatten() {
+        let id = assignment["user_id"].as_u64().unwrap_or_default();
+        let holder = User::query().find(id).await.unwrap().unwrap_or_else(|| panic!("user {id}"));
+        assert_eq!(assignment["user_name"], holder.name.as_str(), "assignment {}", assignment["id"]);
+    }
+}
+
 async fn assignments_of(user: &User) -> laravel::Result<u64> {
     RoleAssignment::query()
         .filter(RoleAssignment::user_id.eq(user.id))
@@ -718,8 +727,10 @@ async fn assignments_are_shown_only_to_the_holder_and_to_who_assigns_there(app: 
             "{door:?}: only the own assignment, no persons below"
         );
         assert_eq!(body[0]["user_id"], division_head.id);
+        assert_holders_named(&body).await;
         let (_, body) = call(&app, door, &org.worker, "core.roles.assignments.index", json!({})).await;
         assert_eq!(body.as_array().unwrap().len(), 1, "{door:?}: own assignment");
+        assert_holders_named(&body).await;
         let (_, body) = call(
             &app,
             door,
