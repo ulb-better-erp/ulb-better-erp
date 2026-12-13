@@ -10,7 +10,7 @@ use laravel::prelude::*;
 use serde_json::{Map, Value};
 
 use super::commands::{filter_of, no_space_of_entity, text_of};
-use super::{KEY, detail, listing, meta};
+use super::{KEY, change, detail, find, listing, meta};
 use crate::models::User;
 use crate::registry::{SpaceOf, ViewParam, Views};
 
@@ -80,11 +80,19 @@ async fn show(
         .map(|(key, value)| (key, Value::String(value)))
         .collect();
     let part = |name: &str| text_of(&input, name).or_abort(404);
-    let entity = detail(user.id, &part("kind")?, &part("namespace")?, &part("name")?).await?;
+    let (kind, namespace, name) = (part("kind")?, part("namespace")?, part("name")?);
+    let entity = detail(user.id, &kind, &namespace, &name).await?;
     // The form's choices only for who may edit: units, and the persons the
     // editor sees (RCH-02).
     let choices = if entity.meta.may_edit {
         Some(meta::choices(user.id).await?)
+    } else {
+        None
+    };
+    // The change form (#339) only for who may ask for a change.
+    let change_form = if entity.may_change {
+        let (found, all) = find(&kind, &namespace, &name).await?;
+        change::form(&found, &all)
     } else {
         None
     };
@@ -93,6 +101,7 @@ async fn show(
         props! {
             entity => entity,
             choices => choices,
+            change_form => change_form,
         },
     ))
 }

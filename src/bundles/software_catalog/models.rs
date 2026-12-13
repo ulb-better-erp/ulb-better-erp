@@ -58,3 +58,25 @@ pub struct CatalogEntityMeta {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A change of an entity asked for in the platform (#339): it becomes a
+/// merge request in the project the entity was read from.
+#[model(table = "catalog_changes")]
+pub struct CatalogChange {
+    pub id: u64,
+    /// `kind:namespace/name`, lower case.
+    pub entity_ref: String,
+    pub gitlab_project_id: u64,
+    /// The account that asked.
+    pub requested_by: u64,
+    /// The edit as the form sent it (field path to value).
+    pub edit: Json<Map<String, Value>>,
+    pub branch: Option<String>,
+    /// `pending` (in the outbox), `opened`, `merged`, `closed` or `failed`.
+    pub state: String,
+    pub merge_request_iid: Option<u64>,
+    pub merge_request_url: Option<String>,
+    pub problem: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

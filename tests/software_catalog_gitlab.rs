@@ -134,7 +134,7 @@ async fn three_projects_give_their_entities_and_problems(app: Application) {
     let report = sync(&app, &operator).await;
     assert_eq!(
         report,
-        json!({ "projects": 3, "read": 1, "unchanged": 0, "missing": 1, "broken": 1, "gone": 0, "failed": [] })
+        json!({ "projects": 3, "read": 1, "unchanged": 0, "missing": 1, "broken": 1, "gone": 0, "merge_requests": 0, "failed": [] })
     );
     let reader = admission::member().await;
     let list = listing(&app, &reader).await;
