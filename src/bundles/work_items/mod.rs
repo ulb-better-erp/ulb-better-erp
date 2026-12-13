@@ -14,8 +14,11 @@
 //!   `files` checks it), listed for who sees the space. The bundle `files`
 //!   is an optional integration: switched off, the work item has no files.
 
+pub mod checklists;
 mod commands;
 mod demo;
+pub mod flow;
+pub mod links;
 mod models;
 mod page;
 
@@ -25,7 +28,7 @@ use ulb_bundle_work_items::{self as rules, FilesRefusal};
 use ulb_core::{Classified, InformationClass};
 
 pub(crate) use commands::item_space;
-pub use models::WorkItemFile;
+pub use models::{ChecklistEntry, WorkItemFile, WorkItemLink};
 
 use crate::bundles::files::{self, SpaceFile};
 use crate::bundles::gitlab_sync::models::WorkItem;
@@ -46,6 +49,18 @@ inventory::submit! {
 /// Which work item a file of its team's space belongs to: intranet like
 /// the work item and the file [D].
 impl Classified for WorkItemFile {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Which work item blocks or relates to which: intranet like the work
+/// items [D].
+impl Classified for WorkItemLink {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Checklist entries of the teams' work: intranet like the artifacts they
+/// belong to [D] (a V3 artifact's checklist exists only in zone V3).
+impl Classified for ChecklistEntry {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
