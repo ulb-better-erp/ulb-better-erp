@@ -19,14 +19,18 @@ function sources(dir: string): string[] {
     });
 }
 
-/** Every `uiId={`...`}` template of the source, with each `${...}` slot filled by `WI-4`. */
+/** Every `uiId={`...`}` template of the source, and every `uiIdOf={(x) => `...`}` (a list that names its
+ * rows, issue 36), with each `${...}` slot filled by `WI-4`. */
+const TEMPLATE = /uiId(?:Of)?=\{(?:\([^)]*\)\s*=>\s*)?`([^`]*)`\}/g;
+
 function templateIds(source: string): string[] {
-    return [...source.matchAll(/uiId=\{`([^`]*)`\}/g)].map((match) => match[1].replace(/\$\{[^}]*\}/g, 'WI-4'));
+    return [...source.matchAll(TEMPLATE)].map((match) => match[1].replace(/\$\{[^}]*\}/g, 'WI-4'));
 }
 
 describe('UI IDs built from templates', () => {
     it('fills the slots of a template', () => {
         expect(templateIds('<A uiId={`chat.view:${thread}`} /> <B uiId="x.y" />')).toEqual(['chat.view:WI-4']);
+        expect(templateIds('<L uiIdOf={(file) => `wiki.file:${file.id}`} />')).toEqual(['wiki.file:WI-4']);
     });
 
     it('keep the naming rule of the UI bridge for any value in their slots', () => {
@@ -50,7 +54,7 @@ const TEXT_FIELD = /\.(ref|target|url|href|path|name|title|label|text|value)$/;
 
 /** The `${...}` slots of every `uiId` template of the source that read a text-like field unwrapped. */
 function unwrappedTextSlots(source: string): string[] {
-    return [...source.matchAll(/uiId=\{`([^`]*)`\}/g)].flatMap((match) =>
+    return [...source.matchAll(TEMPLATE)].flatMap((match) =>
         [...match[1].matchAll(/\$\{([^}]*)\}/g)]
             .map((slot) => slot[1].trim())
             .filter((slot) => TEXT_FIELD.test(slot) && !slot.startsWith('uiKey(')),

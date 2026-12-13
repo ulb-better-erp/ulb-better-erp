@@ -104,6 +104,17 @@ async fn show(
         (Some(space), Some(_)) => crate::bundles::files::require_upload(user.id, space).await.is_ok(),
         _ => false,
     };
+    // The wiki pages linked with the work item and their files (#36), while
+    // the wiki is on in the team's space.
+    let wiki_on = match &space {
+        Some(space) => super::is_on_in(crate::bundles::wiki::KEY, space.id).await?,
+        None => false,
+    };
+    let wiki = if wiki_on {
+        Some(crate::bundles::wiki::links::pages_of(&user, &item).await?)
+    } else {
+        None
+    };
     let links = super::links::links_of(&user, &item).await?;
     let checklist = super::checklists::of_work_item(&user, item.id).await?;
     let flow = super::flow::flow_of(item.id).await?;
@@ -135,6 +146,7 @@ async fn show(
             flow => flow,
             link_kinds => LinkKind::ALL.iter().map(|kind| kind.key()).collect::<Vec<_>>(),
             chat => chat,
+            wiki => wiki,
         },
     ))
 }
