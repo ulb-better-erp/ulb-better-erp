@@ -11,6 +11,8 @@
 //! * Here: the bundle must be on for the instance (`404` otherwise), each
 //!   address gets [`PER_MINUTE`] calls a minute (`429`), the body is at
 //!   most [`MAX_BODY`] bytes (`413`) and JSON (`400`).
+//! * A call whose connection is not cleared for its data is not taken
+//!   (`404`; `okf/architecture/data-access.md`, #369).
 //! * `every_webhook_has_its_own_path_under_webhooks` checks the paths.
 
 use std::collections::BTreeMap;
@@ -61,6 +63,10 @@ pub struct Webhook {
     pub path: &'static str,
     /// Answers one call.
     pub handle: fn(Inbound) -> WebhookFuture,
+    /// The system that calls and the class of the data it brings (DAC-01,
+    /// #369): a call is not taken while the connection is not cleared for
+    /// it (`404`, as for a switched-off bundle).
+    pub connection: crate::outbox::Connection,
 }
 
 inventory::collect!(Webhook);
@@ -97,6 +103,10 @@ fn problems_of<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 async fn answer(hook: &Webhook, request: Request) -> laravel::Result<StatusCode> {
     let switches = crate::registry::all_switches().await?;
     if !ulb_core::registry::is_on(hook.bundle, None, &switches, &crate::registry::depends_on) {
+        return Ok(StatusCode::NOT_FOUND);
+    }
+    if let Some(reason) = crate::outbox::connections::held(hook.connection).await {
+        tracing::warn!(path = hook.path, %reason, "webhook held");
         return Ok(StatusCode::NOT_FOUND);
     }
     let key = format!("webhooks:{}:{}", hook.path, request.ip());

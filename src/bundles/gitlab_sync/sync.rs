@@ -381,9 +381,14 @@ async fn change_pulled(issue: &Issue, item: WorkItem, before: &Snapshot, after: 
 #[derive(Debug, Queueable)]
 pub struct PullGitLabIssues;
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "gitlab_sync.pull", connection: crate::outbox::connections::GITLAB } }
+
 #[job(name = "gitlab_sync.pull", timeout = 4.minutes())]
 impl PullGitLabIssues {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("gitlab_sync.pull").await {
+            return Ok(());
+        }
         let switches = crate::registry::all_switches().await?;
         if connect().is_err() || !ulb_core::registry::is_on(KEY, None, &switches, &crate::registry::depends_on) {
             return Ok(());

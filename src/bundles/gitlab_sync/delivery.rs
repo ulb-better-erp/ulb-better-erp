@@ -13,6 +13,7 @@
 //!   [`PROJECTS_PER_RUN`] at a time, so a lost webhook is caught up and
 //!   GitLab is not flooded.
 
+use crate::outbox::connections::GITLAB;
 use std::collections::BTreeMap;
 
 use laravel::db;
@@ -236,9 +237,14 @@ impl RefreshFromGitLab {
     }
 }
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "gitlab_sync.refresh", connection: GITLAB } }
+
 #[job(name = "gitlab_sync.refresh", timeout = 4.minutes())]
 impl RefreshFromGitLab {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("gitlab_sync.refresh").await {
+            return Ok(());
+        }
         let Some(http) = may_refresh().await? else {
             return Ok(());
         };
@@ -305,9 +311,14 @@ pub async fn refresh_oldest(http: &Http) -> laravel::Result<()> {
     Ok(())
 }
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "gitlab_sync.refresh_oldest", connection: GITLAB } }
+
 #[job(name = "gitlab_sync.refresh_oldest", timeout = 4.minutes())]
 impl RefreshOldest {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("gitlab_sync.refresh_oldest").await {
+            return Ok(());
+        }
         match may_refresh().await? {
             Some(http) => refresh_oldest(&http).await,
             None => Ok(()),
@@ -321,7 +332,7 @@ fn schedule(schedule: &mut Schedule) {
 }
 
 inventory::submit! {
-    Webhook { bundle: KEY, path: "/webhooks/gitlab", handle: gitlab_webhook }
+    Webhook { bundle: KEY, path: "/webhooks/gitlab", handle: gitlab_webhook, connection: GITLAB }
 }
 
 fn gitlab_webhook(inbound: Inbound) -> WebhookFuture {

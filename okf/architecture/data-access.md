@@ -111,9 +111,16 @@ property test over all classes and generated trees.
   key `data_access.connections.clear` at the root. Raising: the first call
   is a request, the same class by another key holder applies it; lowering
   applies at once. Who asked is never listed (RCH-02).
+* **Incoming data (second part):** every queued job declares a
+  `ScheduledFlow { job, connection }` next to itself; an external job
+  calls `connections::admit("<its name>")` first and reads nothing while
+  held (logged). Every webhook declares its `connection` (required field
+  of `Webhook`); a call while held answers `404`, like a switched-off
+  bundle. The test `every_job_declares_its_flow_and_external_ones_ask_first`
+  scans `src/` for `#[job(name = ...)]`, so a new job cannot skip it.
 * Still open in #369: links per service with the service's own data class
-  (needs #368), suspension shown on the service page, inbound syncs and MCP
-  answers, the page in the UI.
+  (needs #368), suspension shown on the service page, MCP answers, the
+  page in the UI.
 
 ## 4. BI display (DAC-02): who sees a dataset
 
@@ -169,7 +176,7 @@ plus a per-service narrowing.
 
 | # | Risk | Answer | Test |
 |---|---|---|---|
-| D1 | A new integration sends data without a check | every outbox handler declares its connection (required field); check at every delivery; a new kind starts at V1 | `every_handler_declares_its_connection_and_the_known_kinds_are_listed`, `a_new_connection_kind_is_closed_until_cleared`, `an_entry_above_the_clearance_is_held_and_sent_once_cleared`; syncs and MCP: #369 |
+| D1 | A new integration sends data without a check | every outbox handler declares its connection (required field); check at every delivery; a new kind starts at V1 | `every_handler_declares_its_connection_and_the_known_kinds_are_listed`, `a_new_connection_kind_is_closed_until_cleared`, `an_entry_above_the_clearance_is_held_and_sent_once_cleared`, `every_job_declares_its_flow_and_external_ones_ask_first`, `a_job_reads_only_while_its_connection_is_cleared`, `a_webhook_is_not_taken_while_its_connection_is_not_cleared`; MCP: #369 |
 | D2 | Class raised after linking, data still flows | check at every transfer; link suspended | `a_raised_class_or_a_lowered_clearance_never_widens_a_transfer` (core); storage: #369 |
 | D3 | Someone clears a connection for V3 alone | key at root and four eyes; V3 only in zone V3 | `raising_a_clearance_needs_a_second_person_and_an_admitted_class`, `v4_never_moves_and_v3_never_moves_in_zone_n` (core), `clearing_a_connection_needs_a_second_person`, `only_key_holders_at_the_root_see_and_clear_connections` |
 | D4 | A dataset with a hidden source shows its numbers | dataset class is the maximum over all sources; clearance on every source's unit | `a_dataset_is_never_shown_below_a_source_class` (core, property) |
