@@ -5,4 +5,6 @@
 * * * * * gitlab_sync.refresh_oldest -
 * * * * * mail_gateway.poll -
 * * * * * outbox.deliver 10
+* * * * * wiki.pull -
+*/15 * * * * software_catalog.sync -
 0 * * * * app inspire -
