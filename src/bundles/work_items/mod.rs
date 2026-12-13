@@ -28,6 +28,7 @@ use ulb_bundle_files::Origin;
 use ulb_bundle_work_items::{self as rules, FilesRefusal};
 use ulb_core::{Classified, InformationClass};
 
+pub(crate) use commands::item_space;
 pub use models::{ChecklistEntry, Measure, MeasurePart, WorkItemFile, WorkItemLink};
 
 use crate::bundles::files::{self, SpaceFile};

@@ -262,3 +262,31 @@ fn only_failures_that_can_pass_are_retried() {
 fn the_key_is_the_bundles() {
     assert_eq!(KEY, "wiki");
 }
+
+#[test]
+fn a_link_stays_within_the_team_of_the_space_and_needs_work_items_on() {
+    assert_eq!(check_link(7, 7, true), Ok(()));
+    assert_eq!(check_link(7, 8, true), Err(LinkRefusal::OtherTeam));
+    assert_eq!(check_link(7, 7, false), Err(LinkRefusal::WorkItemsOff));
+    assert_eq!(check_link(7, 8, false), Err(LinkRefusal::WorkItemsOff));
+}
+
+#[test]
+fn link_refusals_have_a_status_and_a_german_text() {
+    assert_eq!(LinkRefusal::OtherTeam.status(), 422);
+    assert_eq!(LinkRefusal::WorkItemsOff.status(), 409);
+    assert_eq!(LinkRefusal::TooMany.status(), 409);
+    assert_eq!(
+        LinkRefusal::OtherTeam.to_string(),
+        "Das Arbeitspaket gehört nicht zum Team dieses Raums."
+    );
+    assert_eq!(
+        LinkRefusal::WorkItemsOff.to_string(),
+        "Arbeitspakete sind in diesem Raum ausgeschaltet."
+    );
+    assert_eq!(
+        LinkRefusal::TooMany.to_string(),
+        "Eine Seite verknüpft höchstens 50 Arbeitspakete, ein Arbeitspaket höchstens 50 Seiten."
+    );
+    assert_eq!((MAX_LINKS, MAX_FILES), (50, 100));
+}

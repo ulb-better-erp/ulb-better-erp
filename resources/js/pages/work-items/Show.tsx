@@ -1,8 +1,6 @@
-import { router } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type ReactNode } from 'react';
 
-import { size } from '../../files/size';
-import { command, CommandError } from '../../http/command';
+import { AttachForm, FileList } from '../../files/Attached';
 import { t, type TextKey } from '../../i18n';
 import type { BadgeInfo } from '../../references/badges';
 import Linked from '../../references/Linked';
@@ -10,9 +8,7 @@ import RefText from '../../references/RefText';
 import ChatPanel from '../../shell/ChatPanel';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
-import { ActionAnchor, ActionButton, Field, FieldError } from '../../ui/controls';
-import { primaryAction } from '../../ui/surfaces';
-import { base64OfDataUrl } from '../../work-items/detailMode';
+import { ActionAnchor, ActionLink } from '../../ui/controls';
 import type { Measure } from '../../work-items/measure';
 import { MeasurePanel } from '../../work-items/MeasurePanel';
 import {
@@ -63,6 +59,15 @@ interface Props {
     checklist: Checklist;
     flow: Flow;
     link_kinds: LinkKind[];
+    /** The linked wiki pages; `null` while the wiki is off in the space. */
+    wiki: LinkedPage[] | null;
+}
+
+interface LinkedPage {
+    id: number;
+    title: string;
+    url: string;
+    files: FileRow[];
 }
 
 const panelTitle: Record<Panel, TextKey> = {
@@ -75,15 +80,6 @@ const panelTitle: Record<Panel, TextKey> = {
     checklist: 'workItems.panels.checklist',
     history: 'workItems.panels.history',
 };
-
-function readAsBase64(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(base64OfDataUrl(typeof reader.result === 'string' ? reader.result : ''));
-        reader.onerror = () => reject(reader.error ?? new Error('read'));
-        reader.readAsDataURL(file);
-    });
-}
 
 // The full page of a work item (issue 22, WI-08): thread, details, GitLab and files side by side; on a
 // narrow screen one below the other.
@@ -104,6 +100,17 @@ export default function Show(props: Props) {
                         <PanelBody panel={panel} {...props} />
                     </section>
                 ))}
+                {props.wiki !== null && (
+                    <section
+                        aria-labelledby="panel-wiki"
+                        className="grow rounded-md border border-zinc-300 p-2 dark:border-zinc-700"
+                    >
+                        <h2 id="panel-wiki" className="mb-2 text-lg font-semibold">
+                            {t('workItems.wikiPages')}
+                        </h2>
+                        <WikiPages pages={props.wiki} />
+                    </section>
+                )}
             </div>
         </Page>
     );
@@ -210,80 +217,48 @@ function GitLab({ item, delivery }: Props) {
 }
 
 function Files({ item, files, files_refused, may_attach, max_upload }: Props) {
-    const [error, setError] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
     if (files === null) return <p className="text-zinc-700 dark:text-zinc-300">{files_refused}</p>;
-    const submit = async (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        const chosen = new FormData(form).get('file');
-        if (!(chosen instanceof File) || chosen.name === '') {
-            setError(t('workItems.attachChoose'));
-            return;
-        }
-        setBusy(true);
-        setError(null);
-        try {
-            await command('POST', `/api/work-items/${item.number}/files`, {
-                name: chosen.name,
-                content: await readAsBase64(chosen),
-            });
-            form.reset();
-            router.reload({ only: ['files'] });
-        } catch (failure) {
-            setError(failure instanceof CommandError ? failure.message : String(failure));
-        } finally {
-            setBusy(false);
-        }
-    };
-    const label = t('workItems.attach', { max: size(max_upload) });
     return (
         <>
-            {files.length === 0 ? (
-                <p className="text-sm text-zinc-700 dark:text-zinc-300">{t('workItems.noFiles')}</p>
-            ) : (
-                <ul aria-label={t('workItems.panels.files')} className="flex flex-col gap-2 text-sm">
-                    {files.map((file) => (
-                        <li key={file.id}>
-                            {/* A full page load: the download is a file, not a page. */}
-                            <ActionAnchor
-                                uiId={`work-items.file:${file.id}`}
-                                label={t('files.download', { name: file.name })}
-                                href={file.url}
-                                className="inline-flex py-1 underline"
-                            >
-                                {file.name}
-                            </ActionAnchor>{' '}
-                            ({size(file.size)})
-                        </li>
-                    ))}
-                </ul>
-            )}
-            <form onSubmit={(event) => void submit(event)} className="mt-4 flex flex-wrap items-end gap-2">
-                <label className="block text-sm">
-                    {label}
-                    <Field
-                        uiId="work-items.file"
-                        label={label}
-                        labelled
-                        error={error}
-                        errorId="work-items.file-error"
-                        name="file"
-                        type="file"
-                        disabled={!may_attach}
-                        className="mt-1 block"
-                    />
-                </label>
-                <ActionButton
-                    uiId="work-items.attach"
-                    label={busy ? t('ui.busy') : t('workItems.attachSubmit')}
-                    type="submit"
-                    disabledReason={may_attach ? (busy ? t('ui.busy') : null) : t('workItems.noAttachRight')}
-                    className={`${primaryAction} px-4 py-2`}
-                />
-                <FieldError id="work-items.file-error" error={error} className="w-full" />
-            </form>
+            <FileList
+                files={files}
+                label={t('workItems.panels.files')}
+                uiIdOf={(file) => `work-items.file:${file.id}`}
+            />
+            <AttachForm
+                path={`/api/work-items/${item.number}/files`}
+                uiIds={{ file: 'work-items.file', error: 'work-items.file-error', attach: 'work-items.attach' }}
+                mayAttach={may_attach}
+                maxUpload={max_upload}
+                reload={['files']}
+            />
         </>
+    );
+}
+
+// The wiki pages linked with the work item (issue 36), each with its own files: one level deep.
+function WikiPages({ pages }: { pages: LinkedPage[] }) {
+    if (pages.length === 0) return <p className="text-zinc-700 dark:text-zinc-300">{t('workItems.noWikiPages')}</p>;
+    return (
+        <ul aria-label={t('workItems.wikiPages')} className="flex flex-col gap-2 text-sm">
+            {pages.map((page) => (
+                <li key={page.id}>
+                    <ActionLink
+                        uiId={`work-items.wiki-page:${page.id}`}
+                        label={page.title}
+                        href={page.url}
+                        className="inline-flex py-1 underline"
+                    />
+                    {page.files.length > 0 && (
+                        <FileList
+                            files={page.files}
+                            label={t('workItems.pageFiles', { title: page.title })}
+                            uiIdOf={(file) => `work-items.wiki-file:${file.id}`}
+                        />
+                    )}
+                </li>
+            ))}
+        </ul>
     );
 }
 

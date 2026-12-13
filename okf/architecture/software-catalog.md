@@ -154,6 +154,46 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 * Two edits at once: the last save wins for the whole set (no merge); the
   E2E test edits from one project only for that reason.
 
+# Changes as merge requests (#339) [V]
+
+* The entity page offers a form to who may ask for a change: the entity
+  is read from a GitLab project and the viewer holds
+  `software_catalog.manage` on the deciding unit (as for the extra
+  information). The fields come from the kind's rules
+  (`change::editable`): title, description, tags, links, the kind's
+  required text fields (an API's `definition` stays in the file) and
+  every reference field; references are suggested from the catalog.
+* `software_catalog.change` (`POST
+  /api/catalog/{kind}/{namespace}/{name}/changes`, `202`) takes only the
+  changed fields. The edit is applied to the stored document and checked
+  by the same rules that read files; a field given as it stands keeps its
+  spelling (references compared as Backstage does), unknown fields stay,
+  an edit that changes nothing is refused. At most 20 changes per account
+  and hour (`429`).
+* The change is a row of `catalog_changes` and an outbox entry
+  `gitlab.catalog.merge-request` in one transaction. The handler finds a
+  merge request with the marker `<!-- ulb:CAT-<n> -->` on branch
+  `catalog/<name>-<n>` (name reduced to `[a-z0-9-]`); else, if the branch
+  does not exist, reads the file on the default branch now, applies the
+  edit to its document (other documents keep their values) and commits it
+  on the new branch from the default branch (commits API, one action);
+  then opens the merge request, which names the account that asked. A
+  repeated delivery makes nothing twice. A 5xx or 429 is retried; a
+  project without default branch or file, or a file that no longer takes
+  the edit, marks the change `failed` with the reason.
+* The platform never merges and never writes to the default branch. The
+  catalog's read (every 15 minutes) also asks for the state of open merge
+  requests; after the merge the next read takes the new file.
+* Demo: the demo file stands for the project of Team 1.1.1
+  (`gitlab:9101`), so the lead of that team can ask for changes; without
+  a GitLab they wait in the outbox.
+* `demo:seed` holds an advisory lock for its whole run (one
+  transaction): two Playwright workers seeding at once created the demo
+  accounts twice (found here, test
+  `demo_seed_holds_the_demo_lock_until_it_commits`).
+* Not yet: new entities (a new file or document in a project the user's
+  team owns) and editing annotations; both are follow-ups.
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |
@@ -167,5 +207,6 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 | C10 | A huge or hostile file from a repository | Size checked before and after decoding, then the YAML limits (C2); a file that does not read orphans, never half-stores | `a_blob_is_checked_before_it_is_read`, `a_broken_file_and_a_project_that_left_orphan_too` |
 | C9 | Information-class leak: entities of V3 repositories in zone N, or V4 data | Class per entity (V4 refused), every door and relation leaves out what the zone does not admit; persons named only to who sees them | `v4_is_refused_and_v3_is_hidden_in_zone_n`, `stakeholders_are_named_only_to_who_sees_them` |
 | C11 | An editor removes stakeholders they cannot see, or moves an entity to a team they do not manage | Hidden persons kept on save; the key is needed on the old and the new owning team | `an_edit_keeps_the_persons_the_editor_does_not_see`, `editing_needs_the_key_on_the_owning_team` |
-| C7 | Merge requests in repositories the user may not manage, or in masses | `software_catalog.manage` on the owning unit on every door, write limit, GitLab review stays the gate | Open, #339 |
+| C7 | Merge requests in repositories the user may not manage, or in masses | Only the project the entity was read from, base always its default branch; `software_catalog.manage` on the deciding unit on every door; 20 per account and hour; the platform never merges | `only_who_manages_the_owning_team_asks_for_a_change_on_every_door`, `changes_are_limited_per_account_and_hour`, `a_change_becomes_branch_commit_and_merge_request` |
+| C12 | YAML or branch injection through the form | The YAML is written by the platform's writer from checked values, never from form text; branch names only `[a-z0-9-]` from the entity name | `the_file_is_rewritten_with_only_its_document_changed`, `a_branch_name_is_made_of_the_entity_name_only` |
 | C8 | Script through Markdown docs from repositories | Sanitiser with an allow-list | Open, #340 |

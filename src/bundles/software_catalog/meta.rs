@@ -138,7 +138,10 @@ async fn unit_name(id: u64) -> laravel::Result<Option<String>> {
 
 /// The unit whose key decides an edit: the owning team, else the team of
 /// the file's project, else the root.
-async fn deciding_unit(values: &Map<String, Value>, source: Option<&CatalogSource>) -> laravel::Result<Option<u64>> {
+pub(super) async fn deciding_unit(
+    values: &Map<String, Value>,
+    source: Option<&CatalogSource>,
+) -> laravel::Result<Option<u64>> {
     if let Some(owner) = rules::owner_of(values) {
         return Ok(Some(owner));
     }
@@ -149,7 +152,7 @@ async fn deciding_unit(values: &Map<String, Value>, source: Option<&CatalogSourc
 }
 
 /// Whether `user_id` holds [`MANAGE`] on `unit`.
-async fn manages(user_id: u64, unit: Option<u64>) -> laravel::Result<bool> {
+pub(super) async fn manages(user_id: u64, unit: Option<u64>) -> laravel::Result<bool> {
     let Some(unit) = unit else { return Ok(false) };
     let tree = load_tree().await?;
     Ok(crate::roles::actor(user_id).await?.holds(&tree, MANAGE, unit))

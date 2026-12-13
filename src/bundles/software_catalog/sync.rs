@@ -59,6 +59,8 @@ pub struct Report {
     pub broken: usize,
     /// Sources whose project left the linked teams.
     pub gone: usize,
+    /// Merge requests of catalog changes whose state changed (#339).
+    pub merge_requests: usize,
     /// Projects GitLab did not answer for, one sentence each: their
     /// entities stay as they are.
     pub failed: Vec<String>,
@@ -148,6 +150,7 @@ pub async fn sync() -> laravel::Result<Report> {
         }
     }
     report.gone = mark_gone(&seen).await?;
+    report.merge_requests = super::change::refresh(&http).await?;
     Ok(report)
 }
 

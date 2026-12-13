@@ -1,90 +1,11 @@
-use std::future::Future;
-use std::pin::pin;
-use std::sync::Mutex;
-use std::task::{Context, Poll, Waker};
-
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use ulb_bundle_gitlab_sync::api::{Failure, Request, Response, Transport};
+use ulb_bundle_gitlab_sync::api::Failure;
 
 use super::*;
 use crate::read_file;
-
-/// Recorded answers by `METHOD target`, and the targets asked so far.
-struct Recorded {
-    answers: Vec<(String, Response)>,
-    seen: Mutex<Vec<String>>,
-}
-
-impl Recorded {
-    fn new(answers: Vec<(String, Response)>) -> Self {
-        Self {
-            answers,
-            seen: Mutex::new(Vec::new()),
-        }
-    }
-
-    /// The cassette `recorded/catalog.json` of this crate.
-    fn cassette() -> Self {
-        let path = format!("{}/recorded/catalog.json", env!("CARGO_MANIFEST_DIR"));
-        let text = std::fs::read_to_string(&path).unwrap();
-        let cassette: Value = serde_json::from_str(&text).unwrap();
-        let answers = cassette["interactions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|interaction| {
-                let response = Response {
-                    status: u16::try_from(interaction["status"].as_u64().unwrap()).unwrap(),
-                    next_page: Response::next_page_of(interaction["next_page"].as_str()),
-                    body: interaction["body"].clone(),
-                };
-                (format!("GET {}", interaction["target"].as_str().unwrap()), response)
-            })
-            .collect();
-        Self::new(answers)
-    }
-
-    fn with(mut self, target: &str, status: u16, body: Value) -> Self {
-        let response = Response {
-            status,
-            next_page: None,
-            body,
-        };
-        self.answers.insert(0, (format!("GET {target}"), response));
-        self
-    }
-
-    fn seen(&self) -> Vec<String> {
-        self.seen.lock().unwrap().clone()
-    }
-}
-
-impl Transport for Recorded {
-    fn send(&self, request: &Request) -> impl Future<Output = Result<Response, String>> + Send {
-        let key = request.key();
-        self.seen.lock().unwrap().push(key.clone());
-        let answer = self
-            .answers
-            .iter()
-            .find(|(recorded, _)| *recorded == key)
-            .map(|(_, response)| response.clone())
-            .ok_or_else(|| format!("no recorded answer for {key}"));
-        std::future::ready(answer)
-    }
-}
-
-/// Polls a future that the recorded transport makes ready at once.
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    let mut context = Context::from_waker(Waker::noop());
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-    }
-}
+use crate::transport_tests::{Recorded, block_on};
 
 const VALID: &str = "5f1c3a0b9d7e2468ac13579bdf02468ace13579b";
 const BROKEN: &str = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";

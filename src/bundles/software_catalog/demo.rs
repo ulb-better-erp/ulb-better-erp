@@ -2,17 +2,28 @@
 //! their systems, components, APIs and resources
 //! (`ulb_bundle_software_catalog::DEMO`), stored through the same function
 //! as every other source. A second source shows an orphan (#337): a
-//! retired component whose file is gone from its repository. Loaded only
-//! by `demo:seed`.
+//! retired component whose file is gone from its repository. The main
+//! file stands for the `catalog-info.yaml` of the demo project of Team
+//! 1.1.1 (the project gitlab-sync's demo uses), so its entities can be
+//! changed by merge request (#339); without a GitLab the change waits in
+//! the outbox. Loaded only by `demo:seed`.
 
+use ulb_bundle_software_catalog::gitlab::annotate;
 use ulb_bundle_software_catalog::{DEMO, Entity, read_file};
 
 use super::sync::{FILE_GONE, MISSING, READ, SourceRow, put_source};
 use super::{KEY, store_source};
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
 
-/// The source of the demo entities.
-pub const SOURCE: &str = "demo";
+/// The demo project of Team 1.1.1 that holds the demo file.
+pub const PROJECT: u64 = 9101;
+
+/// The source of the demo entities: that project.
+pub const SOURCE: &str = "gitlab:9101";
+
+/// Path and address of that project.
+const PROJECT_PATH: &str = "ulb-demo/katalogdienste/katalog";
+const PROJECT_URL: &str = "https://gitlab.example.test/ulb-demo/katalogdienste/katalog";
 
 /// The source of the orphaned demo entity.
 pub const ORPHAN_SOURCE: &str = "demo:altsystem";
@@ -58,14 +69,57 @@ inventory::submit! {
 
 fn seed_catalog(_: &DemoContext) -> DemoFuture<'_> {
     Box::pin(async {
-        let entities = entities_of(DEMO).map_err(|message| laravel::abort_with(500, message))?;
+        let mut entities = entities_of(DEMO).map_err(|message| laravel::abort_with(500, message))?;
+        for entity in &mut entities {
+            annotate(entity, PROJECT_URL);
+        }
         store_source(SOURCE, &entities).await?;
-        put_source(&demo_row(SOURCE, "demo/katalog", READ, None)).await?;
+        let team = crate::org::unit_by_ref("Team 1.1.1")
+            .await?
+            .map_err(|problem| laravel::abort_with(500, problem))?;
+        put_source(&SourceRow {
+            project: Some(PROJECT),
+            unit: Some(team.id),
+            web_url: Some(PROJECT_URL),
+            ..demo_row(SOURCE, PROJECT_PATH, READ, None)
+        })
+        .await?;
         let orphan = entities_of(ORPHAN).map_err(|message| laravel::abort_with(500, message))?;
         store_source(ORPHAN_SOURCE, &orphan).await?;
         put_source(&demo_row(ORPHAN_SOURCE, "demo/altkatalog", MISSING, Some(FILE_GONE))).await?;
-        seed_meta().await
+        seed_meta().await?;
+        seed_change().await
     })
+}
+
+/// An earlier change of the OPAC whose merge request was merged (#339);
+/// once only, so a second run adds nothing.
+async fn seed_change() -> laravel::Result<()> {
+    use super::change::MERGED;
+    use super::models::CatalogChange;
+    let reference = "component:default/opac";
+    if CatalogChange::first_where(CatalogChange::entity_ref.eq(reference))
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let person = crate::identity::demo::account("ben.schulz@example.org").await?;
+    laravel::model::create!(CatalogChange {
+        entity_ref: reference,
+        gitlab_project_id: PROJECT,
+        requested_by: person.id,
+        edit: laravel::db::Json(serde_json::Map::from_iter([(
+            "metadata.description".to_owned(),
+            serde_json::Value::String("Der Online-Katalog der Bibliothek.".to_owned()),
+        )])),
+        branch: Some("catalog/opac-1".to_owned()),
+        state: MERGED,
+        merge_request_iid: Some(12_u64),
+        merge_request_url: Some(format!("{PROJECT_URL}/-/merge_requests/12"))
+    })
+    .await?;
+    Ok(())
 }
 
 /// The entities of a catalog file, or a message naming its first problem:
