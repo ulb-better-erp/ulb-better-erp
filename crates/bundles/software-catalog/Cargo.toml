@@ -16,6 +16,8 @@ thiserror.workspace = true
 # The requests and transport of the bundle gitlab-sync, on which this bundle
 # depends (`BundleEntry::depends_on`): the catalog is read from GitLab (#337).
 ulb-bundle-gitlab-sync = { path = "../gitlab-sync" }
+# Information classes V1 to V4 (#338).
+ulb-core = { path = "../../core" }
 # GitLab sends a blob's content as base64.
 base64 = "0.22"
 # YAML events only (pure Rust, MIT OR Apache-2.0): the tree is built here

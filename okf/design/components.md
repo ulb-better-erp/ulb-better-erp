@@ -28,6 +28,7 @@ Each registers `{id, label, kind, disabledReason, on, href}` in
 | `ActionAnchor` | `<a>` with a full page load (other zone, identity provider, error page) | enabled, disabled as above |
 | `Field` | `<input>`; name from `<label>` (`labelled`) or `aria-label` | empty, filled, required, invalid (`aria-invalid` + `aria-describedby` to its `FieldError`; an error without `errorId` throws) |
 | `TextArea` | `<textarea>`, registered as a field of type `textarea`; name as `Field` | as `Field` |
+| `Select` | `<select>` with fixed `options` (value and text), registered as a field of type `select` (the bridge fills it by value); name as `Field` | as `Field` |
 | `FieldError` | `<p role="alert">` with the id its fields name; renders nothing without an error | shown, absent |
 | `Alert` | `<p role="alert">` for a message about the page, not one field (a failed load) | shown |
 

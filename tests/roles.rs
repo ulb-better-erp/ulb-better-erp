@@ -919,6 +919,10 @@ const PERSONS_TESTED_ELSEWHERE: &[(&str, &str)] = &[
     ),
     ("files.show", "tests/files.rs uploaders_are_named_only_to_who_sees_them"),
     (
+        "software_catalog.show",
+        "tests/software_catalog_meta.rs stakeholders_are_named_only_to_who_sees_them",
+    ),
+    (
         "workflows.documents.show",
         "tests/workflow_engine.rs assignees_and_actors_are_named_only_to_who_sees_them",
     ),

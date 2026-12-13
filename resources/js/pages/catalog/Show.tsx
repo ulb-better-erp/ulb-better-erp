@@ -11,8 +11,10 @@ import {
     type Detail,
     type Relation,
     type RelationView,
+    type Choices,
     type Shown,
 } from '../../catalog/types';
+import Meta from '../../catalog/Meta';
 import { t } from '../../i18n';
 import Page from '../../shell/Page';
 import { uiKey } from '../../ui/registry';
@@ -21,6 +23,8 @@ import { ActionAnchor, ActionLink } from '../../ui/controls';
 
 interface Props {
     entity: Shown;
+    /** What the edit form offers; only for who may edit (issue 338). */
+    choices: Choices | null;
 }
 
 const muted = 'text-sm text-zinc-600 dark:text-zinc-400';
@@ -188,7 +192,7 @@ function FileLinks({ entity }: { entity: Detail }) {
 }
 
 // One catalog entity (issue 336): fields, relations from both ends, links and its catalog-info.yaml.
-export default function Show({ entity }: Props) {
+export default function Show({ entity, choices }: Props) {
     const kind = kindKey(entity.kind);
     return (
         <Page title={entity.title}>
@@ -267,6 +271,7 @@ export default function Show({ entity }: Props) {
                 <p className={`${muted} mt-2`}>{t('catalog.otherLinks', { links: entity.other_links.join(', ') })}</p>
             )}
 
+            <Meta reference={entity.ref} meta={entity.meta} choices={choices} />
             <Origin entity={entity} />
             <Relations entity={entity} />
             <Pairs label={t('catalog.annotations')} pairs={entity.annotations} />

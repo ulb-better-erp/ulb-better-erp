@@ -1,15 +1,18 @@
 import AxeBuilder from '@axe-core/playwright';
 
+import { account } from './account';
 import { cli } from './cli';
 import { expect, test } from './fixtures';
 
-// Acceptance criteria of issues #336 and #337 a user can see: the catalog lists the demo entities, filters by kind
+// Acceptance criteria of issues #336, #337 and #338 a user can see: the catalog lists the demo entities, filters by kind
 // and words, and an entity page shows its relations from both ends and its catalog-info.yaml. The format
 // rules, the store and REST/MCP parity are tested in crates/bundles/software-catalog and
 // tests/software_catalog.rs.
 
 test.beforeAll(() => {
     cli(['demo:seed', '--only', 'software-catalog']);
+    // The demo gives the OPAC the owning team Team 1.1.1; its lead may edit the extra information (#338).
+    cli(['org:join', account().email, 'Team 1.1.1', '--manages']);
 });
 
 test('the catalog lists the demo entities and filters by kind and words', async ({ page }) => {
@@ -64,4 +67,30 @@ test('an entity whose file is gone stays as an orphan and says why', async ({ pa
     await expect(page.getByText('Verwaist: Die catalog-info.yaml fehlt im Repository.')).toBeVisible();
     await expect(page.getByRole('definition').filter({ hasText: 'Datei fehlt' })).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('the lead of the owning team edits the extra information of an entity', async ({ page }) => {
+    await page.goto('/catalog/component/default/opac');
+    const meta = page.getByRole('region', { name: 'Zusatzangaben' });
+    await expect(meta.getByRole('definition').filter({ hasText: 'V2' })).toBeVisible();
+    await expect(meta.getByRole('definition').filter({ hasText: 'Team 1.1.1' })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    const form = meta.getByRole('form', { name: 'Zusatzangaben bearbeiten' });
+    await expect(form.getByLabel('Informationsklasse')).toHaveValue('V2');
+    // One project edits: the form saves the whole list, so two parallel edits of the OPAC would overwrite each other.
+    if (test.info().project.name !== 'desktop') return;
+    const role = `Prüfung ${test.info().parallelIndex}-${Date.now()}`;
+    await form.getByRole('button', { name: 'Stakeholder hinzufügen' }).click();
+    const party = form.getByLabel('Person oder Team');
+    await party.last().selectOption({ label: 'Team 1.1.1 (Organisationseinheit)' });
+    await form.getByLabel('Rolle').last().fill(role);
+    await form.getByRole('button', { name: 'Zusatzangaben speichern' }).click();
+    await expect(meta.getByText(`Team 1.1.1: ${role}`)).toBeVisible();
+
+    // Removing the row again leaves the demo as it was.
+    const rows = await party.count();
+    await form.getByRole('button', { name: `Eintrag ${rows} entfernen` }).click();
+    await form.getByRole('button', { name: 'Zusatzangaben speichern' }).click();
+    await expect(meta.getByText(`Team 1.1.1: ${role}`)).toHaveCount(0);
 });

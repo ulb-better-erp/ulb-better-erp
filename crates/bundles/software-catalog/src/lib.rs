@@ -6,6 +6,7 @@
 //! * [`entity`]: references, validation per kind, relations, key order.
 //! * [`view`]: what the pages and commands show (list, filters, detail).
 //! * [`gitlab`]: the `catalog-info.yaml` of a GitLab project, read by blob id.
+//! * [`meta`]: what the department records beside the file (DocType-like fields).
 //! * [`read_file`] and [`write_file`]: a whole file, several documents.
 //!
 //! The glue (store, commands, pages, demo set) is the application module
@@ -13,6 +14,7 @@
 
 pub mod entity;
 pub mod gitlab;
+pub mod meta;
 pub mod view;
 pub mod yaml;
 
