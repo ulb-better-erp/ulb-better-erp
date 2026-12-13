@@ -515,5 +515,28 @@ export const de = {
         labels: 'Labels',
         yaml: 'catalog-info.yaml',
         notShown: 'Nicht oben gezeigt, aber erhalten: {fields}',
+        origin: 'Herkunft',
+        source: 'Quelle',
+        team: 'Team',
+        state: 'Zustand',
+        stateLabel: {
+            read: 'Eingelesen',
+            missing: 'Datei fehlt',
+            broken: 'Datei nicht lesbar',
+            gone: 'Projekt nicht mehr verknüpft',
+        },
+        orphan: {
+            missing:
+                'Verwaist: Die catalog-info.yaml fehlt im Repository. Der Eintrag zeigt den zuletzt gelesenen Stand.',
+            broken: 'Verwaist: Die catalog-info.yaml lässt sich nicht mehr lesen. Der Eintrag zeigt den zuletzt gelesenen Stand.',
+            gone: 'Verwaist: Das Projekt gehört zu keinem mit GitLab verknüpften Team mehr. Der Eintrag zeigt den zuletzt gelesenen Stand.',
+        },
+        viewFile: 'Datei in GitLab ansehen',
+        editFile: 'In GitLab bearbeiten',
+        openProject: 'Projekt {path} in GitLab öffnen',
+        conflictsWith: 'Auch beschrieben in {paths}. Dort wurde der Eintrag nicht übernommen.',
+        sources: 'Probleme beim Einlesen',
+        refused: 'Nicht übernommene Dokumente:',
+        conflicts: 'Schon von einer anderen Quelle beschrieben: {refs}',
     },
 } as const;

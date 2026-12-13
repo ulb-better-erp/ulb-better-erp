@@ -42,8 +42,14 @@ pub struct FakeGitLab {
 
 type Answers = BTreeMap<String, (u16, Option<String>, Value)>;
 
+/// The cassette `name` of gitlab-sync, or the file `name` when it names a
+/// path (such as another bundle's cassette).
 fn cassette(name: &str) -> Answers {
-    let path = format!("crates/bundles/gitlab-sync/recorded/{name}.json");
+    let path = if name.ends_with(".json") {
+        name.to_owned()
+    } else {
+        format!("crates/bundles/gitlab-sync/recorded/{name}.json")
+    };
     let text = std::fs::read_to_string(&path).expect("cassette");
     let cassette: Value = serde_json::from_str(&text).expect("cassette json");
     cassette["interactions"]
@@ -135,7 +141,11 @@ impl FakeGitLab {
     /// Serves the cassettes `names`; a later one wins for the same request.
     pub fn start_with(names: &[&str]) -> Self {
         static STARTED: AtomicU32 = AtomicU32::new(0);
-        let name = format!("{}-{}", names.join("-"), STARTED.fetch_add(1, Ordering::Relaxed));
+        let short: Vec<&str> = names
+            .iter()
+            .map(|name| name.rsplit('/').next().unwrap_or(name).trim_end_matches(".json"))
+            .collect();
+        let name = format!("{}-{}", short.join("-"), STARTED.fetch_add(1, Ordering::Relaxed));
         let answers = Arc::new(Mutex::new(
             names.iter().flat_map(|name| cassette(name)).collect::<Answers>(),
         ));

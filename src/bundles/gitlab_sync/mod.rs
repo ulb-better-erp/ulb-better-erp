@@ -9,7 +9,7 @@
 //! of a work item (ANF-02, WI-10), kept fresh by GitLab's webhooks.
 
 mod classes;
-mod commands;
+pub mod commands;
 mod console;
 pub mod delivery;
 pub mod items;
