@@ -8,7 +8,9 @@ use std::collections::BTreeSet;
 
 use laravel::db;
 use serde::Serialize;
-use ulb_bundle_approvals::{self as rules, CONDITION, Rule};
+use std::collections::BTreeMap;
+
+use ulb_bundle_approvals::{self as rules, CONDITION, Part, Rule};
 use ulb_core::reference::RefId;
 
 use super::{Approval, ApprovalRule, KEY, writer_source};
@@ -47,6 +49,19 @@ pub struct ApprovalView {
     pub at: String,
 }
 
+/// Most holders of one role a panel names [V]; more are counted.
+pub const MAX_HOLDERS: usize = 50;
+
+/// One holder of a rule's role where the document lives, and their state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Holder {
+    pub person: Person,
+    /// `approved` (their approval counts), `open` (may approve),
+    /// `wrote` (wrote the document, never approves) or `involved` (a part
+    /// that does not approve).
+    pub state: &'static str,
+}
+
 /// One rule that applies to the document, and its approval.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuleState {
@@ -55,8 +70,17 @@ pub struct RuleState {
     pub role: Option<String>,
     pub artifact_type: Option<String>,
     pub space_id: Option<u64>,
-    /// The approval that counts, if any.
+    /// `do`, `approve`, `consult` or `inform`.
+    pub part: &'static str,
+    /// The letter of the part in the document's method, such as `A`.
+    pub letter: char,
+    /// The approval that counts, if any (approving rules only).
     pub approval: Option<ApprovalView>,
+    /// The holders of the role the viewer may see as persons, at most
+    /// [`MAX_HOLDERS`].
+    pub holders: Vec<Holder>,
+    /// Holders not named: hidden from the viewer (RCH-02) or past the limit.
+    pub unnamed: usize,
 }
 
 /// A document's approvals as the viewer sees them.
@@ -69,7 +93,10 @@ pub struct StatusView {
     pub approved: bool,
     /// Whether the viewer may approve now.
     pub may_approve: bool,
-    /// The rules that apply, in the order they were added.
+    /// `raci` or `daci`: how the parts are named (#45).
+    pub method: &'static str,
+    /// The rules that apply, every part, in the order of the letters, then
+    /// in the order they were added.
     pub rules: Vec<RuleState>,
 }
 
@@ -78,6 +105,9 @@ struct Known {
     id: RefId,
     badge: BadgeView,
     approvable: bool,
+    /// Every rule that applies, any part.
+    involved: Vec<Rule>,
+    /// The approving rules among them.
     applicable: Vec<Rule>,
     /// The approvals of the document that count, by rule.
     counting: Vec<Approval>,
@@ -102,12 +132,13 @@ fn rule_of(row: &ApprovalRule) -> Rule {
         role_id: row.role_id,
         artifact_type: row.artifact_type.clone(),
         space_id: row.space_id,
+        part: super::rules::part_of(row),
     }
 }
 
-/// The rules that apply to a document of `id`'s type in `space`, or none
-/// when the type names no writers.
-async fn applicable(id: &RefId, space: Option<u64>) -> laravel::Result<(bool, Vec<Rule>)> {
+/// The rules of every part that apply to a document of `id`'s type in
+/// `space`, or none when the type names no writers.
+async fn involved(id: &RefId, space: Option<u64>) -> laravel::Result<(bool, Vec<Rule>)> {
     if writer_source(id.prefix()).is_none() {
         return Ok((false, Vec::new()));
     }
@@ -118,11 +149,17 @@ async fn applicable(id: &RefId, space: Option<u64>) -> laravel::Result<(bool, Ve
         .iter()
         .map(rule_of)
         .collect();
-    let applying = rules::applicable(&all, id.prefix(), space)
-        .into_iter()
-        .cloned()
-        .collect();
+    let applying = rules::involved(&all, id.prefix(), space).into_iter().cloned().collect();
     Ok((true, applying))
+}
+
+/// The approving rules among `involved`.
+fn approving(involved: &[Rule]) -> Vec<Rule> {
+    involved
+        .iter()
+        .filter(|rule| rule.part == Part::Approve)
+        .cloned()
+        .collect()
 }
 
 /// The accounts that wrote the document, from its type's writer source.
@@ -158,13 +195,15 @@ async fn known(user_id: u64, artifact: &str) -> laravel::Result<Known> {
         .await?
         .pop()
         .ok_or_else(not_found)?;
-    let (approvable, applicable) = applicable(&id, badge.space).await?;
+    let (approvable, involved) = involved(&id, badge.space).await?;
+    let applicable = approving(&involved);
     let writers = writers_of(&id).await?;
     let (counting, stale) = approvals_of(&id.to_string(), &applicable, &writers).await?;
     Ok(Known {
         id,
         badge,
         approvable,
+        involved,
         applicable,
         counting,
         stale,
@@ -219,35 +258,95 @@ async fn persons(viewer_id: u64, ids: &BTreeSet<u64>) -> laravel::Result<Vec<Per
         .collect())
 }
 
+/// The holders of each of `role_ids` where a document of `space` lives:
+/// whoever holds the role there by the permission rule, sorted by id.
+async fn holders(space: Option<u64>, role_ids: &BTreeSet<u64>) -> laravel::Result<BTreeMap<u64, Vec<u64>>> {
+    let assignments = RoleAssignment::query()
+        .filter(RoleAssignment::role_id.is_in(role_ids.iter().copied().collect::<Vec<_>>()))
+        .get()
+        .await?;
+    let users: BTreeSet<u64> = assignments.iter().map(|assignment| assignment.user_id).collect();
+    let mut by_role: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    for user in users {
+        for role in roles_held(user, space).await? {
+            if role_ids.contains(&role) {
+                by_role.entry(role).or_default().push(user);
+            }
+        }
+    }
+    Ok(by_role)
+}
+
+/// The state of holder `user` under `rule`.
+fn holder_state(rule: &Rule, user: u64, known: &Known) -> &'static str {
+    if rule.part != Part::Approve {
+        "involved"
+    } else if known
+        .counting
+        .iter()
+        .any(|approval| approval.approval_rule_id == rule.id && approval.approver_id == user)
+    {
+        "approved"
+    } else if known.writers.contains(&user) {
+        "wrote"
+    } else {
+        "open"
+    }
+}
+
 async fn view(user_id: u64, known: Known) -> laravel::Result<StatusView> {
     let given = known.given();
     let held = roles_held(user_id, known.badge.space).await?;
     let may_approve = rules::approve(&known.rules(), &given, &held, known.writers.contains(&user_id)).is_ok();
-    let approvers: BTreeSet<u64> = known.counting.iter().map(|approval| approval.approver_id).collect();
-    let seen = persons(user_id, &approvers).await?;
+    let method = super::methods::method_of(known.id.prefix()).await?;
+    let role_ids: BTreeSet<u64> = known.involved.iter().map(|rule| rule.role_id).collect();
+    let holders = holders(known.badge.space, &role_ids).await?;
+    let mut named: BTreeSet<u64> = known.counting.iter().map(|approval| approval.approver_id).collect();
+    named.extend(holders.values().flatten().copied());
+    let seen = persons(user_id, &named).await?;
+    let person = |id: u64| seen.iter().find(|person| person.id == id).cloned();
     let tree = load_tree().await?;
     let units = units_of(user_id).await?;
-    let role_ids: Vec<u64> = known.applicable.iter().map(|rule| rule.role_id).collect();
-    let roles = Role::query().filter(Role::id.is_in(role_ids)).get().await?;
-    let states = known
-        .applicable
-        .iter()
-        .map(|rule| RuleState {
-            rule_id: rule.id,
-            role: roles
+    let roles = Role::query()
+        .filter(Role::id.is_in(role_ids.iter().copied().collect::<Vec<_>>()))
+        .get()
+        .await?;
+    let mut ordered: Vec<&Rule> = known.involved.iter().collect();
+    ordered.sort_by_key(|rule| (rule.part, rule.id));
+    let states = ordered
+        .into_iter()
+        .map(|rule| {
+            let all = holders.get(&rule.role_id).cloned().unwrap_or_default();
+            let shown: Vec<Holder> = all
                 .iter()
-                .find(|role| role.id == rule.role_id && tree.can_see(&units, role.org_unit_id))
-                .map(|role| role.name.clone()),
-            artifact_type: rule.artifact_type.clone(),
-            space_id: rule.space_id,
-            approval: known
-                .counting
-                .iter()
-                .find(|approval| approval.approval_rule_id == rule.id)
-                .map(|approval| ApprovalView {
-                    approver: seen.iter().find(|person| person.id == approval.approver_id).cloned(),
-                    at: approval.created_at.to_string(),
-                }),
+                .filter_map(|id| person(*id))
+                .take(MAX_HOLDERS)
+                .map(|person| Holder {
+                    state: holder_state(rule, person.id, &known),
+                    person,
+                })
+                .collect();
+            RuleState {
+                rule_id: rule.id,
+                role: roles
+                    .iter()
+                    .find(|role| role.id == rule.role_id && tree.can_see(&units, role.org_unit_id))
+                    .map(|role| role.name.clone()),
+                artifact_type: rule.artifact_type.clone(),
+                space_id: rule.space_id,
+                part: rule.part.key(),
+                letter: method.letter(rule.part),
+                approval: known
+                    .counting
+                    .iter()
+                    .find(|approval| approval.approval_rule_id == rule.id)
+                    .map(|approval| ApprovalView {
+                        approver: person(approval.approver_id),
+                        at: approval.created_at.to_string(),
+                    }),
+                unnamed: all.len() - shown.len(),
+                holders: shown,
+            }
         })
         .collect();
     Ok(StatusView {
@@ -255,6 +354,7 @@ async fn view(user_id: u64, known: Known) -> laravel::Result<StatusView> {
         artifact: known.badge,
         approvable: known.approvable,
         may_approve,
+        method: method.key(),
         rules: states,
     })
 }
@@ -350,7 +450,8 @@ pub async fn is_approved(artifact: &str, space: Option<u64>) -> laravel::Result<
     let Ok(id) = artifact.trim().parse::<RefId>() else {
         return Ok(false);
     };
-    let (_, applicable) = applicable(&id, space).await?;
+    let (_, involved) = involved(&id, space).await?;
+    let applicable = approving(&involved);
     if applicable.is_empty() {
         return Ok(false);
     }

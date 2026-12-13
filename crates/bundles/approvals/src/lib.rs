@@ -34,6 +34,86 @@ pub const MAX_RULES: usize = 500;
 /// Longest artifact type prefix, as the references allow (`TK`, `WI`).
 const MAX_TYPE_BYTES: usize = 16;
 
+/// How the people of a document are named (ANF-06, #45): RACI for
+/// requirements and services, DACI for decision points [D]. Both have the
+/// same four parts ([`Part`]); the method only names them. An artifact type
+/// uses RACI unless it is set to DACI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Method {
+    /// Responsible, Accountable, Consulted, Informed.
+    Raci,
+    /// Driver, Approver, Contributors, Informed.
+    Daci,
+}
+
+impl Method {
+    /// Every method, in the order the settings show them.
+    pub const ALL: [Self; 2] = [Self::Raci, Self::Daci];
+
+    /// Its key, as stored and sent.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Raci => "raci",
+            Self::Daci => "daci",
+        }
+    }
+
+    /// The method with key `key`.
+    #[must_use]
+    pub fn parse(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|method| method.key() == key)
+    }
+
+    /// The letter of `part` in this method, such as `A` or `D`.
+    #[must_use]
+    pub const fn letter(self, part: Part) -> char {
+        match (self, part) {
+            (Self::Raci, Part::Do) => 'R',
+            (Self::Daci, Part::Do) => 'D',
+            (_, Part::Approve) => 'A',
+            (_, Part::Consult) => 'C',
+            (_, Part::Inform) => 'I',
+        }
+    }
+}
+
+/// What the holders of a rule's role do with a document. Only
+/// [`Part::Approve`] gates it; the others are shown beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Part {
+    /// RACI's Responsible, DACI's Driver: does the work, drives it.
+    Do,
+    /// RACI's Accountable, DACI's Approver: approves.
+    Approve,
+    /// Consulted, Contributors: asked before.
+    Consult,
+    /// Informed: told after.
+    Inform,
+}
+
+impl Part {
+    /// Every part, in the order of the letters.
+    pub const ALL: [Self; 4] = [Self::Do, Self::Approve, Self::Consult, Self::Inform];
+
+    /// Its key, as stored and sent.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Do => "do",
+            Self::Approve => "approve",
+            Self::Consult => "consult",
+            Self::Inform => "inform",
+        }
+    }
+
+    /// The part with key `key`.
+    #[must_use]
+    pub fn parse(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|part| part.key() == key)
+    }
+}
+
 /// An approval rule: whoever holds `role_id` for the document's place
 /// approves documents of `artifact_type` and/or in `space_id`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +126,8 @@ pub struct Rule {
     pub artifact_type: Option<String>,
     /// The space; `None` for every space.
     pub space_id: Option<u64>,
+    /// What the role's holders do; only [`Part::Approve`] gates.
+    pub part: Part,
 }
 
 /// Why a rule cannot be stored.
@@ -99,10 +181,21 @@ pub fn applies(rule: &Rule, prefix: &str, space: Option<u64>) -> bool {
 }
 
 /// The rules of `rules` that apply to a document of type `prefix` in
-/// `space`, in the order given.
+/// `space`, every part, in the order given.
+#[must_use]
+pub fn involved<'a>(rules: &'a [Rule], prefix: &str, space: Option<u64>) -> Vec<&'a Rule> {
+    rules.iter().filter(|rule| applies(rule, prefix, space)).collect()
+}
+
+/// The approval rules of `rules` ([`Part::Approve`]) that apply to a
+/// document of type `prefix` in `space`, in the order given; only these
+/// gate it.
 #[must_use]
 pub fn applicable<'a>(rules: &'a [Rule], prefix: &str, space: Option<u64>) -> Vec<&'a Rule> {
-    rules.iter().filter(|rule| applies(rule, prefix, space)).collect()
+    involved(rules, prefix, space)
+        .into_iter()
+        .filter(|rule| rule.part == Part::Approve)
+        .collect()
 }
 
 /// The rules of `applicable` that have no approval yet; `given` holds the

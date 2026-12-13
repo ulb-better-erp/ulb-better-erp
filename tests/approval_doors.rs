@@ -16,8 +16,10 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-const COMMANDS: [&str; 5] = [
+const COMMANDS: [&str; 7] = [
     "approvals.approve",
+    "approvals.methods.index",
+    "approvals.methods.update",
     "approvals.rules.destroy",
     "approvals.rules.index",
     "approvals.rules.store",
@@ -140,6 +142,16 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
         assert_eq!(status, 200, "door {door}: {body}");
         let (status, body) = run(&org.admin, "approvals.rules.destroy", json!({ "rule_id": other["id"] })).await;
         assert_eq!(status, 200, "door {door}: {body}");
+        let method = ["daci", "raci"][door];
+        let (status, body) = run(
+            &org.admin,
+            "approvals.methods.update",
+            json!({ "artifact_type": "TK", "method": method }),
+        )
+        .await;
+        assert_eq!((status, &body["method"]), (200, &json!(method)), "door {door}: {body}");
+        let (status, body) = run(&org.member, "approvals.methods.index", json!({})).await;
+        assert_eq!(status, 200, "door {door}: {body}");
         let artifact = &org.tickets[door];
         let (status, body) = run(&org.member, "approvals.show", json!({ "artifact": artifact })).await;
         assert_eq!((status, &body["approved"]), (200, &json!(false)), "door {door}: {body}");
@@ -170,6 +182,21 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
         (&org.lead, "approvals.approve", json!({ "artifact": org.tickets[0] })),
         (&org.member, "approvals.show", json!({ "artifact": "TK-0" })),
         (&org.member, "approvals.rules.destroy", json!({ "rule_id": 999_999 })),
+        (
+            &org.member,
+            "approvals.methods.update",
+            json!({ "artifact_type": "TK", "method": "daci" }),
+        ),
+        (
+            &org.admin,
+            "approvals.methods.update",
+            json!({ "artifact_type": "ORG", "method": "daci" }),
+        ),
+        (
+            &org.admin,
+            "approvals.rules.store",
+            json!({ "role_id": org.leitung, "space": org.spaces[1], "part": "boss" }),
+        ),
     ] {
         let (status, body) = call(&app, 0, user, name, &input).await;
         assert!(status >= 400, "{name}: {body}");

@@ -5,7 +5,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::rules::space_of_rule;
-use super::{KEY, approve, create, delete, index, status};
+use ulb_bundle_approvals::Part;
+
+use super::{KEY, approve, create, delete, index, methods, set_method, status};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -35,8 +37,25 @@ fn store_schema() -> Value {
                 "type": ["integer", "null"], "minimum": 1,
                 "description": "The space's id; null or left out for every space"
             },
+            "part": {
+                "type": "string", "enum": ["do", "approve", "consult", "inform"],
+                "description": "What the role's holders do (RACI/DACI): do (R/D), approve (A, the default), consult (C), \
+                    inform (I). Only approve gates the document."
+            },
         },
         "required": ["role_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn method_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "artifact_type": { "type": "string", "pattern": "^[A-Z]{1,16}$", "description": "Prefix such as TK" },
+            "method": { "type": "string", "enum": ["raci", "daci"] },
+        },
+        "required": ["artifact_type", "method"],
         "additionalProperties": false,
     })
 }
@@ -96,6 +115,31 @@ inventory::submit! { CommandSpace { command: "approvals.rules.destroy", space: S
 
 inventory::submit! {
     Command {
+        bundle: KEY, name: "approvals.methods.index", method: Method::Get, path: "/api/approval-methods",
+        status: 200,
+        description: "Lists every artifact type that can be approved with its method: raci (requirements, \
+            services) or daci (decision points); a type without a setting uses raci.",
+        input_schema: no_input, run: run_methods,
+    }
+}
+inventory::submit! { CommandSpace { command: "approvals.methods.index", space: SpaceOf::Instance } }
+inventory::submit! {
+    ShowsNoPersons { command: "approvals.methods.index", reason: "artifact types and their method, no account" }
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "approvals.methods.update", method: Method::Put, path: "/api/approval-methods",
+        status: 200,
+        description: "Sets the method of an artifact type: raci or daci. It names the parts of the people of a \
+            document; who approves does not change. Needs approvals.manage on the root.",
+        input_schema: method_schema, run: run_set_method,
+    }
+}
+inventory::submit! { CommandSpace { command: "approvals.methods.update", space: SpaceOf::Instance } }
+
+inventory::submit! {
+    Command {
         bundle: KEY, name: "approvals.show", method: Method::Get, path: "/api/approvals/{artifact}", status: 200,
         description: "Shows the approvals of an artifact (such as TK-3): the rules that apply, which have an \
             approval and by whom, whether it is approved and whether the caller may approve now. 404 if the \
@@ -147,12 +191,27 @@ struct StoreInput {
     role_id: u64,
     artifact_type: Option<String>,
     space: Option<u64>,
+    part: Option<String>,
 }
 
 fn run_store(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: StoreInput = call.input()?;
-        to_json(create(call.user.id, input.role_id, input.artifact_type.as_deref(), input.space).await?)
+        let part = match input.part.as_deref() {
+            None => Part::Approve,
+            Some(key) => Part::parse(key)
+                .ok_or_else(|| laravel::abort_with(422, "the part is do, approve, consult or inform"))?,
+        };
+        to_json(
+            create(
+                call.user.id,
+                input.role_id,
+                input.artifact_type.as_deref(),
+                input.space,
+                part,
+            )
+            .await?,
+        )
     })
 }
 
@@ -161,6 +220,23 @@ fn run_destroy(call: Call) -> CommandFuture {
         let rule_id = call.id("rule_id")?;
         delete(call.user.id, rule_id).await?;
         Ok(json!({ "deleted": rule_id }))
+    })
+}
+
+fn run_methods(_call: Call) -> CommandFuture {
+    Box::pin(async move { Ok(json!({ "methods": to_json(methods().await?)? })) })
+}
+
+#[derive(Debug, Deserialize)]
+struct MethodInput {
+    artifact_type: String,
+    method: String,
+}
+
+fn run_set_method(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: MethodInput = call.input()?;
+        to_json(set_method(call.user.id, &input.artifact_type, &input.method).await?)
     })
 }
 

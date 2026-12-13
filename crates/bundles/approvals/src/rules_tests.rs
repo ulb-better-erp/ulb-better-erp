@@ -50,6 +50,7 @@ fn rule(id: u64, role_id: u64, artifact_type: Option<&str>, space_id: Option<u64
         role_id,
         artifact_type: artifact_type.map(str::to_owned),
         space_id,
+        part: Part::Approve,
     }
 }
 
@@ -191,4 +192,46 @@ fn a_role_holds_where_a_permission_of_it_would_hold() {
     assert_eq!(roles_held(&tree, &[INSTITUTE], &foreign, TEAM_A), set(&[]));
     // Without a unit, nothing is seen, nothing held.
     assert_eq!(roles_held(&tree, &[], &grants, TEAM_A), set(&[]));
+}
+
+/// Only the approving part gates a document; the others are shown beside
+/// it (RACI/DACI, #45).
+#[test]
+fn only_the_approving_part_gates_a_document() {
+    let mut rules = Vec::new();
+    for (id, part) in [(1, Part::Do), (2, Part::Approve), (3, Part::Consult), (4, Part::Inform)] {
+        rules.push(Rule {
+            part,
+            ..rule(id, HEAD, Some("TK"), None)
+        });
+    }
+    assert_eq!(ids(&involved(&rules, "TK", None)), [1, 2, 3, 4]);
+    assert_eq!(ids(&applicable(&rules, "TK", None)), [2]);
+    assert!(approved(&applicable(&rules, "TK", None), &set(&[2])));
+    let watchers: Vec<Rule> = rules
+        .iter()
+        .filter(|rule| rule.part != Part::Approve)
+        .cloned()
+        .collect();
+    // A document with only watchers is not approved and cannot be.
+    assert!(!approved(&applicable(&watchers, "TK", None), &set(&[1, 3, 4])));
+    assert_eq!(
+        approve(&applicable(&watchers, "TK", None), &set(&[]), &set(&[HEAD]), false),
+        Err(Refusal::NoRule)
+    );
+}
+
+#[test]
+fn raci_and_daci_name_the_same_four_parts() {
+    let letters = |method: Method| Part::ALL.map(|part| method.letter(part));
+    assert_eq!(letters(Method::Raci), ['R', 'A', 'C', 'I']);
+    assert_eq!(letters(Method::Daci), ['D', 'A', 'C', 'I']);
+    for method in Method::ALL {
+        assert_eq!(Method::parse(method.key()), Some(method));
+    }
+    for part in Part::ALL {
+        assert_eq!(Part::parse(part.key()), Some(part));
+    }
+    assert_eq!(Method::parse("rasci"), None);
+    assert_eq!(Part::parse("Approve"), None);
 }

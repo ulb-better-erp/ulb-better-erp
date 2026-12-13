@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: Approvals
-description: Bundle approvals (#43, first slice #44, ANF-04, ANF-05) - approval rules that bind a role to an artifact type and/or a space, the four-eyes rule, approvals as a workflow condition; rights and abuse potential.
+description: Bundle approvals (#43; #44, #45; ANF-04, 05, 06, 08) - approval rules by role, type and space, the four-eyes rule, RACI/DACI, the panel beside the document, approvals as a workflow condition; rights and abuse potential.
 tags: [architecture, bundle, approvals, workflows, roles]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-12T23:30:00Z }
@@ -19,6 +19,8 @@ sources:
 | ANF-05 | Approval rules per artifact type and per space, or both | `ulb_bundle_approvals::{Rule, applies}`, table `approval_rules` |
 | #44 | Whoever wrote an item cannot approve it | `ulb_bundle_approvals::approve`, `WriterSource` per artifact type |
 | #44 | Approvals are workflow conditions | condition `{"type": "hook", "key": "approvals.approved"}`, `workflows::ConditionHook` |
+| ANF-06 | RACI for requirements and services, DACI for decision points | `ulb_bundle_approvals::{Method, Part}`, `approvals.methods.*`, column `approval_rules.part` |
+| ANF-08 | The approvals right of the document, state per role and person | panel `resources/js/approvals/Panel.tsx` on `/workflows/documents/{artifact}`, `approvals.show` (`holders`) |
 
 # Design [V]
 
@@ -55,8 +57,30 @@ Proposed by Claude under the owner's delegation; overridable.
   approval and one `409`.
 * **Open [V]:** an approval is not yet bound to a revision of the document
   (concurrency scenario "approval given while the document changes",
-  ANF-08); the approval panel beside the document and RACI/DACI follow in
-  #45.
+  ANF-08).
+
+# RACI and DACI (#45) [V]
+
+* **[D]** (issue #45, slice decisions): RACI for requirements and
+  services, DACI for decision points.
+* Both methods have the same four parts, so a rule stores the part, not a
+  letter: `do` (RACI's Responsible, DACI's Driver), `approve` (Accountable,
+  Approver), `consult` (Consulted, Contributors), `inform` (Informed).
+  Existing rules approve. Only `approve` gates a document; the other parts
+  are shown beside it and never make it approved.
+* **Method per artifact type:** a setting (`approvals.methods.update`,
+  `approvals.manage` on the root), RACI unless set to DACI. The method only
+  names the parts; who approves does not change. The bundles of
+  requirements, services and decision points set their types when they
+  arrive (requirements and services RACI, decision points DACI).
+* **Panel (ANF-08):** right of the document on its workflow page (one
+  column on narrow screens): the method, whether the document is
+  approved, then per rule its letter, part and role, and per holder of the
+  role where the document lives their state: `approved`, `open` (may
+  approve), `wrote` (wrote it, never approves) or `involved` (a part that
+  does not approve). Holders the viewer may not see as persons are only
+  counted (`unnamed`, RCH-02); at most 50 are named per rule. The approve
+  button shows only when the server says the viewer may approve.
 
 # Rights [D]
 
@@ -87,10 +111,14 @@ Proposed by Claude under the owner's delegation; overridable.
 | A5 | Approvers of a team shown to the level above | Named only to who sees the person | `approvers_are_named_only_to_who_sees_them` |
 | A6 | A type that cannot name its writers slips through | Not approvable: no rule names it, it is never approved | `a_document_whose_type_names_no_writers_is_never_approved`, `every_writer_source_and_condition_is_registered_once_for_a_known_type` |
 | A7 | Mass rules or approvals | One write limit per account on both doors (#237); at most 500 rules | `every_write_command_is_limited_per_account_on_both_doors`, `the_rules_are_limited` |
+| A9 | A team lead renames the parts of an instance-wide method, or a holder list leaks the team's persons | The method is set on the root only; holders are named only to who sees them, the rest counted | `raci_and_daci_name_the_parts_and_only_approvers_gate`, `the_panel_shows_the_state_per_role_and_person` |
+| A10 | A non-approving part (consulted, informed) is mistaken for an approval | Only `approve` gates, checked in the rules crate | `only_the_approving_part_gates_a_document` |
 | A8 | One door offers a command the other refuses | Every command runs through REST and MCP in one test | `every_command_answers_alike_through_rest_and_mcp`, `the_list_names_every_command_of_the_bundle` |
 
 # Demo data
 
-`demo:seed` adds the rule "Leitung approves tickets (`TK`)" and lets the
+`demo:seed` puts tickets (`TK`) on RACI, adds the rules "Leitung approves
+tickets" (A) and "Leitung is informed in Katalogdienste" (I), and lets the
 lead of Abteilung 1.1 (anna.weber) approve the demo ticket "Titel doppelt
-im Katalog", which its requester and the team wrote.
+im Katalog", which its requester and the team wrote. Its workflow page
+shows the panel (`e2e/tests/approvals.spec.ts`).

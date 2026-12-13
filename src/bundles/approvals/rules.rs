@@ -4,7 +4,7 @@
 
 use laravel::db;
 use serde::Serialize;
-use ulb_bundle_approvals::{MAX_RULES, check_rule};
+use ulb_bundle_approvals::{MAX_RULES, Part, check_rule};
 use ulb_core::org::{OrgTree, UnitId};
 
 use super::{ApprovalRule, MANAGE, approvable};
@@ -35,6 +35,8 @@ pub struct RuleView {
     pub artifact_type: Option<String>,
     /// `None` for every space.
     pub space: Option<SpaceRef>,
+    /// `do`, `approve`, `consult` or `inform`.
+    pub part: &'static str,
 }
 
 /// The unit where a rule takes effect: the space's team, or the root for a
@@ -63,6 +65,11 @@ async fn visible_role(user_id: u64, tree: &OrgTree, role_id: u64) -> laravel::Re
         .ok_or_else(|| laravel::abort_with(404, "no such role"))
 }
 
+/// The part of a stored rule; the database allows only the four keys.
+pub(super) fn part_of(rule: &ApprovalRule) -> Part {
+    Part::parse(&rule.part).unwrap_or(Part::Approve)
+}
+
 fn view(rule: &ApprovalRule, roles: &[Role], spaces: &[Space]) -> Option<RuleView> {
     let role = roles.iter().find(|role| role.id == rule.role_id)?;
     let space = match rule.space_id {
@@ -80,6 +87,7 @@ fn view(rule: &ApprovalRule, roles: &[Role], spaces: &[Space]) -> Option<RuleVie
             id: space.id,
             name: space.name.clone(),
         }),
+        part: part_of(rule).key(),
     })
 }
 
@@ -105,8 +113,8 @@ pub async fn index(user_id: u64) -> laravel::Result<Vec<RuleView>> {
     Ok(rules.iter().filter_map(|rule| view(rule, &roles, &spaces)).collect())
 }
 
-/// `user_id` adds a rule: holders of `role_id` approve documents of
-/// `artifact_type` and/or in `space_id`. One statement inserts it, so two
+/// `user_id` adds a rule: holders of `role_id` play `part` (approve unless
+/// given) for documents of `artifact_type` and/or in `space_id`. One statement inserts it, so two
 /// managers adding the same rule get one rule and one `409`.
 ///
 /// # Errors
@@ -121,6 +129,7 @@ pub async fn create(
     role_id: u64,
     artifact_type: Option<&str>,
     space_id: Option<u64>,
+    part: Part,
 ) -> laravel::Result<RuleView> {
     let artifact_type = artifact_type.map(str::trim).filter(|kind| !kind.is_empty());
     let tree = load_tree().await?;
@@ -143,18 +152,19 @@ pub async fn create(
     let existing = usize::try_from(ApprovalRule::query().count().await?).unwrap_or(MAX_RULES);
     check_rule(artifact_type, space_id, &approvable(), existing)
         .map_err(|error| laravel::abort_with(422, error.to_string()))?;
-    let (role, kind, space_ref, creator, now, max) = (
+    let (role, kind, space_ref, creator, now, max, part_key) = (
         role.id.cast_signed(),
         artifact_type,
         space_id.map(u64::cast_signed),
         user_id.cast_signed(),
         laravel::now().timestamp(),
         i64::try_from(MAX_RULES).unwrap_or(i64::MAX),
+        part.key(),
     );
     // One statement: the limit holds also when two managers add at once.
     let inserted = db::query!(
-        "INSERT INTO approval_rules (role_id, artifact_type, space_id, created_by, created_at, updated_at)
-         SELECT {role}, {kind}, {space_ref}, {creator}, {now}, {now}
+        "INSERT INTO approval_rules (role_id, artifact_type, space_id, part, created_by, created_at, updated_at)
+         SELECT {role}, {kind}, {space_ref}, {part_key}, {creator}, {now}, {now}
          WHERE (SELECT count(*) FROM approval_rules) < {max} ON CONFLICT DO NOTHING"
     )
     .update()
