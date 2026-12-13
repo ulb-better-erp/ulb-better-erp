@@ -548,3 +548,150 @@ fn every_writer_source_and_condition_is_registered_once_for_a_known_type() {
     assert!(workflows::condition("approvals.approved").is_some());
     assert!(approvals::approvable().contains(&"TK"));
 }
+
+// RACI/DACI and the panel (#45) ------------------------------------------------
+
+/// AC 1: every rule names the part of its role's holders; only approving
+/// rules gate; the type's method names the parts (RACI unless DACI).
+#[laravel::test]
+async fn raci_and_daci_name_the_parts_and_only_approvers_gate(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let artifact = ticket(&org.space, None).await?;
+    for (role, part) in [(org.leitung, "inform"), (org.foreign_role, "consult")] {
+        let space = if role == org.leitung {
+            org.space.id
+        } else {
+            org.other_space.id
+        };
+        let (status, body) = add_rule(
+            &app,
+            &org.admin,
+            json!({ "role_id": role, "space": space, "part": part }),
+        )
+        .await;
+        assert_eq!((status, &body["part"]), (201, &json!(part)), "{body}");
+    }
+    // Only watchers: nothing to approve, never approved.
+    let watched = show(&app, &org.member, &artifact).await;
+    assert_eq!(
+        (watched["approved"].clone(), watched["method"].clone()),
+        (json!(false), json!("raci"))
+    );
+    assert_eq!(watched["rules"][0]["letter"], "I", "{watched}");
+    assert_eq!(approve(&app, &org.head, &artifact).await.0, 422);
+    let gate = json!({ "role_id": org.leitung, "artifact_type": "TK", "part": "approve" });
+    assert_eq!(add_rule(&app, &org.admin, gate.clone()).await.0, 201);
+    assert_eq!(add_rule(&app, &org.admin, gate).await.0, 409, "each part once");
+    let lead_do = json!({ "role_id": org.leitung, "artifact_type": "TK", "space": org.space.id, "part": "do" });
+    assert_eq!(add_rule(&app, &org.admin, lead_do).await.0, 201);
+    let body = show(&app, &org.member, &artifact).await;
+    let letters: Vec<Value> = body["rules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|rule| rule["letter"].clone())
+        .collect();
+    assert_eq!(letters, [json!("R"), json!("A"), json!("I")], "ordered by part: {body}");
+    // DACI names the same parts differently; who approves is unchanged.
+    let daci = json!({ "artifact_type": "TK", "method": "daci" });
+    assert_eq!(call(&app, &org.member, "approvals.methods.update", &daci).await.0, 403);
+    assert_eq!(call(&app, &org.lead, "approvals.methods.update", &daci).await.0, 403);
+    let (status, body) = call(&app, &org.admin, "approvals.methods.update", &daci).await;
+    assert_eq!(status, 200, "{body}");
+    let body = show(&app, &org.member, &artifact).await;
+    assert_eq!(
+        (body["method"].clone(), body["rules"][0]["letter"].clone()),
+        (json!("daci"), json!("D"))
+    );
+    let (_, listed) = call(&app, &org.member, "approvals.methods.index", &json!({})).await;
+    assert_eq!(
+        listed["methods"],
+        json!([{ "artifact_type": "TK", "label": "Ticket", "method": "daci" }])
+    );
+    let (status, body) = approve(&app, &org.lead, &artifact).await;
+    assert_eq!((status, &body["approved"]), (200, &json!(true)), "{body}");
+    for bad in [
+        json!({ "artifact_type": "ORG", "method": "raci" }),
+        json!({ "artifact_type": "TK", "method": "rasci" }),
+    ] {
+        assert_eq!(
+            call(&app, &org.admin, "approvals.methods.update", &bad).await.0,
+            422,
+            "{bad}"
+        );
+    }
+    Ok(())
+}
+
+/// AC 2: the panel names, per role, every holder the viewer may see with
+/// their state: approved, open, wrote it, or involved without approving.
+#[laravel::test]
+async fn the_panel_shows_the_state_per_role_and_person(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    add_rule(
+        &app,
+        &org.admin,
+        json!({ "role_id": org.leitung, "artifact_type": "TK" }),
+    )
+    .await;
+    add_rule(
+        &app,
+        &org.admin,
+        json!({ "role_id": org.leitung, "space": org.space.id, "part": "inform" }),
+    )
+    .await;
+    let artifact = ticket(&org.space, Some(&org.head)).await?;
+    let states = |body: &Value, index: usize| -> Vec<(u64, String)> {
+        body["rules"][index]["holders"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|holder| {
+                (
+                    holder["person"]["id"].as_u64().unwrap_or_default(),
+                    holder["state"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let mut expected = vec![(org.lead.id, "open".to_owned()), (org.head.id, "wrote".to_owned())];
+    expected.sort();
+    let before = show(&app, &org.admin, &artifact).await;
+    let mut got = states(&before, 0);
+    got.sort();
+    assert_eq!(got, expected, "{before}");
+    assert_eq!(approve(&app, &org.lead, &artifact).await.0, 200);
+    let after = show(&app, &org.admin, &artifact).await;
+    let mut got = states(&after, 0);
+    got.sort();
+    expected[0].1 = "approved".to_owned();
+    expected.sort();
+    assert_eq!(got, expected);
+    let mut informed = states(&after, 1);
+    informed.sort();
+    let mut both = vec![
+        (org.lead.id, "involved".to_owned()),
+        (org.head.id, "involved".to_owned()),
+    ];
+    both.sort();
+    assert_eq!(informed, both);
+    // Another holder of an approved rule has nothing left to give.
+    let plain = ticket(&org.space, Some(&org.member)).await?;
+    assert_eq!(approve(&app, &org.lead, &plain).await.0, 200);
+    let mut got = states(&show(&app, &org.admin, &plain).await, 0);
+    got.sort();
+    let mut done = vec![(org.lead.id, "approved".to_owned()), (org.head.id, "done".to_owned())];
+    done.sort();
+    assert_eq!(got, done);
+    // The level above sees the states, not the team's persons (RCH-02).
+    let above = show(&app, &org.above, &artifact).await;
+    assert_eq!(above["rules"][0]["approval"]["approver"], Value::Null);
+    let names: Vec<u64> = states(&above, 0).into_iter().map(|(id, _)| id).collect();
+    assert!(!names.contains(&org.lead.id), "{above}");
+    assert_eq!(
+        above["rules"][0]["unnamed"].as_u64().unwrap_or_default() + names.len() as u64,
+        2,
+        "every holder is named or counted: {above}"
+    );
+    Ok(())
+}

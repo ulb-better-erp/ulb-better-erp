@@ -45,7 +45,7 @@ fn store_schema() -> Value {
 /// The team's space of the work item in the input, `None` without one the
 /// caller sees; `404` unless the caller sees the work item. The bundle's
 /// switch for that space decides.
-pub(super) fn item_space(call: &Call) -> SpaceFuture<'_> {
+pub(crate) fn item_space(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
         let item = visible_item(&call.user, call.id("item_id")?).await?;
         Ok(visible_space(call.user.id, &item).await?.map(|space| space.id))

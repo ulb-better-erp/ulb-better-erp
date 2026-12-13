@@ -12,6 +12,8 @@ pub struct ApprovalRule {
     pub role_id: u64,
     pub artifact_type: Option<String>,
     pub space_id: Option<u64>,
+    /// `do`, `approve`, `consult` or `inform` (#45).
+    pub part: String,
     pub created_by: u64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -24,6 +26,17 @@ pub struct Approval {
     pub artifact: String,
     pub approval_rule_id: u64,
     pub approver_id: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// The method of an artifact type (#45): `raci` or `daci`; a type without
+/// a row uses RACI.
+#[model(table = "approval_methods")]
+pub struct ApprovalMethod {
+    pub id: u64,
+    pub artifact_type: String,
+    pub method: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

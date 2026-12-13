@@ -59,7 +59,7 @@ Decided by Claude under the owner's delegation; overridable.
 
 # Slots
 
-* Four slots in this order: board, wiki, files, chat (`ulb_core::space::Slot`).
+* Six slots in this order: board, items (the cards of the team's work items), desk (the ticket desk), wiki, files, chat (`ulb_core::space::Slot`).
 * A bundle fills a slot with `inventory::submit!(SpaceSlot { slot, bundle,
   path })` in its own file. `path` contains `{space_id}` and lies under the
   bundle's `Views` prefix, so the bundle's switch (instance or space)

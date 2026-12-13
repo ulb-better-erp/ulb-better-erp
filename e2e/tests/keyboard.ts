@@ -1,5 +1,22 @@
 // Pure helpers of the keyboard and pointer walk (#227), unit-tested in keyboard-walk.spec.ts.
 
+/** The bridge's view of a control, as far as the walk needs it. */
+export interface Listed {
+    actions: { id: string; enabled: boolean; visible: boolean }[];
+    fields: { id: string; editable: boolean; visible: boolean }[];
+}
+
+/**
+ * The IDs Tab must reach: enabled visible actions and editable visible fields. A disabled field
+ * (e.g. the upload of a space the viewer may only read) is not focusable, so it is not expected.
+ */
+export function tabStops(state: Listed): string[] {
+    return [
+        ...state.actions.filter((action) => action.enabled && action.visible).map((action) => action.id),
+        ...state.fields.filter((field) => field.visible && field.editable).map((field) => field.id),
+    ];
+}
+
 export interface Box {
     width: number;
     height: number;

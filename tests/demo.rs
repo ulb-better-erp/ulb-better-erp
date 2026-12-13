@@ -266,6 +266,39 @@ async fn the_demo_admin_joins_the_root_beside_its_other_members(app: Application
     assert_eq!(members, 1);
 }
 
+/// A demo team may hold a space under another name already (the e2e setup
+/// names it "Raum Team 1.1.1"; a team holds one space). Every demo set
+/// still seeds, into that space: they find a demo space by its team.
+#[laravel::test]
+async fn demo_seed_uses_the_space_a_demo_team_already_has(app: Application) {
+    app.command_args(["demo:seed", "--only", "core-org"])
+        .await
+        .assert_successful();
+    let team = app::org::unit_by_ref("Team 1.1.1").await.unwrap().expect("team");
+    let own = app::spaces::create_space(team.id, "Raum Team 1.1.1", ulb_core::InformationClass::V2)
+        .await
+        .unwrap();
+    let file = password_file("own-space");
+    app.command_args(["demo:seed", "--password-file", &file])
+        .await
+        .assert_successful();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(app::spaces::demo_space("Katalogdienste").await.unwrap().id, own.id);
+    let sql = format!("SELECT count(*) FROM tickets WHERE space_id = {}", own.id);
+    let tickets = db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(sql.clone())).scalar::<i64>().await)
+        .await
+        .unwrap()
+        .unwrap_or(0);
+    assert!(tickets > 0, "the demo tickets went to the team's space");
+}
+
+/// A name that is no demo space is refused, not guessed.
+#[laravel::test]
+async fn an_unknown_demo_space_is_missing(_app: Application) {
+    let refused = app::spaces::demo_space("Nirgendwo").await;
+    assert!(refused.is_err());
+}
+
 #[laravel::test]
 async fn demo_seed_refuses_an_unknown_set(app: Application) {
     app.command_args(["demo:seed", "--only", "nothing"])

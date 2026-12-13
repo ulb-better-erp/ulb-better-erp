@@ -6,7 +6,6 @@ use ulb_bundle_files::Origin;
 use super::{KEY, SpaceFile, upload};
 use crate::identity::demo::account;
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
-use crate::spaces::Space;
 
 /// Space, uploader, file name, content, origin.
 const FILES: [(&str, &str, &str, &str, Origin); 4] = [
@@ -52,9 +51,7 @@ inventory::submit! {
 fn seed_files(_: &DemoContext) -> DemoFuture<'_> {
     Box::pin(async {
         for (space, email, name, content, origin) in FILES {
-            let Some(space) = Space::first_where(Space::name.eq(space)).await? else {
-                return Err(laravel::abort_with(500, format!("demo space `{space}` is missing")));
-            };
+            let space = crate::spaces::demo_space(space).await?;
             let present = SpaceFile::query()
                 .filter(SpaceFile::space_id.eq(space.id) & SpaceFile::name.eq(name))
                 .count()

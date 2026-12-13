@@ -5,7 +5,7 @@ import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionLink } from '../../ui/controls';
 
-type SlotKey = 'board' | 'wiki' | 'files' | 'chat';
+type SlotKey = 'board' | 'items' | 'desk' | 'wiki' | 'files' | 'chat';
 
 interface Space {
     id: number;
@@ -18,6 +18,8 @@ interface Space {
 
 const slotLabel: Record<SlotKey, TextKey> = {
     board: 'spaces.board',
+    items: 'spaces.items',
+    desk: 'spaces.desk',
     wiki: 'spaces.wiki',
     files: 'spaces.files',
     chat: 'spaces.chat',

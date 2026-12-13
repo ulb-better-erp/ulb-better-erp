@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: Wiki
-description: Bundle wiki (#34, first slice #35) - the wiki of a team space stored in the GitLab group wiki of the team, edited in the platform, synced both ways through outbox and pull; rights and abuse potential.
+description: Bundle wiki (#34, slices #35, #36) - the wiki of a team space stored in the GitLab group wiki of the team, edited in the platform, synced both ways through outbox and pull; pages linked with work items, files one level deep; rights and abuse potential.
 tags: [architecture, bundle, wiki, spaces, gitlab]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-12T23:30:00Z }
@@ -9,6 +9,9 @@ sources:
   - id: issue-35
     resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/35
     title: "wiki: Wiki per space stored in GitLab"
+  - id: issue-36
+    resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/36
+    title: "wiki: Link wiki pages with work items"
   - id: gitlab-group-wikis
     resource: https://docs.gitlab.com/api/group_wikis/
     title: GitLab REST API v4, group wikis (list with content, get, create, edit)
@@ -21,6 +24,7 @@ sources:
 | CHT-08 | [D] The wiki lives in the team space (follows R1) | slot `wiki`, `/wiki/spaces/{space_id}` |
 | GRD-04 | Documentation in the GitLab wiki | `ulb_bundle_wiki` (requests), `src/bundles/wiki/sync.rs` |
 | #35 | Pages are edited in the platform; changes made in GitLab appear in the platform | `wiki.store`, `wiki.update`, pull `wiki.pull` / `wiki.sync` |
+| CHT-06 | [D] Two-way link between work item and wiki page, files live only in the files store, one level deep (#36) | `src/bundles/wiki/links.rs`, `wiki.links.*`, `wiki.files.store`, `wiki.item_pages` |
 
 # Store [V]
 
@@ -41,7 +45,8 @@ Decided by Claude under the owner's delegation; overridable.
   `synced`, `failed`). GitLab keeps the history of every page; the page
   links to it. Markdown is shown as text for now.
 * `depends_on: gitlab-sync` (no wiki without it). The build order also
-  names `files`: attachments of pages (CHT-06) come with a later slice.
+  names `files`: a page's attachments (CHT-06, #36) are files of the
+  space; `files` and `work-items` are optional integrations.
 
 # Sync [V]
 
@@ -71,11 +76,44 @@ Decided by Claude under the owner's delegation; overridable.
   page shows `failed`. Not seen with the recorded answers; check against
   a live GitLab.
 
+# Links and files (#36) [V]
+
+* **Link:** table `wiki_page_links` (page, work item, unique pair; both
+  cascade on delete, so a page removed in GitLab takes its links along).
+  Only a work item of the space's own team can be linked (`422`
+  otherwise): a link shows each side's files on the other, so both sides
+  must be seen by the same people. At most 50 work items per page and 50
+  pages per work item (`409`), checked in the inserting statement so it
+  holds under concurrent links; linking twice changes nothing. The links
+  are platform data, not GitLab's: a page waiting for GitLab can be
+  linked.
+* **Files only in the files store:** a page's file is a row of
+  `space_files` in the page's space with origin `wiki` (uploaded through
+  `files::upload`, its name and size rules); `wiki_page_files` only says
+  which page holds it. Unlinking or removing a page deletes no file.
+* **One level deep:** a page lists its own files and the own files of its
+  linked work items; a work item lists its own files and the own files of
+  its linked pages. The files of another page linked to the same work
+  item stay on that page.
+* **Switches:** `work-items` off in the space: the page links nothing
+  (`409`) and lists no work items. `files` off: no side lists files,
+  attaching answers `409`. `wiki` off: the work item's page has no wiki
+  panel and `wiki.item_pages` is refused like every command of a
+  switched-off bundle.
+* The page `/wiki/spaces/{id}` shows beside the open page its work items
+  (link, unlink, their files) and its files (attach); the work item's
+  page shows a panel "Wikiseiten" with the pages and their files. Demo:
+  page "Ablauf Scanauftrag" documents "Viewer für Handschriften" and holds
+  "Scanplan.txt".
+
 # Rights [D]
 
 * **See:** whoever sees the space (`spaces::require_visible`), else `404`.
 * **Edit and sync now:** the key `wiki.edit` on the space's team (roles),
-  else `403`; the role "Leitung" holds it.
+  else `403`; the role "Leitung" holds it. Linking and unlinking work
+  items need it too.
+* **Attach a file to a page:** `files.upload` on the space's team, like a
+  work item's files; checked before the content is read.
 * No person is shown: who changed a page is read in GitLab's history.
 
 # Commands
@@ -87,6 +125,11 @@ Decided by Claude under the owner's delegation; overridable.
 | `wiki.store` | `POST /api/spaces/{space_id}/wiki` | New page, `201` `pending` |
 | `wiki.update` | `PATCH /api/spaces/{space_id}/wiki/{page_id}` | New title or text on a version, `202` `pending` |
 | `wiki.sync` | `POST /api/spaces/{space_id}/wiki/sync` | Pull the team's GitLab wiki now |
+| `wiki.links.index` | `GET /api/spaces/{space_id}/wiki/{page_id}/links` | The page's work items with their files, the page's files |
+| `wiki.links.store` | `POST /api/spaces/{space_id}/wiki/{page_id}/links` | Link a work item of the team, `201` |
+| `wiki.links.destroy` | `DELETE /api/spaces/{space_id}/wiki/{page_id}/links/{work_item_id}` | Remove the link |
+| `wiki.files.store` | `POST /api/spaces/{space_id}/wiki/{page_id}/files` | Attach a file (base64, 1 MiB), `201` |
+| `wiki.item_pages` | `GET /api/work-items/{item_id}/wiki` | The pages of a work item with their files |
 
 Page `GET /wiki/spaces/{space_id}?page=<id>` (Inertia `wiki/Index`): the
 pages, one open, its sync state, the forms to write a new page and to
@@ -105,3 +148,8 @@ teams `gitlab-sync`'s demo links.
 | W6 | Information-class leak: a V3 space's wiki in zone N | Zone N refuses V3 spaces; rows are `Classified` | `zone_n_refuses_v3_and_v4_spaces`, `crates/xtask/src/classes.rs` |
 | W7 | Pages of a switched-off wiki still read from GitLab | The pull skips spaces whose wiki is off | `the_scheduled_pull_reads_every_linked_space_whose_wiki_is_on` |
 | W8 | Text from GitLab run as script on the platform | Shown as text by React, never as HTML; a Markdown renderer must sanitize | `the_page_shows_the_wiki_with_its_first_page_open` |
+| W9 | Files of another team shown through a link | Links only within the space's team; a work item the caller does not see is left out of a page's list | `only_editors_link_and_only_within_the_team_of_the_space` |
+| W10 | A page or work item of another space named by id in a link or file command | Every command that names a page reaches it only through its own space; hidden work items are `404` | `every_page_command_refuses_a_page_of_another_space` |
+| W11 | Files reached through a chain of links | One level deep: each side lists only the other's own files | `files_of_each_side_show_on_the_other_one_level_deep` |
+| W12 | Flooding a page or work item with links or files | 50 links per side in one statement; file size and the write limit per account as for every upload | `a_page_links_at_most_fifty_work_items_and_a_work_item_at_most_fifty_pages`, `attaching_to_a_page_needs_the_upload_right_before_the_content_is_read` |
+| W13 | Content of a file probed without the right to attach | Space, page, switch and right before the content is decoded | `attaching_to_a_page_needs_the_upload_right_before_the_content_is_read` |

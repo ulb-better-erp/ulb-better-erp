@@ -806,6 +806,33 @@ async fn the_pages_show_workflows_the_editor_and_a_document(app: Application) ->
     Ok(())
 }
 
+/// The editor lists the documents on the workflow, so each document's page
+/// with its approvals is a click away (found by `tests/navigation.rs`), and
+/// only those the viewer sees: the stranger of the institute gets none.
+#[laravel::test]
+async fn the_editor_links_the_documents_the_viewer_sees(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = create_bound(&app, &org, &review()).await;
+    app.get(format!("/workflows/{id}"))
+        .acting_as(&org.member)
+        .await
+        .assert_inertia()
+        .equals("documents", json!([]));
+    assert_eq!(run(&app, &org.member, &org.ticket, "submit", None).await.0, 200);
+    app.get(format!("/workflows/{id}"))
+        .acting_as(&org.member)
+        .await
+        .assert_inertia()
+        .equals("documents", json!([{ "artifact": org.ticket, "state": "review" }]));
+    app.get(format!("/workflows/{id}"))
+        .acting_as(&org.stranger)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("documents", json!([]));
+    Ok(())
+}
+
 #[test]
 fn every_registered_hook_has_a_unique_valid_key() {
     assert_eq!(workflows::hook_problems(), Vec::<String>::new());

@@ -13,7 +13,11 @@ use serde_json::{Map, Value};
 use super::commands::{filter_of, no_space_of_entity, text_of};
 use super::{KEY, change, detail, find, listing, meta};
 use crate::models::User;
-use crate::registry::{SpaceOf, ViewParam, Views};
+use crate::registry::{NavEntry, SpaceOf, ViewParam, Views};
+
+inventory::submit! {
+    NavEntry { bundle: KEY, path: "/catalog", label: "Software-Katalog", icon: "catalog" }
+}
 
 inventory::submit! {
     Views {

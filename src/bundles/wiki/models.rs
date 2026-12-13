@@ -22,3 +22,25 @@ pub struct WikiPage {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// Page `wiki_page_id` documents work item `work_item_id` (#36); the page
+/// and the work item belong to the same team.
+#[model(table = "wiki_page_links")]
+pub struct WikiPageLink {
+    pub id: u64,
+    pub wiki_page_id: u64,
+    pub work_item_id: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// File `space_file_id` of the page's space is attached to page
+/// `wiki_page_id` (#36); a file belongs to one page.
+#[model(table = "wiki_page_files")]
+pub struct WikiPageFile {
+    pub id: u64,
+    pub wiki_page_id: u64,
+    pub space_file_id: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

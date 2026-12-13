@@ -18,6 +18,11 @@ impl inertia::Middleware for HandleInertiaRequests {
                 .collect(),
             None => Vec::new(),
         };
+        // The bundles' entries of the left navigation, only for who is signed in.
+        let navigation = match &user {
+            Some(_) => crate::registry::navigation::shown().await?,
+            None => Vec::new(),
+        };
         // Zone band and the link to the other zone (#16, #158).
         let settings = crate::zones::settings()?;
         let may_enter = match &user {
@@ -42,6 +47,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             // The live server's public key, or null: the chat then reloads on a timer (#277).
             live => crate::config::live::browser(&laravel::config()),
             spaces => spaces,
+            navigation => navigation,
             zone => zone["zone"].clone(),
             zoneLink => zone["zoneLink"].clone(),
             // Key of the newest changelog version, for the dot on "Änderungen" (#175).
