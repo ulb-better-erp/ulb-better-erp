@@ -216,3 +216,46 @@ fn run_change(call: Call) -> CommandFuture {
         to_json(change::request(call.user.id, &entity, fields).await?)
     })
 }
+
+fn docs_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "kind": text_property("Kind of the entity, such as component"),
+            "namespace": text_property("Namespace, usually default"),
+            "name": text_property("Name of the entity"),
+            "page": text_property("Page of the docs folder, such as guide/install.md; default index.md"),
+        },
+        "required": ["kind", "namespace", "name"],
+        "additionalProperties": false,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "software_catalog.docs", method: Method::Get,
+        path: "/api/catalog/{kind}/{namespace}/{name}/docs", status: 200,
+        description: "The TechDocs of a catalog entity, read from its GitLab project (annotation \
+            backstage.io/techdocs-ref: dir:<folder> with mkdocs.yml): site name, navigation and one page as a tree \
+            of allowed elements (no HTML). A prebuilt site (url:) is returned as a link.",
+        input_schema: docs_schema, run: run_docs,
+    }
+}
+inventory::submit! {
+    CommandSpace { command: "software_catalog.docs", space: SpaceOf::Object(no_space_of_entity) }
+}
+inventory::submit! {
+    ShowsNoPersons {
+        command: "software_catalog.docs",
+        reason: "Docs pages from a repository; the platform adds no account to them.",
+    }
+}
+
+fn run_docs(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let part = |name: &str| text_of(&call.input, name).ok_or_else(|| laravel::abort(404));
+        let (entity, _) = find(&part("kind")?, &part("namespace")?, &part("name")?).await?;
+        let page = text_of(&call.input, "page");
+        to_json(super::docs::docs(&entity, page.as_deref()).await?)
+    })
+}

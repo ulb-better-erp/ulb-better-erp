@@ -7,6 +7,7 @@
 //! * [`view`]: what the pages and commands show (list, filters, detail).
 //! * [`gitlab`]: the `catalog-info.yaml` of a GitLab project, read by blob id.
 //! * [`change`]: an edit as a merge request (fields per kind, file rewritten).
+//! * [`docs`]: `TechDocs`, Markdown read into allow-listed elements.
 //! * [`meta`]: what the department records beside the file (DocType-like fields).
 //! * [`read_file`] and [`write_file`]: a whole file, several documents.
 //!
@@ -14,6 +15,7 @@
 //! `crate::bundles::software_catalog` (`okf/architecture/software-catalog.md`).
 
 pub mod change;
+pub mod docs;
 pub mod entity;
 pub mod gitlab;
 pub mod meta;
@@ -36,6 +38,25 @@ pub const FILE_NAME: &str = "catalog-info.yaml";
 /// domains of an invented library with systems, components, APIs and
 /// resources.
 pub const DEMO: &str = include_str!("../fixtures/demo-catalog.yaml");
+
+/// The demo project's docs (#340): `mkdocs.yml` at the top, pages and a
+/// picture below `docs/`, by path in the repository.
+pub const DEMO_DOCS: [(&str, &[u8]); 5] = [
+    ("mkdocs.yml", include_bytes!("../fixtures/demo-docs/mkdocs.yml")),
+    ("docs/index.md", include_bytes!("../fixtures/demo-docs/docs/index.md")),
+    (
+        "docs/betrieb/suchindex.md",
+        include_bytes!("../fixtures/demo-docs/docs/betrieb/suchindex.md"),
+    ),
+    (
+        "docs/betrieb/stoerungen.md",
+        include_bytes!("../fixtures/demo-docs/docs/betrieb/stoerungen.md"),
+    ),
+    (
+        "docs/img/aufbau.png",
+        include_bytes!("../fixtures/demo-docs/docs/img/aufbau.png"),
+    ),
+];
 
 /// A file read: its accepted entities and, per refused document, its
 /// problems.

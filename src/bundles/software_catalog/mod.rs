@@ -16,6 +16,7 @@
 pub mod change;
 mod commands;
 mod demo;
+pub mod docs;
 pub mod meta;
 mod models;
 mod page;
@@ -28,7 +29,7 @@ use ulb_bundle_software_catalog::view::{self, Detail, Facets, Filter, Summary};
 use ulb_bundle_software_catalog::{self as rules, Entity, EntityRef};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{CatalogChange, CatalogEntity, CatalogEntityMeta, CatalogSource};
+pub use models::{CatalogChange, CatalogDocBlob, CatalogDocSite, CatalogEntity, CatalogEntityMeta, CatalogSource};
 
 use crate::org::OrgUnit;
 use crate::registry::BundleEntry;
@@ -60,6 +61,17 @@ impl Classified for CatalogEntityMeta {
 /// A change asked for and its merge request: intranet data like the
 /// entity; who asked is an account id, named only to who sees them [D].
 impl Classified for CatalogChange {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// What the catalog read of an entity's docs: intranet data like the
+/// entity; a V3 repository's docs are only read in zone V3 [D].
+impl Classified for CatalogDocSite {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// A page or picture of the docs, by blob id: as the docs site [D].
+impl Classified for CatalogDocBlob {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
@@ -181,6 +193,8 @@ pub struct Shown {
     pub changes: Vec<change::ChangeView>,
     /// Whether the viewer may ask for a change (#339).
     pub may_change: bool,
+    /// Whether the entity names docs (#340).
+    pub has_docs: bool,
 }
 
 /// The entity `kind:namespace/name` with its relations, its source and its
@@ -212,6 +226,7 @@ pub async fn detail(viewer_id: u64, kind: &str, namespace: &str, name: &str) -> 
         meta: meta::view(viewer_id, &reference, source_row.as_ref()).await?,
         changes: change::changes_of(&reference).await?,
         may_change: change::may_change(viewer_id, &reference, source_row.as_ref()).await?,
+        has_docs: docs::has_docs(&entity),
     })
 }
 

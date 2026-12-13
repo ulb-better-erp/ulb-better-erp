@@ -1,0 +1,7 @@
+site_name: OPAC-Handbuch
+nav:
+    - Start: index.md
+    - Betrieb:
+          - Suchindex: betrieb/suchindex.md
+          - Störungen: betrieb/stoerungen.md
+    - Quellcode: https://gitlab.example.test/ulb-demo/katalogdienste/katalog

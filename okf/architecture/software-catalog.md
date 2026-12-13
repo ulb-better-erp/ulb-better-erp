@@ -194,6 +194,34 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 * Not yet: new entities (a new file or document in a project the user's
   team owns) and editing annotations; both are follow-ups.
 
+# TechDocs (#340) [V]
+
+* An entity has docs when its annotation `backstage.io/techdocs-ref`
+  says `dir:<folder>` (the folder of `mkdocs.yml` in the project the
+  entity was read from) or `url:<web address>` (a site built elsewhere,
+  only linked: [V] for the open owner point on prebuilt sites). Any other
+  value, or a folder leaving the repository, is named as a problem.
+* No MkDocs build in the image: `mkdocs.yml` gives `site_name`,
+  `docs_dir` (default `docs`) and `nav` (without one: every page by
+  path); Markdown is read with `pulldown-cmark` into a tree of 26
+  allow-listed elements. Raw HTML stays text, never markup; links become
+  pages of the same folder, anchors or `http(s)` addresses, nothing else;
+  pictures only from the docs folder (png, jpg, gif, webp; no SVG).
+  Depth and page size are bounded. The page renders the tree with React
+  and the app's controls, headings one level down, anchor ids prefixed
+  `doc-` so a heading never takes an id of the shell.
+* The folder's file list (tree API, recursive) is kept in
+  `catalog_doc_sites` and reread at most once a minute; page and picture
+  contents in `catalog_doc_blobs` by Git object id, so each is read once.
+  When GitLab does not answer, the last list is shown with a notice.
+* `software_catalog.docs` (`GET .../docs?page=`) through REST and MCP;
+  the page `/catalog/{kind}/{namespace}/{name}/docs`; pictures from
+  `.../docs-pictures?path=` with `nosniff` and `sandbox` CSP. The same
+  zone rule as the entity: what the zone does not admit is a 404.
+* Demo: the OPAC brings a small handbook as if read from `gitlab:9101`;
+  the IIIF viewer links to a site built elsewhere. A test opens the docs
+  of every demo entity that names some.
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |
@@ -209,4 +237,4 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 | C11 | An editor removes stakeholders they cannot see, or moves an entity to a team they do not manage | Hidden persons kept on save; the key is needed on the old and the new owning team | `an_edit_keeps_the_persons_the_editor_does_not_see`, `editing_needs_the_key_on_the_owning_team` |
 | C7 | Merge requests in repositories the user may not manage, or in masses | Only the project the entity was read from, base always its default branch; `software_catalog.manage` on the deciding unit on every door; 20 per account and hour; the platform never merges | `only_who_manages_the_owning_team_asks_for_a_change_on_every_door`, `changes_are_limited_per_account_and_hour`, `a_change_becomes_branch_commit_and_merge_request` |
 | C12 | YAML or branch injection through the form | The YAML is written by the platform's writer from checked values, never from form text; branch names only `[a-z0-9-]` from the entity name | `the_file_is_rewritten_with_only_its_document_changed`, `a_branch_name_is_made_of_the_entity_name_only` |
-| C8 | Script through Markdown docs from repositories | Sanitiser with an allow-list | Open, #340 |
+| C8 | Script or tracking through Markdown docs from repositories | Allow-listed element tree, raw HTML as text, links only to the docs folder or `http(s)`, pictures served inert (`nosniff`, `sandbox`), no SVG; ids prefixed | `every_known_attack_ends_as_text`, `no_raw_html_element_is_ever_markup`, `links_resolve_inside_the_docs_folder_only`, `a_picture_of_the_docs_is_served_inert` |

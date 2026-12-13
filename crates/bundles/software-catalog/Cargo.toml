@@ -23,6 +23,9 @@ base64 = "0.22"
 # YAML events only (pure Rust, MIT OR Apache-2.0): the tree is built here
 # with node and size limits, so aliases cannot expand without bound.
 yaml-rust2 = { version = "0.13", default-features = false }
+# Markdown of TechDocs (#340, MIT): CommonMark events only (no HTML
+# writer); the crate builds an allow-listed node tree from them.
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [lints]
 workspace = true

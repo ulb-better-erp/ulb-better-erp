@@ -88,8 +88,31 @@ fn seed_catalog(_: &DemoContext) -> DemoFuture<'_> {
         store_source(ORPHAN_SOURCE, &orphan).await?;
         put_source(&demo_row(ORPHAN_SOURCE, "demo/altkatalog", MISSING, Some(FILE_GONE))).await?;
         seed_meta().await?;
-        seed_change().await
+        seed_change().await?;
+        seed_docs().await
     })
+}
+
+/// The OPAC's docs (#340) as if read from the demo project: the folder's
+/// file list and every blob, so the docs show without a GitLab.
+async fn seed_docs() -> laravel::Result<()> {
+    use std::collections::BTreeMap;
+    use ulb_bundle_software_catalog::DEMO_DOCS;
+    use ulb_bundle_software_catalog::docs::Files;
+    let mut files = Files {
+        mkdocs: None,
+        blobs: BTreeMap::new(),
+    };
+    for (index, (path, bytes)) in DEMO_DOCS.iter().enumerate() {
+        let blob = format!("de00{index:036x}");
+        super::docs::store_blob(&blob, bytes).await?;
+        if *path == "mkdocs.yml" {
+            files.mkdocs = Some(blob);
+        } else {
+            files.blobs.insert((*path).to_owned(), blob);
+        }
+    }
+    super::docs::store_files(PROJECT, "", &files).await
 }
 
 /// An earlier change of the OPAC whose merge request was merged (#339);

@@ -4,7 +4,7 @@ import { account } from './account';
 import { cli } from './cli';
 import { expect, test } from './fixtures';
 
-// Acceptance criteria of issues #336, #337 and #338 a user can see: the catalog lists the demo entities, filters by kind
+// Acceptance criteria of issues #336 to #340 a user can see: the catalog lists the demo entities, filters by kind
 // and words, and an entity page shows its relations from both ends and its catalog-info.yaml. The format
 // rules, the store and REST/MCP parity are tested in crates/bundles/software-catalog and
 // tests/software_catalog.rs.
@@ -108,4 +108,39 @@ test('the lead of the owning team proposes a change as a merge request', async (
     await expect(changes.getByText('Merge Request wird angelegt').first()).toBeVisible();
     // The catalog changes only once GitLab merges.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Katalog-API');
+});
+
+test('the docs of a service open from its page and follow their navigation', async ({ page }) => {
+    // Issue 340: the demo set brings the OPAC's Markdown docs as if read from its GitLab project.
+    await page.goto('/catalog/component/default/opac');
+    await page.getByRole('link', { name: 'Dokumentation lesen' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('OPAC-Handbuch');
+    const article = page.getByRole('article');
+    await expect(article.getByRole('img', { name: 'Aufbau des OPAC' })).toBeVisible();
+    await expect(article.getByRole('table')).toContainText('Produktion');
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    const nav = page.getByRole('navigation', { name: 'Inhalt von OPAC-Handbuch' });
+    await expect(nav.getByRole('link', { name: 'Start' })).toHaveAttribute('aria-current', 'page');
+    await nav.getByRole('link', { name: 'Suchindex' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Suchindex');
+    await expect(page.getByRole('article').locator('pre')).toContainText('katalog index rebuild --full');
+
+    // A link between pages stays in the docs, down to the heading it names.
+    await page.getByRole('article').getByRole('link', { name: 'Handbuch' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('OPAC-Handbuch');
+    await page.getByRole('article').getByRole('link', { name: 'Was tun bei Störungen?' }).click();
+    await expect(page).toHaveURL(/page=betrieb(%2F|\/)stoerungen\.md#doc-erste-schritte$/);
+    await expect(page.getByRole('heading', { name: 'Erste Schritte' })).toHaveAttribute('id', 'doc-erste-schritte');
+
+    await page.getByRole('link', { name: 'Zurück zu „OPAC“' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('OPAC');
+});
+
+test('the docs of a service built elsewhere are linked out', async ({ page }) => {
+    await page.goto('/catalog/component/default/iiif-viewer/docs');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dokumentation: IIIF-Viewer');
+    await expect(
+        page.getByRole('link', { name: 'Dokumentation unter https://viewer.example.test/handbuch/ öffnen' }),
+    ).toHaveAttribute('href', 'https://viewer.example.test/handbuch/');
 });

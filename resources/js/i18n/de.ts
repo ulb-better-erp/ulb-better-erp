@@ -656,5 +656,15 @@ export const de = {
             sending: 'Wird gesendet …',
             failed: 'Vorschlag fehlgeschlagen: {message}',
         },
+        docs: {
+            open: 'Dokumentation lesen',
+            title: 'Dokumentation: {title}',
+            back: 'Zurück zu „{title}“',
+            nav: 'Inhalt von {site}',
+            stale: 'GitLab antwortet gerade nicht. Die Seite zeigt den zuletzt gelesenen Stand.',
+            problems: 'Hinweise zur mkdocs.yml: {problems}',
+            elsewhere: 'Die Dokumentation dieses Eintrags wird außerhalb der Plattform gebaut und dort veröffentlicht.',
+            openSite: 'Dokumentation unter {address} öffnen',
+        },
     },
 } as const;
