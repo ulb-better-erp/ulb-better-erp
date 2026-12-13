@@ -1,13 +1,15 @@
 //! A tiny stand-in for the application: sign-in with session and XSRF
 //! cookies like Laravel, a few pages and one write. One request per
-//! connection (`Connection: close`).
+//! connection (`Connection: close`). Like the application it answers 406
+//! when the `accept` header does not fit (JSON for the API, HTML for
+//! pages), and below `/broken` it answers 400 to everything.
 
 #![expect(clippy::expect_used, reason = "test helpers fail by panicking")]
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -33,6 +35,8 @@ pub fn wrong_password() -> String {
 pub struct Counters {
     pub writes: AtomicU64,
     pub sign_ins: AtomicU64,
+    /// The `name` of every write, in order.
+    pub names: Mutex<Vec<String>>,
 }
 
 pub struct Fake {
@@ -133,8 +137,35 @@ async fn serve(mut stream: TcpStream, counters: &Counters) -> std::io::Result<()
     stream.shutdown().await
 }
 
+/// The answer before any route: 400 below `/broken`, 406 for a GET whose
+/// `accept` does not fit the path.
+fn refused(request: &Request) -> Option<u16> {
+    if request.path.starts_with("/broken") {
+        return Some(400);
+    }
+    let wants = if request.path.starts_with("/api/") {
+        "application/json"
+    } else {
+        "text/html"
+    };
+    let accept = request.headers.get("accept").map_or("", String::as_str);
+    (request.method == "GET" && !accept.starts_with(wants)).then_some(406)
+}
+
+/// The one write: counts it and keeps its `name`.
+fn write(request: &Request, counters: &Counters) -> (u16, Vec<String>, String) {
+    counters.writes.fetch_add(1, Ordering::Relaxed);
+    let input: serde_json::Value = serde_json::from_slice(&request.body).unwrap_or_default();
+    let name = input["name"].as_str().unwrap_or_default().to_owned();
+    counters.names.lock().expect("names").push(name);
+    (201, vec![], r#"{"id":1}"#.to_owned())
+}
+
 async fn answer(request: &Request, counters: &Counters) -> (u16, Vec<String>, String) {
     let login = vec!["location: /login".to_owned()];
+    if let Some(status) = refused(request) {
+        return (status, vec![], "{}".to_owned());
+    }
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/login") => (
             200,
@@ -166,10 +197,7 @@ async fn answer(request: &Request, counters: &Counters) -> (u16, Vec<String>, St
         ("GET", "/") => (200, vec![], "<html>home</html>".to_owned()),
         ("GET", "/api/spaces") => (200, vec![], r#"[{"id":5,"name":"Raum"}]"#.to_owned()),
         ("GET", "/spaces/5") => (200, vec![], "<html>space</html>".to_owned()),
-        ("POST", "/api/spaces/5/sections") if request.xsrf_ok() => {
-            counters.writes.fetch_add(1, Ordering::Relaxed);
-            (201, vec![], r#"{"id":1}"#.to_owned())
-        }
+        ("POST", "/api/spaces/5/sections") if request.xsrf_ok() => write(request, counters),
         ("POST", _) => (419, vec![], "{}".to_owned()),
         ("GET", "/slow") => {
             tokio::time::sleep(Duration::from_millis(400)).await;

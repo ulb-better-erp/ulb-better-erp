@@ -92,4 +92,16 @@ mod tests {
         assert!(first.chars().count() >= MIN_PASSWORD_CHARS);
         assert_ne!(first, random_password().unwrap());
     }
+
+    #[test]
+    fn random_passwords_use_the_whole_alphabet() {
+        let text: String = (0..4).map(|_| random_password().unwrap()).collect();
+        assert!(
+            text.chars().all(|c| c.is_ascii_lowercase() || ('2'..='9').contains(&c)),
+            "{text}"
+        );
+        let distinct: std::collections::BTreeSet<char> = text.chars().collect();
+        // 96 draws from 32 characters: fewer than 9 distinct ones is all but impossible.
+        assert!(distinct.len() > 8, "{distinct:?}");
+    }
 }

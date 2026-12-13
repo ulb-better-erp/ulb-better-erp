@@ -730,6 +730,11 @@ async fn assignments_are_shown_only_to_the_holder_and_to_who_assigns_there(app: 
         .await;
         assert_eq!(body.as_array().unwrap().len(), 1, "{door:?}: the head assigns there");
         assert_eq!(body[0]["user_id"], org.worker.id);
+        assert_eq!(
+            body[0]["user_name"],
+            org.worker.name.as_str(),
+            "{door:?}: with the person's name"
+        );
         let (_, body) = call(
             &app,
             door,

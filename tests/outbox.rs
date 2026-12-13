@@ -62,6 +62,22 @@ fn reject(delivery: Delivery) -> HandlerFuture {
 inventory::submit! { OutboxHandler { kind: "test.ok", run: ok } }
 inventory::submit! { OutboxHandler { kind: "test.flaky", run: flaky } }
 inventory::submit! { OutboxHandler { kind: "test.reject", run: reject } }
+inventory::submit! { OutboxHandler { kind: "test.lease", run: lease } }
+
+/// The `available_at` of its own entry while the handler ran (seconds).
+static LEASES: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+
+/// Reads its own entry while it runs: the lease the claim set.
+fn lease(delivery: Delivery) -> HandlerFuture {
+    Box::pin(async move {
+        if let Some(row) = entry(&delivery.key).await
+            && let Ok(mut leases) = LEASES.lock()
+        {
+            leases.push((delivery.key.clone(), row.available_at.as_second()));
+        }
+        Outcome::Delivered
+    })
+}
 
 async fn entry(key: &str) -> Option<OutboxEntry> {
     db::query!("SELECT * FROM outbox_entries WHERE dedupe_key = {key}")
@@ -336,6 +352,25 @@ async fn a_crashed_attempt_is_claimed_again_after_its_lease(app: Application) {
         })
     );
     assert_eq!(seen("lease-1"), [2]);
+}
+
+#[laravel::test]
+async fn a_claimed_entry_is_leased_for_the_lease_time(app: Application) {
+    app.freeze_second();
+    new_entry("test.lease", "lease-claim", json!({})).await;
+    let now = laravel::now().timestamp().as_second();
+    assert_eq!(outbox::deliver_due(10).await.ok().map(|report| report.done), Some(1));
+    let leases = LEASES.lock().map(|leases| leases.clone()).unwrap_or_default();
+    let seen: Vec<i64> = leases
+        .iter()
+        .filter(|(key, _)| key == "lease-claim")
+        .map(|(_, until)| *until)
+        .collect();
+    assert_eq!(
+        seen,
+        [now + ulb_core::outbox::LEASE_SECONDS],
+        "running until the lease ends"
+    );
 }
 
 #[laravel::test]

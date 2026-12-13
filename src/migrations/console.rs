@@ -73,18 +73,36 @@ async fn migrate_safe(
         Ok(status)
     })
     .await;
+    if let Err(problem) = child_outcome(status) {
+        console.error(problem);
+        return Ok(1);
+    }
+    let Some((login, password)) = runtime else { return Ok(0) };
+    Ok(super::runtime_login::create(&login, &password, console).await)
+}
+
+/// How the child `migrate --force` ended: `Ok` to go on, or the problem.
+fn child_outcome(status: laravel::Result<std::process::ExitStatus>) -> Result<(), String> {
     match status {
-        Ok(status) if status.success() => {
-            let Some((login, password)) = runtime else { return Ok(0) };
-            Ok(super::runtime_login::create(&login, &password, console).await)
-        }
-        Ok(status) => {
-            console.error(format!("migrate failed: {status}"));
-            Ok(1)
-        }
-        Err(error) => {
-            console.error(error.to_string());
-            Ok(1)
-        }
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("migrate failed: {status}")),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::ExitStatus;
+
+    use super::*;
+
+    #[test]
+    fn only_a_successful_child_goes_on() {
+        assert_eq!(child_outcome(Ok(ExitStatus::from_raw(0))), Ok(()));
+        let failed = child_outcome(Ok(ExitStatus::from_raw(1 << 8))).unwrap_err();
+        assert!(failed.starts_with("migrate failed: "), "{failed}");
+        let error = child_outcome(Err(laravel::abort_with(500, "no child"))).unwrap_err();
+        assert!(error.contains("no child"), "{error}");
     }
 }
