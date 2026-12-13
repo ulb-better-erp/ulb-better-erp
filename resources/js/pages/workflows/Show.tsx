@@ -135,7 +135,7 @@ export default function Show({ workflow, documents, can_manage, vocabulary }: Pr
                         <li key={document.artifact}>
                             <ActionLink
                                 uiId={`workflows.document:${document.artifact}`}
-                                label={t('workflows.openDocument', { artifact: document.artifact })}
+                                label={`${document.artifact} · ${stateLabel(definition, document.state)}`}
                                 href={documentPath(document.artifact)}
                                 className="inline-block rounded-md border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600"
                             >

@@ -392,7 +392,6 @@ export const de = {
         versions: 'Versionen',
         documents: 'Dokumente auf diesem Workflow',
         noDocuments: 'Noch kein Dokument läuft auf diesem Workflow.',
-        openDocument: '{artifact} mit Zustand und Freigaben öffnen',
         showVersion: 'Version {version} ansehen',
         newest: 'neueste',
         oldVersion: 'Sie sehen Version {version}; die neueste ist {latest}.',
