@@ -137,12 +137,12 @@ plus a per-service narrowing.
 
 | # | Risk | Answer | Test |
 |---|---|---|---|
-| D1 | A new integration sends data without a check | every outbox kind and sync declares its connection; check at transfer | `every_data_flow_declares_its_connection` |
-| D2 | Class raised after linking, data still flows | check at every transfer; link suspended | `a_raised_class_suspends_every_link_above_it` |
-| D3 | Someone clears a connection for V3 alone | key at root and four eyes; V3 only in zone V3 | `clearing_a_connection_needs_a_second_person`, `v3_is_never_transferred_in_zone_n` |
-| D4 | A dataset with a hidden source shows its numbers | dataset class is the maximum over all sources; clearance on every source's unit | `a_dataset_is_never_shown_below_a_source_class` (property) |
-| D5 | A dataset without sources escapes the rule | registration refuses it | `a_dataset_without_a_source_is_refused` |
-| D6 | Panel existence leaks data | hidden datasets are left out without a count, `404` alone | `a_hidden_dataset_is_indistinguishable_from_none` |
-| D7 | Someone grants themselves a clearance | rule 1 of the role model | `nobody_grants_a_clearance_they_do_not_hold` (S3); core: `a_clearance_never_exceeds_the_zone_and_more_grants_never_lower_it` |
-| D8 | REST, MCP and the UI differ | one command, every test runs both doors | all DAC feature tests |
-| D9 | The division sees a team's metrics before the release | KPI-05 gate after the clearance gate | `the_division_sees_no_metric_before_the_release` |
+| D1 | A new integration sends data without a check | every outbox kind and sync declares its connection; check at transfer | Open, #369 |
+| D2 | Class raised after linking, data still flows | check at every transfer; link suspended | `a_raised_class_or_a_lowered_clearance_never_widens_a_transfer` (core); storage: #369 |
+| D3 | Someone clears a connection for V3 alone | key at root and four eyes; V3 only in zone V3 | `raising_a_clearance_needs_a_second_person_and_an_admitted_class`, `v4_never_moves_and_v3_never_moves_in_zone_n` (core) |
+| D4 | A dataset with a hidden source shows its numbers | dataset class is the maximum over all sources; clearance on every source's unit | `a_dataset_is_never_shown_below_a_source_class` (core, property) |
+| D5 | A dataset without sources escapes the rule | registration refuses it | `a_dataset_has_the_class_of_its_highest_source_and_needs_one` (core) |
+| D6 | Panel existence leaks data | hidden datasets are left out without a count, `404` alone | Open, #370 |
+| D7 | Someone grants themselves a clearance | rule 1 of the role model | `a_clearance_never_exceeds_the_zone_and_more_grants_never_lower_it` (core), `nobody_assigns_more_than_they_hold` (roles) |
+| D8 | REST, MCP and the UI differ | one command, every test runs both doors | Open, #369 |
+| D9 | The division sees a team's metrics before the release | KPI-05 gate after the clearance gate | Open, #370 |
