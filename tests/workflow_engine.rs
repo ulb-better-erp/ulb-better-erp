@@ -506,6 +506,78 @@ async fn a_bad_definition_is_refused_with_every_problem_on_both_doors(app: Appli
     Ok(())
 }
 
+/// A workflow's name is trimmed and holds 1 to `MAX_LABEL_CHARS`
+/// characters (not bytes) on both doors: REST trims blank input away
+/// before the command sees it, MCP hands it over as sent.
+#[laravel::test]
+async fn names_are_trimmed_and_bounded_on_both_doors(app: Application) -> laravel::Result<()> {
+    use ulb_bundle_workflows::MAX_LABEL_CHARS;
+    let org = org().await?;
+    let command = registry::command("workflows.store").or_abort(500)?;
+    let longest = "ä".repeat(MAX_LABEL_CHARS);
+    let cases = [
+        ("  Prüfung  ", Some("Prüfung")),
+        (longest.as_str(), Some(longest.as_str())),
+        (" ", None),
+        ("", None),
+        (&*format!("{longest}ä"), None),
+    ];
+    let mut created = 0;
+    for door in ["rest", "mcp"] {
+        for (name, stored) in cases {
+            created += 1;
+            let key = format!("name_{created}");
+            let input = json!({ "key": key, "name": name, "definition": review() });
+            let (status, body) = if door == "rest" {
+                doors::rest(&app, &org.admin, command, &input).await
+            } else {
+                doors::tool(&app, &org.admin, command, &input).await
+            };
+            match stored {
+                Some(stored) => {
+                    assert_eq!(status, 201, "{door} `{name}`: {body}");
+                    assert_eq!(body["name"], stored, "{door} `{name}`");
+                }
+                None => assert_eq!(status, 422, "{door} `{name}`: {body}"),
+            }
+        }
+    }
+    // Only this test's keys: the race tests commit from a second session.
+    let names: Vec<String> = workflows::index()
+        .await?
+        .into_iter()
+        .filter(|w| w.key.starts_with("name_"))
+        .map(|w| w.name)
+        .collect();
+    assert_eq!(names.len(), 4, "{names:?}");
+    assert!(
+        names.iter().all(|name| name == "Prüfung" || *name == longest),
+        "{names:?}"
+    );
+    Ok(())
+}
+
+/// The bindings list every artifact type once, each with its own
+/// workflow: binding one type leaves every other type unbound.
+#[laravel::test]
+async fn a_binding_names_only_its_own_type(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = create_bound(&app, &org, &review()).await;
+    let listed = workflows::bindings().await?;
+    let types = app::references::types();
+    assert!(types.len() > 1, "a second type shows the binding stays on its own");
+    let expected: Vec<(&str, Option<u64>)> = types
+        .iter()
+        .map(|kind| (kind.prefix, (kind.prefix == "TK").then_some(id)))
+        .collect();
+    let actual: Vec<(&str, Option<u64>)> = listed
+        .iter()
+        .map(|binding| (binding.artifact_type.as_str(), binding.workflow_id))
+        .collect();
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
 // Documents and transitions -----------------------------------------------------
 
 #[laravel::test]

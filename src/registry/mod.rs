@@ -232,6 +232,19 @@ pub struct BundleEntry {
 
 inventory::collect!(BundleEntry);
 
+/// A bundle's own check of what others register with it (such as the
+/// inbound subscribers of `mail-gateway`). [`check`] runs every one at
+/// boot, so a wrong registration stops the start like a wrong command.
+#[derive(Debug)]
+pub struct DeclarationCheck {
+    /// Bundle key.
+    pub bundle: &'static str,
+    /// Every problem, one line each; empty when all is well.
+    pub problems: fn() -> Vec<String>,
+}
+
+inventory::collect!(DeclarationCheck);
+
 impl ulb_core::Bundle for BundleEntry {
     fn key(&self) -> ulb_core::BundleKey {
         self.key
@@ -382,6 +395,13 @@ pub fn check() -> Result<(), String> {
     problems.extend(rules::check_views(&prefixes, &keys).iter().map(ToString::to_string));
     problems.extend(view_param_problems(&views));
     problems.extend(crate::references::problems(&keys));
+    for declared in inventory::iter::<DeclarationCheck> {
+        problems.extend(
+            (declared.problems)()
+                .into_iter()
+                .map(|problem| format!("bundle `{}`: {problem}", declared.bundle)),
+        );
+    }
     if problems.is_empty() {
         Ok(())
     } else {

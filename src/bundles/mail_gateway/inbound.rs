@@ -62,7 +62,8 @@ pub fn subscribers() -> Vec<&'static InboundSubscriber> {
 }
 
 /// Problems of the registered subscribers: bad or repeated names. Empty
-/// when all is well (test `every_inbound_subscriber_is_valid`).
+/// when all is well; runs at boot ([`crate::registry::DeclarationCheck`],
+/// test `tests/declarations.rs`).
 #[must_use]
 pub fn check() -> Vec<String> {
     let all = subscribers();

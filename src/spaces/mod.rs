@@ -129,11 +129,23 @@ pub async fn visible_spaces(user_id: u64) -> laravel::Result<Vec<Space>> {
 ///
 /// `404`, or a database error.
 pub async fn require_visible(user_id: u64, space_id: u64) -> laravel::Result<Space> {
-    let space = Space::find(space_id).await?.or_abort(404)?;
+    find_visible(user_id, space_id).await?.or_abort(404)
+}
+
+/// The space `space_id` if it exists and `user_id` may see it; `None`
+/// alike for a hidden and an unknown space. For checks that answer with a
+/// decision rather than `404` (channel authorization).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn find_visible(user_id: u64, space_id: u64) -> laravel::Result<Option<Space>> {
+    let Some(space) = Space::find(space_id).await? else {
+        return Ok(None);
+    };
     let viewer = units_of(user_id).await?;
     let tree = load_tree().await?;
-    laravel::abort_unless(tree.can_see(&viewer, space.team_id), 404)?;
-    Ok(space)
+    Ok(tree.can_see(&viewer, space.team_id).then_some(space))
 }
 
 /// Create, rename and classify spaces of teams in the scope, and keep their
