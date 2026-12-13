@@ -94,3 +94,18 @@ test('the lead of the owning team edits the extra information of an entity', asy
     await form.getByRole('button', { name: 'Zusatzangaben speichern' }).click();
     await expect(meta.getByText(`Team 1.1.1: ${role}`)).toHaveCount(0);
 });
+
+test('the lead of the owning team proposes a change as a merge request', async ({ page }) => {
+    // Issue 339: the demo file stands for the project of Team 1.1.1; without a GitLab the change waits in the outbox.
+    await page.goto('/catalog/api/default/katalog-rest');
+    const form = page.getByRole('form', { name: 'Änderung über GitLab vorschlagen' });
+    await expect(form.getByLabel('Titel', { exact: true })).toHaveValue('Katalog-API');
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    await form.getByLabel('Titel', { exact: true }).fill(`Katalog-API ${test.info().project.name}-${Date.now()}`);
+    await form.getByRole('button', { name: 'Merge Request vorschlagen' }).click();
+    const changes = page.getByRole('list', { name: 'Änderungen über GitLab' });
+    await expect(changes.getByText('Merge Request wird angelegt').first()).toBeVisible();
+    // The catalog changes only once GitLab merges.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Katalog-API');
+});

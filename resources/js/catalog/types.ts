@@ -1,5 +1,6 @@
 // What the catalog pages receive (issue 336; crates/bundles/software-catalog/src/view.rs).
 import type { TextKey } from '../i18n';
+import type { ChangeView } from './change';
 
 export interface Summary {
     ref: string;
@@ -73,6 +74,8 @@ export interface Shown extends Detail {
     orphan: boolean;
     conflicts_with: string[];
     meta: MetaView;
+    changes: ChangeView[];
+    may_change: boolean;
 }
 
 export const stateLabels: Record<SourceState, TextKey> = {

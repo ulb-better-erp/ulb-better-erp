@@ -139,6 +139,10 @@ pub fn check_environment(app_env: &str) -> Result<(), String> {
     ))
 }
 
+/// The advisory lock `demo:seed` holds while it runs: a second run waits
+/// and then finds the first one's rows ("ulb_demo").
+pub const DEMO_LOCK: i64 = 0x0075_6c62_5f64_656d;
+
 /// Runs `sets` in the given order.
 ///
 /// # Errors
