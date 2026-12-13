@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 use laravel::auth::Authenticate;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use ulb_bundle_files::MAX_API_BYTES;
 use ulb_bundle_wiki::{MAX_CONTENT, MAX_TITLE};
 
+use super::links::{candidates, page_links};
 use super::{KEY, page, wiki};
 use crate::models::User;
 use crate::registry::Views;
@@ -46,6 +48,24 @@ async fn index(
         Some(page_id) => Some(page(user.id, space.id, page_id).await?),
         None => None,
     };
+    // Beside the open page: its work items and files (#36), what it could
+    // link, and whether the caller may attach a file.
+    let links = match &current {
+        Some(current) => Some(page_links(&user, space.id, current.id).await?),
+        None => None,
+    };
+    let candidates: Vec<serde_json::Value> = match &links {
+        Some(links) if wiki.can_edit => candidates(&space, links)
+            .await?
+            .into_iter()
+            .map(|(number, title)| serde_json::json!({ "number": number, "title": title }))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let may_attach = match &links {
+        Some(links) if links.files.is_some() => crate::bundles::files::require_upload(user.id, &space).await.is_ok(),
+        _ => false,
+    };
     Ok(inertia::render(
         "wiki/Index",
         props! {
@@ -53,6 +73,10 @@ async fn index(
             wiki => wiki,
             current => current,
             limits => serde_json::json!({ "title": MAX_TITLE, "content": MAX_CONTENT }),
+            links => links,
+            candidates => candidates,
+            may_attach => may_attach,
+            max_upload => MAX_API_BYTES,
         },
     ))
 }

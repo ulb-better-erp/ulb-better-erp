@@ -228,6 +228,9 @@ export const de = {
         attachSubmit: 'Anhängen',
         attachChoose: 'Bitte zuerst eine Datei wählen.',
         noAttachRight: 'Zum Anhängen fehlt Ihnen das Recht „files.upload“ für dieses Team.',
+        wikiPages: 'Wikiseiten',
+        noWikiPages: 'Mit keiner Wikiseite verknüpft.',
+        pageFiles: 'Dateien von {title}',
     },
     login: {
         title: 'Anmelden',
@@ -316,6 +319,15 @@ export const de = {
         conflict:
             'Die Seite wurde inzwischen geändert oder ist noch nicht in GitLab. Bitte die Seite neu laden und die Änderung wiederholen.',
         failed: 'Das hat nicht geklappt: {message}',
+        items: 'Arbeitspakete',
+        itemsOff: 'Arbeitspakete sind in diesem Raum ausgeschaltet.',
+        noItems: 'Noch mit keinem Arbeitspaket verknüpft.',
+        itemFiles: 'Dateien von {item}',
+        linkItem: 'Arbeitspaket verknüpfen',
+        linkSubmit: 'Verknüpfen',
+        unlink: 'Verknüpfung mit {item} lösen',
+        files: 'Dateien der Seite',
+        filesOff: 'Dateien sind in diesem Raum ausgeschaltet.',
     },
     workflows: {
         title: 'Workflows',

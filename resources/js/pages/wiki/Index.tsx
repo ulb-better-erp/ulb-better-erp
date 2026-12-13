@@ -5,9 +5,10 @@ import { CommandError, command } from '../../http/command';
 import { t, type TextKey } from '../../i18n';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
-import { ActionAnchor, ActionButton, ActionLink, Alert, Field, TextArea } from '../../ui/controls';
+import { AttachForm, type AttachedFile, FileList } from '../../files/Attached';
+import { ActionAnchor, ActionButton, ActionLink, Alert, Field, Select, TextArea } from '../../ui/controls';
 import { primaryAction } from '../../ui/surfaces';
-import { fieldOf, pagesPath, wikiPath } from '../../wiki/paths';
+import { fieldOf, linksPath, pageFilesPath, pagesPath, wikiPath } from '../../wiki/paths';
 
 type SyncState = 'pending' | 'synced' | 'failed';
 
@@ -38,6 +39,18 @@ interface Props {
     };
     current: Current | null;
     limits: { title: number; content: number };
+    /** Beside the open page (issue 36): its work items and files. */
+    links: Links | null;
+    /** The work items of the space's team the page could link, for who may link. */
+    candidates: { number: number; title: string }[];
+    may_attach: boolean;
+    max_upload: number;
+}
+
+interface Links {
+    work_items: boolean;
+    items: { id: string; number: number; title: string; url: string; files: AttachedFile[] }[];
+    files: AttachedFile[] | null;
 }
 
 const input =
@@ -131,9 +144,142 @@ function PageForm({ spaceId, page, limits }: FormProps) {
     );
 }
 
+interface BesideProps {
+    spaceId: number;
+    pageId: number;
+    links: Links;
+    candidates: Props['candidates'];
+    canEdit: boolean;
+    mayAttach: boolean;
+    maxUpload: number;
+}
+
+/** The work items a page documents and the page's files (issue 36): one level deep, each side's own files. */
+function Beside({ spaceId, pageId, links, candidates, canEdit, mayAttach, maxUpload }: BesideProps) {
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+
+    async function run(method: 'POST' | 'DELETE', path: string, body?: Record<string, unknown>) {
+        setBusy(true);
+        setError(null);
+        try {
+            await command(method, path, body);
+            router.reload({ only: ['links', 'candidates'] });
+        } catch (error) {
+            setError(t('wiki.failed', { message: (error as Error).message }));
+        }
+        setBusy(false);
+    }
+
+    function link(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const number = Number(fieldOf(new FormData(event.currentTarget), 'work_item'));
+        void run('POST', linksPath(spaceId, pageId), { work_item_id: number });
+    }
+
+    return (
+        <div className="mb-6 flex flex-wrap gap-3">
+            <section
+                aria-labelledby="wiki-items"
+                className="grow rounded-md border border-zinc-300 p-2 dark:border-zinc-700"
+            >
+                <h2 id="wiki-items" className="mb-2 text-lg font-semibold">
+                    {t('wiki.items')}
+                </h2>
+                {!links.work_items ? (
+                    <p className="text-zinc-700 dark:text-zinc-300">{t('wiki.itemsOff')}</p>
+                ) : links.items.length === 0 ? (
+                    <p className="text-sm text-zinc-700 dark:text-zinc-300">{t('wiki.noItems')}</p>
+                ) : (
+                    <ul aria-label={t('wiki.items')} className="flex flex-col gap-2 text-sm">
+                        {links.items.map((item) => (
+                            <li key={item.number}>
+                                <ActionLink
+                                    uiId={`wiki.item:${item.number}`}
+                                    label={`${item.id} ${item.title}`}
+                                    href={item.url}
+                                    className="inline-flex py-1 underline"
+                                />{' '}
+                                {canEdit && (
+                                    <ActionButton
+                                        uiId={`wiki.unlink:${item.number}`}
+                                        label={t('wiki.unlink', { item: item.id })}
+                                        onPress={() => void run('DELETE', linksPath(spaceId, pageId, item.number))}
+                                        disabledReason={busy ? t('ui.busy') : null}
+                                        className="rounded-md border border-zinc-400 px-3 py-1"
+                                    />
+                                )}
+                                {item.files.length > 0 && (
+                                    <FileList
+                                        files={item.files}
+                                        label={t('wiki.itemFiles', { item: item.id })}
+                                        uiIdOf={(file) => `wiki.item-file:${file.id}`}
+                                    />
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {canEdit && links.work_items && candidates.length > 0 && (
+                    <form onSubmit={link} className="mt-4 flex flex-wrap items-end gap-2">
+                        <label className="block text-sm">
+                            {t('wiki.linkItem')}
+                            <Select
+                                uiId="wiki.link-item"
+                                label={t('wiki.linkItem')}
+                                labelled
+                                name="work_item"
+                                options={candidates.map((item) => ({
+                                    value: item.number.toString(),
+                                    label: `WI-${item.number} ${item.title}`,
+                                }))}
+                                className={input}
+                            />
+                        </label>
+                        <ActionButton
+                            uiId="wiki.link"
+                            label={t('wiki.linkSubmit')}
+                            type="submit"
+                            disabledReason={busy ? t('ui.busy') : null}
+                            className={`${primaryAction} px-4 py-2`}
+                        />
+                    </form>
+                )}
+                {error !== null && <Alert className="mt-2">{error}</Alert>}
+            </section>
+            <section
+                aria-labelledby="wiki-files"
+                className="grow rounded-md border border-zinc-300 p-2 dark:border-zinc-700"
+            >
+                <h2 id="wiki-files" className="mb-2 text-lg font-semibold">
+                    {t('wiki.files')}
+                </h2>
+                {links.files === null ? (
+                    <p className="text-zinc-700 dark:text-zinc-300">{t('wiki.filesOff')}</p>
+                ) : (
+                    <>
+                        <FileList
+                            files={links.files}
+                            label={t('wiki.files')}
+                            uiIdOf={(file) => `wiki.file:${file.id}`}
+                        />
+                        <AttachForm
+                            path={pageFilesPath(spaceId, pageId)}
+                            uiIds={{ file: 'wiki.file', error: 'wiki.file-error', attach: 'wiki.attach' }}
+                            mayAttach={mayAttach}
+                            maxUpload={maxUpload}
+                            reload={['links']}
+                        />
+                    </>
+                )}
+            </section>
+        </div>
+    );
+}
+
 // The wiki of a space (issue 35, CHT-08, GRD-04): the pages of the GitLab group wiki of the space's team,
 // read and written here; GitLab keeps them and their history.
-export default function Index({ space, wiki, current, limits }: Props) {
+export default function Index({ space, wiki, current, limits, links, candidates, may_attach, max_upload }: Props) {
     const [editing, setEditing] = useState(false);
     const writable = wiki.can_edit && wiki.gitlab !== null;
     // A new page is changed once GitLab has it; the server refuses earlier (409).
@@ -219,6 +365,19 @@ export default function Index({ space, wiki, current, limits }: Props) {
                         </div>
                     )}
                 </article>
+            )}
+
+            {current !== null && links !== null && (
+                <Beside
+                    key={current.id}
+                    spaceId={space.id}
+                    pageId={current.id}
+                    links={links}
+                    candidates={candidates}
+                    canEdit={wiki.can_edit}
+                    mayAttach={may_attach}
+                    maxUpload={max_upload}
+                />
             )}
 
             {writable && (
