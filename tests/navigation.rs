@@ -4,9 +4,11 @@
 //! Generic over every views entry linked into the application: each `GET`
 //! page without route parameters has a navigation entry (`NavEntry`) or is
 //! linked by the shell itself; each page of one space (`{space_id}` alone)
-//! is a slot of the space page. Pages of one object (`/tickets/{ticket_id}`)
-//! are reached from their lists and are not checked here. Every entry and
-//! slot must point at such a page.
+//! is a slot of the space page; each page of one object
+//! (`/tickets/{ticket_id}`) is linked from the client: the path before its
+//! first parameter appears in a source file of `resources/js` (found the
+//! same day: the document page with the approval panel had no link). Every
+//! entry and slot must point at such a page.
 
 use std::collections::BTreeSet;
 
@@ -35,6 +37,57 @@ const LINKED_FROM: &[(&str, &str)] = &[(
     "/ticket-text-blocks/{space_id}",
     "the desk queue /tickets/spaces/{space_id}",
 )];
+
+/// The client's source files, tests left out, as one text.
+fn client_sources() -> String {
+    fn walk(dir: &std::path::Path, text: &mut String) {
+        for entry in std::fs::read_dir(dir).expect("resources/js") {
+            let path = entry.expect("entry").path();
+            let name = path.to_string_lossy();
+            if path.is_dir() {
+                if !name.ends_with("/build") {
+                    walk(&path, text);
+                }
+            } else if (name.ends_with(".ts") || name.ends_with(".tsx")) && !name.contains(".test.") {
+                text.push_str(&std::fs::read_to_string(&path).expect("source"));
+            }
+        }
+    }
+    let mut text = String::new();
+    walk(std::path::Path::new("resources/js"), &mut text);
+    text
+}
+
+/// Pages of one object without a link in the client, with the reason.
+const NOT_LINKED: &[(&str, &str)] = &[];
+
+/// Every page of one object is linked from the client: the path before
+/// its first parameter, such as `/workflows/documents/`, is written in a
+/// source file (a template literal or a string). A heuristic, but it fails
+/// for a page whose prefix no file names.
+#[laravel::test]
+async fn every_object_page_is_linked_from_the_client(app: Application) {
+    let sources = client_sources();
+    let mut missing = Vec::new();
+    let mut walked = 0;
+    for (bundle, uri) in page_routes(&app) {
+        let params = ulb_core::registry::path_params(&uri);
+        if params.is_empty() || params == [ulb_core::registry::SPACE] {
+            continue;
+        }
+        walked += 1;
+        let prefix = &uri[..uri.find('{').expect("a parameter")];
+        if !sources.contains(prefix) && !NOT_LINKED.iter().any(|(path, _)| *path == uri) {
+            missing.push(format!("{bundle}: {uri} (no file names `{prefix}`)"));
+        }
+    }
+    assert!(walked > 3, "the object pages are walked");
+    assert!(
+        missing.is_empty(),
+        "object pages nobody links to:\n{}",
+        missing.join("\n")
+    );
+}
 
 /// The `GET` routes of every views entry: (bundle, uri).
 fn page_routes(app: &Application) -> Vec<(&'static str, String)> {
@@ -81,7 +134,7 @@ async fn every_page_is_reachable_by_a_click(app: Application) {
 #[laravel::test]
 async fn every_exemption_names_a_page(app: Application) {
     let pages: BTreeSet<String> = page_routes(&app).into_iter().map(|(_, uri)| uri).collect();
-    for (path, reason) in SHELL_LINKS.iter().chain(NO_ENTRY).chain(LINKED_FROM) {
+    for (path, reason) in SHELL_LINKS.iter().chain(NO_ENTRY).chain(LINKED_FROM).chain(NOT_LINKED) {
         assert!(
             pages.contains(*path),
             "{path} ({reason}) is no page anymore: drop the line"

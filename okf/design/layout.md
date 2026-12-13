@@ -44,7 +44,7 @@ search on its own row). Navigation: "Mir zugewiesen", then the entries of
 | DS-NAV-01 | The search is in the top bar above the work area on every page, on a phone too without opening the menu; "Mir zugewiesen" is the first entry of the navigation at the top left **[E]** (owner, 2026-12-10: the prototype is the preferred UI; before: search in the navigation) | CI `shell.spec.ts`, `navigation.test.ts` | SE, KLM, L | search, assigned, morning-round |
 | DS-NAV-02 | The current entry has `aria-current="page"` and a visible current style: accent tint and semibold text (`CURRENT` in `Shell.tsx`); every entry starts with an icon (DS-ICO-01) | CI `spaces.spec.ts` (`aria-current` on a space), `navigation.test.ts` (icon); style [U] not asserted | L | assigned |
 | DS-NAV-03 | A bundle adds entries without editing shared lists | [U] open in [shell]; `cargo xtask central-lists` blocks the mixed PR | - | - |
-| DS-NAV-04 | Every page is reachable from the navigation or from a badge; no orphan page **[V]** | CI `tests/navigation.rs`: every page route without parameters has a `NavEntry` (or a shell link), every page of one space is a slot; scenarios measure it as L and DE | L, DE | morning-round, work-item-wiki-chat |
+| DS-NAV-04 | Every page is reachable from the navigation or from a badge; no orphan page **[V]** | CI `tests/navigation.rs`: every page route without parameters has a `NavEntry` (or a shell link), every page of one space is a slot, every object page is linked from the client; scenarios measure it as L and DE | L, DE | morning-round, work-item-wiki-chat |
 
 # Chat column (WI-02, CHT-02)
 

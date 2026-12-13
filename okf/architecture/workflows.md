@@ -74,6 +74,11 @@ Decided by Claude under the owner's delegation; overridable.
 * **Editor [V]:** the definition is edited as indented text with a
   readable preview (states, transitions with their rules in German) and
   the server's problems; a form editor with a diagram is a follow-up.
+* **Documents on a workflow [V]:** the editor lists up to 50 documents on
+  any version of the workflow, newest change first, each linking its page
+  `/workflows/documents/{artifact}` (state and approval panel); only those
+  the viewer sees (the page's own space check), so no artifact leaks
+  (`the_editor_links_the_documents_the_viewer_sees`).
 * **Information class:** every row is V2; a document's state is shown only
   to who sees the artifact, whose class the references already limit per
   zone.
