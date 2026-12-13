@@ -2,7 +2,7 @@
 type: log-entry
 date: 2026-12-13T14:30
 kind: Fix
-issues: []
+issues: [364]
 ---
 
 Recording the preview showed that the ticket portal, the software

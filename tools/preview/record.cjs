@@ -37,7 +37,7 @@ const fs = require('node:fs');
         const version = JSON.parse(await page.locator('script[data-page]').textContent()).version;
         const pages = {};
         const queue = ['/', '/assigned', '/aenderungen', '/search?q=Katalog', '/search?q=Team', '/search?q=Anna'];
-        while (queue.length && Object.keys(pages).length < 200) {
+        while (queue.length && Object.keys(pages).length < 600) {
             const url = queue.shift();
             if (url in pages) continue;
             const res = await page.evaluate(
