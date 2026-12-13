@@ -21,7 +21,15 @@ export interface UiState {
     zone: string | null;
     busy: boolean;
     actions: UiAction[];
-    fields: { id: string; label: string; type: string; value: string; error: string | null; visible: boolean }[];
+    fields: {
+        id: string;
+        label: string;
+        type: string;
+        value: string;
+        error: string | null;
+        editable: boolean;
+        visible: boolean;
+    }[];
     messages: { kind: 'status' | 'alert'; text: string }[];
     dialogs: { title: string }[];
 }

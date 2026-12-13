@@ -8,7 +8,6 @@ use super::{KEY, SYNCED, WikiPage, WikiPageFile, WikiPageLink, team_link};
 use crate::bundles::files::SpaceFile;
 use crate::bundles::gitlab_sync::models::WorkItem;
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
-use crate::spaces::Space;
 
 /// Page slug, the work item it documents, the file of its space it holds.
 const LINKED: [(&str, &str, &str); 1] = [("Ablauf-Scanauftrag", "Viewer für Handschriften", "Scanplan.txt")];
@@ -55,9 +54,7 @@ inventory::submit! {
 fn seed_pages(_: &DemoContext) -> DemoFuture<'_> {
     Box::pin(async {
         for (space, slug, title, content) in PAGES {
-            let Some(space) = Space::first_where(Space::name.eq(space)).await? else {
-                return Err(laravel::abort_with(500, format!("demo space `{space}` is missing")));
-            };
+            let space = crate::spaces::demo_space(space).await?;
             let Some(link) = team_link(&space).await? else {
                 return Err(laravel::abort_with(
                     500,
