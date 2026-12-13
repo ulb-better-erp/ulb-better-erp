@@ -9,7 +9,7 @@ export interface NavigationEntry {
 }
 
 // The search field sits above these entries and "Mir zugewiesen" comes first (UX-03).
-// How bundles add entries is open [U] (okf/architecture/shell.md).
+// Bundles add their entries on the server (`NavEntry`, shared prop `navigation`, see `bundleEntriesOf`).
 export const navigation: readonly NavigationEntry[] = [
     { href: '/assigned', label: 'shell.assigned', icon: 'user' },
     { href: '/', label: 'shell.home', icon: 'home' },

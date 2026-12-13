@@ -79,5 +79,8 @@ sources:
 
 # Open
 
-* **[U]** How a bundle adds its navigation entries; today it edits
-  `navigation.ts` (one line per entry). Revisit with the first bundle page.
+* **[V]** A bundle adds its navigation entry next to its views with
+  `inventory::submit!(NavEntry { bundle, path, label, icon })`
+  (`src/registry/navigation.rs`); the shared prop `navigation` lists the
+  entries of bundles that are on for the instance, the shell shows them
+  below its own. `tests/navigation.rs` fails for a page nobody can click to.

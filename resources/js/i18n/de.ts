@@ -259,6 +259,8 @@ export const de = {
         slots: 'Bereiche',
         noSlots: 'Noch keine Bereiche eingeschaltet.',
         board: 'Board',
+        items: 'Arbeitselemente',
+        desk: 'Anfragen',
         wiki: 'Wiki',
         files: 'Dateien',
         chat: 'Chat',

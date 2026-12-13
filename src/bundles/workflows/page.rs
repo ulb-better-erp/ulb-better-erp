@@ -16,7 +16,11 @@ use ulb_bundle_workflows::{MAX_COMMENT_CHARS, MAX_LABEL_CHARS};
 use super::commands::{no_space_of_workflow, space_of_artifact};
 use super::{KEY, bindings, conditions, document, hooks, index, may_manage, show};
 use crate::models::User;
-use crate::registry::{SpaceOf, ViewParam, Views};
+use crate::registry::{NavEntry, SpaceOf, ViewParam, Views};
+
+inventory::submit! {
+    NavEntry { bundle: KEY, path: "/workflows", label: "Workflows", icon: "flow" }
+}
 
 inventory::submit! {
     Views {

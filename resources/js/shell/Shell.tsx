@@ -12,7 +12,7 @@ import { canvas, panel } from '../ui/surfaces';
 import { navigation } from './navigation';
 import { appliedTheme, applyTheme, storeTheme, type Theme } from './theme';
 import DemoSwitch from './DemoSwitch';
-import { demoAccountsOf, spacesOf, userId, userName, zoneLinkOf, zoneOf } from './props';
+import { bundleEntriesOf, demoAccountsOf, spacesOf, userId, userName, zoneLinkOf, zoneOf } from './props';
 import ZoneBand from './ZoneBand';
 
 const storage = () => window.localStorage;
@@ -179,6 +179,7 @@ function Navigation() {
     const { url, props } = usePage();
     const user = userName(props);
     const spaces = spacesOf(props);
+    const bundleEntries = bundleEntriesOf(props);
     const zoneLink = zoneLinkOf(props);
     const [path] = url.split('?');
 
@@ -201,6 +202,22 @@ function Navigation() {
                     >
                         <Icon name={entry.icon} />
                         {t(entry.label)}
+                    </ActionLink>
+                );
+            })}
+            {bundleEntries.map((entry) => {
+                const current = path === entry.href || path.startsWith(`${entry.href}/`);
+                return (
+                    <ActionLink
+                        key={entry.href}
+                        uiId={`shell.nav:${entry.href.slice(1)}`}
+                        label={entry.label}
+                        href={entry.href}
+                        aria-current={current ? 'page' : undefined}
+                        className={current ? CURRENT : ENTRY}
+                    >
+                        <Icon name={entry.icon} />
+                        {entry.label}
                     </ActionLink>
                 );
             })}
