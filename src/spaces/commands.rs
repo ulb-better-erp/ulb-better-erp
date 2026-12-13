@@ -110,7 +110,7 @@ inventory::submit! {
 inventory::submit! {
     Command {
         bundle: CORE, name: "spaces.show", method: Method::Get, path: "/api/spaces/{space_id}", status: 200,
-        description: "Shows a space with its sections (the team's services) and the slots (board, wiki, files, chat) \
+        description: "Shows a space with its sections (the team's services) and the slots (board, items, desk, wiki, files, chat) \
             whose bundles are switched on. 404 if the caller may not see it.",
         input_schema: space_schema, run: show,
     }

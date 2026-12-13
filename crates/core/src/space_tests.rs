@@ -27,9 +27,9 @@ fn all_four() -> Vec<SlotClaim> {
 }
 
 #[test]
-fn slots_are_board_wiki_files_chat_in_this_order() {
+fn slots_are_board_items_desk_wiki_files_chat_in_this_order() {
     let keys: Vec<&str> = Slot::ALL.iter().map(|slot| slot.key()).collect();
-    assert_eq!(keys, ["board", "wiki", "files", "chat"]);
+    assert_eq!(keys, ["board", "items", "desk", "wiki", "files", "chat"]);
     for slot in Slot::ALL {
         assert_eq!(slot.key().parse::<Slot>(), Ok(slot));
     }

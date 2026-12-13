@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { demoAccountsOf, spacesOf, userId, userName, zoneLinkOf, zoneOf } from './props';
+import { bundleEntriesOf, demoAccountsOf, spacesOf, userId, userName, zoneLinkOf, zoneOf } from './props';
 
 describe('zoneOf', () => {
     it('is v3 only when the server says so', () => {
@@ -95,5 +95,38 @@ describe('userId', () => {
         expect(userId({ auth: { user: { id: 4 } } })).toBe(4);
         expect(userId({ auth: { user: null } })).toBeNull();
         expect(userId({})).toBeNull();
+    });
+});
+
+describe('bundleEntriesOf', () => {
+    it('keeps the server order, local paths and known icons', () => {
+        expect(
+            bundleEntriesOf({
+                navigation: [
+                    { href: '/tickets', label: 'Anfragen', icon: 'inbox' },
+                    { href: '/catalog', label: 'Software-Katalog', icon: 'no-such-icon' },
+                ],
+            }),
+        ).toEqual([
+            { href: '/tickets', label: 'Anfragen', icon: 'inbox' },
+            { href: '/catalog', label: 'Software-Katalog', icon: 'space' },
+        ]);
+    });
+
+    it('drops malformed entries, foreign links and missing props', () => {
+        expect(bundleEntriesOf({})).toEqual([]);
+        expect(bundleEntriesOf({ navigation: 'x' })).toEqual([]);
+        expect(
+            bundleEntriesOf({
+                navigation: [
+                    null,
+                    { href: 'https://example.org', label: 'a', icon: 'home' },
+                    { href: '//example.org', label: 'b', icon: 'home' },
+                    { href: '/x', label: '', icon: 'home' },
+                    { href: 7, label: 'c', icon: 'home' },
+                    { href: '/tostring', label: 'd', icon: 'toString' },
+                ],
+            }),
+        ).toEqual([{ href: '/tostring', label: 'd', icon: 'space' }]);
     });
 });

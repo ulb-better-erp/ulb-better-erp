@@ -15,9 +15,17 @@ export const icons = {
     collapse: 'm7 6 6 6-6 6M13 6l6 6-6 6',
     expand: 'm17 6-6 6 6 6M11 6l-6 6 6 6',
     remove: 'M6 6l12 12M18 6 6 18',
+    inbox: 'M4 13.5 6.5 5h11l2.5 8.5V19H4ZM4 13.5h5l1 2h4l1-2h5',
+    catalog: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    flow: 'M6 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM18 15.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM6 8.5v3a3 3 0 0 0 3 3h6a3 3 0 0 1 3 1',
 } as const;
 
 export type IconName = keyof typeof icons;
+
+/** Whether a name from the server is one of the icons. */
+export function isIconName(name: string): name is IconName {
+    return Object.hasOwn(icons, name);
+}
 
 export default function Icon({ name }: { name: IconName }) {
     return (

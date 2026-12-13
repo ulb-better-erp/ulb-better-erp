@@ -37,8 +37,11 @@ const fs = require('node:fs');
         const version = JSON.parse(await page.locator('script[data-page]').textContent()).version;
         const pages = {};
         const queue = ['/', '/assigned', '/aenderungen', '/search?q=Katalog', '/search?q=Team', '/search?q=Anna'];
-        while (queue.length && Object.keys(pages).length < 80) {
-            const url = queue.shift();
+        // Pages without a query first; filter combinations (two or more parameters) are skipped,
+        // so the catalog's filters do not use up the budget before the detail pages.
+        const later = [];
+        while ((queue.length || later.length) && Object.keys(pages).length < 300) {
+            const url = queue.length ? queue.shift() : later.shift();
             if (url in pages) continue;
             const res = await page.evaluate(
                 async ([url, version]) => {
@@ -79,7 +82,8 @@ const fs = require('node:fs');
                 if (!h || /^(https?:|#|mailto:)/.test(h)) continue;
                 const u = new URL(h, 'http://x');
                 const p = u.pathname + u.search;
-                if (!p.startsWith('/logout') && !(p in pages)) queue.push(p);
+                if (p.startsWith('/logout') || p in pages || [...u.searchParams.keys()].length > 1) continue;
+                (u.search ? later : queue).push(p);
             }
         }
         for (const k of Object.keys(pages)) if (pages[k] === null) delete pages[k];
