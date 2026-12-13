@@ -14,8 +14,17 @@ use ulb_bundle_tickets::rules::{DEFAULT_PAGE, MAX_BODY_CHARS, MAX_DESK_NAME_CHAR
 
 use super::{KEY, TicketDesk, commands::ticket_space, detail, open_desks, own_page, space_page, visible_ticket};
 use crate::models::User;
-use crate::registry::{SpaceOf, ViewParam, Views};
+use crate::registry::{NavEntry, SpaceOf, ViewParam, Views};
+use crate::spaces::SpaceSlot;
 use crate::spaces::{SPACES_MANAGE, require_visible};
+
+inventory::submit! {
+    NavEntry { bundle: KEY, path: "/tickets", label: "Anfragen", icon: "inbox" }
+}
+
+inventory::submit! {
+    SpaceSlot { slot: ulb_core::space::Slot::Desk, bundle: KEY, path: "/tickets/spaces/{space_id}" }
+}
 
 inventory::submit! {
     Views {

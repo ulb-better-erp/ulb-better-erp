@@ -44,7 +44,7 @@ pub use models::{MailAppointment, MailAttachment, MailMessage, MailboxState};
 pub use smtp::SEND;
 
 use crate::outbox::{self, Recorded};
-use crate::registry::BundleEntry;
+use crate::registry::{BundleEntry, DeclarationCheck};
 
 /// The bundle's key.
 pub const KEY: &str = "mail-gateway";
@@ -72,12 +72,8 @@ pub async fn is_on() -> laravel::Result<bool> {
     ))
 }
 
-/// Problems of the bundle's registrations (inbound subscribers); empty
-/// when all is well.
-#[must_use]
-pub fn check() -> Vec<String> {
-    inbound::check()
-}
+// The inbound subscribers are checked at boot with every declaration.
+inventory::submit! { DeclarationCheck { bundle: KEY, problems: inbound::check } }
 
 /// Records `mail` for sending under the outbox key `key`; call it inside
 /// the transaction of the change that causes the mail. The same key never
@@ -158,9 +154,14 @@ pub async fn send_template(
 #[derive(Debug, Queueable)]
 pub struct PollMailboxes;
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "mail_gateway.poll", connection: crate::outbox::connections::MAIL } }
+
 #[job(name = "mail_gateway.poll", timeout = 4.minutes())]
 impl PollMailboxes {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("mail_gateway.poll").await {
+            return Ok(());
+        }
         let report = poll().await?;
         for error in &report.errors {
             tracing::warn!(%error, "mail gateway poll");

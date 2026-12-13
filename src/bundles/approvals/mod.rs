@@ -13,6 +13,9 @@
 //! * **See a document's approvals and approve it:** whoever sees the
 //!   artifact; approving needs a role of a rule that applies, held for the
 //!   document's place, and never a writer of the document ([`WriterSource`]).
+//! * **RACI/DACI (#45):** a rule also names the part its role's holders
+//!   play (do, approve, consult, inform); only approving rules gate. Each
+//!   artifact type names its parts by RACI or DACI ([`set_method`]).
 //! * **Workflows:** a transition with the condition `approvals.approved`
 //!   runs only when every applicable rule has an approval of someone who
 //!   did not write the document.
@@ -20,6 +23,7 @@
 mod commands;
 mod demo;
 mod documents;
+mod methods;
 mod models;
 mod rules;
 
@@ -29,8 +33,9 @@ use std::pin::Pin;
 
 use ulb_core::{Classified, InformationClass};
 
-pub use documents::{ApprovalView, RuleState, StatusView, approve, is_approved, status};
-pub use models::{Approval, ApprovalRule};
+pub use documents::{ApprovalView, Holder, MAX_HOLDERS, RuleState, StatusView, approve, is_approved, status};
+pub use methods::{MethodView, method_of, methods, set_method};
+pub use models::{Approval, ApprovalMethod, ApprovalRule};
 pub use rules::{RuleView, create, delete, index};
 
 use crate::registry::BundleEntry;
@@ -61,6 +66,11 @@ inventory::submit! {
 
 /// A rule names a role, a type and a space, never a person [D].
 impl Classified for ApprovalRule {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// The method of an artifact type: process data, no person [D].
+impl Classified for ApprovalMethod {
     const CLASS: InformationClass = InformationClass::V2;
 }
 

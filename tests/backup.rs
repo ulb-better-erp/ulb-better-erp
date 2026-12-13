@@ -330,3 +330,38 @@ async fn migrate_safe_needs_no_backup_without_pending_migrations(app: Applicatio
         .assert_error_output_missing("Backup ");
     assert!(backup::list(&dir).unwrap().is_empty());
 }
+
+/// A migration that writes rows breaks every restore into a freshly
+/// migrated database ("restore needs an empty database"; found with #369,
+/// whose first migration seeded two clearances). Migrations create
+/// structure only; start values live in code.
+#[laravel::test]
+async fn a_fresh_migration_leaves_every_table_empty(_app: Application) {
+    let names: String = db::transaction(async |tx| {
+        tx.query(
+            "SELECT string_agg(table_name::text, ',' ORDER BY table_name) FROM information_schema.tables \
+             WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'",
+        )
+        .scalar::<String>()
+        .await
+    })
+    .await
+    .unwrap()
+    .unwrap_or_default();
+    let mut filled = Vec::new();
+    // `migrations` is written by migrate itself, `refreshed_database` by the test harness.
+    for name in names
+        .split(',')
+        .filter(|name| !name.is_empty() && !["migrations", "refreshed_database"].contains(name))
+    {
+        let sql = format!("SELECT count(*) FROM \"{}\"", name.replace('"', "\"\""));
+        let count = db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(sql.clone())).scalar::<i64>().await)
+            .await
+            .unwrap()
+            .unwrap_or(0);
+        if count > 0 {
+            filled.push(name.to_owned());
+        }
+    }
+    assert!(filled.is_empty(), "migrations wrote rows into {filled:?}");
+}

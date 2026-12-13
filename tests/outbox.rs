@@ -6,7 +6,9 @@
 
 use std::sync::Mutex;
 
-use app::outbox::{self, DeliverDueOutbox, Delivery, HandlerFuture, OutboxEntry, OutboxHandler, Recorded, Report};
+use app::outbox::{
+    self, Connection, DeliverDueOutbox, Delivery, HandlerFuture, OutboxEntry, OutboxHandler, Recorded, Report,
+};
 use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -59,10 +61,10 @@ fn reject(delivery: Delivery) -> HandlerFuture {
     })
 }
 
-inventory::submit! { OutboxHandler { kind: "test.ok", run: ok } }
-inventory::submit! { OutboxHandler { kind: "test.flaky", run: flaky } }
-inventory::submit! { OutboxHandler { kind: "test.reject", run: reject } }
-inventory::submit! { OutboxHandler { kind: "test.lease", run: lease } }
+inventory::submit! { OutboxHandler { kind: "test.ok", run: ok, connection: Connection::Internal } }
+inventory::submit! { OutboxHandler { kind: "test.flaky", run: flaky, connection: Connection::Internal } }
+inventory::submit! { OutboxHandler { kind: "test.reject", run: reject, connection: Connection::Internal } }
+inventory::submit! { OutboxHandler { kind: "test.lease", run: lease, connection: Connection::Internal } }
 
 /// The `available_at` of its own entry while the handler ran (seconds).
 static LEASES: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());

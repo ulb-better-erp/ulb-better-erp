@@ -38,8 +38,16 @@ pub const CREATE_KIND: &str = "gitlab.wiki.create";
 /// Outbox kind: send the title and text of a page to GitLab.
 pub const UPDATE_KIND: &str = "gitlab.wiki.update";
 
-inventory::submit! { OutboxHandler { kind: CREATE_KIND, run: deliver_entry } }
-inventory::submit! { OutboxHandler { kind: UPDATE_KIND, run: deliver_entry } }
+inventory::submit! { OutboxHandler {
+    kind: CREATE_KIND,
+    run: deliver_entry,
+    connection: crate::outbox::Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+} }
+inventory::submit! { OutboxHandler {
+    kind: UPDATE_KIND,
+    run: deliver_entry,
+    connection: crate::outbox::Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+} }
 
 /// The transport, or a retry: GitLab may be configured later.
 fn gitlab() -> Result<Http, Outcome> {
@@ -279,9 +287,14 @@ pub async fn pull(space: &Space) -> laravel::Result<PullReport> {
 #[derive(Debug, Queueable)]
 pub struct PullWikis;
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "wiki.pull", connection: crate::outbox::connections::GITLAB } }
+
 #[job(name = "wiki.pull", timeout = 4.minutes())]
 impl PullWikis {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("wiki.pull").await {
+            return Ok(());
+        }
         if connect().is_err() {
             return Ok(());
         }

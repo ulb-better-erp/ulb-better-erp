@@ -36,7 +36,7 @@ use crate::outbox::{self, Delivery, HandlerFuture, OutboxHandler};
 /// The outbox kind that hands a mail to one subscriber.
 pub const INBOUND: &str = "mail.inbound";
 
-inventory::submit! { OutboxHandler { kind: INBOUND, run: hand_over } }
+inventory::submit! { OutboxHandler { kind: INBOUND, run: hand_over, connection: crate::outbox::Connection::Internal } }
 
 /// The future a subscriber returns: the outbox's outcome.
 pub type SubscriberFuture = Pin<Box<dyn Future<Output = Outcome> + Send>>;
@@ -62,7 +62,8 @@ pub fn subscribers() -> Vec<&'static InboundSubscriber> {
 }
 
 /// Problems of the registered subscribers: bad or repeated names. Empty
-/// when all is well (test `every_inbound_subscriber_is_valid`).
+/// when all is well; runs at boot ([`crate::registry::DeclarationCheck`],
+/// test `tests/declarations.rs`).
 #[must_use]
 pub fn check() -> Vec<String> {
     let all = subscribers();

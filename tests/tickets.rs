@@ -579,6 +579,13 @@ async fn a_ticket_badge_is_shown_only_to_who_sees_the_ticket(app: Application) -
     Ok(())
 }
 
+/// The limits every tickets page hands its forms: the server's own rules,
+/// so a form never allows what the command refuses or the reverse.
+fn server_limits() -> Value {
+    use ulb_bundle_tickets::rules::{MAX_BODY_CHARS, MAX_DESK_NAME_CHARS, MAX_SUBJECT_CHARS};
+    json!({ "subject": MAX_SUBJECT_CHARS, "body": MAX_BODY_CHARS, "desk_name": MAX_DESK_NAME_CHARS })
+}
+
 #[laravel::test]
 async fn the_pages_show_portal_queue_and_ticket(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
@@ -594,13 +601,15 @@ async fn the_pages_show_portal_queue_and_ticket(app: Application) -> laravel::Re
             "desks",
             json!([{ "id": desk_id(&f.space).await, "name": "IT-Service" }]),
         )
-        .equals("mine.tickets.0.subject", "Drucker streikt");
+        .equals("mine.tickets.0.subject", "Drucker streikt")
+        .equals("limits", server_limits());
     app.get(format!("/tickets/spaces/{}", f.space.id))
         .acting_as(&f.manager)
         .await
         .assert_ok()
         .assert_inertia()
         .component("tickets/Queue")
+        .equals("limits", server_limits())
         .equals("space.name", "Service")
         .equals("desk.name", "IT-Service")
         .equals("desk.open", true)
@@ -623,7 +632,8 @@ async fn the_pages_show_portal_queue_and_ticket(app: Application) -> laravel::Re
         .assert_inertia()
         .component("tickets/Show")
         .equals("ticket.ref", format!("TK-{id}"))
-        .equals("ticket.role", "requester");
+        .equals("ticket.role", "requester")
+        .equals("limits", server_limits());
     app.get("/tickets/abc").acting_as(&f.requester).await.assert_not_found();
     Ok(())
 }

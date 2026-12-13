@@ -10,6 +10,7 @@ import {
     call,
     categoryLabel,
     definitionText,
+    documentPath,
     rowsFor,
     fromLabel,
     parseDefinition,
@@ -31,6 +32,7 @@ interface Props {
         versions: { version: number; created_at: string }[];
         bound_to: string[];
     };
+    documents: { artifact: string; state: string }[];
     can_manage: boolean;
     vocabulary: {
         permissions: string[];
@@ -42,7 +44,7 @@ interface Props {
 
 // One workflow (issue 38, WF-01): its states and transitions, its versions, and the editor whose save is a
 // new version.
-export default function Show({ workflow, can_manage, vocabulary }: Props) {
+export default function Show({ workflow, documents, can_manage, vocabulary }: Props) {
     const { definition } = workflow;
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -123,6 +125,26 @@ export default function Show({ workflow, can_manage, vocabulary }: Props) {
                     );
                 })}
             </ul>
+
+            <h2 className="mb-2 text-lg font-semibold">{t('workflows.documents')}</h2>
+            {documents.length === 0 ? (
+                <p className="mb-6 text-sm text-zinc-700 dark:text-zinc-300">{t('workflows.noDocuments')}</p>
+            ) : (
+                <ul aria-label={t('workflows.documents')} className="mb-6 flex flex-wrap gap-2">
+                    {documents.map((document) => (
+                        <li key={document.artifact}>
+                            <ActionLink
+                                uiId={`workflows.document:${document.artifact}`}
+                                label={`${document.artifact} · ${stateLabel(definition, document.state)}`}
+                                href={documentPath(document.artifact)}
+                                className="inline-block rounded-md border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600"
+                            >
+                                {document.artifact} · {stateLabel(definition, document.state)}
+                            </ActionLink>
+                        </li>
+                    ))}
+                </ul>
+            )}
 
             <h2 className="mb-2 text-lg font-semibold">{t('workflows.versions')}</h2>
             <ul aria-label={t('workflows.versions')} className="mb-6 flex flex-wrap gap-2">

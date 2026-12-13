@@ -65,3 +65,36 @@ async fn secrets_init_refuses_half_a_database_secret(app: Application) {
 async fn healthcheck_fails_without_a_server(app: Application) {
     app.command("healthcheck").await.assert_exit_code(1);
 }
+
+/// The scheduler runs exactly the tasks of `tests/fixtures/schedule.txt`,
+/// each at its pace: a task whose registration goes missing stops polling
+/// or delivering without any other test noticing.
+#[laravel::test]
+async fn the_schedule_runs_exactly_the_declared_tasks(app: Application) {
+    let listed = app.command_args(["schedule:list", "--json"]).await;
+    listed.assert_successful();
+    let tasks: Vec<serde_json::Value> = serde_json::from_str(listed.output()).expect("schedule:list --json");
+    let mut actual: Vec<String> = tasks
+        .iter()
+        .map(|task| {
+            let repeat = task["repeat_seconds"]
+                .as_u64()
+                .map_or_else(|| "-".to_owned(), |seconds| seconds.to_string());
+            format!(
+                "{} {} {repeat}",
+                task["expression"].as_str().unwrap_or("?"),
+                task["command"].as_str().unwrap_or("?")
+            )
+        })
+        .collect();
+    let declared =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/schedule.txt")).unwrap();
+    let mut expected: Vec<String> = declared
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect();
+    actual.sort();
+    expected.sort();
+    assert_eq!(actual, expected);
+}

@@ -1,7 +1,10 @@
 //! The demo data contract (`okf/ops/demo-and-maintenance.md`) for every
 //! bundle and core part at once: each bundle has a demo set, `demo:seed`
 //! runs twice without a change, and it leaves no table empty that
-//! `demo-exempt.txt` does not name (a ratchet that only shrinks).
+//! `demo-exempt.txt` does not name (a ratchet that only shrinks). What it
+//! seeds is pinned too: the rows of every table (`tests/fixtures/demo-rows/`,
+//! one file per table) and what each set promises to show
+//! (`tests/fixtures/demo-promises/`, one SQL file per set).
 
 use std::collections::BTreeMap;
 
@@ -96,6 +99,90 @@ fn exempt() -> BTreeMap<String, String> {
         .collect()
 }
 
+const PINNED_ROWS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/demo-rows");
+const PROMISES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/demo-promises");
+
+/// The files of `dir`, by name without `.extension`, with their text.
+fn fixtures(dir: &str, extension: &str) -> BTreeMap<String, String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let stem = name
+                .strip_suffix(extension)
+                .unwrap_or_else(|| panic!("{dir}/{name}: only `*{extension}` files belong here"))
+                .to_owned();
+            (stem, std::fs::read_to_string(&path).unwrap())
+        })
+        .collect()
+}
+
+/// A demo set that loses a row (an existence check that matches too
+/// much, a skipped branch) or grows one changes a pinned count. After a
+/// deliberate change, `DEMO_ROWS=write cargo test --test demo` rewrites
+/// the files; review their diff.
+fn assert_rows_as_pinned(counts: &BTreeMap<String, i64>) {
+    let counts: BTreeMap<&String, i64> = counts
+        .iter()
+        .filter(|(table, _)| table.as_str() != "migrations")
+        .map(|(table, rows)| (table, *rows))
+        .collect();
+    if std::env::var("DEMO_ROWS").as_deref() == Ok("write") {
+        let _ = std::fs::remove_dir_all(PINNED_ROWS);
+        std::fs::create_dir_all(PINNED_ROWS).unwrap();
+        for (table, rows) in &counts {
+            std::fs::write(format!("{PINNED_ROWS}/{table}.txt"), format!("{rows}\n")).unwrap();
+        }
+    }
+    let pinned: BTreeMap<String, i64> = fixtures(PINNED_ROWS, ".txt")
+        .into_iter()
+        .map(|(table, text)| {
+            let rows = text
+                .trim()
+                .parse()
+                .unwrap_or_else(|_| panic!("demo-rows/{table}.txt: not a number"));
+            (table, rows)
+        })
+        .collect();
+    let differ: Vec<String> = counts
+        .iter()
+        .filter(|(table, rows)| pinned.get(table.as_str()) != Some(*rows))
+        .map(|(table, rows)| format!("{table}: pinned {:?}, seeded {rows}", pinned.get(table.as_str())))
+        .chain(
+            pinned
+                .keys()
+                .filter(|table| !counts.contains_key(table))
+                .map(|table| format!("{table}: pinned, but no such table")),
+        )
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "demo:seed rows differ from tests/fixtures/demo-rows (DEMO_ROWS=write rewrites them): {differ:?}"
+    );
+}
+
+/// Every file of `tests/fixtures/demo-promises/` is one SQL query that
+/// answers `true` while the demo data shows what its set promises.
+async fn assert_promises_kept() {
+    let sets: Vec<&str> = demo::ordered().unwrap().iter().map(|set| set.key).collect();
+    for (set, sql) in fixtures(PROMISES, ".sql") {
+        assert!(
+            sets.contains(&set.as_str()),
+            "demo-promises/{set}.sql: no demo set `{set}`"
+        );
+        let query: String = sql
+            .lines()
+            .filter(|line| !line.starts_with("--"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let kept = db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(query.clone())).scalar::<bool>().await)
+            .await
+            .unwrap();
+        assert_eq!(kept, Some(true), "demo-promises/{set}.sql is broken:\n{sql}");
+    }
+}
+
 #[laravel::test]
 async fn demo_seed_runs_twice_and_fills_every_table(app: Application) {
     let file = password_file("twice");
@@ -104,6 +191,8 @@ async fn demo_seed_runs_twice_and_fills_every_table(app: Application) {
         .assert_successful()
         .assert_error_output_contains("Demo data of");
     let first = row_counts().await;
+    assert_rows_as_pinned(&first);
+    assert_promises_kept().await;
     app.command_args(["demo:seed", "--password-file", &file])
         .await
         .assert_successful();
@@ -264,6 +353,39 @@ async fn the_demo_admin_joins_the_root_beside_its_other_members(app: Application
         .await
         .unwrap();
     assert_eq!(members, 1);
+}
+
+/// A demo team may hold a space under another name already (the e2e setup
+/// names it "Raum Team 1.1.1"; a team holds one space). Every demo set
+/// still seeds, into that space: they find a demo space by its team.
+#[laravel::test]
+async fn demo_seed_uses_the_space_a_demo_team_already_has(app: Application) {
+    app.command_args(["demo:seed", "--only", "core-org"])
+        .await
+        .assert_successful();
+    let team = app::org::unit_by_ref("Team 1.1.1").await.unwrap().expect("team");
+    let own = app::spaces::create_space(team.id, "Raum Team 1.1.1", ulb_core::InformationClass::V2)
+        .await
+        .unwrap();
+    let file = password_file("own-space");
+    app.command_args(["demo:seed", "--password-file", &file])
+        .await
+        .assert_successful();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(app::spaces::demo_space("Katalogdienste").await.unwrap().id, own.id);
+    let sql = format!("SELECT count(*) FROM tickets WHERE space_id = {}", own.id);
+    let tickets = db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(sql.clone())).scalar::<i64>().await)
+        .await
+        .unwrap()
+        .unwrap_or(0);
+    assert!(tickets > 0, "the demo tickets went to the team's space");
+}
+
+/// A name that is no demo space is refused, not guessed.
+#[laravel::test]
+async fn an_unknown_demo_space_is_missing(_app: Application) {
+    let refused = app::spaces::demo_space("Nirgendwo").await;
+    assert!(refused.is_err());
 }
 
 #[laravel::test]

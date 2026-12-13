@@ -17,6 +17,7 @@ mod console;
 pub mod demo;
 pub mod limit;
 mod mcp;
+pub mod navigation;
 pub mod reader;
 mod rest;
 mod switches;
@@ -30,6 +31,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use ulb_core::registry::{self as rules, CommandSpec, SpaceSource};
 
+pub use navigation::NavEntry;
 pub use switches::{BundleSwitch, all_switches, set_switch, switched_off_view};
 
 use crate::models::User;
@@ -230,6 +232,19 @@ pub struct BundleEntry {
 
 inventory::collect!(BundleEntry);
 
+/// A bundle's own check of what others register with it (such as the
+/// inbound subscribers of `mail-gateway`). [`check`] runs every one at
+/// boot, so a wrong registration stops the start like a wrong command.
+#[derive(Debug)]
+pub struct DeclarationCheck {
+    /// Bundle key.
+    pub bundle: &'static str,
+    /// Every problem, one line each; empty when all is well.
+    pub problems: fn() -> Vec<String>,
+}
+
+inventory::collect!(DeclarationCheck);
+
 impl ulb_core::Bundle for BundleEntry {
     fn key(&self) -> ulb_core::BundleKey {
         self.key
@@ -380,6 +395,13 @@ pub fn check() -> Result<(), String> {
     problems.extend(rules::check_views(&prefixes, &keys).iter().map(ToString::to_string));
     problems.extend(view_param_problems(&views));
     problems.extend(crate::references::problems(&keys));
+    for declared in inventory::iter::<DeclarationCheck> {
+        problems.extend(
+            (declared.problems)()
+                .into_iter()
+                .map(|problem| format!("bundle `{}`: {problem}", declared.bundle)),
+        );
+    }
     if problems.is_empty() {
         Ok(())
     } else {

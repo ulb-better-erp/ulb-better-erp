@@ -39,8 +39,16 @@ pub const CREATE_KIND: &str = "gitlab.issue.create";
 /// Outbox kind: send a change of a work item to GitLab.
 pub const UPDATE_KIND: &str = "gitlab.issue.update";
 
-inventory::submit! { OutboxHandler { kind: CREATE_KIND, run: deliver_create } }
-inventory::submit! { OutboxHandler { kind: UPDATE_KIND, run: deliver_update } }
+inventory::submit! { OutboxHandler {
+    kind: CREATE_KIND,
+    run: deliver_create,
+    connection: crate::outbox::Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+} }
+inventory::submit! { OutboxHandler {
+    kind: UPDATE_KIND,
+    run: deliver_update,
+    connection: crate::outbox::Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+} }
 
 /// The outcome of a failed GitLab call: a retry where one can help.
 fn failed(failure: &Failure) -> Outcome {
@@ -373,9 +381,14 @@ async fn change_pulled(issue: &Issue, item: WorkItem, before: &Snapshot, after: 
 #[derive(Debug, Queueable)]
 pub struct PullGitLabIssues;
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "gitlab_sync.pull", connection: crate::outbox::connections::GITLAB } }
+
 #[job(name = "gitlab_sync.pull", timeout = 4.minutes())]
 impl PullGitLabIssues {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("gitlab_sync.pull").await {
+            return Ok(());
+        }
         let switches = crate::registry::all_switches().await?;
         if connect().is_err() || !ulb_core::registry::is_on(KEY, None, &switches, &crate::registry::depends_on) {
             return Ok(());

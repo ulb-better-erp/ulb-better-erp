@@ -32,6 +32,7 @@ pub mod v4_flags;
 // (central-lists pattern), so bundle slices never edit this file.
 pub mod bundles {
     pub mod approvals;
+    pub mod bi_platform;
     pub mod chat;
     pub mod files;
     pub mod gitlab_sync;

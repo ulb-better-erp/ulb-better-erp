@@ -87,6 +87,7 @@ Acceptance of the bundle and its abuse potential:
 | 29 | workflows | WF-01 | core | Jira workflows |
 | 30 | integrations | INT-01, INT-04 | workflows | - (webhooks, API tokens) |
 | 31 | software-catalog | CAT-01..05 ([software catalog](/requirements/software-catalog.md)) | gitlab-sync | Backstage (catalog, TechDocs) |
+| 32 | bi-platform | BI-01..06 ([BI platform](/requirements/bi-platform.md)) | software-catalog | Superset, Airflow, pg_ducklake (run beside it) |
 
 Bundles personnel, skills, training and capacity run only in the shielded
 V3 zone; see [Zones](/architecture/zones.md). Their dependencies on N
@@ -94,6 +95,9 @@ bundles are reads through N's API, not crate dependencies inside one build.
 
 Bundle 31 comes from the owner's message of 2026-12-11 15:37 UTC
 ([software catalog](/architecture/software-catalog.md)).
+
+Bundle 32 comes from the owner's message of 2026-12-13 17:40 UTC
+([BI platform](/architecture/bi-platform.md)).
 
 Bundles 29 and 30 come from the owner's message of 17:03 UTC
 ([Integration and document workflows](/architecture/integration-workflows.md)).
@@ -127,6 +131,7 @@ graph TD
   wi --> board
   gitlab --> wiki
   gitlab --> swc[software-catalog]
+  swc --> bi[bi-platform]
   files --> wiki
   wi --> req[requirements]
   approvals --> req
@@ -173,7 +178,7 @@ graph TD
 Topological, the first slice delivers one usable flow per replaced tool:
 
 1. core, gitlab-sync, work-items, board (Jira core flow)
-2. chat, files, wiki, software-catalog (Confluence core flow; documentation from repositories)
+2. chat, files, wiki, software-catalog, bi-platform (Confluence core flow; documentation from repositories; BI on the class of the catalog's services)
 3. workflows, mail-gateway, approvals, sla-workflows, tickets (OTRS / ticket flow)
 4. doctype-engine, personnel, capacity, skills, training, facilities, telephony (the "SAP" part; training needs approvals of step 3)
 5. requirements, stakeholder-portal, penpot-link (requirements management)

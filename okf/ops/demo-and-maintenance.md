@@ -55,6 +55,14 @@ sources:
     names it with a reason; a named table must still be empty, so the file
     only shrinks (ratchet). A new table never goes into the file: its
     bundle or core part gets demo data instead.
+  * the rows of every table after `demo:seed` are pinned, one file per
+    table in `tests/fixtures/demo-rows/` (#345): a set that loses or gains
+    a row fails; after a deliberate change `DEMO_ROWS=write cargo test
+    --test demo` rewrites them for review;
+  * what a set promises to show is one SQL query per set in
+    `tests/fixtures/demo-promises/<set>.sql` that answers `true` (values
+    the row counts cannot see, such as a due date or which mail carries
+    the attachment);
   * unit tests: order, missing dependency, environments.
 
 # Operator commands (scratch image)

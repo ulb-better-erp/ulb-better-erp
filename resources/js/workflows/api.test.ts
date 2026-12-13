@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     categoryLabel,
     definitionText,
+    documentPath,
     fromLabel,
     parseDefinition,
     rowsFor,
@@ -86,5 +87,12 @@ describe('workflow helpers', () => {
         expect(categoryLabel('todo')).toBe('Zu erledigen');
         expect(fromLabel(definition, { ...transition, from: [] })).toBe('aus jedem Zustand');
         expect(fromLabel(definition, { ...transition, from: ['offen', 'erledigt'] })).toBe('Offen, Erledigt');
+    });
+});
+
+describe('documentPath', () => {
+    it('links the page of a document, escaped', () => {
+        expect(documentPath('TK-7')).toBe('/workflows/documents/TK-7');
+        expect(documentPath('a/b')).toBe('/workflows/documents/a%2Fb');
     });
 });

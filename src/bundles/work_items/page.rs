@@ -20,7 +20,12 @@ use crate::bundles::gitlab_sync::items::{ItemView, PREFIX, visible_item};
 use crate::bundles::gitlab_sync::models::WorkItem;
 use crate::models::User;
 use crate::registry::{SpaceOf, ViewParam, Views};
+use crate::spaces::SpaceSlot;
 use crate::spaces::require_visible;
+
+inventory::submit! {
+    SpaceSlot { slot: ulb_core::space::Slot::Items, bundle: KEY, path: "/work-items/spaces/{space_id}" }
+}
 
 inventory::submit! {
     Views {
