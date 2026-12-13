@@ -21,7 +21,7 @@ fn definition_property() -> Value {
         "type": "object",
         "description": "The workflow: `states` (key, label, category todo|in_progress|done), `initial` (a state's key) \
             and `transitions` (key, label, from: state keys or empty for every state, to, conditions: \
-            [{type: permission, key} | {type: assignee}], validators: [{type: comment}], post_functions: \
+            [{type: permission, key} | {type: assignee} | {type: hook, key}], validators: [{type: comment}], post_functions: \
             [{type: assign_to_actor} | {type: unassign} | {type: set_resolution, value} | {type: clear_resolution} | \
             {type: hook, key}]). Keys: a-z, 0-9, _ and ., starting with a letter.",
         "required": ["states", "initial", "transitions"],

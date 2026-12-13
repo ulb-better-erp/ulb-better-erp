@@ -39,6 +39,8 @@ pub mod bundles {
     pub mod sla_workflows;
     pub mod software_catalog;
     pub mod tickets;
+    pub mod wiki;
+    pub mod work_items;
     pub mod workflows;
 }
 

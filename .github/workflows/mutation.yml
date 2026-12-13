@@ -9,7 +9,9 @@ name: Mutation tests (complete)
 # updates one issue; that issue is fixed first, before other work.
 on:
     schedule:
-        - cron: '23 2 * * *'
+        # 21:23 UTC: with max-parallel the run takes about six hours, so it ends
+        # before the working day and leaves the runners to pull requests.
+        - cron: '23 21 * * *'
     workflow_call:
     workflow_dispatch:
 
@@ -36,6 +38,11 @@ jobs:
         timeout-minutes: 180
         strategy:
             fail-fast: false
+            # At most 9 shards at once, plus the zone V3 job: half of the
+            # organisation's 20 runners. Without a cap a run held nearly all of
+            # them for hours and pull requests fell out of the merge queue
+            # (CI_TIMEOUT). Test in crates/xtask/tests/mutation_workflow.rs.
+            max-parallel: 9
             matrix:
                 # The number of shards lives here only; cargo-mutants numbers
                 # them from 0 (`--shard k/n`).

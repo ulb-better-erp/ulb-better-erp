@@ -174,6 +174,52 @@ fn memory_limit_reads_only_a_prlimit_runner() {
     assert_eq!(memory_limit("env: {}\n"), None);
 }
 
+/// Hosted runners the organisation gets at once (GitHub Free: 20 concurrent
+/// jobs; seen 2026-12-11).
+const RUNNER_LIMIT: u32 = 20;
+
+/// A complete mutation run held nearly all runners for hours, so pull
+/// requests fell out of the merge queue with `CI_TIMEOUT` (2026-12-11). In
+/// every workflow, the jobs that mutate run at most half of the runners at
+/// once: a matrix job counts its `max-parallel` (required), any other job 1.
+#[test]
+fn mutation_runs_leave_half_of_the_runners_to_pull_requests() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+    let mut offenders = Vec::new();
+    let mut mutating = 0;
+    for entry in fs::read_dir(&folder).expect("workflow folder") {
+        let path = entry.expect("entry").path();
+        let text = fs::read_to_string(&path).expect("workflow");
+        let mut at_once = 0;
+        for (key, job) in jobs(&text) {
+            let mutates = job.matches("cargo mutants ").count() > job.matches("cargo mutants --list-files").count();
+            if !mutates {
+                continue;
+            }
+            mutating += 1;
+            if job.contains("matrix:") {
+                match numbers_after(&job, "max-parallel:").as_slice() {
+                    [cap] => at_once += cap,
+                    _ => offenders.push(format!(
+                        "{}: matrix job {key} sets no single max-parallel",
+                        path.display()
+                    )),
+                }
+            } else {
+                at_once += 1;
+            }
+        }
+        if at_once > RUNNER_LIMIT / 2 {
+            offenders.push(format!(
+                "{}: mutating jobs run {at_once} at once, more than half of {RUNNER_LIMIT} runners",
+                path.display()
+            ));
+        }
+    }
+    assert!(mutating > 0, "no workflow job runs cargo mutants");
+    assert_eq!(offenders, Vec::<String>::new());
+}
+
 #[test]
 fn jobs_splits_the_blocks_under_jobs() {
     let text =

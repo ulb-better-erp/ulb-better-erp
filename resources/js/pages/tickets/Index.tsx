@@ -6,6 +6,7 @@ import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { send, storePath, textOf } from '../../tickets/api';
 import { ActionButton, ActionLink, Alert, Field, TextArea } from '../../ui/controls';
+import { uiKey } from '../../ui/registry';
 import { primaryAction } from '../../ui/surfaces';
 
 interface Desk {
@@ -135,7 +136,7 @@ export default function Index({ desks, mine, limits }: Props) {
                         {mine.tickets.map((ticket) => (
                             <li key={ticket.id} className="rounded-md border border-zinc-300 p-3 dark:border-zinc-700">
                                 <ActionLink
-                                    uiId={`tickets.open:${ticket.ref}`}
+                                    uiId={`tickets.open:${uiKey(ticket.ref)}`}
                                     label={t('tickets.open', { ref: ticket.ref })}
                                     href={`/tickets/${ticket.id}`}
                                     className="font-mono underline"

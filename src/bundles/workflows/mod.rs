@@ -28,7 +28,7 @@ use ulb_core::{Classified, InformationClass};
 pub use definitions::{
     BindingView, VersionView, WorkflowDetail, WorkflowSummary, add_version, bind, bindings, create, index, show,
 };
-pub use documents::{DocumentView, HistoryView, Person, TransitionView, document, transition};
+pub use documents::{DocumentView, HistoryView, Person, TransitionView, document, space_of, transition};
 pub use models::{Workflow, WorkflowBinding, WorkflowDocument, WorkflowTransition, WorkflowVersion};
 
 use crate::org::load_tree;
@@ -153,6 +153,74 @@ pub fn hook_problems() -> Vec<String> {
     problems
 }
 
+/// What a hook condition is asked: the artifact, its space, and who
+/// wants to run a transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConditionCall {
+    /// The artifact's ID, such as `TK-3`.
+    pub artifact: String,
+    /// The artifact's space, `None` when it belongs to none.
+    pub space: Option<u64>,
+    /// The account that wants to run a transition.
+    pub actor_id: u64,
+}
+
+/// What a hook condition answers: whether it holds.
+pub type ConditionFuture = Pin<Box<dyn Future<Output = laravel::Result<bool>> + Send>>;
+
+/// A condition another bundle offers to workflows (`{"type": "hook",
+/// "key": ...}` among a transition's conditions), registered with
+/// `inventory::submit!` next to its code, such as `approvals.approved`
+/// (#44). It holds only while its bundle is on for the document's space:
+/// a switched-off bundle blocks the transition rather than letting it
+/// pass unchecked.
+#[derive(Debug)]
+pub struct ConditionHook {
+    /// Key, such as `approvals.approved`.
+    pub key: &'static str,
+    /// The bundle that offers it.
+    pub bundle: &'static str,
+    /// What it checks, for the editor.
+    pub description: &'static str,
+    /// The implementation.
+    pub holds: fn(ConditionCall) -> ConditionFuture,
+}
+
+inventory::collect!(ConditionHook);
+
+/// Every registered hook condition, sorted by key.
+#[must_use]
+pub fn conditions() -> Vec<&'static ConditionHook> {
+    let mut all: Vec<&'static ConditionHook> = inventory::iter::<ConditionHook>.into_iter().collect();
+    all.sort_by_key(|condition| condition.key);
+    all
+}
+
+/// The hook condition registered under `key`.
+#[must_use]
+pub fn condition(key: &str) -> Option<&'static ConditionHook> {
+    inventory::iter::<ConditionHook>
+        .into_iter()
+        .find(|condition| condition.key == key)
+}
+
+/// Problems of the registered hook conditions, one per entry, as for the
+/// post-function hooks ([`hook_problems`]).
+#[must_use]
+pub fn condition_problems() -> Vec<String> {
+    let all = conditions();
+    let mut problems = Vec::new();
+    for (index, condition) in all.iter().enumerate() {
+        if !rules::valid_key(condition.key) {
+            problems.push(format!("condition hook `{}` has no valid key", condition.key));
+        }
+        if all[..index].iter().any(|other| other.key == condition.key) {
+            problems.push(format!("condition hook `{}` is registered twice", condition.key));
+        }
+    }
+    problems
+}
+
 /// What a feedback receiver gets (#39, TKT-06): the artifact, the text with
 /// its placeholders filled in, and who ran the transition.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,11 +279,13 @@ pub fn feedback_problems() -> Vec<String> {
 pub fn parse_definition(value: &serde_json::Value) -> laravel::Result<rules::Definition> {
     let permissions: Vec<&str> = crate::roles::permissions().iter().map(|entry| entry.key).collect();
     let hooks: Vec<&str> = hooks().iter().map(|hook| hook.key).collect();
+    let conditions: Vec<&str> = conditions().iter().map(|condition| condition.key).collect();
     rules::Definition::parse(
         value,
         Known {
             permissions: &permissions,
             hooks: &hooks,
+            conditions: &conditions,
         },
     )
     .map_err(|problems| refused_definition(&problems))

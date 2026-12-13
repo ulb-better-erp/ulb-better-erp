@@ -8,6 +8,7 @@ import { deskPath, send, textOf } from '../../tickets/api';
 import PullButton from '../../tickets/PullButton';
 import { deadlineLabel, statusLabel, type Deadline } from '../../tickets/TeamTools';
 import { ActionButton, ActionLink, Alert, Field } from '../../ui/controls';
+import { uiKey } from '../../ui/registry';
 import { primaryAction } from '../../ui/surfaces';
 
 interface QueueTicket {
@@ -50,7 +51,10 @@ export default function Queue({ space, desk, manages, page, limits }: Props) {
         setBusy(true);
         setError(null);
         try {
-            await send('PUT', deskPath(space.id), { name: textOf(form, 'name'), open });
+            await send('PUT', deskPath(space.id), {
+                name: textOf(form, 'name'),
+                open,
+            });
             router.reload();
         } catch (failure) {
             setError(t('tickets.failed', { message: (failure as Error).message }));
@@ -114,7 +118,7 @@ export default function Queue({ space, desk, manages, page, limits }: Props) {
                     {page.tickets.map((ticket) => (
                         <li key={ticket.id} className="rounded-md border border-zinc-300 p-3 dark:border-zinc-700">
                             <ActionLink
-                                uiId={`tickets.open:${ticket.ref}`}
+                                uiId={`tickets.open:${uiKey(ticket.ref)}`}
                                 label={t('tickets.open', { ref: ticket.ref })}
                                 href={`/tickets/${ticket.id}`}
                                 className="font-mono underline"
