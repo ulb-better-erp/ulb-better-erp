@@ -1,0 +1,281 @@
+# BI platform (okf/architecture/bi-platform.md, okf/ops/docker.md, #375), on top of compose.yaml:
+#   docker compose -f compose.yaml -f compose.bi.yaml up -d
+# Superset at http://localhost:8088, Airflow at http://localhost:8089 (own
+# origins, never under the platform's). Official images pinned by digest;
+# Superset derives from its lean image only to add the Postgres driver.
+# `cargo xtask bi-compose` checks this file: pinned images, no published
+# port but the BI proxy's, no secret as a value, every service of the BI
+# stack away from the platform's database, its memory within the budget.
+# Admin passwords: `docker compose -f compose.yaml -f compose.bi.yaml run
+# --rm bi-secrets cat /run/bi-secrets/superset/admin_password` (Superset,
+# user admin) and `.../airflow/passwords.json` (Airflow).
+
+x-bi: &bi
+    labels: { ulb.zone: n, ulb.stack: bi }
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [bi]
+    restart: unless-stopped
+
+x-superset: &superset
+    <<: *bi
+    image: ulb-superset:6.1.0
+    build:
+        context: docker/bi
+        dockerfile: superset.Dockerfile
+    environment: &superset-env
+        ULB_PLATFORM_ORIGIN: ${APP_URL:-http://localhost:8000}
+        SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+        SERVER_WORKER_AMOUNT: '1'
+        SERVER_THREADS_AMOUNT: '8'
+        # Single sign-on for authors: passed through only when set (all three URLs or none).
+        OIDC_AUTHORIZE_URL:
+        OIDC_TOKEN_URL:
+        OIDC_USERINFO_URL:
+        OIDC_CLIENT_ID:
+    volumes:
+        - type: volume
+          source: bi-secrets
+          target: /run/bi-secrets
+          read_only: true
+          volume: { subpath: superset }
+        - ./docker/bi/superset_config.py:/app/pythonpath/superset_config.py:ro
+    networks: [bi, bi-meta]
+    depends_on:
+        superset-db: { condition: service_healthy }
+
+x-airflow: &airflow
+    <<: *bi
+    image: apache/airflow:3.4.1@sha256:027275fd9c9e4a646b4a91e1b2a0cf4cf3bf04b3c6a7f22e7894f1d04ede55f7
+    environment: &airflow-env
+        AIRFLOW__CORE__EXECUTOR: LocalExecutor
+        AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+        AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+        AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api:8080/execution/
+        AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:admin
+        # The simple auth manager opens its file for writing: a copy, made at the start of the API server.
+        AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/simple_auth_passwords.json
+        AIRFLOW__API__WORKERS: '1'
+        AIRFLOW__API__BASE_URL: ${ULB_AIRFLOW_URL:-http://localhost:8089}
+        AIRFLOW__API__EXPOSE_CONFIG: 'false'
+        # Secrets are read from files through Airflow's `_CMD` options, never set as values.
+        AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: cat /run/bi-secrets/airflow_meta_url
+        AIRFLOW__CORE__FERNET_KEY_CMD: cat /run/bi-secrets/fernet_key
+        AIRFLOW__API_AUTH__JWT_SECRET_CMD: cat /run/bi-secrets/jwt_secret
+        AIRFLOW__API__SECRET_KEY_CMD: cat /run/bi-secrets/api_secret_key
+    volumes:
+        - type: volume
+          source: bi-secrets
+          target: /run/bi-secrets
+          read_only: true
+          volume: { subpath: airflow }
+        - ./bi/dags:/opt/airflow/dags:ro
+    depends_on:
+        airflow-init: { condition: service_completed_successfully }
+
+services:
+    # Writes the secrets once (docker/bi/secrets.sh); root only to hand each
+    # directory to its consumer's user, without a network.
+    bi-secrets:
+        image: &bi-db-image pgducklake/pgducklake:18-v1.0.2@sha256:4326b48e4fde4257eabee7694777087ccf408522aee3af0e3710eb9f4852d3cb
+        labels: { ulb.zone: n, ulb.stack: bi, ulb.bi.role: secrets }
+        entrypoint: [sh, /bi/secrets.sh, /run/bi-secrets]
+        user: '0:0'
+        cap_drop: [ALL]
+        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+        security_opt: [no-new-privileges:true]
+        network_mode: none
+        volumes:
+            - bi-secrets:/run/bi-secrets
+            - ./docker/bi/secrets.sh:/bi/secrets.sh:ro
+        restart: 'no'
+        deploy: { resources: { limits: { memory: 32m } } }
+
+    # The warehouse (pg_ducklake): bronze and silver as DuckLake tables,
+    # gold as plain tables per class (#376), and Airflow's metadata.
+    bi-db:
+        <<: *bi
+        image: *bi-db-image
+        environment:
+            # The image creates pg_ducklake in this database at the first start.
+            POSTGRES_DB: warehouse
+            POSTGRES_PASSWORD_FILE: /run/bi-secrets/postgres_password
+        volumes:
+            - type: volume
+              source: bi-secrets
+              target: /run/bi-secrets
+              read_only: true
+              volume: { subpath: bi-db }
+            - ./docker/bi/initdb.sh:/docker-entrypoint-initdb.d/0100-ulb-bi.sh:ro
+            - bi-db:/var/lib/postgresql
+        # The image's entrypoint drops from root to postgres.
+        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+        healthcheck:
+            test: [CMD, pg_isready, -U, postgres]
+            interval: 2s
+            timeout: 5s
+            retries: 60
+        depends_on:
+            bi-secrets: { condition: service_completed_successfully }
+        shm_size: 256m
+        deploy: { resources: { limits: { memory: 1280m } } }
+
+    # Superset's own metadata (roles, the guest role, dashboards) on its own
+    # server and network: the pipeline login of bi-db can read that server's
+    # files, so nothing of Superset lives there.
+    superset-db:
+        <<: *bi
+        labels: { ulb.zone: n, ulb.stack: bi, ulb.bi.only: 'superset,superset-init' }
+        image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+        environment:
+            POSTGRES_USER: superset_meta
+            POSTGRES_DB: superset
+            POSTGRES_PASSWORD_FILE: /run/bi-secrets/superset_meta_password
+        volumes:
+            - type: volume
+              source: bi-secrets
+              target: /run/bi-secrets
+              read_only: true
+              volume: { subpath: superset-db }
+            - superset-db:/var/lib/postgresql
+        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+        networks: [bi-meta]
+        healthcheck:
+            test: [CMD, pg_isready, -U, superset_meta, -d, superset]
+            interval: 2s
+            timeout: 5s
+            retries: 60
+        depends_on:
+            bi-secrets: { condition: service_completed_successfully }
+        deploy: { resources: { limits: { memory: 256m } } }
+
+    superset-init:
+        <<: *superset
+        command:
+            - sh
+            - -c
+            - >-
+                superset db upgrade &&
+                superset fab create-admin --username admin --firstname BI --lastname Admin
+                --email admin@bi.invalid --password "$$(cat /run/bi-secrets/admin_password)" &&
+                superset init
+        restart: 'no'
+        deploy: { resources: { limits: { memory: 512m } } }
+
+    superset:
+        <<: *superset
+        healthcheck:
+            test: [CMD, curl, -fsS, 'http://127.0.0.1:8088/health']
+            interval: 10s
+            timeout: 5s
+            retries: 30
+        depends_on:
+            superset-init: { condition: service_completed_successfully }
+        deploy: { resources: { limits: { memory: 1g } } }
+
+    airflow-init:
+        <<: *airflow
+        command: [db, migrate]
+        restart: 'no'
+        depends_on:
+            bi-db: { condition: service_healthy }
+        deploy: { resources: { limits: { memory: 512m } } }
+
+    airflow-api:
+        <<: *airflow
+        command:
+            - bash
+            - -c
+            - install -m 600 /run/bi-secrets/passwords.json "$$AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE" && exec airflow api-server
+        healthcheck:
+            test: [CMD, curl, -fsS, 'http://127.0.0.1:8080/api/v2/monitor/health']
+            interval: 10s
+            timeout: 5s
+            retries: 30
+        deploy: { resources: { limits: { memory: 768m } } }
+
+    airflow-scheduler:
+        <<: *airflow
+        command: [scheduler]
+        healthcheck:
+            test: [CMD, airflow, jobs, check, --job-type, SchedulerJob, --local]
+            interval: 30s
+            timeout: 20s
+            retries: 10
+        # LocalExecutor: the tasks run here.
+        deploy: { resources: { limits: { memory: 1g } } }
+
+    airflow-dag-processor:
+        <<: *airflow
+        command: [dag-processor]
+        healthcheck:
+            test: [CMD, airflow, jobs, check, --job-type, DagProcessorJob, --local]
+            interval: 30s
+            timeout: 20s
+            retries: 10
+        deploy: { resources: { limits: { memory: 512m } } }
+
+    # The only way in to Superset and Airflow, at a fixed address.
+    proxy-bi:
+        image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+        labels: { ulb.zone: n, ulb.stack: bi, ulb.role: proxy }
+        read_only: true
+        user: '65532:65532'
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        command: [caddy, run, --adapter, caddyfile, --config, /etc/caddy/Caddyfile]
+        environment:
+            XDG_CONFIG_HOME: /config
+            XDG_DATA_HOME: /data
+        configs:
+            - source: proxy-bi
+              target: /etc/caddy/Caddyfile
+        tmpfs:
+            - /config:uid=65532,gid=65532
+            - /data:uid=65532,gid=65532
+        ports:
+            - ${ULB_SUPERSET_PORT:-8088}:8088
+            - ${ULB_AIRFLOW_PORT:-8089}:8089
+        networks:
+            bi:
+                ipv4_address: ${ULB_BI_PROXY_IP:-172.30.232.10}
+        healthcheck:
+            test: [CMD, wget, -q, --spider, 'http://127.0.0.1:8079/up']
+            interval: 5s
+            timeout: 5s
+            retries: 20
+        restart: unless-stopped
+        depends_on:
+            superset: { condition: service_healthy }
+            airflow-api: { condition: service_healthy }
+        deploy: { resources: { limits: { memory: 64m } } }
+
+    # Airflow's pipelines reach the platform's API through its proxy (#376),
+    # never its database: the proxy joins the BI network, nothing else does.
+    proxy:
+        networks:
+            bi: {}
+
+configs:
+    proxy-bi:
+        file: ./docker/bi/proxy-bi.Caddyfile
+
+volumes:
+    bi-secrets: { labels: { ulb.zone: n } }
+    bi-db: { labels: { ulb.zone: n } }
+    superset-db: { labels: { ulb.zone: n } }
+
+networks:
+    bi:
+        name: ulb-bi
+        labels: { ulb.zone: n }
+        ipam:
+            config:
+                - subnet: ${ULB_BI_SUBNET:-172.30.232.0/24}
+                  gateway: ${ULB_BI_GATEWAY:-172.30.232.1}
+                  ip_range: ${ULB_BI_IP_RANGE:-172.30.232.128/25}
+    # Superset and its metadata server only.
+    bi-meta:
+        name: ulb-bi-meta
+        internal: true
+        labels: { ulb.zone: n }

@@ -120,7 +120,11 @@ Decided by Claude under the owner's delegation; overridable.
   /api/registry`) lists bundles, switches and commands for every
   signed-in account.
 * **Start check:** wrong keys, dependencies, names, paths, schemas or view
-  prefixes stop the application at boot (`registry::check`). Space
+  prefixes stop the application at boot (`registry::check`). Every input
+  property names its JSON type (`UntypedProperty`, #345); a bundle checks
+  what others register with it through a `DeclarationCheck` (the inbound
+  subscribers of mail-gateway), run in the same start check; test
+  `tests/declarations.rs` registers one wrong declaration of each kind. Space
   declarations (`ulb_core::registry::check_spaces`, #205): every bundle
   command has exactly one, the core none; `Path` exactly when the path has
   `{space_id}`; `Instance` refused when the command takes an object id (a

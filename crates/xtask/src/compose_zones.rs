@@ -20,8 +20,12 @@
 //!   network's `ip_range`, where Docker may give it to another container;
 //! * a V3 port published beyond the host's loopback while the V3 apps admit
 //!   the network's gateway (Docker relays published ports from it);
-//! * a networked service of our build whose `TRUSTED_PROXIES` is not
-//!   exactly the addresses of its zone's proxies.
+//! * a networked service of our build (the root `Dockerfile`) whose
+//!   `TRUSTED_PROXIES` is not exactly the addresses of the proxies that
+//!   share a network with it, or that shares a network with a proxy that
+//!   has no fixed address there. Per network, not per zone, since a second
+//!   proxy of zone N (the BI platform's, #375) forwards only to its own
+//!   services and never reaches the app.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
@@ -189,10 +193,9 @@ fn check_service(
     }
 }
 
-/// The fixed addresses of the proxies per zone; findings for a proxy
-/// without one.
-fn proxies(config: &Value, services: &[(&String, &Value)], problems: &mut Vec<String>) -> Zones {
-    let mut addresses = Zones::new();
+/// Findings for a proxy without a fixed address, or with one Docker may
+/// hand to another container.
+fn check_proxies(config: &Value, services: &[(&String, &Value)], problems: &mut Vec<String>) {
     for (name, service) in services {
         if label(service, ROLE) != Some("proxy") {
             continue;
@@ -229,11 +232,7 @@ fn proxies(config: &Value, services: &[(&String, &Value)], problems: &mut Vec<St
                 "proxy `{name}` has no fixed `ipv4_address`, so no app can trust exactly it"
             ));
         }
-        if let Some(zone) = zone_of(service) {
-            addresses.entry(zone.to_owned()).or_default().extend(fixed);
-        }
     }
-    addresses
 }
 
 /// A V3 proxy publishing beyond loopback while a V3 app admits the gateway
@@ -321,17 +320,53 @@ fn record_shared(service: &Value, zone: &str, built: &Zones, images: &mut Zones,
     }
 }
 
-/// A networked service of our build trusts exactly its zone's proxies.
-fn check_trusted(name: &str, service: &Value, zone: &str, proxies: &Zones, problems: &mut Vec<String>) {
+/// Whether `service` runs our binary: built from the root `Dockerfile`.
+/// Another image built here (Superset with its driver, #375) is not.
+fn ours(service: &Value) -> bool {
+    service.get("build").is_some_and(|build| {
+        build
+            .get("dockerfile")
+            .and_then(Value::as_str)
+            .is_none_or(|file| file == "Dockerfile")
+    })
+}
+
+/// The networks a service is on.
+fn networks_of(service: &Value) -> BTreeSet<String> {
+    sorted(service.get("networks"))
+        .into_iter()
+        .map(|(network, _)| network.clone())
+        .collect()
+}
+
+/// A networked service of our build trusts exactly the proxies that share
+/// a network with it, each at its fixed address on that network.
+fn check_trusted(name: &str, service: &Value, services: &[(&String, &Value)], problems: &mut Vec<String>) {
     let networked = service.get("network_mode").and_then(Value::as_str) != Some("none");
-    if service.get("build").is_none() || !networked {
+    if !ours(service) || !networked {
         return;
     }
-    let expected = proxies.get(zone).cloned().unwrap_or_default();
+    let networks = networks_of(service);
+    let mut expected = BTreeSet::new();
+    for (proxy, settings) in services.iter().filter(|(_, other)| label(other, ROLE) == Some("proxy")) {
+        for (network, attached) in sorted(settings.get("networks")) {
+            if !networks.contains(network) {
+                continue;
+            }
+            match attached.get("ipv4_address").and_then(Value::as_str) {
+                Some(address) => {
+                    expected.insert(address.to_owned());
+                }
+                None => problems.push(format!(
+                    "proxy `{proxy}` reaches `{name}` on network `{network}` without a fixed address there, so `{name}` cannot trust exactly it"
+                )),
+            }
+        }
+    }
     let actual = trusted(service).unwrap_or_default();
     if actual != expected {
         problems.push(format!(
-            "service `{name}` trusts proxies {actual:?}; zone {zone}'s proxies are {expected:?} (TRUSTED_PROXIES)"
+            "service `{name}` trusts proxies {actual:?}; the proxies on its networks are {expected:?} (TRUSTED_PROXIES)"
         ));
     }
 }
@@ -346,7 +381,7 @@ pub fn check(config: &Value) -> Vec<String> {
     }
     let networks = zones_of(config, "networks", &mut problems);
     let volumes = zones_of(config, "volumes", &mut problems);
-    let proxies = proxies(config, &services, &mut problems);
+    check_proxies(config, &services, &mut problems);
     let service_zones: BTreeMap<String, String> = services
         .iter()
         .filter_map(|(name, service)| zone_of(service).map(|zone| ((*name).clone(), zone.to_owned())))
@@ -364,7 +399,7 @@ pub fn check(config: &Value) -> Vec<String> {
         if zone == "v3" && label(service, ROLE) == Some("proxy") {
             check_v3_bind(config, name, service, &services, &mut problems);
         }
-        check_trusted(name, service, zone, &proxies, &mut problems);
+        check_trusted(name, service, &services, &mut problems);
     }
     for (image, zones) in images.iter().filter(|(_, zones)| zones.len() > 1) {
         problems.push(format!(
@@ -530,7 +565,53 @@ mod tests {
             problems,
             vec![
                 "proxy `proxy-v3` has no fixed `ipv4_address`, so no app can trust exactly it",
-                "service `app-v3` trusts proxies {\"172.30.231.10\"}; zone v3's proxies are {} (TRUSTED_PROXIES)",
+                "proxy `proxy-v3` reaches `app-v3` on network `zone-v3` without a fixed address there, so `app-v3` cannot trust exactly it",
+                "service `app-v3` trusts proxies {\"172.30.231.10\"}; the proxies on its networks are {} (TRUSTED_PROXIES)",
+            ]
+        );
+    }
+
+    /// A second proxy of zone N (the BI platform's, #375) on its own
+    /// network; the app's proxy joins that network too.
+    fn with_bi_proxy(change: impl FnOnce(&mut Value)) -> Vec<String> {
+        with(|c| {
+            c["networks"]["bi"] = json!({ "labels": { "ulb.zone": "n" },
+                "ipam": { "config": [{ "subnet": "172.30.232.0/24", "gateway": "172.30.232.1", "ip_range": "172.30.232.128/25" }] } });
+            c["services"]["proxy-bi"] = json!({
+                "image": "caddy",
+                "labels": { "ulb.zone": "n", "ulb.role": "proxy" },
+                "ports": [{ "target": 8088, "published": "8088" }],
+                "networks": { "bi": { "ipv4_address": "172.30.232.10" } }
+            });
+            c["services"]["proxy"]["networks"]["bi"] = json!(null);
+            c["services"]["superset"] = json!({
+                "image": "ulb-superset", "build": { "context": "docker/bi", "dockerfile": "superset.Dockerfile" },
+                "labels": { "ulb.zone": "n" }, "networks": { "bi": null }
+            });
+            change(c);
+        })
+    }
+
+    #[test]
+    fn trust_is_per_network_and_only_for_our_binary() {
+        // The app shares no network with the BI proxy, so it trusts only its own.
+        assert_eq!(with_bi_proxy(|_| {}), Vec::<String>::new());
+        // An image built from another Dockerfile is not our binary and sets no TRUSTED_PROXIES.
+        assert_eq!(
+            with_bi_proxy(|c| c["services"]["superset"]["build"]["dockerfile"] = json!("Dockerfile")),
+            vec![
+                "proxy `proxy` reaches `superset` on network `bi` without a fixed address there, so `superset` cannot trust exactly it",
+                "service `superset` trusts proxies {}; the proxies on its networks are {\"172.30.232.10\"} (TRUSTED_PROXIES)",
+            ]
+        );
+        // The app on the BI network as well: both proxies reach it, both must be trusted exactly.
+        assert_eq!(
+            with_bi_proxy(|c| {
+                c["services"]["app"]["networks"]["bi"] = json!(null);
+                c["services"]["proxy"]["networks"]["bi"] = json!({ "ipv4_address": "172.30.232.11" });
+            }),
+            vec![
+                "service `app` trusts proxies {\"172.30.230.10\"}; the proxies on its networks are {\"172.30.230.10\", \"172.30.232.10\", \"172.30.232.11\"} (TRUSTED_PROXIES)"
             ]
         );
     }
@@ -548,7 +629,9 @@ mod tests {
         let missing = with(|c| c["services"]["app"]["environment"] = json!({}));
         assert_eq!(
             missing,
-            vec!["service `app` trusts proxies {}; zone n's proxies are {\"172.30.230.10\"} (TRUSTED_PROXIES)"]
+            vec![
+                "service `app` trusts proxies {}; the proxies on its networks are {\"172.30.230.10\"} (TRUSTED_PROXIES)"
+            ]
         );
         // A job without network needs no proxy setting.
         assert_eq!(
@@ -598,7 +681,7 @@ mod tests {
             with(|c| c["services"]["proxy-v3"]["networks"]["zone-v3"]["ipv4_address"] = json!("172.30.231.200")),
             vec![
                 "proxy `proxy-v3`: 172.30.231.200 lies in `ip_range` 172.30.231.128/25 of `zone-v3`, so Docker may give it to another container",
-                "service `app-v3` trusts proxies {\"172.30.231.10\"}; zone v3's proxies are {\"172.30.231.200\"} (TRUSTED_PROXIES)",
+                "service `app-v3` trusts proxies {\"172.30.231.10\"}; the proxies on its networks are {\"172.30.231.200\"} (TRUSTED_PROXIES)",
             ]
         );
         assert_eq!(

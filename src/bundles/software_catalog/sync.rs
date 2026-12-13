@@ -268,9 +268,14 @@ async fn mark_gone(seen: &BTreeSet<String>) -> laravel::Result<usize> {
 #[derive(Debug, Queueable)]
 pub struct SyncCatalog;
 
+inventory::submit! { crate::outbox::connections::ScheduledFlow { job: "software_catalog.sync", connection: crate::outbox::connections::GITLAB } }
+
 #[job(name = "software_catalog.sync", timeout = 10.minutes())]
 impl SyncCatalog {
     async fn handle(self) -> laravel::Result<()> {
+        if !crate::outbox::connections::admit("software_catalog.sync").await {
+            return Ok(());
+        }
         let switches = crate::registry::all_switches().await?;
         if connect().is_err() || !ulb_core::registry::is_on(KEY, None, &switches, &crate::registry::depends_on) {
             return Ok(());

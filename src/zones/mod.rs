@@ -109,6 +109,32 @@ inventory::submit! {
     }
 }
 
+// Data access by confidentiality class (#367, `okf/architecture/data-access.md`):
+// the keys of the clearances; the rules are `ulb_core::zone::data_access`.
+inventory::submit! {
+    PermissionEntry {
+        key: rules::data_access::READ_V2,
+        root_only: false,
+        description: "Read V2 data of the services of the unit and the units below it, such as their metrics (BI).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: rules::data_access::READ_V3,
+        root_only: false,
+        description: "Read V3 data of the services of the unit and the units below it; includes V2. Only zone V3 shows V3 data.",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: rules::data_access::CONNECTIONS_CLEAR,
+        root_only: true,
+        description: "Set the class an external connection is cleared for; raising it also needs a second person.",
+    }
+}
+
 /// Whether `user_id` may enter zone V3 by the role assignments of this
 /// zone's own database (`ulb_core::zone::may_enter_v3`). In zone N it
 /// decides who sees the menu entry; zone V3 checks it on every request.

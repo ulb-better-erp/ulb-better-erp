@@ -659,17 +659,19 @@ async fn an_endpoint_without_tls_is_refused(app: Application) {
 #[laravel::test(app = with_mail)]
 async fn the_console_polls_like_the_job(app: Application) {
     let _http = exchange(vec![("ITEM-1", "2026-12-10T06:00:00Z")]);
+    // The job first: the mail it stores is one the console then knows.
+    app.job(gateway::PollMailboxes).await.assert_succeeded();
+    assert_eq!(stored().await.len(), 1);
     app.command("mail_gateway:poll")
         .await
         .assert_successful()
-        .assert_error_output_contains("2 mailboxes, 1 new, 0 known, 0 refused, 0 postponed");
-    app.job(gateway::PollMailboxes).await.assert_succeeded();
+        .assert_error_output_contains("2 mailboxes, 0 new, 1 known, 0 refused, 0 postponed");
     assert_eq!(stored().await.len(), 1);
 }
 
 #[laravel::test]
 async fn every_inbound_subscriber_is_valid(_app: Application) {
-    assert_eq!(gateway::check(), Vec::<String>::new());
+    assert_eq!(app::registry::check(), Ok(()));
     let names: Vec<&str> = gateway::subscribers().iter().map(|s| s.name).collect();
     assert!(names.contains(&"test_sink"), "{names:?}");
 }

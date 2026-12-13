@@ -125,6 +125,12 @@ pub enum RegistryError {
     /// A path parameter is not a required property of the input schema.
     #[error("command `{0}`: path parameter `{1}` must be a required property of the input schema")]
     PathParameterNotInSchema(String, String),
+    /// An input property is no schema of a JSON type, so callers and
+    /// models learn nothing about the field (a property built as `null`).
+    #[error(
+        "command `{0}`: input property `{1}` must be an object with \"type\" of string, integer, number, boolean, object, array or null"
+    )]
+    UntypedProperty(String, String),
     /// Command names a bundle that is not registered.
     #[error("command `{0}`: bundle `{1}` is not registered")]
     UnknownBundle(String, String),
@@ -356,7 +362,26 @@ fn check_schema(command: &CommandSpec) -> Vec<RegistryError> {
     if properties.is_some_and(|props| props.contains_key(SPACE)) && !params.contains(&SPACE) {
         errors.push(RegistryError::SpaceOutsidePath(command.name.clone()));
     }
+    errors.extend(
+        properties
+            .into_iter()
+            .flatten()
+            .filter(|(_, property)| !is_typed(property))
+            .map(|(key, _)| RegistryError::UntypedProperty(command.name.clone(), key.clone())),
+    );
     errors
+}
+
+/// Whether `property` declares its JSON type: `"type"` is one type name or
+/// a non-empty list of them.
+fn is_typed(property: &Value) -> bool {
+    const TYPES: [&str; 7] = ["string", "integer", "number", "boolean", "object", "array", "null"];
+    let known = |name: &Value| name.as_str().is_some_and(|name| TYPES.contains(&name));
+    match property.get("type") {
+        Some(Value::Array(names)) => !names.is_empty() && names.iter().all(known),
+        Some(name) => known(name),
+        None => false,
+    }
 }
 
 fn name_is_valid(name: &str) -> bool {
