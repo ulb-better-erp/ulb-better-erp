@@ -41,3 +41,7 @@ const ZONE_ENVS: &[(&str, &str)] = if cfg!(feature = "zone-v3") {
 } else {
     &[]
 };
+
+/// The link query of the references, unfiltered by visibility, for the test
+/// that pins it down (`tests/references.rs`).
+pub use crate::references::links::links_touching;
