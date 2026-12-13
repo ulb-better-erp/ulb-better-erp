@@ -34,7 +34,11 @@ pub const CALENDAR: &str = "mail.calendar";
 /// create after an item that was deleted in Outlook).
 const STEPS_MAX: usize = 4;
 
-inventory::submit! { OutboxHandler { kind: CALENDAR, run: deliver } }
+inventory::submit! { OutboxHandler {
+    kind: CALENDAR,
+    run: deliver,
+    connection: crate::outbox::Connection::External { kind: "mail", carries: ulb_core::InformationClass::V2 },
+} }
 
 fn unprocessable(error: impl ToString) -> laravel::Error {
     laravel::abort_with(422, error.to_string())

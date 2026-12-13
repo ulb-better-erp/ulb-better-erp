@@ -42,6 +42,10 @@ rollback after the send cannot take the mail back.
   `record` refuses a kind without a handler, so a typo fails in the part's
   own tests. The handler answers `Delivered`, `Retry(error)` (temporary:
   timeout, 5xx) or `Reject(error)` (permanent: 4xx, bad payload).
+* **[V]** Every handler declares its `connection` (#369): internal, or the
+  external kind and the class of the data it sends; an entry above the
+  kind's clearance is held before the handler runs
+  ([data access](/architecture/data-access.md)).
 * **[D] Retry schedule** (`ulb_core::outbox::RetryPolicy::DEFAULT`): 8
   attempts, waits 30 s, 1, 2, 4, 8, 16, 32 min (63.5 min in total), capped
   at 1 h. Reason: a receiver that is down for about an hour (a mail server

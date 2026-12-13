@@ -91,6 +91,30 @@ property test over all classes and generated trees.
 * AI clients over MCP are connections too: an MCP answer carrying service
   data obeys the same rule as a webhook.
 
+### Built: outgoing deliveries (#369, first part) [V]
+
+* `OutboxHandler` has a required field `connection`
+  (`app::outbox::Connection`): `Internal`, or `External { kind, carries }`
+  with the connection kind and the class of the data the handler sends. A
+  handler without it does not compile; `outbox::check` refuses an invalid
+  kind and a handler that carries V4.
+* Before every delivery `app::outbox::connections::held` compares
+  `carries` with the kind's clearance (`may_transfer`). An entry above it
+  is not sent: it stays in the outbox as a retry with the error `held: ...`
+  and goes out once the clearance fits (or fails for the operator after the
+  retry schedule).
+* Table `data_connections` (one row per kind). A kind without a row is
+  cleared for V1. GitLab and mail start at V2 (`connections::START`, not rows: a restore needs empty tables after migrate), so existing
+  deliveries continue.
+* Commands `data_access.connections.index` (`GET /api/data-connections`)
+  and `data_access.connections.clear` (`PUT /api/data-connections/{kind}`),
+  key `data_access.connections.clear` at the root. Raising: the first call
+  is a request, the same class by another key holder applies it; lowering
+  applies at once. Who asked is never listed (RCH-02).
+* Still open in #369: links per service with the service's own data class
+  (needs #368), suspension shown on the service page, inbound syncs and MCP
+  answers, the page in the UI.
+
 ## 4. BI display (DAC-02): who sees a dataset
 
 A dataset is shown to a viewer only when **all** hold:
@@ -107,6 +131,14 @@ A dataset the viewer may not see answers `404` on every door, and in
 lists it is left out without a count (an empty panel would tell that data
 exists). Every BI read command is classified like the RCH-02 person views:
 `every_bi_read_command_declares_its_datasets` fails for one that does not.
+
+The BI platform (dataset registry and gate, #370) is built by the BI
+bundle on top of `may_view`. Storage facts its thread found, which this
+rule relies on: pg_ducklake 1.0.2 does not enforce table `SELECT` grants
+on DuckLake tables, so the per-class gold layer is plain PostgreSQL with
+one role per class; the pipeline login needs `pg_read_server_files` and
+`pg_write_server_files`, which makes it admin-equivalent on the warehouse
+server, so Superset's metadata runs on a server of its own.
 
 ## 5. Clearance keys (Q-DAC-1)
 
@@ -137,12 +169,12 @@ plus a per-service narrowing.
 
 | # | Risk | Answer | Test |
 |---|---|---|---|
-| D1 | A new integration sends data without a check | every outbox kind and sync declares its connection; check at transfer | Open, #369 |
+| D1 | A new integration sends data without a check | every outbox handler declares its connection (required field); check at every delivery; a new kind starts at V1 | `every_handler_declares_its_connection_and_the_known_kinds_are_listed`, `a_new_connection_kind_is_closed_until_cleared`, `an_entry_above_the_clearance_is_held_and_sent_once_cleared`; syncs and MCP: #369 |
 | D2 | Class raised after linking, data still flows | check at every transfer; link suspended | `a_raised_class_or_a_lowered_clearance_never_widens_a_transfer` (core); storage: #369 |
-| D3 | Someone clears a connection for V3 alone | key at root and four eyes; V3 only in zone V3 | `raising_a_clearance_needs_a_second_person_and_an_admitted_class`, `v4_never_moves_and_v3_never_moves_in_zone_n` (core) |
+| D3 | Someone clears a connection for V3 alone | key at root and four eyes; V3 only in zone V3 | `raising_a_clearance_needs_a_second_person_and_an_admitted_class`, `v4_never_moves_and_v3_never_moves_in_zone_n` (core), `clearing_a_connection_needs_a_second_person`, `only_key_holders_at_the_root_see_and_clear_connections` |
 | D4 | A dataset with a hidden source shows its numbers | dataset class is the maximum over all sources; clearance on every source's unit | `a_dataset_is_never_shown_below_a_source_class` (core, property) |
 | D5 | A dataset without sources escapes the rule | registration refuses it | `a_dataset_has_the_class_of_its_highest_source_and_needs_one` (core) |
 | D6 | Panel existence leaks data | hidden datasets are left out without a count, `404` alone | Open, #370 |
 | D7 | Someone grants themselves a clearance | rule 1 of the role model | `a_clearance_never_exceeds_the_zone_and_more_grants_never_lower_it` (core), `nobody_assigns_more_than_they_hold` (roles) |
-| D8 | REST, MCP and the UI differ | one command, every test runs both doors | Open, #369 |
+| D8 | REST, MCP and the UI differ | one command, every test runs both doors | `tests/data_connections.rs`; UI: #369 |
 | D9 | The division sees a team's metrics before the release | KPI-05 gate after the clearance gate | Open, #370 |
