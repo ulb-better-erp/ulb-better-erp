@@ -3,7 +3,7 @@
 
 use laravel::console::{Console, command};
 
-use super::{Space, create_space};
+use super::create_space;
 use crate::org::unit_by_ref;
 
 /// Create the space of a team.
@@ -17,10 +17,6 @@ pub async fn space_create(
     /// Information class: V1, V2 (default) or V3 (zone V3 only).
     #[arg(long, default_value = "V2")]
     class: String,
-    /// Succeed without a change when the team has a space already (a team
-    /// holds one): for setup steps that share a database with demo data.
-    #[arg(long)]
-    keep: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let Ok(class) = class.parse() else {
@@ -34,13 +30,6 @@ pub async fn space_create(
             return Ok(1);
         }
     };
-    if keep && let Some(space) = Space::first_where(Space::team_id.eq(team.id)).await? {
-        console.success(format!(
-            "Team `{}` keeps its space {} `{}`.",
-            team.name, space.id, space.name
-        ));
-        return Ok(0);
-    }
     match create_space(team.id, &name, class).await {
         Ok(space) => {
             console.success(format!(

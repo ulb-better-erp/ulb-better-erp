@@ -7,8 +7,7 @@ import { describe, expect, it } from 'vitest';
 // space and its accounts. An e2e file that names the same team can take that fixture first and break the
 // step (#52: the e2e suite created the space of Team 1.1.2, then `space:create Lasttest` failed with "the
 // team has a space already"). An e2e file that creates spaces names none of these teams; reading or
-// linking a team elsewhere is fine. Demo data (demo:seed, core-spaces) gives every demo team a space, so the
-// load step creates its space with `--keep`.
+// linking a team elsewhere is fine.
 
 /** The CLI commands that create a team's fixture once. */
 const CREATING = ['space:create'];

@@ -540,13 +540,6 @@ async fn operators_make_a_manager_and_a_space_from_the_console(app: Application)
     app.command_args(["space:create", "Zweiter", "--team", "Team Discovery"])
         .await
         .assert_failed();
-    // `--keep`: a setup step accepts the space the team has already.
-    app.command_args(["space:create", "Zweiter", "--team", "Team Discovery", "--keep"])
-        .await
-        .assert_successful()
-        .assert_error_output_contains("keeps its space");
-    app.assert_database_missing("spaces", json!({ "name": "Zweiter" }))
-        .await;
     app.command_args(["space:create", "Forschung", "--team", "Institute team", "--class", "V3"])
         .await
         .assert_failed();
