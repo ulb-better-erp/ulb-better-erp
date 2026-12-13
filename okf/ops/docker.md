@@ -305,8 +305,8 @@ single-host setup: `docker compose -f compose.yaml -f compose.bi.yaml up -d`.
   passwords of Superset and Airflow are generated
   (`.../superset/admin_password`, `.../airflow/passwords.json`).
 * **[V]** Memory: limits add up to at most
-  `compose_bi_memory_limit_bytes` of `budgets.json` = 6 GiB [V], owner
-  card pending. Measured 2026-12-13 after the start, idle: scheduler
+  `compose_bi_memory_limit_bytes` of `budgets.json` = 6 GiB **[E]**
+  (owner, 2026-12-13 19:22 UTC: "6 GB" extra on the server). Measured 2026-12-13 after the start, idle: scheduler
   451 MB, API 254 MB, DAG processor 228 MB, Superset 210 MB, bi-db 114 MB,
   superset-db 51 MB.
 * **[U]** Sign-in of authors through OIDC: Superset reads `OIDC_*` and the
