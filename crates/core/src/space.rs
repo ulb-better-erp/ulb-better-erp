@@ -24,6 +24,10 @@ pub const MAX_NAME_CHARS: usize = 100;
 pub enum Slot {
     /// The board (BRD).
     Board,
+    /// The cards of the team's work items (WI-01).
+    Items,
+    /// The ticket desk of the space (TKT).
+    Desk,
     /// The wiki of the space (CHT-08).
     Wiki,
     /// The file store (CHT-07).
@@ -34,14 +38,23 @@ pub enum Slot {
 
 impl Slot {
     /// Every slot, in display order.
-    pub const ALL: [Self; 4] = [Self::Board, Self::Wiki, Self::Files, Self::Chat];
+    pub const ALL: [Self; 6] = [
+        Self::Board,
+        Self::Items,
+        Self::Desk,
+        Self::Wiki,
+        Self::Files,
+        Self::Chat,
+    ];
 
-    /// The key used in declarations and the client: `board`, `wiki`,
-    /// `files`, `chat`.
+    /// The key used in declarations and the client: `board`, `items`,
+    /// `desk`, `wiki`, `files`, `chat`.
     #[must_use]
     pub const fn key(self) -> &'static str {
         match self {
             Self::Board => "board",
+            Self::Items => "items",
+            Self::Desk => "desk",
             Self::Wiki => "wiki",
             Self::Files => "files",
             Self::Chat => "chat",
@@ -57,7 +70,7 @@ impl fmt::Display for Slot {
 
 /// A text that is not a slot key.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("`{0}` is not a slot (board, wiki, files or chat)")]
+#[error("`{0}` is not a slot (board, items, desk, wiki, files or chat)")]
 pub struct UnknownSlot(pub String);
 
 impl FromStr for Slot {

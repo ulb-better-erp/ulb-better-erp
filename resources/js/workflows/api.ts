@@ -162,3 +162,8 @@ export function rulesOf(transition: Transition): string[] {
     }
     return lines;
 }
+
+/** The page of one document on its workflow, with its approvals. */
+export function documentPath(artifact: string): string {
+    return `/workflows/documents/${encodeURIComponent(artifact)}`;
+}

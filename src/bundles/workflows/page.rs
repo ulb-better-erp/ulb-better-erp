@@ -14,9 +14,13 @@ use serde_json::json;
 use ulb_bundle_workflows::{MAX_COMMENT_CHARS, MAX_LABEL_CHARS};
 
 use super::commands::{no_space_of_workflow, space_of_artifact};
-use super::{KEY, bindings, conditions, document, hooks, index, may_manage, show};
+use super::{KEY, WorkflowDocument, WorkflowVersion, bindings, conditions, document, hooks, index, may_manage, show};
 use crate::models::User;
-use crate::registry::{SpaceOf, ViewParam, Views};
+use crate::registry::{NavEntry, SpaceOf, ViewParam, Views};
+
+inventory::submit! {
+    NavEntry { bundle: KEY, path: "/workflows", label: "Workflows", icon: "flow" }
+}
 
 inventory::submit! {
     Views {
@@ -84,10 +88,48 @@ async fn editor(
         "workflows/Show",
         props! {
             workflow => show(workflow_id, query.version).await?,
+            documents => documents_on(user.id, workflow_id).await?,
             can_manage => may_manage(user.id).await?,
             vocabulary => vocabulary(),
         },
     ))
+}
+
+/// How many documents the editor lists, newest change first.
+const MAX_DOCUMENTS: usize = 50;
+
+/// The documents running on any version of the workflow that the viewer
+/// sees (the space check of the document page), newest change first, so
+/// each document's page with its approvals is a click away.
+async fn documents_on(user_id: u64, workflow_id: u64) -> laravel::Result<Vec<serde_json::Value>> {
+    let versions: Vec<u64> = WorkflowVersion::query()
+        .filter(WorkflowVersion::workflow_id.eq(workflow_id))
+        .get()
+        .await?
+        .into_iter()
+        .map(|version| version.id)
+        .collect();
+    if versions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = WorkflowDocument::query()
+        .filter(WorkflowDocument::workflow_version_id.is_in(versions))
+        .order_by(WorkflowDocument::updated_at.desc())
+        .get()
+        .await?;
+    let mut shown = Vec::new();
+    for row in rows {
+        if shown.len() == MAX_DOCUMENTS {
+            break;
+        }
+        // `404` for a document the viewer may not see: left out, not an error.
+        match super::space_of(user_id, &row.artifact).await {
+            Ok(_) => shown.push(json!({ "artifact": row.artifact, "state": row.state })),
+            Err(error) if error.status() == 404 => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(shown)
 }
 
 /// `GET /workflows/documents/{artifact}`: the state of a document, the

@@ -17,6 +17,7 @@ mod console;
 pub mod demo;
 pub mod limit;
 mod mcp;
+pub mod navigation;
 pub mod reader;
 mod rest;
 mod switches;
@@ -30,6 +31,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use ulb_core::registry::{self as rules, CommandSpec, SpaceSource};
 
+pub use navigation::NavEntry;
 pub use switches::{BundleSwitch, all_switches, set_switch, switched_off_view};
 
 use crate::models::User;

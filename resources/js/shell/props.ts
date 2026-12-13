@@ -1,4 +1,6 @@
 // Typed readers for the shared Inertia page props the shell uses.
+import { isIconName, type IconName } from '../ui/Icon';
+
 export type Zone = 'n' | 'v3';
 
 type Props = Record<string, unknown>;
@@ -66,4 +68,27 @@ export function userId(props: Props): number | null {
     const auth = props.auth as { user?: { id?: unknown } | null } | undefined;
     const id = auth?.user?.id;
     return Number.isSafeInteger(id) ? (id as number) : null;
+}
+
+export interface BundleEntry {
+    href: string;
+    label: string;
+    icon: IconName;
+}
+
+/**
+ * The bundles' entries of the left navigation from the shared prop `navigation` (`NavEntry` in
+ * `src/registry/navigation.rs`): only local paths, a text and a known icon (else the space icon).
+ */
+export function bundleEntriesOf(props: Props): BundleEntry[] {
+    if (!Array.isArray(props.navigation)) return [];
+    return props.navigation.flatMap((entry: unknown) => {
+        const { href, label, icon } = (entry ?? {}) as { href?: unknown; label?: unknown; icon?: unknown };
+        return typeof href === 'string' &&
+            /^\/(?!\/)[a-z0-9/-]*$/.test(href) &&
+            typeof label === 'string' &&
+            label !== ''
+            ? [{ href, label, icon: typeof icon === 'string' && isIconName(icon) ? icon : 'space' }]
+            : [];
+    });
 }
