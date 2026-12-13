@@ -25,7 +25,7 @@ use ulb_core::registry as registry_rules;
 
 use crate::zones::ZONE;
 
-pub use links::{LinkView, ReferenceLink, link, links_of, unlink};
+pub use links::{LinkView, ReferenceLink, link, links_of, links_touching, unlink};
 
 /// What a resolver returns per artifact.
 pub type ResolveFuture = Pin<Box<dyn Future<Output = laravel::Result<Vec<(u64, Badge)>>> + Send>>;
