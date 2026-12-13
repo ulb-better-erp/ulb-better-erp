@@ -59,7 +59,22 @@ fn reject(delivery: Delivery) -> HandlerFuture {
     })
 }
 
+/// `available_at` of the entry while its handler runs, per key.
+static LEASES: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+
+/// Notes the lease its own entry holds during the attempt.
+fn lease(delivery: Delivery) -> HandlerFuture {
+    Box::pin(async move {
+        let held = entry(&delivery.key).await.map(|entry| entry.available_at.as_second());
+        if let (Ok(mut leases), Some(held)) = (LEASES.lock(), held) {
+            leases.push((delivery.key.clone(), held));
+        }
+        Outcome::Delivered
+    })
+}
+
 inventory::submit! { OutboxHandler { kind: "test.ok", run: ok } }
+inventory::submit! { OutboxHandler { kind: "test.lease", run: lease } }
 inventory::submit! { OutboxHandler { kind: "test.flaky", run: flaky } }
 inventory::submit! { OutboxHandler { kind: "test.reject", run: reject } }
 
@@ -80,7 +95,11 @@ async fn new_entry(kind: &str, key: &str, payload: serde_json::Value) -> u64 {
 
 #[laravel::test]
 async fn every_registered_handler_is_valid(_app: Application) {
-    assert_eq!(outbox::check(), Vec::<String>::new());
+    let kinds = outbox::kinds();
+    assert_eq!(outbox::check(&kinds), Vec::<String>::new());
+    for kind in ["mail.send", "test.ok", "test.lease"] {
+        assert!(kinds.contains(&kind), "{kind} registered: {kinds:?}");
+    }
     assert!(outbox::handler("test.ok").is_some());
     assert!(outbox::handler("test.none").is_none());
 }
@@ -336,6 +355,33 @@ async fn a_crashed_attempt_is_claimed_again_after_its_lease(app: Application) {
         })
     );
     assert_eq!(seen("lease-1"), [2]);
+}
+
+#[laravel::test]
+async fn a_claimed_entry_holds_its_lease_while_the_handler_runs(app: Application) {
+    app.freeze_second();
+    new_entry("test.lease", "lease-held", json!({})).await;
+    outbox::deliver_due(10).await.unwrap_or_else(|error| panic!("{error}"));
+    let held: Vec<i64> = LEASES
+        .lock()
+        .map(|leases| leases.iter().filter(|(key, _)| key == "lease-held").map(|(_, at)| *at).collect())
+        .unwrap_or_default();
+    let lease_end = laravel::now().timestamp().as_second() + ulb_core::outbox::LEASE_SECONDS;
+    assert_eq!(held, [lease_end], "no other worker takes it before the lease ends");
+}
+
+#[laravel::test]
+async fn the_scheduler_delivers_the_outbox_every_ten_seconds(app: Application) {
+    let listed = app.command_args(["schedule:list", "--json"]).await;
+    listed.assert_successful();
+    let tasks: serde_json::Value = serde_json::from_str(listed.output()).unwrap_or_else(|error| panic!("{error}"));
+    let deliver = tasks
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|task| task.to_string().contains("outbox.deliver") || task.to_string().contains("DeliverDueOutbox"))
+        .unwrap_or_else(|| panic!("no outbox task in {tasks}"));
+    assert_eq!(deliver["repeat_seconds"], json!(10), "{deliver}");
 }
 
 #[laravel::test]

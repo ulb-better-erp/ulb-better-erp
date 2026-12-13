@@ -77,6 +77,13 @@ async fn every_outbox_kind_and_bundle_is_reported(app: Application) {
         text.contains("ulb_outbox_entries{kind=\"mail.send\",status=\"failed\"} 1"),
         "{text}"
     );
+    // Each entry is counted once, under its own kind and status only.
+    let counted: u64 = text
+        .lines()
+        .filter(|line| line.starts_with("ulb_outbox_entries{"))
+        .map(|line| line.rsplit(' ').next().unwrap_or_default().parse::<u64>().unwrap())
+        .sum();
+    assert_eq!(counted, 1, "{text}");
     for bundle in registry::bundles() {
         assert!(
             text.contains(&format!("ulb_bundle_on{{bundle=\"{}\"}} 1", bundle.key)),
@@ -114,4 +121,29 @@ async fn every_metric_of_the_alert_rules_exists(app: Application) {
     assert!(named >= 6, "only {named} metrics named");
     // The 404 above was counted.
     assert!(!text.contains("ulb_http_requests_total{class=\"4xx\"} 0"), "{text}");
+}
+
+/// The value of the unlabelled metric `name`.
+fn value(text: &str, name: &str) -> u64 {
+    let prefix = format!("{name} ");
+    text.lines()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| panic!("no {name} in {text}"))
+}
+
+#[laravel::test(app = with_token)]
+async fn the_oldest_due_entry_is_reported_with_its_age(app: Application) {
+    app.freeze_second();
+    let text = scrape(&app, Some(&format!("Bearer {TOKEN}"))).await.text();
+    assert_eq!(value(&text, "ulb_outbox_oldest_due_seconds"), 0, "nothing due");
+
+    outbox::record("mail.send", "metrics-age", &json!({})).await.unwrap();
+    let hour_ago = laravel::now().timestamp() - 3600.seconds();
+    laravel::db::query!("UPDATE outbox_entries SET available_at = {hour_ago} WHERE dedupe_key = 'metrics-age'")
+        .update()
+        .await
+        .unwrap();
+    let text = scrape(&app, Some(&format!("Bearer {TOKEN}"))).await.text();
+    assert_eq!(value(&text, "ulb_outbox_oldest_due_seconds"), 3600, "{text}");
 }

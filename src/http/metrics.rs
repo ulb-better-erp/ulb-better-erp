@@ -312,6 +312,39 @@ mod tests {
     }
 
     #[test]
+    fn a_token_passes_exactly_when_every_byte_matches() {
+        // Every pair of two-byte tokens: differences in two bytes must not
+        // cancel each other out.
+        let alphabet = ["a", "b", "c", "d"];
+        let tokens: Vec<String> = alphabet
+            .iter()
+            .flat_map(|first| alphabet.iter().map(move |second| format!("{first}{second}")))
+            .collect();
+        for token in &tokens {
+            for given in &tokens {
+                let header = format!("Bearer {given}");
+                assert_eq!(authorized(Some(token), Some(&header)), token == given, "{token} / {given}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_duration_sum_is_in_seconds() {
+        record(200, Duration::from_secs(3));
+        let before = DURATION_SUM_MICROS.load(Ordering::Relaxed);
+        let text = render(&Snapshot::default());
+        let after = DURATION_SUM_MICROS.load(Ordering::Relaxed);
+        let sum: f64 = text
+            .lines()
+            .find_map(|line| line.strip_prefix("ulb_http_request_duration_seconds_sum "))
+            .and_then(|value| value.parse().ok())
+            .unwrap_or_else(|| panic!("no sum in {text}"));
+        #[allow(clippy::cast_precision_loss)]
+        let (low, high) = (before as f64 / 1e6, after as f64 / 1e6);
+        assert!(sum >= 3.0 && (low..=high).contains(&sum), "{low} <= {sum} <= {high}");
+    }
+
+    #[test]
     fn a_request_lands_in_its_class_and_every_bucket_from_its_duration_up() {
         let before: Vec<u64> = DURATION_BUCKETS.iter().map(|b| b.load(Ordering::Relaxed)).collect();
         let class_before = REQUESTS[4].load(Ordering::Relaxed);

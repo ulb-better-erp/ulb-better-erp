@@ -92,4 +92,11 @@ mod tests {
         assert!(first.chars().count() >= MIN_PASSWORD_CHARS);
         assert_ne!(first, random_password().unwrap());
     }
+
+    #[test]
+    fn random_passwords_draw_from_the_whole_alphabet() {
+        let drawn: std::collections::BTreeSet<char> = (0..40).flat_map(|_| random_password().unwrap().chars().collect::<Vec<_>>()).collect();
+        // 960 draws from 32 characters miss one with a chance below 1e-12.
+        assert_eq!(drawn.len(), 32, "{drawn:?}");
+    }
 }

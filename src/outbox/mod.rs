@@ -78,14 +78,20 @@ pub fn handler(kind: &str) -> Option<&'static OutboxHandler> {
         .find(|handler| handler.kind == kind)
 }
 
-/// Problems of the registered handlers: invalid kinds and kinds with more
-/// than one handler. Empty when all is well.
+/// The kinds of every registered handler, in registration order.
 #[must_use]
-pub fn check() -> Vec<String> {
-    let mut kinds: Vec<&str> = inventory::iter::<OutboxHandler>
+pub fn kinds() -> Vec<&'static str> {
+    inventory::iter::<OutboxHandler>
         .into_iter()
         .map(|handler| handler.kind)
-        .collect();
+        .collect()
+}
+
+/// Problems of handler `kinds` (see [`kinds`]): invalid kinds and kinds with
+/// more than one handler. Empty when all is well.
+#[must_use]
+pub fn check(kinds: &[&str]) -> Vec<String> {
+    let mut kinds = kinds.to_vec();
     let mut problems: Vec<String> = kinds
         .iter()
         .filter_map(|kind| Kind::new(kind).err())
@@ -148,6 +154,15 @@ pub struct Report {
     pub retrying: u32,
     /// Entries that failed for good in this run.
     pub failed: u32,
+}
+
+impl Report {
+    /// Whether an entry failed for good in this run, which the job logs as
+    /// a warning.
+    #[must_use]
+    pub const fn has_failures(&self) -> bool {
+        self.failed > 0
+    }
 }
 
 /// Claims up to `limit` due entries and delivers them, oldest first.
@@ -295,7 +310,7 @@ pub struct DeliverDueOutbox;
 impl DeliverDueOutbox {
     async fn handle(self) -> laravel::Result<()> {
         let report = deliver_due(BATCH).await?;
-        if report.failed > 0 {
+        if report.has_failures() {
             tracing::warn!(failed = report.failed, "outbox entries failed for good");
         }
         Ok(())
@@ -305,4 +320,33 @@ impl DeliverDueOutbox {
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
     schedule.job(DeliverDueOutbox).every_ten_seconds();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_and_doubled_kinds_are_problems() {
+        assert_eq!(check(&["mail.send", "gitlab.push"]), Vec::<String>::new());
+        let problems = check(&["mail.send", "Not A Kind", "mail.send"]);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem == "kind `mail.send` has more than one outbox handler")
+        );
+    }
+
+    #[test]
+    fn a_run_has_failures_from_the_first_failed_entry_on() {
+        for failed in 0..3 {
+            let report = Report {
+                done: 2,
+                retrying: 1,
+                failed,
+            };
+            assert_eq!(report.has_failures(), failed > 0, "{failed}");
+        }
+    }
 }
