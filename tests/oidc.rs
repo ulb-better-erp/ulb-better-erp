@@ -233,3 +233,67 @@ async fn a_disabled_requester_known_by_mail_stays_out(app: Application) -> larav
 
     Ok(())
 }
+
+/// The `state` of the login the redirect started.
+fn state_of(location: &str) -> String {
+    location
+        .split(['?', '&'])
+        .find_map(|pair| pair.strip_prefix("state="))
+        .unwrap_or_else(|| panic!("no state in {location}"))
+        .to_owned()
+}
+
+#[laravel::test(app = with_idp)]
+async fn the_whole_code_flow_reaches_the_token_and_user_info_endpoints(app: Application) -> laravel::Result<()> {
+    use laravel::http::client;
+    let http = client::fake()
+        .with(
+            &format!("{IDP}/token"),
+            serde_json::json!({ "access_token": "access-1", "token_type": "Bearer", "expires_in": 60 }),
+        )
+        .with(
+            &format!("{IDP}/userinfo"),
+            serde_json::json!({ "sub": "sub-flow", "name": "Flow Test", "email": "flow@example.test", "email_verified": true }),
+        )
+        .prevent_stray_requests();
+
+    let redirect = app.get("/auth/oidc/redirect").await;
+    let location = redirect.header("location").unwrap_or_default().to_owned();
+    let state = state_of(&location);
+    app.get(&format!("/auth/oidc/callback?code=code-1&state={state}"))
+        .with_cookies_from(&redirect)
+        .await
+        .assert_redirect_to("/")
+        .assert_authenticated();
+
+    let user = User::first_where(User::provider_id.eq("sub-flow"))
+        .await?
+        .expect("account created from the user info");
+    assert_eq!((user.email.as_str(), user.name.as_str()), ("flow@example.test", "Flow Test"));
+    http.assert_sent(|request| request.url() == format!("{IDP}/token"));
+    http.assert_sent(|request| request.url() == format!("{IDP}/userinfo"));
+    Ok(())
+}
+
+#[laravel::test(app = with_idp)]
+async fn each_subject_of_the_provider_gets_its_own_account(app: Application) -> laravel::Result<()> {
+    // Same provider, other subject; and same subject, other provider.
+    let other_subject = create!(User::factory().of_kind(AccountKind::Staff) {
+        provider: laravel::auth::social::Provider::from("oidc"),
+        provider_id: "sub-other",
+    })
+    .await?;
+    let other_provider = create!(User::factory().of_kind(AccountKind::Staff) {
+        provider: laravel::auth::social::Provider::from("gitlab"),
+        provider_id: "sub-mine",
+    })
+    .await?;
+    let _idp = social::fake().with("oidc", social::User::fake("sub-mine").verified_email("mine@example.test"));
+
+    app.get("/auth/oidc/callback").await.assert_authenticated();
+    let mine = User::first_where(User::email.eq("mine@example.test")).await?.expect("a new account");
+    assert_ne!(mine.id, other_subject.id);
+    assert_ne!(mine.id, other_provider.id);
+    app.assert_database_count("users", 3).await;
+    Ok(())
+}
