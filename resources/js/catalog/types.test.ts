@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { entityPath, kindKey, listPath, shortName } from './types';
+import { entityPath, kindKey, listPath, orphanText, shortName, stateLabels, type SourceState } from './types';
 
 describe('catalog paths', () => {
     it('encodes every part of a reference into the entity page', () => {
@@ -22,5 +22,23 @@ describe('catalog paths', () => {
         expect(kindKey('api')).toBe('catalog.kind.api');
         expect(kindKey('group')).toBeNull();
         expect(shortName('group:default/katalogdienste')).toBe('katalogdienste');
+    });
+});
+
+describe('catalog sources', () => {
+    it('says why an entity is an orphan for every state but read', () => {
+        const states: SourceState[] = ['read', 'missing', 'broken', 'gone'];
+        expect(states.map(orphanText)).toEqual([
+            null,
+            'catalog.orphan.missing',
+            'catalog.orphan.broken',
+            'catalog.orphan.gone',
+        ]);
+        expect(states.map((state) => stateLabels[state])).toEqual([
+            'catalog.stateLabel.read',
+            'catalog.stateLabel.missing',
+            'catalog.stateLabel.broken',
+            'catalog.stateLabel.gone',
+        ]);
     });
 });

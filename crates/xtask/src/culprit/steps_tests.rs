@@ -10,7 +10,6 @@ struct Fake {
     exit: Option<i32>,
     repo: Option<String>,
     calls: RefCell<Vec<String>>,
-    printed: RefCell<Vec<String>>,
 }
 
 impl Host for Fake {
@@ -43,11 +42,6 @@ impl Host for Fake {
 
     fn scratch(&self) -> PathBuf {
         PathBuf::from("/s")
-    }
-
-    fn print(&self, line: &str) -> Result<(), String> {
-        self.printed.borrow_mut().push(line.to_owned());
-        Ok(())
     }
 }
 
@@ -208,8 +202,8 @@ fn bisect_without_files_finds_nothing_and_prints_the_outcome() {
     };
     host.files
         .insert("p.json".to_owned(), serde_json::to_string(&plan_of(&[])).unwrap());
-    run(&host, &args(&["bisect", "p.json"])).unwrap();
-    let printed: Outcome = serde_json::from_str(&host.printed.borrow()[0]).unwrap();
+    let line = run(&host, &args(&["bisect", "p.json"])).unwrap().expect("printed");
+    let printed: Outcome = serde_json::from_str(&line).unwrap();
     assert_eq!((printed.culprit, printed.steps.len()), (None, 0));
     assert_eq!(*host.calls.borrow(), Vec::<String>::new());
 }
@@ -220,8 +214,8 @@ fn bisect_names_the_first_failing_commit() {
     host.repo = Some("o/r".to_owned());
     host.files
         .insert("p.json".to_owned(), serde_json::to_string(&plan_of(&["a.rs"])).unwrap());
-    run(&host, &args(&["bisect", "p.json"])).unwrap();
-    let printed: Outcome = serde_json::from_str(&host.printed.borrow()[0]).unwrap();
+    let line = run(&host, &args(&["bisect", "p.json"])).unwrap().expect("printed");
+    let printed: Outcome = serde_json::from_str(&line).unwrap();
     assert_eq!(printed.culprit.as_deref(), Some("c1"));
     assert_eq!(printed.pull, None);
 }
@@ -237,7 +231,11 @@ fn issue_publishes_the_outcome_from_its_file() {
     };
     host.files
         .insert("o.json".to_owned(), serde_json::to_string(&outcome()).unwrap());
-    run(&host, &args(&["issue", "o.json"])).unwrap();
+    assert_eq!(
+        run(&host, &args(&["issue", "o.json"])),
+        Ok(None),
+        "issue prints nothing"
+    );
     assert_eq!(host.calls.borrow().last(), Some(&post));
 }
 
@@ -254,4 +252,35 @@ fn the_api_reads_json_and_text_through_gh() {
     assert_eq!(Api(&host).text("t").unwrap(), "log");
     assert!(Api(&host).get("t").unwrap_err().starts_with("gh api t: "));
     assert!(Api(&host).text("x").is_err());
+}
+
+/// A host that keeps the default file, environment and scratch methods.
+struct Defaults;
+
+impl Host for Defaults {
+    fn gh(&self, _: &[&str]) -> Result<Vec<u8>, String> {
+        Err("no gh".into())
+    }
+
+    fn checkout(&self, _: &str) -> bool {
+        false
+    }
+
+    fn mutants(&self, _: &[String], _: &Path) -> Option<i32> {
+        None
+    }
+}
+
+#[test]
+fn the_default_host_reads_files_the_environment_and_a_scratch_folder() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let text = Defaults.read(&manifest).expect("Cargo.toml");
+    assert!(text.contains("name = \"xtask\""), "{text}");
+    assert_eq!(Defaults.read(Path::new("/no/such/file")), None);
+    assert_eq!(
+        Defaults.env("CARGO_MANIFEST_DIR").as_deref(),
+        Some(env!("CARGO_MANIFEST_DIR"))
+    );
+    assert_eq!(Defaults.env("ULB_NO_SUCH_VARIABLE"), None);
+    assert_eq!(Defaults.scratch(), std::env::temp_dir().join("night-culprit-mutants"));
 }

@@ -1,16 +1,26 @@
 import { Form } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-import { entityPath, kindKey, listPath, shortName, type Facets, type Filter, type Summary } from '../../catalog/types';
+import {
+    entityPath,
+    kindKey,
+    listPath,
+    shortName,
+    stateLabels,
+    type Facets,
+    type Filter,
+    type SourceView,
+    type Summary,
+} from '../../catalog/types';
 import { t } from '../../i18n';
 import Page from '../../shell/Page';
 import { uiKey } from '../../ui/registry';
 import Shell from '../../shell/Shell';
-import { ActionButton, ActionLink, Field } from '../../ui/controls';
+import { ActionAnchor, ActionButton, ActionLink, Field } from '../../ui/controls';
 import { primaryAction } from '../../ui/surfaces';
 
 interface Props {
-    listing: { entities: Summary[]; facets: Facets; total: number };
+    listing: { entities: Summary[]; facets: Facets; total: number; sources: SourceView[] };
     filter: Filter;
 }
 
@@ -149,7 +159,7 @@ function Entry({ entity, filter }: { entity: Summary; filter: Filter }) {
 
 // The software catalog (issue 336, CAT-02, CAT-05): Backstage entities from catalog-info.yaml, filtered by links.
 export default function Index({ listing, filter }: Props) {
-    const { entities, facets, total } = listing;
+    const { entities, facets, total, sources } = listing;
     return (
         <Page title={t('catalog.title')}>
             <p className="mb-4 max-w-prose text-zinc-700 dark:text-zinc-300">{t('catalog.intro')}</p>
@@ -204,7 +214,54 @@ export default function Index({ listing, filter }: Props) {
                     ))}
                 </ul>
             )}
+            <Sources sources={sources} />
         </Page>
+    );
+}
+
+/** Sources with something to say (issue 337): a file that is gone or broken, refused documents, conflicts. */
+function Sources({ sources }: { sources: SourceView[] }) {
+    if (sources.length === 0) return null;
+    return (
+        <section aria-label={t('catalog.sources')}>
+            <h2 className="mt-6 mb-2 text-lg font-semibold">{t('catalog.sources')}</h2>
+            <ul className="flex flex-col gap-2">
+                {sources.map((source) => (
+                    <li key={source.source}>
+                        {source.web_url === null ? (
+                            <span className="font-mono">{source.path}</span>
+                        ) : (
+                            <ActionAnchor
+                                uiId={`catalog.source:${uiKey(source.source)}`}
+                                label={t('catalog.openProject', { path: source.path })}
+                                href={source.web_url}
+                                rel="noopener noreferrer"
+                                className="inline-block py-1 underline"
+                            >
+                                {source.path}
+                            </ActionAnchor>
+                        )}
+                        <span className={muted}> {t(stateLabels[source.state])}</span>
+                        {source.state !== 'read' && source.problem !== null && (
+                            <p className="font-mono text-sm">{source.problem}</p>
+                        )}
+                        {source.refused.length > 0 && (
+                            <>
+                                <p className="text-sm">{t('catalog.refused')}</p>
+                                <ul className="font-mono text-sm">
+                                    {source.refused.map((problem) => (
+                                        <li key={problem}>{problem}</li>
+                                    ))}
+                                </ul>
+                            </>
+                        )}
+                        {source.conflicts.length > 0 && (
+                            <p className="text-sm">{t('catalog.conflicts', { refs: source.conflicts.join(', ') })}</p>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }
 

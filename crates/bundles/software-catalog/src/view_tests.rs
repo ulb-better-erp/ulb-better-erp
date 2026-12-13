@@ -225,3 +225,32 @@ fn a_subcomponent_names_its_system_not_its_parent() {
     let entity = &read_file(text).expect("readable").entities[0];
     assert_eq!(summary(entity).part_of.as_deref(), Some("system:default/suche"));
 }
+
+#[test]
+fn the_file_and_its_editor_are_linked_only_as_web_urls() {
+    let entity = |annotations: &str| {
+        let text = format!(
+            "apiVersion: backstage.io/v1alpha1\nkind: Group\nmetadata:\n  name: web\n  annotations:\n{annotations}\
+             spec:\n  type: team\n  children: []\n"
+        );
+        read_file(&text).unwrap().entities.remove(0)
+    };
+    let read = entity(
+        "    backstage.io/view-url: https://git.example.test/p/-/blob/HEAD/catalog-info.yaml\n    \
+         backstage.io/edit-url: https://git.example.test/p/-/edit/HEAD/catalog-info.yaml\n",
+    );
+    let shown = detail(&read, std::slice::from_ref(&read));
+    assert_eq!(
+        shown.file_url.as_deref(),
+        Some("https://git.example.test/p/-/blob/HEAD/catalog-info.yaml")
+    );
+    assert_eq!(
+        shown.edit_url.as_deref(),
+        Some("https://git.example.test/p/-/edit/HEAD/catalog-info.yaml")
+    );
+    let forged = entity("    backstage.io/view-url: javascript:alert(1)\n    backstage.io/edit-url: ''\n");
+    let shown = detail(&forged, std::slice::from_ref(&forged));
+    assert_eq!((shown.file_url, shown.edit_url), (None, None));
+    let none = read_file(CATALOG).unwrap().entities.remove(0);
+    assert_eq!(detail(&none, std::slice::from_ref(&none)).file_url, None);
+}

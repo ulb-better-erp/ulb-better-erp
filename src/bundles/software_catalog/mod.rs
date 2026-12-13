@@ -8,13 +8,16 @@
 //!
 //! * **See the catalog:** everyone signed in; it is intranet data (V2) and
 //!   names teams, not accounts. Classes per entity come with #338.
-//! * **Change it:** no door yet; entities come from the demo set and, with
-//!   #337, from the `catalog-info.yaml` of GitLab repositories.
+//! * **Change it:** no door yet; entities come from the demo set and from
+//!   the `catalog-info.yaml` of the projects of linked teams in GitLab
+//!   ([`sync`], #337). Each source has a row in `catalog_sources`: its
+//!   state, what it refused, which references another source held first.
 
 mod commands;
 mod demo;
 mod models;
 mod page;
+pub mod sync;
 
 use std::collections::BTreeSet;
 
@@ -23,8 +26,9 @@ use ulb_bundle_software_catalog::view::{self, Detail, Facets, Filter, Summary};
 use ulb_bundle_software_catalog::{self as rules, Entity, EntityRef};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::CatalogEntity;
+pub use models::{CatalogEntity, CatalogSource};
 
+use crate::org::OrgUnit;
 use crate::registry::BundleEntry;
 
 /// The bundle's key.
@@ -42,6 +46,12 @@ inventory::submit! {
 /// Descriptions of the department's software: intranet data [D]. A
 /// repository of class V3 is not read in zone N (#337, #338).
 impl Classified for CatalogEntity {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Where entities were read and what the files refused: intranet data,
+/// like the entities [D].
+impl Classified for CatalogSource {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
@@ -65,6 +75,59 @@ pub struct Listing {
     pub entities: Vec<Summary>,
     pub facets: Facets,
     pub total: usize,
+    /// Sources with something to say: not read, refused documents or
+    /// references another source held first.
+    pub sources: Vec<SourceView>,
+}
+
+/// A source as the pages show it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SourceView {
+    pub source: String,
+    /// The project's path, such as `ulb/it/web/portal`.
+    pub path: String,
+    /// The project in GitLab.
+    pub web_url: Option<String>,
+    /// The team (organisation unit) whose project holds the file.
+    pub team: Option<String>,
+    /// `read`, `missing`, `broken` or `gone`.
+    pub state: String,
+    pub problem: Option<String>,
+    pub refused: Vec<String>,
+    pub conflicts: Vec<String>,
+}
+
+impl SourceView {
+    async fn of(row: CatalogSource) -> laravel::Result<Self> {
+        let team = match row.org_unit_id {
+            Some(id) => OrgUnit::find(id).await?.map(|unit| unit.name),
+            None => None,
+        };
+        Ok(Self {
+            source: row.source,
+            path: row.path,
+            web_url: row.web_url.filter(|url| rules::entity::is_web_url(url)),
+            team,
+            state: row.state,
+            problem: row.problem,
+            refused: row.refused.0,
+            conflicts: row.conflicts.0,
+        })
+    }
+
+    fn has_news(&self) -> bool {
+        self.state != sync::READ || !self.refused.is_empty() || !self.conflicts.is_empty()
+    }
+}
+
+/// Every source, by path.
+async fn sources() -> laravel::Result<Vec<SourceView>> {
+    let rows = CatalogSource::query().order_by(CatalogSource::path).get().await?;
+    let mut views = Vec::with_capacity(rows.len());
+    for row in rows {
+        views.push(SourceView::of(row).await?);
+    }
+    Ok(views)
 }
 
 /// The entities that pass `filter`, with the values the filters offer.
@@ -78,16 +141,32 @@ pub async fn listing(filter: &Filter) -> laravel::Result<Listing> {
         entities: view::list(&all, filter),
         facets: view::facets(&all),
         total: all.len(),
+        sources: sources().await?.into_iter().filter(SourceView::has_news).collect(),
     })
 }
 
-/// The entity `kind:namespace/name` with its relations; `404` when the
-/// catalog does not hold it.
+/// One entity as its page shows it: the rules' detail, where it was read
+/// and what that source says about it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Shown {
+    #[serde(flatten)]
+    pub detail: Detail,
+    /// The source it was read from, when the catalog keeps one.
+    pub origin: Option<SourceView>,
+    /// Whether its source no longer holds it (Backstage's orphan): the
+    /// origin's state and problem say why.
+    pub orphan: bool,
+    /// Paths of the other sources that declare it too; they were not taken.
+    pub conflicts_with: Vec<String>,
+}
+
+/// The entity `kind:namespace/name` with its relations and its source;
+/// `404` when the catalog does not hold it.
 ///
 /// # Errors
 ///
 /// `404`; a database error.
-pub async fn detail(kind: &str, namespace: &str, name: &str) -> laravel::Result<Detail> {
+pub async fn detail(kind: &str, namespace: &str, name: &str) -> laravel::Result<Shown> {
     let wanted = EntityRef {
         kind: kind.to_lowercase(),
         namespace: namespace.to_lowercase(),
@@ -98,7 +177,20 @@ pub async fn detail(kind: &str, namespace: &str, name: &str) -> laravel::Result<
         .iter()
         .find(|entity| entity.reference == wanted)
         .ok_or_else(|| laravel::abort(404))?;
-    Ok(view::detail(entity, &all))
+    let reference = entity.reference.to_string();
+    let row = CatalogEntity::first_where(CatalogEntity::entity_ref.eq(reference.as_str())).await?;
+    let all_sources = sources().await?;
+    let origin = row.and_then(|row| all_sources.iter().find(|source| source.source == row.source).cloned());
+    Ok(Shown {
+        detail: view::detail(entity, &all),
+        orphan: origin.as_ref().is_some_and(|origin| origin.state != sync::READ),
+        conflicts_with: all_sources
+            .iter()
+            .filter(|source| source.conflicts.contains(&reference))
+            .map(|source| source.path.clone())
+            .collect(),
+        origin,
+    })
 }
 
 /// What storing a source changed.

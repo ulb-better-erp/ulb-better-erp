@@ -89,6 +89,41 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   (`source(none)` in `resources/css/app.css`): a `"lowercase"` in this
   crate had become a CSS class (`resources/js/build/css-sources.test.ts`).
 
+# Reading from GitLab (#337) [V]
+
+* Every 15 minutes (job `software_catalog.sync`, `without_overlapping`) and
+  on the command `software_catalog.sync` (`POST /api/catalog/sync`,
+  `gitlab_sync.manage` at the root, like the work item pull), every project
+  of a team linked to GitLab is read. Projects directly in the department
+  and of unlinked teams are not read.
+* One request per project: the top of the default branch's tree
+  (`GET /projects/:id/repository/tree`) names the blob id of
+  `catalog-info.yaml`. Only an id not read before costs the blob
+  (`GET /projects/:id/repository/blobs/:sha`); only a Git object id (hex,
+  40 or 64) goes into that path. The size is checked before decoding and
+  after. A 404 tree is an empty repository: no file.
+* Table `catalog_sources` (one row per source, `gitlab:<project id>` or the
+  demo set): the team's organisation unit, the project's path and URL, the
+  state `read`, `missing`, `broken` or `gone`, the blob read last, the
+  refused documents and the conflicts. A project without a file gets a row
+  only once it had one.
+* A new blob replaces the project's entities (`store_source`); a file with
+  no accepted document is `broken`. A file that is gone, broken, or whose
+  project left the linked teams leaves its entities as orphans (Backstage's
+  rule): they stay and the page says why; the file back clears it. A
+  failure of GitLab (no answer, refused) changes nothing and is reported.
+* A reference two files declare stays with the first. The second file's
+  source lists it as a conflict and is read again each run (so it takes the
+  reference once the first lets go); the entity page names the other file.
+  An orphan keeps its reference.
+* Backstage's location annotations are set from the project's URL
+  (`managed-by-location`, `managed-by-origin-location` always; `view-url`,
+  `edit-url`, `source-location` unless the file names its own); the page
+  links the file and its editor when they are web URLs.
+* The crate depends on `ulb-bundle-gitlab-sync` for the requests and the
+  transport (`api`), as `BundleEntry::depends_on` declares; the glue uses
+  gitlab-sync's `commands` (structure, links, the operator check).
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |
@@ -98,7 +133,8 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 | C3 | Script through YAML text or links | Text is shown as text (React); only absolute `http`/`https` URLs become links, others are listed as text | `only_absolute_web_urls_are_links`, `only_web_links_become_links_and_unknown_fields_are_named` |
 | C4 | One repository takes over another's entity | A reference stays with the source that stored it first; a source only changes and removes its own | `a_source_replaces_its_own_entities_and_never_takes_another_ones` |
 | C5 | A written file loses or changes data of a hand-written one | Unknown fields kept; canonical writer, round trip over generated files | `generated_files_round_trip_through_write_and_read`, `canonical_order_never_changes_a_value` |
-| C6 | Reading arbitrary hosts or repositories (SSRF) | Only projects of linked teams, no URL input | Open, #337 |
+| C6 | Reading arbitrary hosts or repositories (SSRF) | Only projects of linked teams on the configured instance, no URL input; only a Git object id from GitLab's answer goes into a path | `only_a_git_object_id_goes_into_the_blob_request`, `reading_needs_the_operator_and_a_gitlab` |
+| C10 | A huge or hostile file from a repository | Size checked before and after decoding, then the YAML limits (C2); a file that does not read orphans, never half-stores | `a_blob_is_checked_before_it_is_read`, `a_broken_file_and_a_project_that_left_orphan_too` |
 | C7 | Merge requests in repositories the user may not manage, or in masses | `software_catalog.manage` on the owning unit on every door, write limit, GitLab review stays the gate | Open, #339 |
 | C8 | Script through Markdown docs from repositories | Sanitiser with an allow-list | Open, #340 |
 | C9 | Information-class leak: docs or entities of V3 repositories in zone N | Class per entity, graph leaves out what the reader may not see | Open, #338 |

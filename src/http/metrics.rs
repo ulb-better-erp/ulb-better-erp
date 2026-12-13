@@ -309,6 +309,31 @@ mod tests {
         assert!(!authorized(None, Some("Bearer ")));
         assert!(!authorized(Some(""), Some("Bearer ")));
         assert!(!authorized(Some("  "), Some("Bearer ")));
+        // Two differences that cancel out under XOR still differ.
+        assert!(!authorized(Some("ab"), Some("Bearer ba")));
+    }
+
+    #[test]
+    fn the_duration_sum_is_in_seconds() {
+        record(200, Duration::from_secs(2));
+        let before = DURATION_SUM_MICROS.load(Ordering::Relaxed);
+        let text = render(&Snapshot {
+            outbox: vec![],
+            outbox_oldest_due_seconds: 0,
+            queued_jobs: 0,
+            queue_oldest_seconds: 0,
+            failed_jobs: 0,
+            bundles: vec![],
+        });
+        let after = DURATION_SUM_MICROS.load(Ordering::Relaxed);
+        let sum: f64 = text
+            .lines()
+            .find_map(|line| line.strip_prefix("ulb_http_request_duration_seconds_sum "))
+            .and_then(|value| value.parse().ok())
+            .expect("sum");
+        #[allow(clippy::cast_precision_loss)]
+        let (low, high) = (before as f64 / 1_000_000.0, after as f64 / 1_000_000.0);
+        assert!(low >= 2.0 && (low..=high).contains(&sum), "{low} <= {sum} <= {high}");
     }
 
     #[test]

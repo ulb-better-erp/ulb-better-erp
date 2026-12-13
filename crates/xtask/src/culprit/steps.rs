@@ -34,15 +34,6 @@ pub trait Host {
     fn scratch(&self) -> PathBuf {
         std::env::temp_dir().join("night-culprit-mutants")
     }
-    /// Writes one line to stdout.
-    ///
-    /// # Errors
-    ///
-    /// Fails when stdout fails.
-    fn print(&self, line: &str) -> Result<(), String> {
-        use std::io::Write as _;
-        writeln!(std::io::stdout().lock(), "{line}").map_err(|error| error.to_string())
-    }
 }
 
 /// The REST API through `gh api`.
@@ -123,8 +114,11 @@ fn read_json<T: serde::de::DeserializeOwned>(host: &dyn Host, path: &str) -> Res
     serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))
 }
 
-fn print(host: &dyn Host, value: &impl serde::Serialize) -> Result<(), String> {
-    host.print(&serde_json::to_string(value).map_err(|error| error.to_string())?)
+/// The output line of a sub-command: `value` as JSON.
+fn output(value: &impl serde::Serialize) -> Result<Option<String>, String> {
+    serde_json::to_string(value)
+        .map(Some)
+        .map_err(|error| error.to_string())
 }
 
 fn repo(host: &dyn Host) -> Result<String, String> {
@@ -132,14 +126,15 @@ fn repo(host: &dyn Host) -> Result<String, String> {
         .ok_or_else(|| "GITHUB_REPOSITORY is not set".to_owned())
 }
 
-/// Runs a sub-command (`plan`, `bisect`, `issue`).
+/// Runs a sub-command (`plan`, `bisect`, `issue`); returns the line to
+/// print, if any (`plan` and `bisect` print their result as JSON).
 ///
 /// # Errors
 ///
 /// Fails on a wrong command line or a failing step.
-pub fn run(host: &dyn Host, args: &[String]) -> Result<(), String> {
+pub fn run(host: &dyn Host, args: &[String]) -> Result<Option<String>, String> {
     match (args.first().map(String::as_str), args.get(1)) {
-        (Some("plan"), Some(run_id)) => print(host, &plan(&Api(host), &repo(host)?, run_id)?),
+        (Some("plan"), Some(run_id)) => output(&plan(&Api(host), &repo(host)?, run_id)?),
         (Some("bisect"), Some(path)) => {
             let found: Plan = read_json(host, path)?;
             let (culprit, steps) = if found.files.is_empty() {
@@ -149,17 +144,14 @@ pub fn run(host: &dyn Host, args: &[String]) -> Result<(), String> {
             };
             let repo = repo(host)?;
             let pull = culprit.as_deref().and_then(|commit| pull_of(&Api(host), &repo, commit));
-            print(
-                host,
-                &Outcome {
-                    plan: found,
-                    culprit,
-                    steps,
-                    pull,
-                },
-            )
+            output(&Outcome {
+                plan: found,
+                culprit,
+                steps,
+                pull,
+            })
         }
-        (Some("issue"), Some(path)) => publish(host, &repo(host)?, &read_json(host, path)?),
+        (Some("issue"), Some(path)) => publish(host, &repo(host)?, &read_json(host, path)?).map(|()| None),
         _ => Err(USAGE.to_owned()),
     }
 }

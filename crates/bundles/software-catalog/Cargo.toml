@@ -13,6 +13,11 @@ serde = { version = "1", features = ["derive"] }
 # the feature the application already builds.
 serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror.workspace = true
+# The requests and transport of the bundle gitlab-sync, on which this bundle
+# depends (`BundleEntry::depends_on`): the catalog is read from GitLab (#337).
+ulb-bundle-gitlab-sync = { path = "../gitlab-sync" }
+# GitLab sends a blob's content as base64.
+base64 = "0.22"
 # YAML events only (pure Rust, MIT OR Apache-2.0): the tree is built here
 # with node and size limits, so aliases cannot expand without bound.
 yaml-rust2 = { version = "0.13", default-features = false }

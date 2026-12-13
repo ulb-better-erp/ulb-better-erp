@@ -5,12 +5,14 @@
 //! * [`yaml`]: YAML in and out, with size, node and depth limits.
 //! * [`entity`]: references, validation per kind, relations, key order.
 //! * [`view`]: what the pages and commands show (list, filters, detail).
+//! * [`gitlab`]: the `catalog-info.yaml` of a GitLab project, read by blob id.
 //! * [`read_file`] and [`write_file`]: a whole file, several documents.
 //!
 //! The glue (store, commands, pages, demo set) is the application module
 //! `crate::bundles::software_catalog` (`okf/architecture/software-catalog.md`).
 
 pub mod entity;
+pub mod gitlab;
 pub mod view;
 pub mod yaml;
 

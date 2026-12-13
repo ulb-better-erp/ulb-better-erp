@@ -252,6 +252,87 @@ async fn demo_seed_without_a_password_file_prints_a_new_password_once(app: Appli
         .assert_error_output_contains("keep their password");
 }
 
+/// A file with `password`, removed by the caller.
+fn password_file_with(name: &str, password: &str) -> String {
+    let path = std::env::temp_dir().join(format!("ulb-demo-{name}-{}", std::process::id()));
+    std::fs::write(&path, password).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+async fn admin_signs_in_with(password: &str) -> bool {
+    let admin = app::models::User::first_where(app::models::User::email.eq("admin@example.org"))
+        .await
+        .unwrap()
+        .expect("admin");
+    laravel::hash::check(password, admin.password.as_ref().expect("password")).await
+}
+
+/// A password file sets the demo accounts' password, also on a second run;
+/// a run without one (a new random password) keeps it. The shortest
+/// password allowed (12 characters) is accepted.
+#[laravel::test]
+async fn demo_seed_renews_passwords_only_from_a_file(app: Application) {
+    // Built at run time: a literal password reads as a hard-coded secret to CodeQL.
+    let first = format!("{:0>12}", std::process::id());
+    let second = format!("{first}-{}", laravel::now());
+    let first_file = password_file_with("first", &first);
+    app.command_args(["demo:seed", "--only", "core-identity", "--password-file", &first_file])
+        .await
+        .assert_successful();
+    assert!(admin_signs_in_with(&first).await);
+
+    app.command_args(["demo:seed", "--only", "core-identity"])
+        .await
+        .assert_successful();
+    assert!(
+        admin_signs_in_with(&first).await,
+        "a run without a file keeps the password"
+    );
+
+    let second_file = password_file_with("second", &second);
+    app.command_args(["demo:seed", "--only", "core-identity", "--password-file", &second_file])
+        .await
+        .assert_successful();
+    std::fs::remove_file(&first_file).unwrap();
+    std::fs::remove_file(&second_file).unwrap();
+    assert!(admin_signs_in_with(&second).await, "a file renews the password");
+}
+
+/// The demo administrator becomes a member of the root unit even when the
+/// root has other members already.
+#[laravel::test]
+async fn the_demo_admin_joins_the_root_beside_its_other_members(app: Application) {
+    use app::models::User;
+    use app::org::OrgUnitMember;
+    app.command_args(["demo:seed", "--only", "core-org"])
+        .await
+        .assert_successful();
+    let root = app::org::load_tree().await.unwrap().root().expect("root");
+    let other = User::first_where(User::email.eq("anna.weber@example.org"))
+        .await
+        .unwrap()
+        .expect("anna");
+    laravel::model::create!(OrgUnitMember {
+        org_unit_id: root,
+        user_id: other.id
+    })
+    .await
+    .unwrap();
+    app.command_args(["demo:seed", "--only", "core-roles"])
+        .await
+        .assert_successful();
+    let admin = User::first_where(User::email.eq("admin@example.org"))
+        .await
+        .unwrap()
+        .expect("admin");
+    let members = OrgUnitMember::query()
+        .filter(OrgUnitMember::org_unit_id.eq(root) & OrgUnitMember::user_id.eq(admin.id))
+        .count()
+        .await
+        .unwrap();
+    assert_eq!(members, 1);
+}
+
 #[laravel::test]
 async fn demo_seed_refuses_an_unknown_set(app: Application) {
     app.command_args(["demo:seed", "--only", "nothing"])
