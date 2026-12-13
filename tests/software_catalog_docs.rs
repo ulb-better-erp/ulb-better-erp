@@ -279,12 +279,24 @@ async fn a_prebuilt_site_is_linked_and_a_wrong_annotation_named(app: Application
 async fn the_docs_of_an_entity_this_zone_does_not_admit_do_not_show(app: Application) {
     demo(&app).await;
     let user = User::factory().create().await.expect("account");
-    let values = serde_json::Map::from_iter([("information_class".to_owned(), json!("V3"))]);
+    let values = serde_json::Map::from_iter([("confidentiality_docs".to_owned(), json!("V3"))]);
     app::bundles::software_catalog::meta::store("component:default/opac", &values)
         .await
         .expect("class");
     let (status, _) = docs(&app, &user, "component:default/opac", None).await;
-    assert_eq!(status, 404, "a V3 entity's docs only in zone V3");
+    assert_eq!(status, 404, "V3 docs only in zone V3");
+    let shown = doors::rest(
+        &app,
+        &user,
+        command("software_catalog.show"),
+        &json!({ "kind": "component", "namespace": "default", "name": "opac" }),
+    )
+    .await;
+    assert_eq!(
+        (shown.0, shown.1["has_docs"].clone()),
+        (200, json!(false)),
+        "the entry stays (its code class is V2), without a docs link"
+    );
     app.get("/catalog/component/default/opac/docs-pictures?path=img/aufbau.png")
         .acting_as(&user)
         .await

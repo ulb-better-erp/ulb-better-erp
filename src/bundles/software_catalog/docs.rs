@@ -156,6 +156,15 @@ fn first_page(nav: &[NavItem]) -> Option<String> {
 /// The site of `entity`, its folder's files below the docs folder, and
 /// whether they are stale; or the prebuilt site to link.
 async fn site_of(entity: &Entity) -> laravel::Result<Result<(u64, Site, Files, bool), String>> {
+    if !super::meta::docs_admitted(&super::meta::values_of(&entity.reference.to_string()).await?) {
+        return Err(laravel::abort_with(
+            404,
+            format!(
+                "zone {} does not admit the documentation's confidentiality class",
+                crate::zones::ZONE
+            ),
+        ));
+    }
     let dir = match rules::docs_ref(entity) {
         None => {
             return Err(laravel::abort_with(

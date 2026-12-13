@@ -226,7 +226,7 @@ pub async fn detail(viewer_id: u64, kind: &str, namespace: &str, name: &str) -> 
         meta: meta::view(viewer_id, &reference, source_row.as_ref()).await?,
         changes: change::changes_of(&reference).await?,
         may_change: change::may_change(viewer_id, &reference, source_row.as_ref()).await?,
-        has_docs: docs::has_docs(&entity),
+        has_docs: docs::has_docs(&entity) && meta::docs_admitted(&meta::values_of(&reference).await?),
     })
 }
 
@@ -286,10 +286,10 @@ pub async fn update_meta(
     meta::update(editor_id, &reference, source.as_ref(), input).await?;
     let values = meta::values_of(&reference).await?;
     if !meta::admitted(Some(&values)) {
-        let class = ulb_bundle_software_catalog::meta::class_of(&values);
+        let class = meta::class_for(&values, ulb_bundle_software_catalog::meta::Governs::Entry);
         return Ok(Updated::Hidden {
             reason: format!(
-                "zone {} does not admit {class}: the entity is no longer shown here",
+                "zone {} does not admit the entry's confidentiality class {class}: the entity is no longer shown here",
                 crate::zones::ZONE
             ),
             r#ref: reference,

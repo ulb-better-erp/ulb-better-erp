@@ -171,7 +171,9 @@ async fn seed_meta() -> laravel::Result<()> {
     let operations = unit("Team 1.1.2").await?;
     let person = crate::identity::demo::account("ben.schulz@example.org").await?;
     let input = serde_json::json!({
-        "information_class": "V2",
+        "confidentiality_data": "V2",
+        "confidentiality_code": "V1",
+        "confidentiality_docs": "V1",
         "owning_unit": owner.id,
         "stakeholders": [
             { "person": person.id, "role": "Fachverantwortung" },

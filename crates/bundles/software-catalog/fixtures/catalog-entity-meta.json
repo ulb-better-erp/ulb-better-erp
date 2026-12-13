@@ -1,12 +1,30 @@
 {
     "name": "catalog-entity-meta",
     "label": "Zusatzangaben",
-    "description": "What the department records about a catalog entity beside its catalog-info.yaml (CAT-04). Fields are data: a new field here appears in the form, the API and MCP without code.",
+    "description": "What the department records about a catalog entity beside its catalog-info.yaml (CAT-04). Fields are data: a new field here appears in the form, the API and MCP without code, a new confidentiality class (type confidentiality) too. Exactly one class governs the catalog entry, at most one the docs pages.",
     "fields": [
         {
-            "key": "information_class",
-            "label": "Informationsklasse",
-            "type": "select",
+            "key": "confidentiality_data",
+            "label": "Vertraulichkeitsklasse der Daten",
+            "type": "confidentiality",
+            "options": ["V1", "V2", "V3"],
+            "default": "V2",
+            "required": true
+        },
+        {
+            "key": "confidentiality_code",
+            "label": "Vertraulichkeitsklasse des Softwarecodes",
+            "type": "confidentiality",
+            "governs": "entry",
+            "options": ["V1", "V2", "V3"],
+            "default": "V2",
+            "required": true
+        },
+        {
+            "key": "confidentiality_docs",
+            "label": "Vertraulichkeitsklasse der Dokumentation",
+            "type": "confidentiality",
+            "governs": "docs",
             "options": ["V1", "V2", "V3"],
             "default": "V2",
             "required": true

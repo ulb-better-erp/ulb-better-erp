@@ -40,12 +40,14 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   The platform reads it from the projects of linked teams (no free URLs) and
   writes only merge requests through the [outbox](/architecture/outbox.md),
   never a default branch, never a merge (CAT-03).
-* **[V]** Platform-only metadata (CAT-04: trust class, owning team,
+* **[V]** Platform-only metadata (CAT-04: confidentiality classes, owning team,
   stakeholders) is a DocType definition file of the bundle with values in
   `jsonb`, in the shape of [DocType engine](/architecture/doctypes.md);
   the engine (bundle 23) loads the same file once it exists. Nothing of it
-  goes into the YAML. Trust class: information classes V1..V4 (Q13) unless
-  the owner picks another scale (#338).
+  goes into the YAML. **[E]** Peter 2026-12-13: the class is called
+  Vertraulichkeitsklasse (confidentiality class) and is given separately
+  for a service's data, software code and documentation, each on the
+  scale V1..V4 (Q13).
 * **[V]** Documentation (CAT-01) follows the TechDocs convention
   (`backstage.io/techdocs-ref: dir:.`, `mkdocs.yml` nav, Markdown), rendered
   and sanitised in Rust; no MkDocs build in the FROM scratch image.
@@ -57,7 +59,7 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 |---|---|---|
 | #336 | Format (parse, validate, serialise, references, relations), store, catalog list and entity page, demo set | declare |
 | #337 | Read `catalog-info.yaml` from GitLab repositories (poll, blob ids, orphans, duplicates) | #336 |
-| #338 | Platform metadata as DocType (trust class, owning team, stakeholders) | #336 |
+| #338 | Platform metadata as DocType (confidentiality classes, owning team, stakeholders) | #336 |
 | #339 | Edit in the UI, merge request with the YAML in the linked repository | #337 |
 | #340 | Documentation pages from repositories (TechDocs-like) | #337 |
 | #341 | Dependency graph and impact list | #336 |
@@ -130,21 +132,35 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   definition `catalog-entity-meta` (crate `fixtures/catalog-entity-meta.json`)
   lists the fields with key, label and type (`text`, `select`, `org_unit`,
   `stakeholders`). A new field there appears in the form, REST and MCP
-  without code. The class field `information_class` must be a required
-  select of V1 to V3 (Informationsklasse, [E] Peter 2026-12-11; V4 is
-  refused, it never enters this platform).
+  without code. Confidentiality classes (Vertraulichkeitsklassen) are a
+  field type of their own, `confidentiality`: options are classes V1 to
+  V3, the field is required, V4 is refused (it never enters this
+  platform). Which classes an entity has is data too ([E] Peter
+  2026-12-13: configurable and extensible via the doctype); bundled are
+  `confidentiality_data`, `confidentiality_code` and `confidentiality_docs`
+  (data, software code, documentation). A class field may say what it
+  `governs`: exactly one governs the catalog `entry`, at most one the
+  `docs` (without one the docs follow the entry's class); other classes
+  are recorded and shown. Values stored with the earlier single
+  `information_class` were copied to the three bundled classes by a
+  migration.
 * Table `catalog_entity_meta` (one row per lowercase entity reference,
   values as JSON). Values are checked against the definition: unknown
   fields refused, empty ones dropped, defaults filled; a stakeholder is a
   person or a unit with a role, at most 50, no pair twice.
-* An entity whose class the zone does not admit (`ZONE.admits`, so V3 in
-  zone N) is left out of list, search, page and relations, on every door.
+* [V] What the bundled classes decide: the catalog entry is read from the
+  code repository, so the code class governs it: an entity whose code
+  class the zone does not admit (`ZONE.admits`, so V3 in zone N) is left
+  out of list, search, page and relations, on every door. The docs class
+  governs the docs pages (404 and no docs link otherwise, #340). The data
+  class describes data the service holds, which the catalog does not; it
+  is recorded and shown.
 * Edit: `software_catalog.meta.update` (`PUT
   /api/catalog/{kind}/{namespace}/{name}/meta`) needs
   `software_catalog.manage` on the deciding unit (the owning team, else
   the team of the file's GitLab project, else the department) and, when
   the owning team changes, on the new one too. An edit that raises the
-  class above the zone answers that the entity is now hidden.
+  entry's class above the zone answers that the entity is now hidden.
 * Persons are named by RCH-02: a stakeholder person the viewer does not see
   shows as "person (not visible)" without id; an edit keeps those persons,
   so an editor never removes who they cannot see. The form offers every
@@ -216,8 +232,9 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   When GitLab does not answer, the last list is shown with a notice.
 * `software_catalog.docs` (`GET .../docs?page=`) through REST and MCP;
   the page `/catalog/{kind}/{namespace}/{name}/docs`; pictures from
-  `.../docs-pictures?path=` with `nosniff` and `sandbox` CSP. The same
-  zone rule as the entity: what the zone does not admit is a 404.
+  `.../docs-pictures?path=` with `nosniff` and `sandbox` CSP. The entry
+  must be shown (code class) and the docs class decides on its own: V3
+  docs are a 404 in zone N, and the entry shows no docs link.
 * Demo: the OPAC brings a small handbook as if read from `gitlab:9101`;
   the IIIF viewer links to a site built elsewhere. A test opens the docs
   of every demo entity that names some.
@@ -233,7 +250,7 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
 | C5 | A written file loses or changes data of a hand-written one | Unknown fields kept; canonical writer, round trip over generated files | `generated_files_round_trip_through_write_and_read`, `canonical_order_never_changes_a_value` |
 | C6 | Reading arbitrary hosts or repositories (SSRF) | Only projects of linked teams on the configured instance, no URL input; only a Git object id from GitLab's answer goes into a path | `only_a_git_object_id_goes_into_the_blob_request`, `reading_needs_the_operator_and_a_gitlab` |
 | C10 | A huge or hostile file from a repository | Size checked before and after decoding, then the YAML limits (C2); a file that does not read orphans, never half-stores | `a_blob_is_checked_before_it_is_read`, `a_broken_file_and_a_project_that_left_orphan_too` |
-| C9 | Information-class leak: entities of V3 repositories in zone N, or V4 data | Class per entity (V4 refused), every door and relation leaves out what the zone does not admit; persons named only to who sees them | `v4_is_refused_and_v3_is_hidden_in_zone_n`, `stakeholders_are_named_only_to_who_sees_them` |
+| C9 | Confidentiality leak: entries of V3 code or V3 docs in zone N, or V4 data | Three classes per entity (V4 refused for each); every door and relation leaves out an entry whose code class the zone does not admit, docs pages follow the docs class; persons named only to who sees them | `v4_is_refused_and_v3_code_is_hidden_in_zone_n`, `the_docs_of_an_entity_this_zone_does_not_admit_do_not_show`, `a_stored_information_class_becomes_three_confidentiality_classes`, `confidentiality_classes_are_data_of_the_definition`, `stakeholders_are_named_only_to_who_sees_them` |
 | C11 | An editor removes stakeholders they cannot see, or moves an entity to a team they do not manage | Hidden persons kept on save; the key is needed on the old and the new owning team | `an_edit_keeps_the_persons_the_editor_does_not_see`, `editing_needs_the_key_on_the_owning_team` |
 | C7 | Merge requests in repositories the user may not manage, or in masses | Only the project the entity was read from, base always its default branch; `software_catalog.manage` on the deciding unit on every door; 20 per account and hour; the platform never merges | `only_who_manages_the_owning_team_asks_for_a_change_on_every_door`, `changes_are_limited_per_account_and_hour`, `a_change_becomes_branch_commit_and_merge_request` |
 | C12 | YAML or branch injection through the form | The YAML is written by the platform's writer from checked values, never from form text; branch names only `[a-z0-9-]` from the entity name | `the_file_is_rewritten_with_only_its_document_changed`, `a_branch_name_is_made_of_the_entity_name_only` |

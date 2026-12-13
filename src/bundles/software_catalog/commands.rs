@@ -125,7 +125,7 @@ fn meta_schema() -> Value {
             "values": {
                 "type": "object",
                 "description": "The values of the fields of the definition catalog-entity-meta (software_catalog.show \
-                    returns it under meta.definition): information_class V1 to V3, owning_unit (an organisation unit \
+                    returns it under meta.definition): confidentiality_data, confidentiality_code and confidentiality_docs (confidentiality classes V1 to V3 of the service's data, software code and documentation), owning_unit (an organisation unit \
                     id), stakeholders as a list of {person: account id or unit: unit id, role}. Replaces all values; \
                     an empty value removes a field.",
             },
@@ -139,8 +139,8 @@ inventory::submit! {
     Command {
         bundle: KEY, name: "software_catalog.meta.update", method: Method::Put,
         path: "/api/catalog/{kind}/{namespace}/{name}/meta", status: 200,
-        description: "Replaces the extra information of a catalog entity: information class (V1 to V3; V4 is \
-            refused), owning team, stakeholders and the other fields of the definition. Needs \
+        description: "Replaces the extra information of a catalog entity: the confidentiality classes of its data, \
+            software code and documentation (V1 to V3 each; V4 is refused), owning team, stakeholders and the other fields of the definition. Needs \
             software_catalog.manage on the owning team (and on a new one). Returns the entity as \
             software_catalog.show does.",
         input_schema: meta_schema, run: run_meta_update,
