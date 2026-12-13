@@ -104,7 +104,7 @@ property test over all classes and generated trees.
   and goes out once the clearance fits (or fails for the operator after the
   retry schedule).
 * Table `data_connections` (one row per kind). A kind without a row is
-  cleared for V1. GitLab and mail start at V2 (the migration), so existing
+  cleared for V1. GitLab and mail start at V2 (`connections::START`, not rows: a restore needs empty tables after migrate), so existing
   deliveries continue.
 * Commands `data_access.connections.index` (`GET /api/data-connections`)
   and `data_access.connections.clear` (`PUT /api/data-connections/{kind}`),

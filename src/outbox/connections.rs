@@ -9,8 +9,10 @@
 //! sent and waits, with the reason as its error, until the clearance fits
 //! or the operator gives up on it.
 //!
-//! * A kind without a row is cleared for V1 only, so a new connection kind
-//!   sends nothing above open data until someone clears it.
+//! * A kind without a row has its start clearance ([`start`]): V2 for the
+//!   two kinds the platform sent to before this rule (GitLab, mail), so
+//!   their deliveries go on; V1 for every other kind, so a new connection
+//!   kind sends nothing above open data until someone clears it.
 //! * Lowering a clearance needs `data_access.connections.clear` at the
 //!   root. Raising it needs the key and a second person: the first call
 //!   records the request, a call by another holder of the key for the same
@@ -28,6 +30,7 @@ use ulb_core::{Classified, InformationClass};
 use super::{Connection, OutboxHandler};
 use crate::models::User;
 use crate::org::load_tree;
+use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
 use crate::registry::{Call, Command, CommandFuture, Method, ShowsNoPersons};
 use crate::zones::ZONE;
 
@@ -87,7 +90,21 @@ async fn row(kind: &str) -> laravel::Result<Option<DataConnection>> {
         .await
 }
 
-/// The class `kind` is cleared for: its row, or V1 without one.
+/// Kinds the platform sent to before the rule existed (#369), cleared for
+/// V2 until someone changes them [V]. No kind may join this list: a new
+/// kind starts at V1 (`a_new_connection_kind_is_closed_until_cleared`).
+pub const START: [(&str, InformationClass); 2] = [("gitlab", InformationClass::V2), ("mail", InformationClass::V2)];
+
+/// The clearance of `kind` while it has no row: [`START`], else V1.
+#[must_use]
+pub fn start(kind: &str) -> InformationClass {
+    START
+        .iter()
+        .find(|(known, _)| *known == kind)
+        .map_or(InformationClass::V1, |(_, class)| *class)
+}
+
+/// The class `kind` is cleared for: its row, or its [`start`] clearance.
 ///
 /// # Errors
 ///
@@ -95,7 +112,7 @@ async fn row(kind: &str) -> laravel::Result<Option<DataConnection>> {
 pub async fn cleared(kind: &str) -> laravel::Result<InformationClass> {
     Ok(row(kind)
         .await?
-        .map_or(InformationClass::V1, |row| class(&row.cleared_up_to)))
+        .map_or_else(|| start(kind), |row| class(&row.cleared_up_to)))
 }
 
 /// The reason an entry for `connection` is held, or `None` when it may be
@@ -131,7 +148,7 @@ async fn list(user: &User) -> laravel::Result<Value> {
         let stored = row(kind).await?;
         let cleared_up_to = stored
             .as_ref()
-            .map_or(InformationClass::V1, |row| class(&row.cleared_up_to));
+            .map_or_else(|| start(kind), |row| class(&row.cleared_up_to));
         let requested_up_to = stored
             .as_ref()
             .and_then(|row| row.requested_up_to.as_deref())
@@ -225,7 +242,7 @@ fn clear(call: Call) -> CommandFuture {
         let stored = row(kind).await?;
         let from = stored
             .as_ref()
-            .map_or(InformationClass::V1, |row| class(&row.cleared_up_to));
+            .map_or_else(|| start(kind), |row| class(&row.cleared_up_to));
         let second_person = stored.as_ref().is_some_and(|row| {
             row.requested_up_to.as_deref() == Some(to.label()) && row.requested_by.is_some_and(|by| by != call.user.id)
         });
@@ -261,6 +278,33 @@ fn clear(call: Call) -> CommandFuture {
     })
 }
 
+inventory::submit! {
+    DemoSet {
+        key: "core-connections",
+        depends_on: &[],
+        description: "Clearances of the connections GitLab and mail (V2), as rows the operator sees",
+        seed: seed_demo,
+    }
+}
+
+/// Stores the start clearance of every [`START`] kind as a row; an existing
+/// row (a clearance someone set) stays as it is.
+fn seed_demo(_context: &DemoContext) -> DemoFuture<'_> {
+    Box::pin(async move {
+        let now = laravel::now().timestamp();
+        for (kind, class) in START {
+            let label = class.label();
+            db::query!(
+                "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at)
+                 VALUES ({kind}, {label}, {now}, {now}) ON CONFLICT (kind) DO NOTHING"
+            )
+            .update()
+            .await?;
+        }
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,6 +329,15 @@ mod tests {
             assert!(!kind_is_valid(kind), "{kind}");
         }
         assert!(kind_is_valid(&"a".repeat(32)));
+    }
+
+    #[test]
+    fn only_the_kinds_before_the_rule_start_above_open_data() {
+        assert_eq!(START.len(), 2, "no kind joins the start list");
+        assert_eq!(start("gitlab"), InformationClass::V2);
+        assert_eq!(start("mail"), InformationClass::V2);
+        assert_eq!(start("grafana"), InformationClass::V1);
+        assert_eq!(start(""), InformationClass::V1);
     }
 
     #[test]
