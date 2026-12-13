@@ -7,7 +7,6 @@ use laravel::model::create;
 use super::{ChatMention, ChatMessage, KEY};
 use crate::identity::demo::account;
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
-use crate::spaces::Space;
 
 /// Space, then author and text of each message in order. `{email}` in a
 /// text mentions that demo account as `@Name`.
@@ -47,9 +46,7 @@ inventory::submit! {
 fn seed_chat(_: &DemoContext) -> DemoFuture<'_> {
     Box::pin(async {
         for (space, messages) in CONVERSATIONS {
-            let Some(space) = Space::first_where(Space::name.eq(space)).await? else {
-                return Err(laravel::abort_with(500, format!("demo space `{space}` is missing")));
-            };
+            let space = crate::spaces::demo_space(space).await?;
             if ChatMessage::query()
                 .filter(ChatMessage::space_id.eq(space.id))
                 .count()

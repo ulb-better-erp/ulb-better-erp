@@ -24,6 +24,7 @@ use ulb_core::InformationClass;
 use ulb_core::registry as switch_rules;
 use ulb_core::space::{self as rules, Slot, SlotClaim, SpaceError};
 
+pub use demo::demo_space;
 pub use models::{Space, SpaceSection};
 
 use crate::org::{OrgUnit, load_tree, units_of};

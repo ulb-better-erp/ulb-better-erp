@@ -358,6 +358,8 @@ jobs:
                   again=$(./target/debug/ulb-better-erp migrate:safe 2>&1)
                   echo "$again"
                   echo "$again" | grep -q "No pending migrations found."
+                  # The load step's space, before e2e demo data can give Team 1.1.2 one (shared-fixtures.test.ts).
+                  ./target/debug/ulb-better-erp db:seed organisation --force && ./target/debug/ulb-better-erp space:create Lasttest --team "Team 1.1.2"
                   ./target/debug/ulb-better-erp > server.log 2>&1 &
                   for _ in $(seq 1 30); do curl -fs http://127.0.0.1:8000/up && exit 0; sleep 1; done
                   cat server.log; exit 1
@@ -395,8 +397,6 @@ jobs:
             - name: Load test smoke (20 users, 20 s)
               run: |
                   bin=./target/debug/ulb-better-erp
-                  $bin db:seed organisation --force
-                  $bin space:create Lasttest --team "Team 1.1.2"
                   head -c 24 /dev/urandom | base64 > load-password
                   $bin load:accounts 20 --prefix ci-load --team "Team 1.1.2" --password-file load-password
                   ./target/debug/ulb-load --users 20 --ramp-up 5 --duration 20 --think 0.2 \
