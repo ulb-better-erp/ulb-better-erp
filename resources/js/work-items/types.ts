@@ -11,4 +11,6 @@ export interface WorkItemCard {
     project_id: number;
     iid: number | null;
     web_url: string | null;
+    /** An open work item blocks it (cards only). */
+    blocked?: boolean;
 }

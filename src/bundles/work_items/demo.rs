@@ -1,8 +1,11 @@
 //! Demo set `work-items`: the file "Metadaten-Vorlage.json" of the demo
 //! set `files` (origin work-item) attached to the demo work item "Viewer
-//! für Handschriften" of the same team, so its full page shows a file.
+//! für Handschriften" of the same team, so its full page shows a file;
+//! links between demo work items (one blocked card) and a checklist.
 
-use super::{KEY, WorkItemFile};
+use ulb_bundle_work_items::links::{LinkKind, row};
+
+use super::{ChecklistEntry, KEY, WorkItemFile, WorkItemLink};
 use crate::bundles::files::SpaceFile;
 use crate::bundles::gitlab_sync::models::WorkItem;
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
@@ -10,11 +13,80 @@ use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
 /// Work item title, then the name of the file of its team's space.
 const ATTACHED: [(&str, &str); 1] = [("Viewer für Handschriften", "Metadaten-Vorlage.json")];
 
+/// Work item, link kind, other work item (by title).
+const LINKS: [(&str, LinkKind, &str); 2] = [
+    ("Suchindex neu aufbauen", LinkKind::Blocks, "Viewer für Handschriften"),
+    (
+        "Katalogexport beschleunigen",
+        LinkKind::RelatesTo,
+        "Normdaten nachladen",
+    ),
+];
+
+/// Work item, then its checklist with done marks.
+const CHECKLISTS: [(&str, &[(&str, bool)]); 1] = [(
+    "Katalogexport beschleunigen",
+    &[
+        ("Messung des Exports", true),
+        ("Index für Signaturen", false),
+        ("Lasttest", false),
+    ],
+)];
+
+async fn demo_item(title: &str) -> laravel::Result<WorkItem> {
+    WorkItem::first_where(WorkItem::title.eq(title))
+        .await?
+        .ok_or_else(|| laravel::abort_with(500, format!("demo work item `{title}` is missing")))
+}
+
+async fn seed_links_and_checklists() -> laravel::Result<()> {
+    for (this, kind, other) in LINKS {
+        let (this, other) = (demo_item(this).await?, demo_item(other).await?);
+        let row = row(this.id, other.id, kind).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+        let present = WorkItemLink::query()
+            .filter(
+                WorkItemLink::from_item_id.eq(row.from)
+                    & WorkItemLink::to_item_id.eq(row.to)
+                    & WorkItemLink::kind.eq(row.kind.key()),
+            )
+            .count()
+            .await?;
+        if present == 0 {
+            laravel::model::create!(WorkItemLink {
+                from_item_id: row.from,
+                to_item_id: row.to,
+                kind: row.kind.key()
+            })
+            .await?;
+        }
+    }
+    for (title, entries) in CHECKLISTS {
+        let item = demo_item(title).await?;
+        let present = ChecklistEntry::query()
+            .filter(ChecklistEntry::artifact_prefix.eq("WI") & ChecklistEntry::artifact_number.eq(item.id))
+            .count()
+            .await?;
+        if present == 0 {
+            for (position, (text, done)) in (0_i32..).zip(entries.iter()) {
+                laravel::model::create!(ChecklistEntry {
+                    artifact_prefix: "WI",
+                    artifact_number: item.id,
+                    position: position,
+                    text: *text,
+                    done: *done
+                })
+                .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 inventory::submit! {
     DemoSet {
         key: KEY,
         depends_on: &["gitlab-sync", "files"],
-        description: "A file attached to a demo work item",
+        description: "A file attached to a demo work item, links between demo work items and a checklist",
         seed: seed_work_items,
     }
 }
@@ -22,9 +94,7 @@ inventory::submit! {
 fn seed_work_items(_: &DemoContext) -> DemoFuture<'_> {
     Box::pin(async {
         for (title, name) in ATTACHED {
-            let item = WorkItem::first_where(WorkItem::title.eq(title))
-                .await?
-                .ok_or_else(|| laravel::abort_with(500, format!("demo work item `{title}` is missing")))?;
+            let item = demo_item(title).await?;
             let space = super::team_space(&item)
                 .await?
                 .ok_or_else(|| laravel::abort_with(500, format!("the team of `{title}` has no demo space")))?;
@@ -43,6 +113,6 @@ fn seed_work_items(_: &DemoContext) -> DemoFuture<'_> {
                 .await?;
             }
         }
-        Ok(())
+        seed_links_and_checklists().await
     })
 }

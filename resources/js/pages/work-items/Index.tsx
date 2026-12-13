@@ -81,7 +81,9 @@ export default function Index({ space, items }: Props) {
                                 label={t('workItems.openCard', {
                                     ref: item.id,
                                     title: item.title,
-                                    state: item.state_label,
+                                    state: item.blocked
+                                        ? `${item.state_label} ${t('workItems.blocked')}`
+                                        : item.state_label,
                                 })}
                                 aria-haspopup={mode === 'quick' ? 'dialog' : undefined}
                                 expanded={mode === 'full' ? undefined : selected?.id === item.id}
@@ -92,6 +94,12 @@ export default function Index({ space, items }: Props) {
                                 <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium dark:bg-zinc-700">
                                     {item.state_label}
                                 </span>
+                                {item.blocked && ' '}
+                                {item.blocked && (
+                                    <span className="font-semibold text-red-700 dark:text-red-300">
+                                        {t('workItems.blocked')}
+                                    </span>
+                                )}
                             </ActionButton>
                         </li>
                     ))}
