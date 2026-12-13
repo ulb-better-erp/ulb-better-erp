@@ -320,6 +320,9 @@ struct StoreInput {
     project_id: u64,
     /// A blank title arrives as `null` (empty strings become null).
     title: Option<String>,
+    /// The artifact the work item is made from, such as `TK-12` (WI-06).
+    #[serde(default)]
+    from: Option<String>,
 }
 
 inventory::submit! {
@@ -333,6 +336,7 @@ inventory::submit! {
                 "org_unit_id": { "type": "integer", "minimum": 1 },
                 "project_id": { "type": "integer", "minimum": 1 },
                 "title": { "type": "string", "minLength": 1, "maxLength": rules::MAX_TITLE },
+                "from": { "type": "string", "maxLength": 22 },
             },
             "required": ["org_unit_id", "project_id", "title"],
         }),
@@ -359,6 +363,10 @@ fn items_store(call: Call) -> CommandFuture {
             422,
             "the project is not one of the unit's team in GitLab",
         )?;
+        let source = match input.from.as_deref() {
+            Some(from) => Some(made_from(call.user.id, from).await?),
+            None => None,
+        };
         let user = call.user.id;
         let item = db::transaction(async |_| {
             let item = laravel::model::create!(WorkItem {
@@ -372,11 +380,25 @@ fn items_store(call: Call) -> CommandFuture {
             let key = format!("{CREATE_KIND}:{PREFIX}-{}", item.id);
             crate::outbox::record(CREATE_KIND, &key, &json!({ "item": item.id })).await?;
             record(item.id, Actor::Account(user), "created", None, &snapshot(&item)).await?;
+            if let Some(source) = &source {
+                crate::references::link_derived(user, &ref_id(item.id)?, source).await?;
+            }
             Ok::<_, laravel::Error>(item)
         })
         .await?;
         to_json(ItemView::from(item))
     })
+}
+
+/// The artifact `from` names, if `user_id` sees it; unknown, hidden and
+/// malformed IDs look alike (`422`).
+async fn made_from(user_id: u64, from: &str) -> laravel::Result<RefId> {
+    let refused = || laravel::abort_with(422, "from: no visible artifact with this ID");
+    let id: RefId = from.trim().parse().map_err(|_| refused())?;
+    crate::references::resolve_one(user_id, &id)
+        .await?
+        .ok_or_else(refused)?;
+    Ok(id)
 }
 
 inventory::submit! {

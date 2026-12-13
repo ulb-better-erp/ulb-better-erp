@@ -40,3 +40,25 @@ pub struct ChecklistEntry {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A measure across teams (#24, WI-09): one work item per team.
+#[model(table = "measures")]
+pub struct Measure {
+    pub id: u64,
+    pub title: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// Work item `work_item_id` of team `org_unit_id` is part of measure
+/// `measure_id`, with the team's forecast (`YYYY-MM-DD`).
+#[model(table = "measure_parts")]
+pub struct MeasurePart {
+    pub id: u64,
+    pub measure_id: u64,
+    pub work_item_id: u64,
+    pub org_unit_id: u64,
+    pub forecast_on: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

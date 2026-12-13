@@ -16,7 +16,7 @@ use ulb_bundle_work_items::{self as rules, Panel};
 use super::commands::item_space;
 use super::{KEY, files_of, visible_space};
 use crate::bundles::gitlab_sync::delivery::delivery_of;
-use crate::bundles::gitlab_sync::items::{ItemView, visible_item};
+use crate::bundles::gitlab_sync::items::{ItemView, PREFIX, visible_item};
 use crate::bundles::gitlab_sync::models::WorkItem;
 use crate::models::User;
 use crate::registry::{SpaceOf, ViewParam, Views};
@@ -105,6 +105,12 @@ async fn show(
         _ => false,
     };
     let links = super::links::links_of(&user, &item).await?;
+    let measure = super::measures::measure_of(&user, &item).await?;
+    // Other artifacts linked to it, such as the ticket it was made from (WI-06).
+    let linked = crate::references::links_of(user.id, &format!("{PREFIX}-{}", item.id))
+        .await?
+        .map(|(_, links)| links)
+        .unwrap_or_default();
     let checklist = super::checklists::of_work_item(&user, item.id).await?;
     let flow = super::flow::flow_of(item.id).await?;
     let panels: Vec<&str> = Panel::ALL.iter().map(|panel| panel.key()).collect();
@@ -131,6 +137,8 @@ async fn show(
             max_upload => MAX_API_BYTES,
             panels => panels,
             links => links,
+            measure => measure,
+            linked => linked,
             checklist => checklist,
             flow => flow,
             link_kinds => LinkKind::ALL.iter().map(|kind| kind.key()).collect::<Vec<_>>(),

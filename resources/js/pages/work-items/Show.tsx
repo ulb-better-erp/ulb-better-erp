@@ -4,6 +4,8 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { size } from '../../files/size';
 import { command, CommandError } from '../../http/command';
 import { t, type TextKey } from '../../i18n';
+import type { BadgeInfo } from '../../references/badges';
+import Linked from '../../references/Linked';
 import RefText from '../../references/RefText';
 import ChatPanel from '../../shell/ChatPanel';
 import Page from '../../shell/Page';
@@ -11,6 +13,8 @@ import Shell from '../../shell/Shell';
 import { ActionAnchor, ActionButton, Field, FieldError } from '../../ui/controls';
 import { primaryAction } from '../../ui/surfaces';
 import { base64OfDataUrl } from '../../work-items/detailMode';
+import type { Measure } from '../../work-items/measure';
+import { MeasurePanel } from '../../work-items/MeasurePanel';
 import {
     type Checklist,
     ChecklistPanel,
@@ -22,7 +26,7 @@ import {
 } from '../../work-items/Panels';
 import type { WorkItemCard } from '../../work-items/types';
 
-type Panel = 'thread' | 'details' | 'gitlab' | 'files' | 'links' | 'checklist' | 'history';
+type Panel = 'thread' | 'details' | 'gitlab' | 'files' | 'links' | 'measure' | 'checklist' | 'history';
 
 interface FileRow {
     id: number;
@@ -54,6 +58,8 @@ interface Props {
     max_upload: number;
     panels: Panel[];
     links: { links: LinkRow[]; blocked: boolean };
+    measure: Measure | null;
+    linked: { other: BadgeInfo }[];
     checklist: Checklist;
     flow: Flow;
     link_kinds: LinkKind[];
@@ -65,6 +71,7 @@ const panelTitle: Record<Panel, TextKey> = {
     gitlab: 'workItems.panels.gitlab',
     files: 'workItems.panels.files',
     links: 'workItems.panels.links',
+    measure: 'workItems.panels.measure',
     checklist: 'workItems.panels.checklist',
     history: 'workItems.panels.history',
 };
@@ -118,11 +125,23 @@ function PanelBody({ panel, ...props }: Props & { panel: Panel }) {
             return <Files {...props} />;
         case 'links':
             return (
-                <LinksPanel
+                <>
+                    <LinksPanel
+                        number={props.item.number}
+                        links={props.links.links}
+                        blocked={props.links.blocked}
+                        kinds={props.link_kinds}
+                        mayWrite={props.checklist.may_write}
+                    />
+                    <Linked artifact={props.item.id} linked={props.linked} />
+                </>
+            );
+        case 'measure':
+            return (
+                <MeasurePanel
+                    key={props.measure?.parts.find((part) => part.number === props.item.number)?.forecast_on ?? ''}
                     number={props.item.number}
-                    links={props.links.links}
-                    blocked={props.links.blocked}
-                    kinds={props.link_kinds}
+                    measure={props.measure}
                     mayWrite={props.checklist.may_write}
                 />
             );

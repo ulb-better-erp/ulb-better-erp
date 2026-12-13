@@ -45,7 +45,7 @@ function messageOf(failure: unknown): string {
  * Runs a change, then reloads `only` the props it touched; the error stays for the form.
  * Resolves to whether the change went through, so a failed send keeps the typed text (DS-FRM-05).
  */
-async function change(run: () => Promise<unknown>, only: string[], fail: (message: string | null) => void) {
+export async function change(run: () => Promise<unknown>, only: string[], fail: (message: string | null) => void) {
     fail(null);
     try {
         await run();

@@ -19,6 +19,7 @@ mod commands;
 mod demo;
 pub mod flow;
 pub mod links;
+pub mod measures;
 mod models;
 mod page;
 
@@ -27,7 +28,7 @@ use ulb_bundle_files::Origin;
 use ulb_bundle_work_items::{self as rules, FilesRefusal};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{ChecklistEntry, WorkItemFile, WorkItemLink};
+pub use models::{ChecklistEntry, Measure, MeasurePart, WorkItemFile, WorkItemLink};
 
 use crate::bundles::files::{self, SpaceFile};
 use crate::bundles::gitlab_sync::models::WorkItem;
@@ -54,6 +55,17 @@ impl Classified for WorkItemFile {
 /// Which work item blocks or relates to which: intranet like the work
 /// items [D].
 impl Classified for WorkItemLink {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// A measure's title and which work items and teams belong to it, with
+/// their forecast days: intranet like the work items [D].
+impl Classified for Measure {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// See [`Measure`].
+impl Classified for MeasurePart {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
