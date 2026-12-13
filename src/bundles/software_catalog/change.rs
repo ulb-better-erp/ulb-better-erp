@@ -32,7 +32,11 @@ use crate::outbox::{Delivery, HandlerFuture, OutboxHandler};
 /// Outbox kind: open the merge request of a change.
 pub const KIND: &str = "gitlab.catalog.merge-request";
 
-inventory::submit! { OutboxHandler { kind: KIND, run: deliver } }
+inventory::submit! { OutboxHandler {
+    kind: KIND,
+    run: deliver,
+    connection: crate::outbox::Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+} }
 
 /// A change waiting in the outbox.
 pub const PENDING: &str = "pending";

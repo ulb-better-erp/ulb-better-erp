@@ -36,7 +36,7 @@ use crate::outbox::{self, Delivery, HandlerFuture, OutboxHandler};
 /// The outbox kind that hands a mail to one subscriber.
 pub const INBOUND: &str = "mail.inbound";
 
-inventory::submit! { OutboxHandler { kind: INBOUND, run: hand_over } }
+inventory::submit! { OutboxHandler { kind: INBOUND, run: hand_over, connection: crate::outbox::Connection::Internal } }
 
 /// The future a subscriber returns: the outbox's outcome.
 pub type SubscriberFuture = Pin<Box<dyn Future<Output = Outcome> + Send>>;

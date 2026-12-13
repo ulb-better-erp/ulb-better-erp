@@ -23,7 +23,11 @@ use crate::outbox::{Delivery, HandlerFuture, OutboxHandler};
 /// The outbox kind of a mail.
 pub const SEND: &str = "mail.send";
 
-inventory::submit! { OutboxHandler { kind: SEND, run: deliver } }
+inventory::submit! { OutboxHandler {
+    kind: SEND,
+    run: deliver,
+    connection: crate::outbox::Connection::External { kind: "mail", carries: ulb_core::InformationClass::V2 },
+} }
 
 /// The `Auto-Submitted` header (RFC 3834).
 #[derive(Debug, Clone)]
