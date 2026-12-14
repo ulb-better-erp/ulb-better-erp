@@ -7,7 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:00:00Z }
 sources:
   - id: req
-    resource: uploads/Anforderungen_Stakeholder-Plattform.md
+    resource: /requirements/source-2026-12-08.md
     title: Anforderungen Stakeholder- und Workflow-Plattform (ULB), Stand 08.12.2026
 ---
 
