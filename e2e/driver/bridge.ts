@@ -25,6 +25,7 @@ export interface UiState {
         id: string;
         label: string;
         type: string;
+        required: boolean;
         value: string;
         error: string | null;
         editable: boolean;

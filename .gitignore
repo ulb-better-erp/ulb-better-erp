@@ -24,3 +24,4 @@ mutants.out*/
 /e2e/.auth/
 /e2e/runs/
 .preview-sha
+/e2e/.headless/

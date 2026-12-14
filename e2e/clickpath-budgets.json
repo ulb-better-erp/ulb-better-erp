@@ -1,0 +1,29 @@
+{
+    "maxClickDepth": 3,
+    "notReached": 4,
+    "withoutWayHome": 0,
+    "inconsistentLabels": 0,
+    "untitled": 0,
+    "deadEnds": 0,
+    "brokenLinks": 0,
+    "problems": 0,
+    "taskSteps": {
+        "absence-to-capacity": 6,
+        "assigned": 1,
+        "board-wip-limit": 6,
+        "dark-mode": 2,
+        "flow-release-and-undo": 3,
+        "morning-round": 9,
+        "org-role-and-space": 7,
+        "phone-ticket-glance": 5,
+        "room-for-cadence": 7,
+        "search": 2,
+        "sign-in-wrong-password": 3,
+        "sign-in": 3,
+        "sign-out": 1,
+        "team-capacity-commit": 6,
+        "ticket-assignee-capacity": 7,
+        "ticket-to-work-items": 13,
+        "work-item-wiki-chat": 8
+    }
+}

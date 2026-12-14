@@ -345,6 +345,8 @@ jobs:
               run: |
                   # The test-env build carries the UI bridge (okf/ai-control/ui-bridge.md).
                   npm ci && VITE_TEST_ENV=1 npm run build
+                  # The same client as one script for the host without a browser (okf/ai-control/headless.md).
+                  npx vp build --config e2e/headless/vite.config.ts
                   cargo build --locked -p ulb-better-erp -p ulb-load
             - name: Start the application on a fresh database
               run: |
@@ -382,6 +384,11 @@ jobs:
                   fi
                   node driver/scenarios.ts --parallel 4 --repeat 2
                   cat runs/scenarios-*/report.md >> "$GITHUB_STEP_SUMMARY"
+            - name: UX scenarios without a browser (okf/ai-control/headless.md)
+              working-directory: e2e
+              # Every scenario must reach its goal through the headless host too: the agent's cheap way
+              # to drive the app may not drift from what a person does in a browser.
+              run: node driver/scenarios.ts --host headless --parallel 4
             - if: always()
               uses: actions/upload-artifact@v7
               with:
@@ -406,6 +413,30 @@ jobs:
                     --max-error-rate 0 --max-p95-ms 5000 --markdown load-report.md
             - if: always()
               run: cat load-report.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
+            # Click paths (okf/ai-control/ux-standards.md): the shortest click path to every page and the
+            # ISO 9241-110 rules, walked without a browser as demo people with their roles. Its own
+            # fresh database with the demo data; the V3 step after it starts fresh again.
+            - name: Click paths on demo data
+              run: |
+                  pkill -f target/debug/ulb-better-erp || true
+                  while pgrep -f target/debug/ulb-better-erp > /dev/null; do sleep 0.2; done
+                  ./target/debug/ulb-better-erp migrate:fresh --force
+                  (umask 077; openssl rand -hex 18 > "$RUNNER_TEMP/demo-password")
+                  ./target/debug/ulb-better-erp demo:seed --password-file "$RUNNER_TEMP/demo-password"
+                  ./target/debug/ulb-better-erp > server-demo.log 2>&1 &
+                  for _ in $(seq 1 30); do curl -fs http://127.0.0.1:8000/up > /dev/null && break; sleep 1; done
+                  cd e2e
+                  # Budgets only tighten: compare with the base's file (absent before it lands).
+                  base="${GITHUB_BASE_REF:-main}"
+                  git fetch --quiet --depth=1 origin "$base" || true
+                  if git show "FETCH_HEAD:e2e/clickpath-budgets.json" > "$RUNNER_TEMP/base-clickpaths.json" 2>/dev/null; then
+                    node driver/clickpaths.ts --check-budgets "$RUNNER_TEMP/base-clickpaths.json"
+                  fi
+                  status=0
+                  node driver/clickpaths.ts --demo-accounts admin@example.org,anna.weber@example.org,ben.schulz@example.org \
+                    --demo-password-file "$RUNNER_TEMP/demo-password" || status=$?
+                  cat runs/clickpaths/report.md >> "$GITHUB_STEP_SUMMARY"
+                  exit "$status"
             # The V3 build (#122, okf/architecture/zones.md): the band on every kind of page,
             # behind the second factor. Same database, rebuilt fresh; only `*.v3.ts`.
             - name: Start the V3 build on a fresh database
@@ -431,7 +462,7 @@ jobs:
                   ZONE_N_API_TOKEN_FILE: ${{ github.workspace }}/tests/fixtures/zone-n-api-token
               run: npx playwright test --trace off
             - if: failure()
-              run: cat server.log server-v3.log 2> /dev/null || true
+              run: cat server.log server-demo.log server-v3.log 2> /dev/null || true
             - if: failure()
               uses: actions/upload-artifact@v7
               with:
