@@ -19,7 +19,8 @@ export default function Text({ which, blocks }: { which: 'privacy' | 'imprint'; 
             <Head title={title} />
             <ZoneBand />
             <div className="flex min-h-screen justify-center px-6 py-10">
-                <main className={`w-full max-w-2xl space-y-4 ${sheet}`}>
+                {/* The organisation's text and long German words ("Datenschutzhinweise") wrap at 320 CSS px (DS-LAY-04). */}
+                <main className={`w-full max-w-2xl space-y-4 break-words hyphens-auto ${sheet}`}>
                     <h1 className="text-2xl font-semibold">{title}</h1>
                     {blocks.length === 0 ? <p data-ui-id="legal.missing">{t('legal.missing')}</p> : null}
                     {blocks.map((block, index) =>
