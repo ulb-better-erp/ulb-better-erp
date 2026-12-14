@@ -94,6 +94,36 @@ fn column_list(columns: &[String]) -> String {
         .join(", ")
 }
 
+/// The primary key columns of `table`, in key order; empty without one.
+async fn primary_key(conn: &mut PgConnection, table: &str) -> laravel::Result<Vec<String>> {
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT a.attname::text FROM pg_index i \
+         JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace \
+         JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position) ON true \
+         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum \
+         WHERE n.nspname = current_schema() AND c.relname = $1 AND i.indisprimary ORDER BY k.position",
+    )
+    .bind(table)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|(name,)| name).collect())
+}
+
+/// The `COPY ... TO STDOUT` of a table: rows in primary key order, so the
+/// same content gives the same file and checksum wherever its rows lie on
+/// disk (vacuum and reused space move them).
+fn copy_out(table: &str, columns: &[String], key: &[String]) -> String {
+    if key.is_empty() {
+        return format!("COPY {} ({}) TO STDOUT", ident(table), column_list(columns));
+    }
+    format!(
+        "COPY (SELECT {} FROM {} ORDER BY {}) TO STDOUT",
+        column_list(columns),
+        ident(table),
+        column_list(key)
+    )
+}
+
 /// Writes one table into `path` and returns its entry.
 async fn dump_table(conn: &mut PgConnection, dir: &Path, table: &str) -> laravel::Result<TableEntry> {
     let columns = columns(conn, table).await?;
@@ -104,7 +134,8 @@ async fn dump_table(conn: &mut PgConnection, dir: &Path, table: &str) -> laravel
         flate2::Compression::default(),
     );
     let mut tally = Tally::default();
-    let statement = format!("COPY {} ({}) TO STDOUT", ident(table), column_list(&columns));
+    let key = primary_key(conn, table).await?;
+    let statement = copy_out(table, &columns, &key);
     let mut stream = conn.copy_out_raw(&statement).await?;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
@@ -419,4 +450,22 @@ async fn reset_sequences(conn: &mut PgConnection, table: &str) -> laravel::Resul
 /// An unreadable manifest.
 pub fn manifest_of(dir: &Path) -> laravel::Result<Manifest> {
     read_manifest(dir).map_err(fail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_out;
+
+    #[test]
+    fn rows_are_copied_in_key_order_when_there_is_a_key() {
+        let columns = ["id".to_owned(), "name".to_owned()];
+        assert_eq!(
+            copy_out("users", &columns, &["id".to_owned()]),
+            "COPY (SELECT \"id\", \"name\" FROM \"users\" ORDER BY \"id\") TO STDOUT"
+        );
+        assert_eq!(
+            copy_out("users", &columns, &[]),
+            "COPY \"users\" (\"id\", \"name\") TO STDOUT"
+        );
+    }
 }
