@@ -135,6 +135,7 @@ async fn mcp_tool(app: &Application, user: &User, arguments: Value) -> Value {
     response.json()["result"].clone()
 }
 
+// req: WI-04.2
 #[laravel::test]
 async fn the_history_tells_who_what_when_before_and_after(app: Application) {
     let editor = user().await;
@@ -174,6 +175,7 @@ async fn the_history_tells_who_what_when_before_and_after(app: Application) {
     assert_eq!(body["next"], Value::Null);
 }
 
+// req: WI-04.1
 #[laravel::test]
 async fn a_gitlab_change_keeps_the_time_stamp_of_gitlab(app: Application) {
     let viewer = user().await;

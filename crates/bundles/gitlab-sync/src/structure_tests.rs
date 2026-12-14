@@ -10,6 +10,7 @@ fn paths(projects: &[Project]) -> Vec<&str> {
     projects.iter().map(|p| p.path_with_namespace.as_str()).collect()
 }
 
+// req: GRD-10.1
 #[test]
 fn the_recorded_groups_become_department_teams_and_projects() {
     let structure = healthy();

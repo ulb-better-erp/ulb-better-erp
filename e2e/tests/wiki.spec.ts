@@ -30,6 +30,7 @@ async function openWiki(page: Page) {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Wiki – ${own}`);
 }
 
+// req: CHT-08.1
 test('a lead writes a page into the team wiki, which goes to GitLab', async ({ page }) => {
     await openWiki(page);
     await expect(page.getByText('Die Seiten liegen im GitLab-Wiki der Gruppe ulb-demo/katalogdienste.')).toBeVisible();

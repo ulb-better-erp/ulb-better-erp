@@ -165,6 +165,7 @@ fn with_mail() -> Application {
         .create()
 }
 
+// req: TKT-01.2, TKT-06.1
 #[laravel::test(app = with_mail)]
 async fn a_transition_with_feedback_answers_and_mails_the_requester(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -192,6 +193,7 @@ async fn a_transition_with_feedback_answers_and_mails_the_requester(app: Applica
     Ok(())
 }
 
+// req: TKT-06.2
 #[laravel::test]
 async fn a_bundle_moving_the_document_itself_gives_the_same_feedback(app: Application) -> laravel::Result<()> {
     let org = org().await?;

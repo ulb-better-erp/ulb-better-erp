@@ -152,6 +152,7 @@ async fn the_cards_show_the_teams_work_items_newest_first(app: Application) -> l
 
 // Full page (WI-08) ---------------------------------------------------------
 
+// req: WI-11.1
 #[laravel::test]
 async fn the_full_page_shows_thread_details_gitlab_and_files(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;

@@ -51,6 +51,7 @@ async fn docs(app: &Application, user: &User, reference: &str, page: Option<&str
     rest
 }
 
+// req: CAT-01.1
 #[laravel::test]
 async fn the_demo_docs_show_with_their_navigation(app: Application) {
     demo(&app).await;
@@ -252,6 +253,7 @@ async fn without_an_answer_and_without_a_list_the_docs_cannot_show(app: Applicat
     );
 }
 
+// req: CAT-01.2
 #[laravel::test]
 async fn a_prebuilt_site_is_linked_and_a_wrong_annotation_named(app: Application) {
     let user = User::factory().create().await.expect("account");

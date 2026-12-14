@@ -101,6 +101,7 @@ fn a_review_app_is_named_after_its_branchs_slug() {
     assert_eq!(review_app_name("feature/Export-Batch"), "review/feature-export-batch");
 }
 
+// req: GRD-08.2
 #[test]
 fn a_merge_requests_text_names_issues_of_its_project() {
     assert_eq!(mentioned_issues("Closes #7, relates to #12 and #7."), vec![7, 12]);

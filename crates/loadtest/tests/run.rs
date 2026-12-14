@@ -75,6 +75,7 @@ fn spaces() -> Value {
     })
 }
 
+// req: GEN-01.1
 #[tokio::test]
 async fn users_sign_in_read_and_write_and_the_run_passes() {
     let server = fake::start().await;
