@@ -4,7 +4,7 @@ import { t } from '../../i18n';
 import { DemoAccountList } from '../../shell/DemoSwitch';
 import { demoAccountsOf } from '../../shell/props';
 import ZoneBand from '../../shell/ZoneBand';
-import AccessibilityLink from '../../shell/AccessibilityLink';
+import LegalLinks from '../../shell/LegalLinks';
 import { ActionAnchor, ActionButton, Field, FieldError } from '../../ui/controls';
 import { primaryAction, sheet } from '../../ui/surfaces';
 
@@ -104,7 +104,7 @@ export default function Login({ localAccounts, oidc, status }: Props) {
                     )}
 
                     {!oidc && !localAccounts && <p className="text-sm">{t('login.none')}</p>}
-                    <AccessibilityLink />
+                    <LegalLinks />
                 </main>
             </div>
         </>

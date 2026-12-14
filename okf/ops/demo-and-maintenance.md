@@ -114,7 +114,10 @@ sources:
   migrations the database has not recorded and the database was migrated
   before; when the backup fails, no migration runs. Compose passes
   `--backup-dir /app/storage/backups`, a volume `backups` (`backups-v3`
-  in zone V3).
+  in zone V3). Outside `APP_ENV` `local` and `testing`
+  `migrate:safe` without `--backup-dir` refuses such a database (#179,
+  MIG-08); `cargo xtask compose-limits` refuses a Compose service that
+  runs it without the option.
 * **Runbook (Compose):**
   * backup now: `docker compose run --rm migrate backup:create`
   * list or check: `docker compose run --rm migrate backup:list`,

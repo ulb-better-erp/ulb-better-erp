@@ -40,7 +40,7 @@ RUN --mount=type=cache,id=ulb-cargo-registry,target=/usr/local/cargo/registry \
     && if ldd target/x86_64-unknown-linux-musl/release/ulb-better-erp 2>&1 | grep '=>'; then \
         echo "ulb is not static" >&2; exit 1; \
     fi \
-    && mkdir -p /out/app/storage/app/public /out/app/storage/app/private /out/app/storage/logs /out/app/storage/framework /out/app/storage/backups /out/run/ulb-secrets \
+    && mkdir -p /out/app/storage/app/public /out/app/storage/app/private /out/app/storage/logs /out/app/storage/framework /out/app/storage/backups /out/run/ulb-secrets /out/run/ulb-keycloak \
     && cp target/x86_64-unknown-linux-musl/release/ulb-better-erp /out/ulb \
     && cp -R resources/views /out/app/views
 
@@ -53,6 +53,8 @@ COPY --from=client /src/public /app/public
 COPY --from=server --chown=65532:65532 /out/app/storage /app/storage
 # Empty and owned by the app user, so a named volume mounted here is writable for `secrets:init`.
 COPY --from=server --chown=65532:65532 /out/run/ulb-secrets /run/ulb-secrets
+# The same for the demo's Keycloak realm (`demo:keycloak-realm`, compose.keycloak.yaml).
+COPY --from=server --chown=65532:65532 /out/run/ulb-keycloak /run/ulb-keycloak
 WORKDIR /app
 USER 65532:65532
 ENV APP_ENV=production APP_DEBUG=false APP_BASE_PATH=/app \

@@ -2,6 +2,8 @@ import { Head } from '@inertiajs/react';
 
 import { de } from '../../i18n/de';
 import { t, type TextKey } from '../../i18n';
+import { ACCESSIBILITY_PATH } from '../../shell/AccessibilityLink';
+import LegalLinks from '../../shell/LegalLinks';
 import ZoneBand from '../../shell/ZoneBand';
 import { ActionAnchor, ActionLink } from '../../ui/controls';
 import { primaryAction, sheet } from '../../ui/surfaces';
@@ -65,6 +67,7 @@ export default function Statement() {
                         href="/"
                         className={`${primaryAction} inline-block px-4 py-2`}
                     />
+                    <LegalLinks path={ACCESSIBILITY_PATH} />
                 </main>
             </div>
         </>

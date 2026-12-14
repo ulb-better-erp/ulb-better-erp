@@ -191,6 +191,35 @@ fn a_plain_http_provider_stops_the_start() {
         .create();
 }
 
+/// The demo's Keycloak (compose.keycloak.yaml) as the app reaches it inside Compose.
+/// Without `refresh_database`, which runs only in `testing`; the start checks need no database.
+fn with_service_provider(app_env: &str) -> laravel::foundation::ApplicationBuilder {
+    app::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("APP_ENV", app_env)
+        .with_env("CACHE_STORE", "memory")
+        .with_env("FEATURE_STORE", "memory")
+        .with_env("INERTIA_SSR", "false")
+        .with_env("OTEL_SDK_DISABLED", "true")
+        .with_env("SESSION_DRIVER", "memory")
+        .with_env("APP_DEBUG", "false")
+        .with_env("AUTH_LOCAL_ACCOUNTS", "false")
+        .with_env("OIDC_AUTHORIZE_URL", "http://localhost:8000/idp/realms/ulb-demo/auth")
+        .with_env("OIDC_TOKEN_URL", "http://keycloak:8080/idp/realms/ulb-demo/token")
+        .with_env("OIDC_USERINFO_URL", "http://keycloak:8080/idp/realms/ulb-demo/userinfo")
+}
+
+#[test]
+fn a_demo_reaches_its_provider_as_a_compose_service() {
+    let _app = with_service_provider("demo").create();
+}
+
+#[test]
+#[should_panic(expected = "must start with https://")]
+fn production_never_reaches_a_provider_over_plain_http() {
+    let _app = with_service_provider("production").create();
+}
+
 #[laravel::test(app = with_idp)]
 async fn a_requester_known_by_mail_signs_in_with_the_organisation_login(app: Application) -> laravel::Result<()> {
     // As the mail gateway will store a requester: no password, no provider.

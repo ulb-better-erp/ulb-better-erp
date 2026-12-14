@@ -230,11 +230,13 @@ export function alertHits(source: string, path: string): Hit[] {
     }));
 }
 
-/** DS-LAY-05: a page without the shell layout renders `AccessibilityLink`; the statement page itself is exempt. */
-export function accessibilityLinkHits(source: string, path: string): Hit[] {
-    if (path.endsWith('/pages/accessibility/Statement.tsx')) return [];
-    if (/\.layout\s*=\s*\([^)]*\)\s*=>\s*<Shell>/.test(source) || source.includes('<AccessibilityLink')) return [];
-    return [{ line: 1, rule: 'DS-LAY-05', what: 'page has neither the shell nor AccessibilityLink' }];
+/**
+ * DS-LAY-05: a page without the shell layout renders `LegalLinks` (statement on accessibility, privacy notice,
+ * imprint; #240, #271), its own pages included.
+ */
+export function accessibilityLinkHits(source: string): Hit[] {
+    if (/\.layout\s*=\s*\([^)]*\)\s*=>\s*<Shell>/.test(source) || source.includes('<LegalLinks')) return [];
+    return [{ line: 1, rule: 'DS-LAY-05', what: 'page has neither the shell nor LegalLinks' }];
 }
 
 /**
@@ -349,13 +351,11 @@ describe('design rules: more checks', () => {
         expect(textTableHits(['Suchen …', 'Keine Treffer für „{query}“.', 'Durchsuchen'])).toEqual([]);
     });
 
-    it('DS-LAY-05 finds a page without a way to the statement', () => {
-        expect(accessibilityLinkHits('export default function A() {}', 'pages/A.tsx')).toHaveLength(1);
-        expect(accessibilityLinkHits('A.layout = (page: ReactNode) => <Shell>{page}</Shell>;', 'pages/A.tsx')).toEqual(
-            [],
-        );
-        expect(accessibilityLinkHits('<main><AccessibilityLink /></main>', 'pages/A.tsx')).toEqual([]);
-        expect(accessibilityLinkHits('x', 'resources/js/pages/accessibility/Statement.tsx')).toEqual([]);
+    it('DS-LAY-05 finds a page without a way to the statement, the privacy notice and the imprint', () => {
+        expect(accessibilityLinkHits('export default function A() {}')).toHaveLength(1);
+        expect(accessibilityLinkHits('A.layout = (page: ReactNode) => <Shell>{page}</Shell>;')).toEqual([]);
+        expect(accessibilityLinkHits('<main><LegalLinks /></main>')).toEqual([]);
+        expect(accessibilityLinkHits('<main><AccessibilityLink /></main>')).toHaveLength(1);
     });
 
     it('DS-FRM-02 finds an alert outside FieldError', () => {
@@ -383,9 +383,9 @@ describe('design rules: the web client', () => {
         expect(report(colourHits, files)).toEqual([]);
     });
 
-    it('DS-LAY-05 every page links the statement on accessibility', () => {
+    it('DS-LAY-05 every page links the statement on accessibility, the privacy notice and the imprint', () => {
         const hits = tsxFiles(join(ROOT, 'pages')).flatMap((path) =>
-            accessibilityLinkHits(readFileSync(path, 'utf8'), path).map(
+            accessibilityLinkHits(readFileSync(path, 'utf8')).map(
                 (hit) => `resources/js/${relative(ROOT, path)}: ${hit.rule} ${hit.what}`,
             ),
         );

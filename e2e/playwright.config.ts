@@ -10,7 +10,9 @@ export default defineConfig({
     forbidOnly: !!process.env.CI,
     retries: 0,
     timeout: 30_000,
-    globalTimeout: 5 * 60_000,
+    // The whole run: 5 minutes was reached at 345 tests (PR 384, 2026-12-14), and every new page
+    // adds 8 walk tests. A hanging test still fails after `timeout` alone.
+    globalTimeout: 10 * 60_000,
     reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
     use: {
         baseURL: process.env.BASE_URL ?? 'http://127.0.0.1:8000',

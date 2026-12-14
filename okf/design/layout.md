@@ -29,7 +29,7 @@ chat column at 85 % when open or `3rem`.
 | DS-LAY-02 | A page has a German tab title equal to its `h1`, and exactly one `h1`: shell pages through `Page`, others with `<Head title>` and `h1` | CI `design-rules.test.ts`; `shell.spec.ts` (title) | L, AXE | all |
 | DS-LAY-03 | The work area scrolls on its own; navigation and chat stay | CI `shell.spec.ts` (chat never covered) | L, CLS | - |
 | DS-LAY-04 | Reflow at 320 CSS px without horizontal scroll (WCAG 1.4.10) | CI `design-walk.spec.ts` | AXE | phone-ticket-glance |
-| DS-LAY-05 | Every page links the statement on accessibility at the same place (WCAG 3.2.6): pages with the shell through its navigation, others with `AccessibilityLink` in `main`; the statement page itself is exempt | CI `design-rules.test.ts` (static), `design-walk.spec.ts` (a link "Barrierefreiheit" on every page) | L | - |
+| DS-LAY-05 | Every page links the statement on accessibility, the privacy notice and the imprint at the same place (WCAG 3.2.6, #240, #271): pages with the shell through its navigation, others with `LegalLinks` in `main`, these pages themselves included | CI `design-rules.test.ts` (static), `design-walk.spec.ts` ("Barrierefreiheit", "Datenschutz" and "Impressum" once on every page) | L | - |
 
 # Navigation (UX-01, UX-03)
 
