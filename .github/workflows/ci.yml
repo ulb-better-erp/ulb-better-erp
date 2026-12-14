@@ -425,6 +425,7 @@ jobs:
                   ./target/debug/ulb-better-erp demo:seed --password-file "$RUNNER_TEMP/demo-password"
                   ./target/debug/ulb-better-erp > server-demo.log 2>&1 &
                   for _ in $(seq 1 30); do curl -fs http://127.0.0.1:8000/up > /dev/null && break; sleep 1; done
+                  curl -fs http://127.0.0.1:8000/up > /dev/null || { cat server-demo.log; exit 1; }
                   cd e2e
                   # Budgets only tighten: compare with the base's file (absent before it lands).
                   base="${GITHUB_BASE_REF:-main}"

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Driver, type Device } from '../driver/actors';
 import type { UiState } from '../driver/bridge';
 import { walk } from '../driver/clickpaths';
-import { CLIENT_PATH, HeadlessDriver, rewriteDocument } from '../driver/headless';
+import { CLIENT_PATH, HeadlessDriver, rewriteDocument, stylesheets } from '../driver/headless';
 import { expect, test } from './fixtures';
 
 // The headless host (okf/ai-control/headless.md) must see what a browser sees: same page, title,
@@ -25,8 +25,29 @@ test('the document keeps its page data and markup; the shipped modules give way 
     expect(out).toContain('<style>.hidden{display:none}</style></head>');
     // Deferred: it runs after the page data is parsed, and through the fetch interceptor.
     expect(out).toContain(`<script defer src="${CLIENT_PATH}"></script></body>`);
-    expect(() => rewriteDocument('<html><body>no client</body></html>', '')).toThrow(/not the web client/);
+    // An HTML page that is not the client (an error page of the framework) stays as it is.
+    expect(rewriteDocument('<html><body>no client</body></html>', '')).toBeNull();
     expect(() => rewriteDocument(html, 'a{}</style><script>')).toThrow(/<\/style/);
+    // CSS is text: replacement patterns in it are not expanded.
+    const tricky = 'a::after{content:"$\'$&$`$$"}';
+    expect(rewriteDocument(html, tricky)).toContain(`<style>${tricky}</style></head>`);
+});
+
+test('the inlined styles are the stylesheets the server links, so no class rule can be missing', () => {
+    const html =
+        '<link rel="stylesheet" href="/build/assets/app-1.css">\n<link rel="modulepreload" href="/x.js"><link rel="stylesheet" href="/build/b.css">';
+    expect(stylesheets(html)).toEqual(['/build/assets/app-1.css', '/build/b.css']);
+});
+
+test('the real server document gets every utility rule of its own stylesheet', async ({ baseURL }) => {
+    // Found in review of PR 393: a separately built sheet lacked Tailwind, so `hidden`, `sr-only` and
+    // responsive rules were missing without a browser. The host now inlines what the server links.
+    const html = await (await fetch(new URL('/login', baseURL))).text();
+    const hrefs = stylesheets(html);
+    expect(hrefs.length).toBeGreaterThan(0);
+    const css = (await Promise.all(hrefs.map(async (href) => (await fetch(new URL(href, baseURL))).text()))).join('\n');
+    for (const rule of ['.hidden', '.sr-only']) expect(css).toContain(rule);
+    expect(rewriteDocument(html, css)).toContain(css);
 });
 
 test('the frame clock shim is the only timer of the headless host, and it names its reason', () => {

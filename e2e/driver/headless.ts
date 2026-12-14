@@ -16,7 +16,6 @@ import { checkBaseUrl, resolvePath } from './target.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const CLIENT = resolve(here, '../.headless/client.js');
-const CLIENT_CSS = resolve(here, '../.headless/client.css');
 /** What happy-dom logs for a request of a replaced document (Fetch.onAsyncTaskManagerAbort). */
 const TEARDOWN = 'AbortError: The operation was aborted.';
 /** The path the rewritten documents load the client from; answered here, never sent to the server. */
@@ -28,21 +27,28 @@ export const CLIENT_PATH = '/__headless/client.js';
  */
 const SHIMS = resolve(here, '../headless/shims.js');
 
+/** The stylesheets the server's document links: the host inlines exactly these, as a browser loads them. */
+export function stylesheets(html: string): string[] {
+    return [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"[^>]*>/g)].map((match) => match[1]!);
+}
+
 /**
- * The server's HTML with the shipped module scripts swapped for the headless client and the app's
- * stylesheet inlined, so `hidden`, responsive and `sr-only` rules decide visibility as in a browser.
- * The page data (`data-page`) and the markup stay as the server sent them.
+ * The server's HTML with the shipped module scripts swapped for the headless client and the server's
+ * own stylesheets inlined (`css`), so `hidden`, responsive and `sr-only` rules decide visibility as in
+ * a browser. The page data (`data-page`) and the markup stay as the server sent them. `null` for an
+ * HTML document that is not the web client (an error page of the framework): it stays as it is.
  */
-export function rewriteDocument(html: string, css: string): string {
+export function rewriteDocument(html: string, css: string): string | null {
     const stripped = html
         .replace(/<script type="module"[^>]*><\/script>\s*/g, '')
         .replace(/<link rel="(?:modulepreload|stylesheet)"[^>]*>\s*/g, '');
-    if (stripped === html) throw new Error('the document has no module script: not the web client');
+    if (!/<script type="module"/.test(html)) return null;
     // `</style` cannot occur in compiled CSS; the guard keeps the inlined sheet from ending early.
-    if (/<\/style/i.test(css)) throw new Error('client.css contains </style');
+    if (/<\/style/i.test(css)) throw new Error('the stylesheet contains </style');
+    // Replacer functions: `$&` or `$'` in the CSS are text, not replacement patterns.
     return stripped
-        .replace('</head>', `<style>${css}</style></head>`)
-        .replace('</body>', `<script defer src="${CLIENT_PATH}"></script></body>`);
+        .replace('</head>', () => `<style>${css}</style></head>`)
+        .replace('</body>', () => `<script defer src="${CLIENT_PATH}"></script></body>`);
 }
 
 /**
@@ -84,7 +90,8 @@ export class HeadlessDriver implements UiDriver {
     readonly base: URL;
     readonly journal: string;
     private readonly client: string;
-    private readonly css: string;
+    /** The server's stylesheets by URL, fetched once per run. */
+    private readonly sheets = new Map<string, Promise<string>>();
 
     constructor(
         baseUrl = process.env.BASE_URL ?? 'http://127.0.0.1:8000',
@@ -96,7 +103,6 @@ export class HeadlessDriver implements UiDriver {
             throw new Error(`no headless client at ${CLIENT}: run \`npm --prefix e2e run headless:build\``);
         }
         this.client = `${readFileSync(SHIMS, 'utf8')}\n${readFileSync(CLIENT, 'utf8')}`;
-        this.css = readFileSync(CLIENT_CSS, 'utf8');
     }
 
     private actor(id: string): Actor {
@@ -127,7 +133,20 @@ export class HeadlessDriver implements UiDriver {
         const stores: { local?: Storage; session?: Storage } = {};
         const origin = this.base.origin;
         const client = this.client;
-        const css = this.css;
+        const sheets = this.sheets;
+        const sheet = (href: string) => {
+            const url = new URL(href, origin).href;
+            if (!sheets.has(url)) {
+                sheets.set(
+                    url,
+                    fetch(url).then((response) => {
+                        if (!response.ok) throw new Error(`stylesheet ${href}: HTTP ${response.status}`);
+                        return response.text();
+                    }),
+                );
+            }
+            return sheets.get(url)!;
+        };
         const interceptor: IFetchInterceptor = {
             async beforeAsyncRequest({ request, window }) {
                 const url = new URL(request.url);
@@ -147,8 +166,12 @@ export class HeadlessDriver implements UiDriver {
                 const type = response.headers.get('content-type') ?? '';
                 documents.set(response.url || request.url, type);
                 if (!type.startsWith('text/html')) return;
-                const html = rewriteDocument(await response.text(), css);
-                return new window.Response(html, { status: response.status, headers: response.headers });
+                const text = await response.text();
+                const css = (await Promise.all(stylesheets(text).map(sheet))).join('\n');
+                const html = rewriteDocument(text, css);
+                if (html === null)
+                    problems.push(`not the web client: HTTP ${response.status} ${request.method} ${request.url}`);
+                return new window.Response(html ?? text, { status: response.status, headers: response.headers });
             },
         };
         const browser = new Browser({
@@ -210,8 +233,10 @@ export class HeadlessDriver implements UiDriver {
         const ui = await this.bridge(actor);
         const before = this.win(actor);
         const from = before.location.href;
-        const outcome = await Promise.race([run(ui), actor.page.mainFrame.waitForNavigation().then(() => null)]);
-        if (this.win(actor) === before && outcome !== null) return outcome;
+        const acting = run(ui);
+        const outcome = await Promise.race([acting, actor.page.mainFrame.waitForNavigation().then(() => null)]);
+        // Same document (a hash change also counts as navigation): the press itself has the answer.
+        if (this.win(actor) === before) return outcome ?? (await acting);
         const type = actor.documents.get(this.win(actor).location.href) ?? 'unknown';
         if ((await this.loaded(actor)) === undefined && !type.startsWith('text/html')) {
             await actor.page.goto(from);
@@ -250,7 +275,13 @@ export class HeadlessDriver implements UiDriver {
                 await ui.fill('login.email', account.email);
                 await ui.fill('login.password', account.password);
                 const signedIn = await this.act(actor, (bridge) => bridge.press('login.submit'));
-                if (signedIn.state.user === null) throw new Error('sign-in of the new staff account failed');
+                if (signedIn.state.user === null) {
+                    throw new Error(
+                        given
+                            ? `sign-in of ${given.email} failed (password file?)`
+                            : 'sign-in of the new staff account failed',
+                    );
+                }
             }
         } catch (error) {
             await this.close(id);

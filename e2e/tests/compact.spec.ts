@@ -1,6 +1,7 @@
 import type { UiState } from '../driver/bridge';
 import { compact, compactDiff, compactLines } from '../driver/compact';
-import { parse } from '../driver/ui';
+import type { UiDriver } from '../driver/actors';
+import { parse, play } from '../driver/ui';
 import { expect, test } from './fixtures';
 
 // The compact state (okf/ai-control/headless.md): every part of the bridge's state has a line, hidden
@@ -109,4 +110,55 @@ test('a fill keeps the rest of the line as its value, spaces included', () => {
     expect(parse('fill search.q')).toEqual({ verb: 'fill', args: ['search.q', ''] });
     expect(parse('press shell.nav:home')).toEqual({ verb: 'press', args: ['shell.nav:home'] });
     expect(parse('state')).toEqual({ verb: 'state', args: [] });
+});
+
+/** A driver on fixed states: enough for the command loop, no app. */
+function fake(current: UiState): UiDriver {
+    const outcome = async () => ({ ok: true, state: current });
+    return {
+        host: 'headless',
+        journal: '',
+        open: async () => ({ actor: 'actor-1', state: current }),
+        close: async () => {},
+        state: async () => current,
+        press: outcome,
+        fill: outcome,
+        navigate: async () => current,
+        vitals: async () => ({ lcpMs: null, inpMs: null, cls: null }),
+        axe: async () => [],
+        serverTimes: () => [],
+        problems: () => [],
+        shutdown: async () => {},
+    };
+}
+
+test('the command echo never shows the value of a password field', async () => {
+    // Found in review of PR 393: `> fill login.password <value>` went to the output.
+    const lines: string[] = [];
+    const s = state({
+        fields: [
+            ...state().fields,
+            {
+                id: 'login.email',
+                label: 'E-Mail',
+                type: 'email',
+                required: true,
+                value: '',
+                error: null,
+                editable: true,
+                visible: true,
+            },
+        ],
+    });
+    await play(
+        fake(s),
+        ['open guest', 'fill login.password geheim-123', 'fill login.email a@example.org', 'fill no.such x'],
+        (line) => lines.push(line),
+    );
+    const out = lines.join('\n');
+    expect(out).not.toContain('geheim-123');
+    expect(out).toContain('> fill login.password <redacted>');
+    expect(out).toContain('> fill login.email a@example.org');
+    // An unknown field could be a password field of the next page: its value is not shown either.
+    expect(out).toContain('> fill no.such <redacted>');
 });

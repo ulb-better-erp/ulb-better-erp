@@ -105,11 +105,16 @@ export async function walk(driver: UiDriver, who: string, account?: Account, max
     const queue: Visit[] = [{ persona: who, key: nodeKey(start.page.url), depth: 0, path: [], state: start }];
     visits.push(queue[0]!);
     let presses = 0;
+    let cut = false;
     try {
         while (queue.length > 0 && presses < maxPresses) {
             const visit = queue.shift()!;
             for (const link of followable(visit.state)) {
-                if (seen.has(nodeKey(link.href)) || presses >= maxPresses) continue;
+                if (seen.has(nodeKey(link.href))) continue;
+                if (presses >= maxPresses) {
+                    cut = true;
+                    continue;
+                }
                 seen.add(nodeKey(link.href));
                 // Back on the page of the visit, then a real press of the link (not a jump to its href).
                 const here = await driver.navigate(actor, visit.state.page.url);
@@ -142,6 +147,8 @@ export async function walk(driver: UiDriver, who: string, account?: Account, max
                 queue.push(next);
             }
         }
+        if (cut || queue.length > 0)
+            problems.push(`${who}: walk stopped after ${maxPresses} presses; pages behind it count as not reached`);
         return { visits, broken, problems, relabels };
     } finally {
         await driver.close(actor);
@@ -180,7 +187,7 @@ export interface ClickPathReport {
     problems: string[];
 }
 
-/** Pages a person never lands on by a click: the error page, and the sign-in for a signed-in person. */
+/** Pages that are no destination of a click: the error page. */
 const NOT_A_DESTINATION = new Set(['Error']);
 
 export function evaluate(walks: Walk[], components: string[]): ClickPathReport {

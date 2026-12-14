@@ -15,7 +15,9 @@ import {
     relabelled,
     signature,
     taskBreaches,
+    walk,
 } from '../driver/clickpaths';
+import type { UiDriver } from '../driver/actors';
 import { loadScenarios } from '../driver/run';
 import { expect, test } from './fixtures';
 
@@ -178,4 +180,27 @@ test('the pages the walk measures against are the client pages', () => {
     expect(pages).toContain('Home');
     expect(pages).toContain('auth/Login');
     expect(pages.every((page) => !page.endsWith('.test'))).toBe(true);
+});
+
+test('a walk cut short by its press limit says so, instead of counting the rest as not reached', async () => {
+    // Found in review of PR 393: the limit ended the walk silently.
+    const pages = ['/a', '/b', '/c'];
+    let at = '/';
+    const page = (url: string) =>
+        state(url === '/' ? 'Home' : `P${url}`, url, [home, ...pages.map((p) => link(`x.go:${p.slice(1)}`, p))]);
+    const driver = {
+        host: 'headless',
+        journal: '',
+        open: async () => ({ actor: 'a', state: page('/') }),
+        close: async () => {},
+        navigate: async (_: string, url: string) => page((at = url)),
+        press: async (_: string, id: string) => {
+            at = id === 'shell.nav:home' ? '/' : `/${id.split(':')[1]}`;
+            return { ok: true, state: page(at) };
+        },
+        problems: () => [],
+    } as unknown as UiDriver;
+    expect((await walk(driver, 'staff', undefined, 10)).problems).toEqual([]);
+    const cut = await walk(driver, 'staff', undefined, 1);
+    expect(cut.problems).toEqual(['staff: walk stopped after 1 presses; pages behind it count as not reached']);
 });

@@ -170,7 +170,13 @@ export class Driver implements UiDriver {
                 await fillTrusted(page, 'login.email', account.email);
                 await fillTrusted(page, 'login.password', account.password);
                 const signedIn = await pressTrusted(page, 'login.submit');
-                if (signedIn.state.user === null) throw new Error('sign-in of the new staff account failed');
+                if (signedIn.state.user === null) {
+                    throw new Error(
+                        given
+                            ? `sign-in of ${given.email} failed (password file?)`
+                            : 'sign-in of the new staff account failed',
+                    );
+                }
             }
         } catch (error) {
             await this.close(id);

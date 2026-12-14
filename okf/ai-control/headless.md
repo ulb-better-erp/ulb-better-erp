@@ -42,8 +42,11 @@ without a browser and the cheap state on top of the same bridge.
   (`e2e/headless/vite.config.ts`) builds the same `app.tsx` with the bridge
   (`VITE_TEST_ENV=1`) and the production React into one classic script,
   `e2e/.headless/client.js`. A fetch interceptor swaps the server's module
-  script tags for it and inlines the app's CSS, so `hidden`, responsive and
-  `sr-only` rules decide visibility as in a browser. The page data
+  script tags for it and inlines the stylesheets the server's document
+  links (not a separately built sheet: review of PR 393 found one without
+  Tailwind), so `hidden`, responsive and `sr-only` rules decide visibility
+  as in a browser. An HTML page that is not the client (an error page of
+  the framework) stays as it is and is reported as a problem. The page data
   (`data-page`) and markup stay as the server sent them.
 * **Debug build only.** The headless client is test tooling: built into
   the git-ignored `e2e/.headless/`, never into `public/`, never into the
@@ -114,7 +117,9 @@ layout. The browser host keeps them (CI step "UX scenarios and budgets").
 | What | Where |
 |---|---|
 | Same state as the browser on every page a fresh account reaches by clicks, desktop and phone | `e2e/tests/headless.spec.ts` |
-| Document rewrite, the one timer, tooling only | `e2e/tests/headless.spec.ts` |
+| Document rewrite, the server's own stylesheets, the one timer, tooling only | `e2e/tests/headless.spec.ts` |
+| The command echo never shows a password value | `e2e/tests/compact.spec.ts` |
+| A walk cut short by its press limit says so | `e2e/tests/clickpaths.spec.ts` |
 | Compact lines and diffs, command parsing | `e2e/tests/compact.spec.ts` |
 | Every active scenario reaches its goal without a browser | CI E2E step "UX scenarios without a browser" |
 | No clock waits, no dropped causes in `e2e/driver/` | `e2e/tests/driver-readiness.spec.ts` |

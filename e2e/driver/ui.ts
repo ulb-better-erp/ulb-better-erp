@@ -39,6 +39,13 @@ export function parse(command: string): { verb: string; args: string[] } {
     return { verb, args: rest.split(/\s+/) };
 }
 
+/** The command as it is echoed: the value of a password field never (as the bridge and the journal). */
+async function echo(driver: UiDriver, actor: string | undefined, verb: string, args: string[], command: string) {
+    if (verb !== 'fill' || actor === undefined) return command.trim();
+    const field = (await driver.state(actor)).fields.find((entry) => entry.id === args[0]);
+    return field === undefined || field.type === 'password' ? `fill ${args[0]} <redacted>` : command.trim();
+}
+
 /** Runs the commands in order on one actor; stops at the first failure. */
 export async function play(
     driver: UiDriver,
@@ -63,7 +70,7 @@ export async function play(
         for (const command of commands) {
             if (command.trim() === '' || command.trim().startsWith('#')) continue;
             const { verb, args } = parse(command);
-            write(`> ${command.trim()}`);
+            write(`> ${await echo(driver, actor, verb, args, command)}`);
             let ok = true;
             if (verb === 'open') {
                 if (actor !== undefined) await driver.close(actor);
