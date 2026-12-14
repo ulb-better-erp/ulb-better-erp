@@ -92,10 +92,18 @@ jobs:
                   git switch -c "$branch"
                   git add -A VERSION CHANGELOG.md changes
                   git commit -m "Release $VERSION"
-                  git push origin "$branch"
+                  # Started again before the release pull request merged (new
+                  # fragments on main): the release app's own branch is
+                  # replaced and its open pull request reused (okf/ops/release.md).
+                  git push --force origin "$branch"
                   { echo "Release $VERSION: VERSION, CHANGELOG.md and the consumed fragments only."; echo; cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/body.md"
-                  number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Release $VERSION" -f head="$branch" -f base=main \
-                    -F body=@"$RUNNER_TEMP/body.md" --jq .number)
+                  number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].number // empty')
+                  if [ -n "$number" ]; then
+                    gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -F body=@"$RUNNER_TEMP/body.md" --silent
+                  else
+                    number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Release $VERSION" -f head="$branch" -f base=main \
+                      -F body=@"$RUNNER_TEMP/body.md" --jq .number)
+                  fi
                   gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash
 
     publish:

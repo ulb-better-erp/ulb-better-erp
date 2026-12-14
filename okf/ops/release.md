@@ -24,7 +24,10 @@ sources:
    fragments of `changes/` removed, `cargo xtask check-changes` still green.
    It pushes `release/<version>`, opens the pull request and turns on
    auto-merge: the merge queue lands it like any other pull request (the
-   release app has no bypass on `main`).
+   release app has no bypass on `main`). Started again while that pull
+   request is still open (fragments landed on `main` meanwhile, or a fix
+   for the release pull request's checks), it replaces `release/<version>`
+   with a fresh prepare from `main` and reuses the open pull request.
 2. **Publish.** The green CI push run of a commit on `main` that changed
    `VERSION` starts the second job: image `ghcr.io/ulb-better-erp/ulb-better-erp:<version>`
    and `:latest`, CycloneDX SBOM and Trivy report (JSON) of that image,
