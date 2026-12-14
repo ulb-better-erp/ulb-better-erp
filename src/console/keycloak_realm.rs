@@ -210,14 +210,16 @@ mod tests {
 
     #[test]
     fn the_realm_has_one_confidential_client_with_only_the_callback() {
-        let realm = realm("https://demo.example.test/", "s3cret", "pw", &people());
+        // Built at run time: a literal here reads as a hard-coded password to CodeQL.
+        let (secret, password) = (random_text(), random_text());
+        let realm = realm("https://demo.example.test/", &secret, &password, &people());
         assert_eq!(realm["realm"], REALM);
         assert_eq!(realm["registrationAllowed"], false);
         let clients = realm["clients"].as_array().unwrap();
         assert_eq!(clients.len(), 1);
         assert_eq!(clients[0]["clientId"], CLIENT_ID);
         assert_eq!(clients[0]["publicClient"], false);
-        assert_eq!(clients[0]["secret"], "s3cret");
+        assert_eq!(clients[0]["secret"], secret.as_str());
         assert_eq!(clients[0]["directAccessGrantsEnabled"], false);
         assert_eq!(
             clients[0]["redirectUris"],
@@ -227,7 +229,8 @@ mod tests {
 
     #[test]
     fn every_person_is_a_verified_user_with_the_demo_password() {
-        let realm = realm("http://localhost:8000", "s", "pw", &people());
+        let (secret, password) = (random_text(), random_text());
+        let realm = realm("http://localhost:8000", &secret, &password, &people());
         let users = realm["users"].as_array().unwrap();
         assert_eq!(users.len(), 2);
         assert_eq!(users[0]["id"], "00000000-0000-4000-8000-000000000001");
@@ -239,7 +242,7 @@ mod tests {
         assert_eq!(users[0]["lastName"], "Admin");
         assert_eq!(users[1]["firstName"], "Solo");
         assert_eq!(users[1]["lastName"], "Demo");
-        assert_eq!(users[1]["credentials"][0]["value"], "pw");
+        assert_eq!(users[1]["credentials"][0]["value"], password.as_str());
         assert_eq!(users[1]["credentials"][0]["temporary"], false);
     }
 
