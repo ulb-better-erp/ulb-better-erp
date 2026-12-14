@@ -50,6 +50,7 @@ async fn a_callback_without_a_started_login_is_refused(app: Application) {
         .assert_guest();
 }
 
+// req: RCH-03.1
 #[laravel::test(app = with_idp)]
 async fn the_first_sign_in_creates_a_stakeholder_without_password(app: Application) -> laravel::Result<()> {
     let _idp = social::fake().with(
@@ -220,6 +221,7 @@ fn production_never_reaches_a_provider_over_plain_http() {
     let _app = with_service_provider("production").create();
 }
 
+// req: TKT-11.1
 #[laravel::test(app = with_idp)]
 async fn a_requester_known_by_mail_signs_in_with_the_organisation_login(app: Application) -> laravel::Result<()> {
     // As the mail gateway will store a requester: no password, no provider.

@@ -169,6 +169,7 @@ async fn show(app: &Application, user: &User, artifact: &str) -> Value {
 
 // Rules ------------------------------------------------------------------------
 
+// req: ANF-05.1
 /// AC 1: a rule binds a role to a type, to a space, or to both.
 #[laravel::test]
 async fn a_rule_binds_a_role_to_a_type_and_or_a_space(app: Application) -> laravel::Result<()> {
@@ -336,6 +337,7 @@ async fn whoever_wrote_a_document_cannot_approve_it(app: Application) -> laravel
     Ok(())
 }
 
+// req: ANF-04.1
 #[laravel::test]
 async fn only_a_holder_of_an_applicable_role_approves(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -551,6 +553,7 @@ fn every_writer_source_and_condition_is_registered_once_for_a_known_type() {
 
 // RACI/DACI and the panel (#45) ------------------------------------------------
 
+// req: ANF-06.1
 /// AC 1: every rule names the part of its role's holders; only approving
 /// rules gate; the type's method names the parts (RACI unless DACI).
 #[laravel::test]

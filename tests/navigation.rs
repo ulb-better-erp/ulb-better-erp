@@ -105,6 +105,7 @@ fn page_routes(app: &Application) -> Vec<(&'static str, String)> {
     pages
 }
 
+// req: UX-01.1
 #[laravel::test]
 async fn every_page_is_reachable_by_a_click(app: Application) {
     let entries: BTreeSet<&str> = navigation::entries().iter().map(|entry| entry.path).collect();

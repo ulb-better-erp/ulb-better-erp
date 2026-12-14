@@ -27,6 +27,7 @@ async function openFiles(page: Page) {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Dateien – ${own}`);
 }
 
+// req: CHT-07.2, CHT-07.3
 test('a lead uploads a file, sees it with its badge and details, and downloads it', async ({ page }) => {
     await openFiles(page);
     // Unique per run: a second run against the same database finds the files of the first.
@@ -51,6 +52,7 @@ test('a lead uploads a file, sees it with its badge and details, and downloads i
     expect((await download).suggestedFilename()).toBe(name);
 });
 
+// req: CHT-07.1
 test('the list sorts by name, newest or largest', async ({ page }) => {
     await openFiles(page);
     const sorting = page.getByRole('navigation', { name: 'Sortieren nach' });

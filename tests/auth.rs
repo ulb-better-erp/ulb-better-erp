@@ -70,6 +70,7 @@ async fn password_sign_in_is_off_unless_local_accounts_are_on(app: Application) 
     Ok(())
 }
 
+// req: RCH-03.1
 #[laravel::test(app = local_accounts)]
 async fn staff_and_stakeholders_sign_in_with_a_local_account(app: Application) -> laravel::Result<()> {
     for kind in [AccountKind::Staff, AccountKind::Stakeholder] {

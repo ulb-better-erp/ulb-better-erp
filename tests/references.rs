@@ -132,6 +132,7 @@ async fn the_registered_types_pass_the_start_check(_app: Application) {
     }
 }
 
+// req: WI-03.1
 #[laravel::test]
 async fn resolve_returns_only_visible_badges_in_text_order(app: Application) {
     let viewer = user().await;
@@ -147,6 +148,7 @@ async fn resolve_returns_only_visible_badges_in_text_order(app: Application) {
     );
 }
 
+// req: WI-03.1
 #[laravel::test]
 async fn a_hidden_id_answers_exactly_like_a_missing_one(app: Application) {
     let viewer = user().await;
@@ -242,6 +244,7 @@ async fn the_core_ignores_space_switches(app: Application) {
     assert_eq!(ids(&body), ["FX-3"]);
 }
 
+// req: UX-05.1
 #[laravel::test]
 async fn a_link_is_stored_once_and_shown_on_both_sides(app: Application) {
     let viewer = user().await;
@@ -574,6 +577,7 @@ async fn the_page_shows_the_badge_and_the_links(app: Application) {
         .assert_status(404);
 }
 
+// req: UX-04.1
 #[laravel::test]
 async fn the_page_form_links_and_reports_refusals_in_german(app: Application) {
     let viewer = user().await;
