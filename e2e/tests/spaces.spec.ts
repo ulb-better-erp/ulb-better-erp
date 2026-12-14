@@ -35,7 +35,7 @@ test('the navigation lists the spaces of the own organisation only', async ({ pa
     await expect(page).toHaveURL(/\/spaces\/\d+$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(own);
     await expect(page.getByText('Team: Team 1.1.1')).toBeVisible();
-    await expect(page.getByText('Informationsklasse V2')).toBeVisible();
+    await expect(page.getByText('Vertraulichkeitsklasse V2')).toBeVisible();
     // The chat bundle fills the slot "Chat" (#30).
     await expect(page.getByRole('list', { name: 'Bereiche' }).getByRole('link', { name: 'Chat' })).toBeVisible();
     // The bundle `files` (issue #33) fills the slot "Dateien".

@@ -2,7 +2,7 @@
 type: Architecture
 title: References and badges
 description: Typed artifact IDs (WI-405), the badge resolver each type registers, badges in text with short info and "groß öffnen", links shown on both sides, and why a badge never reveals hidden data (issue 11).
-tags: [architecture, core, references, badges, links, zones, information-class]
+tags: [architecture, core, references, badges, links, zones, confidentiality-class]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T20:30:00Z }
 sources:

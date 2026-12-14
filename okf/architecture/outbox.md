@@ -70,7 +70,7 @@ rollback after the send cannot take the mail back.
   attempts, last error, `failed_at`), never the payload, which may carry
   personal data of the effect. Retry answers `404` for an unknown entry
   and `422` for one that is not failed. Tests in `tests/outbox.rs`.
-* **Information class [D]:** rows are V2. An effect of a V3 change is
+* **Confidentiality class [D]:** rows are V2. An effect of a V3 change is
   recorded in the database of zone V3 ([zones](/architecture/zones.md)), so
   zone N's outbox never holds V3 payloads.
 * Laravel's own `failed_jobs` table is not used for effects: the job does

@@ -51,7 +51,7 @@ test('an ID in a text is a badge with short info, and "Groß öffnen" changes th
     const dialog = page.getByRole('dialog', { name: `${ref(institute)} Institut A` });
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('Organisationseinheit');
-    await expect(dialog).toContainText('Informationsklasse V2');
+    await expect(dialog).toContainText('Vertraulichkeitsklasse V2');
     await expectAccessible(page);
 
     await dialog.getByRole('button', { name: 'Schließen' }).click();

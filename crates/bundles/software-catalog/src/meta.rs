@@ -6,8 +6,12 @@
 //! takes the same file over once it exists.
 //!
 //! Field types: `text`, `select`, `org_unit` (an organisation unit's id)
-//! and `stakeholders` (persons and units, each with a role). The field
-//! `information_class` is required: V1 to V3; V4 is never processed.
+//! and `stakeholders` (persons and units, each with a role), and
+//! `confidentiality`: a confidentiality class (Vertraulichkeitsklasse) on
+//! the platform's scale, V1 to V3; V4 is never processed. Which and how many
+//! classes an entity has is data too (bundled: data, software code,
+//! documentation); a class field may say what it governs: exactly one
+//! governs the catalog entry, at most one the docs pages.
 
 use std::collections::BTreeSet;
 
@@ -17,9 +21,6 @@ use ulb_core::InformationClass;
 
 /// The bundled definition.
 pub const DEFINITION: &str = include_str!("../fixtures/catalog-entity-meta.json");
-
-/// The field holding the entity's information class.
-pub const CLASS_FIELD: &str = "information_class";
 
 /// The field holding the owning team.
 pub const OWNER_FIELD: &str = "owning_unit";
@@ -43,6 +44,22 @@ pub enum FieldType {
     },
     OrgUnit,
     Stakeholders,
+    /// A confidentiality class: `options` are classes V1 to V3.
+    Confidentiality {
+        options: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        governs: Option<Governs>,
+    },
+}
+
+/// What the zone rule of a confidentiality class applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Governs {
+    /// The catalog entry: list, search, page and relations.
+    Entry,
+    /// The docs pages (#340).
+    Docs,
 }
 
 /// One field of the definition.
@@ -66,6 +83,31 @@ pub struct Definition {
     #[serde(default)]
     pub description: String,
     pub fields: Vec<Field>,
+}
+
+impl Definition {
+    /// The keys of the confidentiality fields governing `what`.
+    #[must_use]
+    pub fn fields_governing(&self, what: Governs) -> Vec<&str> {
+        self.fields
+            .iter()
+            .filter(|field| matches!(field.kind, FieldType::Confidentiality { governs: Some(governs), .. } if governs == what))
+            .map(|field| field.key.as_str())
+            .collect()
+    }
+
+    /// The key of the class governing `what`: the docs follow the entry's
+    /// class when no field governs them.
+    #[must_use]
+    pub fn governing(&self, what: Governs) -> Option<&str> {
+        self.fields_governing(what).first().copied().or_else(|| {
+            if what == Governs::Docs {
+                self.governing(Governs::Entry)
+            } else {
+                None
+            }
+        })
+    }
 }
 
 /// A stakeholder: a person (an account id) or an organisation unit, with
@@ -114,7 +156,8 @@ fn is_key(key: &str) -> bool {
 ///
 /// No JSON of the shape; a key twice or not `snake_case`; a select
 /// without options or a default it does not offer; no required
-/// `information_class` select of V1 to V3 only.
+/// confidentiality field required with classes V1 to V3 only, not exactly
+/// one governing the entry, more than one governing the docs.
 pub fn parse(text: &str) -> Result<Definition, String> {
     let definition: Definition = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let mut keys = BTreeSet::new();
@@ -125,7 +168,7 @@ pub fn parse(text: &str) -> Result<Definition, String> {
         if !keys.insert(field.key.as_str()) {
             return Err(format!("field {} is defined twice", field.key));
         }
-        if let FieldType::Select { options } = &field.kind {
+        if let FieldType::Select { options } | FieldType::Confidentiality { options, .. } = &field.kind {
             if options.is_empty() {
                 return Err(format!("field {} offers no option", field.key));
             }
@@ -138,27 +181,31 @@ pub fn parse(text: &str) -> Result<Definition, String> {
             }
         }
     }
-    check_class_field(&definition)?;
+    for field in &definition.fields {
+        if let FieldType::Confidentiality { options, .. } = &field.kind {
+            check_class_field(&field.key, field.required, options)?;
+        }
+    }
+    match definition.fields_governing(Governs::Entry).len() {
+        1 => {}
+        0 => return Err("a confidentiality field governing the entry is required".to_owned()),
+        _ => return Err("only one confidentiality field governs the entry".to_owned()),
+    }
+    if definition.fields_governing(Governs::Docs).len() > 1 {
+        return Err("only one confidentiality field governs the docs".to_owned());
+    }
     Ok(definition)
 }
 
-fn check_class_field(definition: &Definition) -> Result<(), String> {
-    let field = definition
-        .fields
-        .iter()
-        .find(|field| field.key == CLASS_FIELD)
-        .ok_or_else(|| format!("the field {CLASS_FIELD} is required"))?;
-    let FieldType::Select { options } = &field.kind else {
-        return Err(format!("{CLASS_FIELD} is a select"));
-    };
-    if !field.required {
-        return Err(format!("{CLASS_FIELD} is required"));
+fn check_class_field(key: &str, required: bool, options: &[String]) -> Result<(), String> {
+    if !required {
+        return Err(format!("{key} is required"));
     }
     for option in options {
         match option.parse::<InformationClass>() {
-            Ok(InformationClass::V4) => return Err("V4 is never processed: no option V4".to_owned()),
+            Ok(InformationClass::V4) => return Err(format!("{key}: V4 is never processed, no option V4")),
             Ok(_) => {}
-            Err(_) => return Err(format!("{CLASS_FIELD}: {option:?} is no information class")),
+            Err(_) => return Err(format!("{key}: {option:?} is no confidentiality class")),
         }
     }
     Ok(())
@@ -222,9 +269,9 @@ fn check_value(field: &Field, value: &Value) -> Result<Value, String> {
             }
             Ok(Value::String(text.to_owned()))
         }
-        FieldType::Select { options } => {
+        FieldType::Select { options } | FieldType::Confidentiality { options, .. } => {
             let text = value.as_str().ok_or("is one of the options")?;
-            if field.key == CLASS_FIELD && text == InformationClass::V4.label() {
+            if matches!(field.kind, FieldType::Confidentiality { .. }) && text == InformationClass::V4.label() {
                 return Err("V4 is never processed by the platform".to_owned());
             }
             if options.iter().any(|option| option == text) {
@@ -269,11 +316,12 @@ fn check_stakeholders(value: &Value) -> Result<Value, String> {
     serde_json::to_value(checked).map_err(|error| error.to_string())
 }
 
-/// The entity's class: its `information_class`, V2 when none is stored.
+/// The entity's confidentiality class in field `field`, V2 when none is
+/// stored.
 #[must_use]
-pub fn class_of(values: &Map<String, Value>) -> InformationClass {
+pub fn class_of(values: &Map<String, Value>, field: &str) -> InformationClass {
     values
-        .get(CLASS_FIELD)
+        .get(field)
         .and_then(Value::as_str)
         .and_then(|text| text.parse().ok())
         .unwrap_or_default()

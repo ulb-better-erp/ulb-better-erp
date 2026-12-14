@@ -40,7 +40,7 @@ page points to it. The state in section 6 is a snapshot of 2026-12-09
   `crates/bundles/<key>`, dependency graph and build order in
   [bundles](/architecture/bundles.md); layout in [repository layout](/ops/bundles.md).
   Only the core exists so far; no feature bundle crate is built yet.
-* Information classes V1 (open) to V4 (basically never processed): every
+* Confidentiality classes V1 (open) to V4 (basically never processed): every
   `#[model]` implements `ulb_core::Classified` (CI `cargo xtask check-classes`).
   Flag "möglicherweise V4": issue #116, PR #202.
 * Two zones N and V3 (personnel and research data in a shielded zone, one
@@ -125,7 +125,7 @@ page points to it. The state in section 6 is a snapshot of 2026-12-09
 
 # 6. State on 2026-12-09
 
-Merged into main (core only): scaffold and CI, information classes (#6),
+Merged into main (core only): scaffold and CI, confidentiality classes (#6),
 organisation units (#7), sign-in, accounts and sessions (#8), roles (#9),
 spaces (#10), references (#11), event log (#12), registry with REST and MCP
 (#13, #119), outbox (#14), shell (#15), zones N/V3 (#16, #122, #160), RCH-02

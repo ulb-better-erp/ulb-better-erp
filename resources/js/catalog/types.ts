@@ -76,6 +76,8 @@ export interface Shown extends Detail {
     meta: MetaView;
     changes: ChangeView[];
     may_change: boolean;
+    /** Whether the entity names docs (`backstage.io/techdocs-ref`, issue 340). */
+    has_docs: boolean;
 }
 
 export const stateLabels: Record<SourceState, TextKey> = {
@@ -156,6 +158,15 @@ export function shortName(reference: string): string {
 export type MetaField =
     | { key: string; label: string; required: boolean; default: unknown; type: 'text'; max_length: number | null }
     | { key: string; label: string; required: boolean; default: unknown; type: 'select'; options: string[] }
+    | {
+          key: string;
+          label: string;
+          required: boolean;
+          default: unknown;
+          type: 'confidentiality';
+          options: string[];
+          governs?: 'entry' | 'docs';
+      }
     | { key: string; label: string; required: boolean; default: unknown; type: 'org_unit' }
     | { key: string; label: string; required: boolean; default: unknown; type: 'stakeholders' };
 

@@ -14,6 +14,7 @@ import {
     type Choices,
     type Shown,
 } from '../../catalog/types';
+import { docsPath } from '../../catalog/docs';
 import Meta from '../../catalog/Meta';
 import { ChangeEditor, Changes } from '../../catalog/Change';
 import type { ChangeForm } from '../../catalog/change';
@@ -209,6 +210,16 @@ export default function Show({ entity, choices, change_form }: Props) {
                 </p>
             )}
             <Notices entity={entity} />
+            {entity.has_docs && (
+                <p className="mb-4">
+                    <ActionLink
+                        uiId="catalog.docs"
+                        label={t('catalog.docs.open')}
+                        href={docsPath(entity.ref)}
+                        className={linkClass}
+                    />
+                </p>
+            )}
             <dl className="mb-6 grid max-w-md grid-cols-[auto_1fr] gap-x-3 text-sm">
                 <dt>{t('catalog.field.kind')}</dt>
                 <dd>{kind === null ? entity.kind_label : t(kind)}</dd>

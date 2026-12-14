@@ -80,3 +80,27 @@ pub struct CatalogChange {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// The file list of a docs folder as GitLab had it (#340): a cache.
+#[model(table = "catalog_doc_sites")]
+pub struct CatalogDocSite {
+    pub id: u64,
+    pub gitlab_project_id: u64,
+    /// The folder of `mkdocs.yml`, `""` for the top.
+    pub dir: String,
+    /// `ulb_bundle_software_catalog::docs::Files`.
+    pub files: Json<Value>,
+    pub read_at: Timestamp,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A page or picture of a docs folder by blob id (#340): a cache.
+#[model(table = "catalog_doc_blobs")]
+pub struct CatalogDocBlob {
+    pub id: u64,
+    pub blob_id: String,
+    pub content_base64: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

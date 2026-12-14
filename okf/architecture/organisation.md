@@ -53,7 +53,7 @@ of unit X when one holds:
 
 Everything else is invisible, and invisible means `404`, so another
 institute does not even learn that a record exists. Roles (#9) narrow
-this; they never widen it. Information classes (#6, zone V3) apply on
+this; they never widen it. Confidentiality classes (#6, zone V3) apply on
 top.
 
 * **[D]** The organisation chart itself (names, levels, hierarchy) is
