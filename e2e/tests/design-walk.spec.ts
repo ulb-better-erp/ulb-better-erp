@@ -115,15 +115,17 @@ for (const visitor of ['signed out', 'signed in'] as const) {
                         `DS-A11Y-01 ${where}`,
                     ).toEqual([]);
 
-                    // DS-LAY-05: the statement on accessibility is one press away on every page.
-                    if (path !== '/barrierefreiheit') {
+                    // DS-LAY-05: statement, privacy notice and imprint one press away on every page (#240, #271).
+                    {
                         // On a phone the navigation is mounted only while the menu is open.
                         const menu = page!.locator('[data-ui-id="shell.menu"]');
                         if ((await menu.count()) > 0 && (await menu.isVisible())) await menu.click();
-                        await expect(
-                            page!.locator('[data-ui-id="shell.accessibility"]'),
-                            `DS-LAY-05 ${where}`,
-                        ).toHaveCount(1);
+                        for (const link of ['shell.accessibility', 'shell.privacy', 'shell.imprint']) {
+                            await expect(
+                                page!.locator(`[data-ui-id="${link}"]`),
+                                `DS-LAY-05 ${link} ${where}`,
+                            ).toHaveCount(1);
+                        }
                     }
 
                     await page!.reload();

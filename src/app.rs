@@ -70,6 +70,13 @@ pub fn configure() -> ApplicationBuilder {
             if let Err(problem) = ulb_core::secure_cookie::check(config.app.env.as_str(), secure, &config.app.url) {
                 panic!("{problem}");
             }
+            // A public production start needs the privacy notice and the imprint (#271).
+            let legal = config.section::<crate::config::legal::Legal>();
+            if let Err(problem) = crate::config::legal::check(config.app.env.as_str(), &config.app.url, legal, |path| {
+                std::fs::read_to_string(path)
+            }) {
+                panic!("{problem}");
+            }
             // APP_DEBUG renders backtraces and source paths: never outside development (#267).
             if let Err(problem) = crate::config::production::check_debug(config.app.env.as_str(), config.app.debug) {
                 panic!("{problem}");

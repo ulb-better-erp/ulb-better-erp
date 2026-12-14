@@ -676,12 +676,16 @@ jobs:
                   mkdir -p ci-prod
                   printf 'ci-client-secret' > ci-prod/oidc_client_secret
                   printf 'ci-metrics-token' > ci-prod/metrics_token
+                  mkdir -p ci-prod/legal
+                  printf '## Verantwortlich\n\nCI-Datenschutz\n' > ci-prod/legal/datenschutz.txt
+                  printf 'CI-Impressum\nStraße 1\n' > ci-prod/legal/impressum.txt
                   # The template as an operator fills it in, with Caddy's own CA instead of a real certificate,
                   # on high host ports: the runner's 443 was taken in the merge queue (PR 301).
                   sed -e 's#^ULB_HOST=.*#ULB_HOST=localhost#' -e 's#^ULB_TLS_MODE=.*#ULB_TLS_MODE=internal#' \
                     -e 's#^ULB_HTTP_PORT=.*#ULB_HTTP_PORT=18080#' -e 's#^ULB_HTTPS_PORT=.*#ULB_HTTPS_PORT=18443#' \
                     -e "s#^OIDC_CLIENT_SECRET_PATH=.*#OIDC_CLIENT_SECRET_PATH=$PWD/ci-prod/oidc_client_secret#" \
                     -e "s#^METRICS_TOKEN_PATH=.*#METRICS_TOKEN_PATH=$PWD/ci-prod/metrics_token#" \
+                    -e "s#^ULB_LEGAL_DIR=.*#ULB_LEGAL_DIR=$PWD/ci-prod/legal#" \
                     production.env.example > ci-prod/production.env
                   args="-f compose.yaml -f compose.production.yaml --env-file ci-prod/production.env"
                   docker compose $args config --format json > compose-prod.json
@@ -703,6 +707,9 @@ jobs:
                   # Metrics only with the token (#269); the app started with LOG_FORMAT=json from the template.
                   [ "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:18443/metrics)" = 404 ] || { echo "::error::/metrics answered without the token"; exit 1; }
                   curl -fsSk -H "Authorization: Bearer $(cat ci-prod/metrics_token)" https://localhost:18443/metrics | grep -q '^ulb_outbox_entries{'
+                  # The organisation's texts from ULB_LEGAL_DIR (#271), signed out.
+                  curl -fsSk https://localhost:18443/datenschutz | grep -q 'CI-Datenschutz'
+                  curl -fsSk https://localhost:18443/impressum | grep -q 'CI-Impressum'
                   docker compose $args down -v
             - name: Zone V3 smoke, V3 reads N's API, N cannot reach V3, forged X-Forwarded-For refused (Z5, Z11)
               env:
