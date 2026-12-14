@@ -42,14 +42,17 @@ async fn migrate_safe(
         }
     };
     let known: BTreeSet<&str> = migrations.by_name().into_keys().collect();
-    if let Some(dir) = backup_dir {
-        let recorded = super::recorded().await?;
-        if super::backup_needed(&recorded, &known)
-            && let Err(error) = super::backup::console::take(&dir, backup_keep.max(1), console).await
-        {
-            console.error(format!("no migration ran: the backup before it failed: {error}"));
-            return Ok(1);
-        }
+    let needed = super::backup_needed(&super::recorded().await?, &known);
+    let env = laravel::config().app.env.clone();
+    if let Err(problem) = super::require_backup(env.as_str(), backup_dir.is_some(), needed) {
+        console.error(problem);
+        return Ok(1);
+    }
+    if let Some(dir) = backup_dir.filter(|_| needed)
+        && let Err(error) = super::backup::console::take(&dir, backup_keep.max(1), console).await
+    {
+        console.error(format!("no migration ran: the backup before it failed: {error}"));
+        return Ok(1);
     }
     let exe = std::env::current_exe().map_err(|error| laravel::abort_with(500, error.to_string()))?;
     let status = db::transaction(async |tx| {

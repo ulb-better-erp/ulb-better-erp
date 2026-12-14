@@ -29,6 +29,7 @@ mod queue;
 mod ratchet;
 mod release;
 mod renovate;
+mod requirement_trace;
 mod rulesets;
 mod runner_lost;
 mod shared_files;

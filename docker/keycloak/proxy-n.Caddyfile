@@ -1,0 +1,19 @@
+# Proxy of zone N with the demo's Keycloak (compose.keycloak.yaml,
+# okf/ops/keycloak-demo.md): /idp/... goes to Keycloak, the rest as in
+# docker/proxy-n.Caddyfile.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	handle /idp/* {
+		reverse_proxy keycloak:8080
+	}
+	handle /app/* {
+		reverse_proxy live:6001
+	}
+	handle {
+		reverse_proxy app:8000
+	}
+}

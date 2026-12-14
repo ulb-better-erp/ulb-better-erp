@@ -10,7 +10,7 @@ sources:
     resource: project thread, 2026-12-09 13:23 UTC (owner)
     title: "Design-System-Dokument, das UI und UX durchdekliniert, mit jeweils genannten deterministischen Prüfungen; Szenarien verfeinern es nach den Metriken."
   - id: req
-    resource: uploads/Anforderungen_Stakeholder-Plattform.md
+    resource: /requirements/source-2026-12-08.md
     title: Requirements UX-01..06, WI-01..03, CHT-02, BRD-01..05, TKT-04, section 19 (BITV NRW)
   - id: metrics
     resource: /ai-control/ux-metrics.md

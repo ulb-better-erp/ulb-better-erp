@@ -7,7 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-09T14:00:00Z }
 sources:
   - id: req
-    resource: uploads/Anforderungen_Stakeholder-Plattform.md
+    resource: /requirements/source-2026-12-08.md
     title: BRD-01..05, WI-01, WI-08, TKT-04, UX-04
   - id: metrics
     resource: /ai-control/ux-metrics.md

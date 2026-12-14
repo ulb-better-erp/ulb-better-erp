@@ -19,6 +19,8 @@ use laravel::testing::prelude::*;
 const SHELL_LINKS: &[(&str, &str)] = &[
     ("/aenderungen", "ChangelogLink in Shell.tsx"),
     ("/barrierefreiheit", "AccessibilityLink.tsx"),
+    ("/datenschutz", "LegalLinks.tsx"),
+    ("/impressum", "LegalLinks.tsx"),
 ];
 
 /// Pages without parameters that need no navigation entry, with the reason.

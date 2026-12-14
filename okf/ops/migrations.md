@@ -29,7 +29,7 @@ PostgreSQL; decided by Claude under the owner's delegation **[D]**.
 | MIG-05 | CI: a fresh database migrates; a second `migrate` runs nothing; the database of the last release with demo data upgrades to the pull request's code. | upgrade test from the last release | CI job "Migrations" |
 | MIG-06 | At start and in `migrate`: a database that recorded an ID the binary does not know refuses (no downgrade); only one process migrates at a time (PostgreSQL advisory lock). | refuses unknown IDs; `BEGIN IMMEDIATE` | `tests/migration_guard.rs`; E2E job start step runs `migrate:safe` twice at once; `cargo xtask compose-limits` refuses a service that runs `migrate` directly |
 | MIG-07 | **[U]** Every new migration has an upgrade test on real data, named by its ID. | "Upgrade-Test Pflicht", 2026-11-16 | issue, `idea` |
-| MIG-08 | **[U]** A checked backup before migrating in production. | backup before migrations | issue, `idea` |
+| MIG-08 | A checked backup before migrating: outside `APP_ENV` `local` and `testing`, `migrate:safe` refuses a database with data and pending migrations without `--backup-dir` (#179); with it, the backup is taken and checked first, and no migration runs when it fails. | backup before migrations | `require_backup` unit test in `src/migrations/mod.rs`; `tests/backup.rs` (`migrate_safe_*`); `cargo xtask compose-limits` refuses a service that runs `migrate:safe` without `--backup-dir` |
 
 The three framework migrations `0001_01_01_00000N_*` keep their IDs
 (released layout of the skeleton); the format check names them as known

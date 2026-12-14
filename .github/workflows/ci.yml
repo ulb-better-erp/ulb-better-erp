@@ -132,6 +132,8 @@ jobs:
               run: |
                   git ls-files okf > okf-files.txt
                   cargo xtask okf-index okf-files.txt
+            - name: Every requirement ID is traced to an issue or a page (okf/requirements/trace.md)
+              run: cargo xtask requirement-trace okf-files.txt
             - name: Every npm dependency and override is used
               run: cargo xtask npm-deps tracked.txt
             - name: Labels of the pull request, read live
@@ -641,6 +643,10 @@ jobs:
                   cargo xtask compose-limits compose.json budgets.json
                   cargo xtask compose-zones compose.json
                   cargo xtask compose-secrets compose.json
+                  # The demo with Keycloak (compose.keycloak.yaml, okf/ops/keycloak-demo.md).
+                  docker compose -f compose.yaml -f compose.keycloak.yaml --env-file demo.env config --format json > compose-kc.json
+                  cargo xtask compose-limits compose-kc.json budgets.json
+                  cargo xtask compose-zones compose-kc.json
             - name: Compose smoke, minimal then demo twice (seed runs again)
               env:
                   ULB_IMAGE: ulb-better-erp:ci
@@ -674,12 +680,16 @@ jobs:
                   mkdir -p ci-prod
                   printf 'ci-client-secret' > ci-prod/oidc_client_secret
                   printf 'ci-metrics-token' > ci-prod/metrics_token
+                  mkdir -p ci-prod/legal
+                  printf '## Verantwortlich\n\nCI-Datenschutz\n' > ci-prod/legal/datenschutz.txt
+                  printf 'CI-Impressum\nStraße 1\n' > ci-prod/legal/impressum.txt
                   # The template as an operator fills it in, with Caddy's own CA instead of a real certificate,
                   # on high host ports: the runner's 443 was taken in the merge queue (PR 301).
                   sed -e 's#^ULB_HOST=.*#ULB_HOST=localhost#' -e 's#^ULB_TLS_MODE=.*#ULB_TLS_MODE=internal#' \
                     -e 's#^ULB_HTTP_PORT=.*#ULB_HTTP_PORT=18080#' -e 's#^ULB_HTTPS_PORT=.*#ULB_HTTPS_PORT=18443#' \
                     -e "s#^OIDC_CLIENT_SECRET_PATH=.*#OIDC_CLIENT_SECRET_PATH=$PWD/ci-prod/oidc_client_secret#" \
                     -e "s#^METRICS_TOKEN_PATH=.*#METRICS_TOKEN_PATH=$PWD/ci-prod/metrics_token#" \
+                    -e "s#^ULB_LEGAL_DIR=.*#ULB_LEGAL_DIR=$PWD/ci-prod/legal#" \
                     production.env.example > ci-prod/production.env
                   args="-f compose.yaml -f compose.production.yaml --env-file ci-prod/production.env"
                   docker compose $args config --format json > compose-prod.json
@@ -701,6 +711,28 @@ jobs:
                   # Metrics only with the token (#269); the app started with LOG_FORMAT=json from the template.
                   [ "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:18443/metrics)" = 404 ] || { echo "::error::/metrics answered without the token"; exit 1; }
                   curl -fsSk -H "Authorization: Bearer $(cat ci-prod/metrics_token)" https://localhost:18443/metrics | grep -q '^ulb_outbox_entries{'
+                  # The organisation's texts from ULB_LEGAL_DIR (#271), signed out.
+                  curl -fsSk https://localhost:18443/datenschutz | grep -q 'CI-Datenschutz'
+                  curl -fsSk https://localhost:18443/impressum | grep -q 'CI-Impressum'
+                  docker compose $args down -v
+            - name: Keycloak demo smoke, demo accounts sign in through the realm (okf/ops/keycloak-demo.md)
+              env:
+                  ULB_IMAGE: ulb-better-erp:ci
+              run: |
+                  args="-f compose.yaml -f compose.keycloak.yaml --env-file demo.env"
+                  docker compose $args up -d --no-build
+                  for _ in $(seq 1 90); do
+                    docker compose $args ps -a --format json > ps.json
+                    cargo xtask compose-state ps.json 2> /dev/null && break
+                    sleep 2
+                  done
+                  cargo xtask compose-state ps.json || { docker compose $args logs --no-color; exit 1; }
+                  docker compose $args logs keycloak-realm
+                  # The browser's side through the proxy, the realm's issuer at the proxy's address.
+                  curl -fsS http://localhost:8000/idp/realms/ulb-demo/.well-known/openid-configuration \
+                    | jq -e '.issuer == "http://localhost:8000/idp/realms/ulb-demo"'
+                  password=$(docker compose $args logs --no-color keycloak-realm | sed -n 's/.*Keycloak demo password (shown once): //p' | tr -d '\r')
+                  python3 tests/keycloak/sign_in.py http://localhost:8000 anna.weber@example.org "$password"
                   docker compose $args down -v
             - name: Zone V3 smoke, V3 reads N's API, N cannot reach V3, forged X-Forwarded-For refused (Z5, Z11)
               env:

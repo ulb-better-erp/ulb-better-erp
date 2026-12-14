@@ -19,6 +19,8 @@ export const de = {
         changelog: 'Änderungen',
         changelogNew: 'Neue Einträge',
         accessibility: 'Barrierefreiheit',
+        privacy: 'Datenschutz',
+        imprint: 'Impressum',
     },
     accessibility: {
         title: 'Erklärung zur Barrierefreiheit',
@@ -82,6 +84,12 @@ export const de = {
                 note: 'Dass bereits eingegebene Angaben nicht erneut verlangt werden, wird noch nicht automatisch geprüft.',
             },
         },
+    },
+    legal: {
+        privacy: 'Datenschutzhinweise',
+        imprint: 'Impressum',
+        missing: 'Der Betreiber hat diesen Text noch nicht hinterlegt.',
+        home: 'Zur Startseite',
     },
     demo: {
         switchTitle: 'Demo: Ansicht als',

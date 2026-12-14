@@ -7,7 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:00:00Z }
 sources:
   - id: req
-    resource: uploads/Anforderungen_Stakeholder-Plattform.md
+    resource: /requirements/source-2026-12-08.md
     title: Anforderungen Stakeholder- und Workflow-Plattform (ULB), Stand 08.12.2026
   - id: ref
     resource: https://github.com/nova-imperium-game/nova-imperium/tree/aef2f4dd
@@ -65,7 +65,11 @@ of the owner in this project.
   ([Rust stack](/architecture/stack.md)).
 * **[E]** MCP interface and a package for AI to drive the web client and
   see the effect in a Playwright browser (owner, 2026-12-08; GRD-14).
-* **[E]** Only available in a test environment (owner, 2026-12-08).
+* **[E]** Production operation is allowed from the first release
+  candidate on (owner, 2026-12-14: "Aufheben."); it lifts the earlier
+  "only available in a test environment" (owner, 2026-12-08). Real personal
+  data only once the privacy notice, imprint and retention of #271 are in
+  place [V].
 * **[E]** Documentation as an OKF bundle; deterministic tests, mutation
   tests, Playwright e2e; CI/CD on GitHub, repository `ulb-better-erp/ulb-better-erp`
   (owner, 2026-12-08).
