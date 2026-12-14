@@ -174,3 +174,7 @@ impl PollMailboxes {
 fn schedule(schedule: &mut Schedule) {
     schedule.job(PollMailboxes).every_minute().without_overlapping();
 }
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "no page of its own: mails become tickets, which are found" }
+}

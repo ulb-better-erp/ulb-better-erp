@@ -142,3 +142,7 @@ pub fn writer_problems() -> Vec<String> {
     }
     problems
 }
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "approvals belong to a document or ticket and are found through it (#394)" }
+}

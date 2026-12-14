@@ -317,3 +317,7 @@ async fn require_manage(user_id: u64) -> laravel::Result<()> {
         )))
     }
 }
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "documents of a workflow get their source with #394" }
+}

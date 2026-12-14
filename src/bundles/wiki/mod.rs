@@ -20,6 +20,7 @@ mod demo;
 pub mod links;
 pub mod models;
 mod page;
+mod search;
 pub mod sync;
 
 use laravel::db;

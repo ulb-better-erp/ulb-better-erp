@@ -21,6 +21,7 @@ pub mod flow;
 pub mod links;
 mod models;
 mod page;
+mod search;
 
 use serde::Serialize;
 use ulb_bundle_files::Origin;

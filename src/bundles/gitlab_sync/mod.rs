@@ -53,3 +53,7 @@ inventory::submit! {
         description: "Create work items of a team unit and change their title and state; they are stored in GitLab.",
     }
 }
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "its work items are found through the bundle work-items, whose page shows them" }
+}

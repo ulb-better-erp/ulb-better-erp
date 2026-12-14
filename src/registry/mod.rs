@@ -20,6 +20,7 @@ mod mcp;
 pub mod navigation;
 pub mod reader;
 mod rest;
+pub mod search;
 mod switches;
 
 use std::future::Future;
