@@ -132,6 +132,8 @@ jobs:
               run: |
                   git ls-files okf > okf-files.txt
                   cargo xtask okf-index okf-files.txt
+            - name: Every requirement ID is traced to an issue or a page (okf/requirements/trace.md)
+              run: cargo xtask requirement-trace okf-files.txt
             - name: Every npm dependency and override is used
               run: cargo xtask npm-deps tracked.txt
             - name: Labels of the pull request, read live

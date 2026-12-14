@@ -7,7 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-09T14:00:00Z }
 sources:
   - id: req
-    resource: uploads/Anforderungen_Stakeholder-Plattform.md
+    resource: /requirements/source-2026-12-08.md
     title: UX-02 light by default, switch, never the system mode; UX-04 not technical
 ---
 
