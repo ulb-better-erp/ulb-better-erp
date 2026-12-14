@@ -141,8 +141,12 @@ fn a_release_started_again_replaces_its_open_pull_request() {
         .find(|line| line.trim_start().starts_with("git push") && line.contains("$branch"))
         .expect("release.yml pushes release/<version>");
     assert!(push.contains("--force"), "{push}");
-    let lookup = text.find("pulls?state=open").expect("looks up an open release pull request");
-    let create = text.find("-f title=\"Release $VERSION\"").expect("creates the pull request");
+    let lookup = text
+        .find("pulls?state=open")
+        .expect("looks up an open release pull request");
+    let create = text
+        .find("-f title=\"Release $VERSION\"")
+        .expect("creates the pull request");
     assert!(lookup < create, "the lookup comes before the create");
 }
 
