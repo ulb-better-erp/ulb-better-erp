@@ -133,6 +133,33 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     has GitHub's annotation for a lost runner (`cargo xtask runner-lost`,
     tests in `crates/xtask/src/runner_lost.rs`); any other failure stays
     red.
+  * **[V]** Test selection per mutant (2026-12-14): the night of
+    2026-12-14 had 7,264 mutants and its shards ran into the 180-minute
+    timeout. Measured: a mutant of the app crate cost about 60 s build
+    (all ~75 test programs relinked) plus up to 135 s test; 71 % of all
+    mutants are executed by one test program only. The job `test-map`
+    runs every test program once with coverage (`cargo llvm-cov show-env`,
+    one profile folder per executable) and writes which functions each
+    executes (`cargo xtask test-map`). The shards start `cargo-mutants
+    mutants` with `CARGO` set to `cargo xtask mutant-cargo`, which finds
+    the mutated line by cargo-mutants' marker and restricts `cargo test` to
+    the programs that execute the enclosing function (`--lib`, `--bin`,
+    `--test`); a program that failed or left no profile runs for every
+    mutant of its package. Every mutant is still tested every night; only
+    programs that cannot notice it are left out, so build and test shrink
+    together. Not seen by coverage: code evaluated at compile time and doc
+    tests; for those, Saturday night (`'23 21 * * 6'`) and a run with
+    `full` test without selection, in four times as many shards. Checked
+    by `select_never_drops_a_program_that_executes_the_mutated_line`
+    (`crates/xtask/src/mutation/select.rs`) and
+    `test_selection_keeps_a_weekly_full_run_without_it`
+    (`crates/xtask/tests/mutation_workflow.rs`).
+    Not chosen: random subsets (a lowered file is found only by chance,
+    and the per-file floors judge samples) and skipping unchanged mutants
+    (a mutant may only be skipped when nothing its tests execute changed;
+    the app's test programs execute central files that change daily, so
+    only 1 to 11 % of the test time of 2026-12-11 to 2026-12-14 could
+    have been skipped, 0 % with `Cargo.lock` in the key).
 * **[V]** In place of mutation on pull requests, a cheap deterministic gate
   (one instrumented test build, no extra compile): `cargo xtask
   coverage-gate` fails a pull request when a Rust file it adds or changes
