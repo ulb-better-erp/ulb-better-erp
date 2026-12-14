@@ -6,6 +6,7 @@ import {
     type ButtonHTMLAttributes,
     type ComponentProps,
     type InputHTMLAttributes,
+    type LiHTMLAttributes,
     type SelectHTMLAttributes,
     type TextareaHTMLAttributes,
     type ReactNode,
@@ -167,6 +168,45 @@ export function ActionAnchor({ uiId, label, disabledReason = null, children, hre
         >
             {children ?? label}
         </a>
+    );
+}
+
+type OptionProps = ActionProps &
+    Omit<LiHTMLAttributes<HTMLLIElement>, 'onClick' | 'children' | 'role' | 'aria-label' | 'aria-selected'> & {
+        /** The active option of its combobox (`aria-activedescendant` names it). */
+        selected: boolean;
+        onPress: () => void;
+    };
+
+/**
+ * An option of a listbox that a combobox drives (APG combobox pattern, #285): focus stays in the field,
+ * the option is only pointed at. It registers as a button, so the bridge sees and presses it like any action.
+ */
+export function ActionOption({
+    uiId,
+    label,
+    disabledReason = null,
+    children,
+    selected,
+    onPress,
+    ...rest
+}: OptionProps) {
+    const ref = useRef<HTMLLIElement>(null);
+    useRegistration(uiRegistry.actions, { id: uiId, label, kind: 'button', disabledReason }, ref);
+    return (
+        <li
+            {...rest}
+            ref={ref}
+            role="option"
+            aria-selected={selected}
+            aria-disabled={disabledReason === null ? undefined : true}
+            title={disabledReason ?? undefined}
+            // Keeps the focus in the field, so the combobox keeps its keyboard.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={disabledReason === null ? onPress : undefined}
+        >
+            {children ?? label}
+        </li>
     );
 }
 

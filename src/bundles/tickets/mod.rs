@@ -20,6 +20,7 @@ mod handling;
 mod models;
 mod page;
 pub mod routing;
+mod search;
 mod text_blocks;
 
 use laravel::model::create;
