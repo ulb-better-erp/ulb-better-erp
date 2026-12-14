@@ -129,6 +129,28 @@ fn the_release_workflow_still_pushes_them() {
 }
 
 #[test]
+fn a_release_started_again_replaces_its_open_pull_request() {
+    // 2026-12-14: release/26.12.1 was open when fragments landed on main;
+    // a plain push of the branch would refuse, a second pull request would
+    // never merge. The release app owns the branch, so it is replaced, and
+    // the open pull request is looked up before one is created.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/release.yml");
+    let text = std::fs::read_to_string(path).unwrap();
+    let push = text
+        .lines()
+        .find(|line| line.trim_start().starts_with("git push") && line.contains("$branch"))
+        .expect("release.yml pushes release/<version>");
+    assert!(push.contains("--force"), "{push}");
+    let lookup = text
+        .find("pulls?state=open")
+        .expect("looks up an open release pull request");
+    let create = text
+        .find("-f title=\"Release $VERSION\"")
+        .expect("creates the pull request");
+    assert!(lookup < create, "the lookup comes before the create");
+}
+
+#[test]
 fn every_way_of_writing_a_release_tag_is_seen() {
     for line in [
         "docker push \"$IMAGE:latest\"",
