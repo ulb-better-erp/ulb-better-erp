@@ -86,7 +86,7 @@ check, #118).
 | I6 | Forged callback, replayed state | Social login checks state against the session (`403`) | `a_callback_without_a_started_login_is_refused` |
 | I7 | A disabled account keeps its session | Middleware signs it out on the next request and clears the Inertia history | `an_account_disabled_while_signed_in_is_signed_out` |
 | I8 | Secrets in env, logs or props | Client secret via the `NAME_FILE` allow-list (#113, [U] until it lists it); the e2e password is a fixture of the CI test database only; `Password` type keeps passwords out of logs; password, token and kind fields are `serde(skip)` | `pages_share_only_the_safe_fields_...` |
-| I9 | Plain-HTTP or half-configured IdP | Start fails | `a_plain_http_provider_stops_the_start` |
+| I9 | Plain-HTTP or half-configured IdP | Start fails; only a demo (`APP_ENV` demo, local, testing) may reach its provider as a Compose service over `http://` ([Keycloak demo](/ops/keycloak-demo.md)) | `a_plain_http_provider_stops_the_start`, `production_never_reaches_a_provider_over_plain_http` |
 | I10 | Local accounts left on in production | Default off; `AUTH_LOCAL_ACCOUNTS=true` stops the start unless `APP_ENV` is `local`, `testing` or `demo` [D] | `local_accounts_in_production_stop_the_start` |
 | I11 | Lock-out of a person by failing on their address (address limit 20/h) | Accepted for local accounts (test and demo only); OIDC users are not affected | - |
 | I12 | Client IP behind a reverse proxy is the proxy's | `TRUSTED_PROXIES` names exactly the proxy (single addresses, #160); Compose sets it to the proxy's fixed address | `tests/proxies.rs` |

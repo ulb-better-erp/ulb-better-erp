@@ -643,6 +643,10 @@ jobs:
                   cargo xtask compose-limits compose.json budgets.json
                   cargo xtask compose-zones compose.json
                   cargo xtask compose-secrets compose.json
+                  # The demo with Keycloak (compose.keycloak.yaml, okf/ops/keycloak-demo.md).
+                  docker compose -f compose.yaml -f compose.keycloak.yaml --env-file demo.env config --format json > compose-kc.json
+                  cargo xtask compose-limits compose-kc.json budgets.json
+                  cargo xtask compose-zones compose-kc.json
             - name: Compose smoke, minimal then demo twice (seed runs again)
               env:
                   ULB_IMAGE: ulb-better-erp:ci
@@ -710,6 +714,25 @@ jobs:
                   # The organisation's texts from ULB_LEGAL_DIR (#271), signed out.
                   curl -fsSk https://localhost:18443/datenschutz | grep -q 'CI-Datenschutz'
                   curl -fsSk https://localhost:18443/impressum | grep -q 'CI-Impressum'
+                  docker compose $args down -v
+            - name: Keycloak demo smoke, demo accounts sign in through the realm (okf/ops/keycloak-demo.md)
+              env:
+                  ULB_IMAGE: ulb-better-erp:ci
+              run: |
+                  args="-f compose.yaml -f compose.keycloak.yaml --env-file demo.env"
+                  docker compose $args up -d --no-build
+                  for _ in $(seq 1 90); do
+                    docker compose $args ps -a --format json > ps.json
+                    cargo xtask compose-state ps.json 2> /dev/null && break
+                    sleep 2
+                  done
+                  cargo xtask compose-state ps.json || { docker compose $args logs --no-color; exit 1; }
+                  docker compose $args logs keycloak-realm
+                  # The browser's side through the proxy, the realm's issuer at the proxy's address.
+                  curl -fsS http://localhost:8000/idp/realms/ulb-demo/.well-known/openid-configuration \
+                    | jq -e '.issuer == "http://localhost:8000/idp/realms/ulb-demo"'
+                  password=$(docker compose $args logs --no-color keycloak-realm | sed -n 's/.*Keycloak demo password (shown once): //p' | tr -d '\r')
+                  python3 tests/keycloak/sign_in.py http://localhost:8000 anna.weber@example.org "$password"
                   docker compose $args down -v
             - name: Zone V3 smoke, V3 reads N's API, N cannot reach V3, forged X-Forwarded-For refused (Z5, Z11)
               env:

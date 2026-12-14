@@ -1,6 +1,7 @@
 mod demo_seed;
 mod healthcheck;
 mod inspire;
+mod keycloak_realm;
 mod live_check;
 mod secrets_init;
 

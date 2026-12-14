@@ -18,6 +18,10 @@ pub struct Identity {
     pub oidc_userinfo_url: Option<String>,
     #[env("OIDC_CLIENT_ID")]
     pub oidc_client_id: Option<String>,
+    /// `APP_ENV` again: a demo may reach its provider as a Compose service
+    /// over `http://` (okf/ops/keycloak-demo.md); unset counts as production.
+    #[env("APP_ENV", default = "production")]
+    pub app_env: String,
 }
 
 impl Identity {
@@ -31,6 +35,7 @@ impl Identity {
             self.oidc_authorize_url.as_deref(),
             self.oidc_token_url.as_deref(),
             self.oidc_userinfo_url.as_deref(),
+            identity::environments::LOCAL_ACCOUNT_ENVIRONMENTS.contains(&self.app_env.as_str()),
         )
     }
 
