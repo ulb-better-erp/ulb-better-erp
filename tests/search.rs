@@ -5,8 +5,9 @@
 
 use std::collections::BTreeSet;
 
+use app::bundles::tickets::TicketDesk;
 use app::models::User;
-use app::registry::search::{self, HITS_PER_SOURCE, Hit, MIN_QUERY_CHARS, ranked, term};
+use app::registry::search::{self, Access, HITS_PER_SOURCE, Hit, MIN_QUERY_CHARS, kept, ranked, term};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
@@ -59,7 +60,28 @@ fn hit(title: &str, href: &str) -> Hit {
         title: title.to_owned(),
         href: href.to_owned(),
         space: None,
+        access: Access::Space,
     }
+}
+
+/// Hidden hits never take the places of visible ones: the filter runs
+/// before the cut (found in review: 8 hidden hits that sort first left a
+/// group empty).
+#[test]
+fn hidden_hits_are_dropped_before_the_cut() {
+    let mut hits: Vec<Hit> = (0..HITS_PER_SOURCE)
+        .map(|n| Hit {
+            space: Some(99),
+            ..hit(&format!("a hidden {n}"), &format!("/h/{n}"))
+        })
+        .collect();
+    hits.extend((0..4).map(|n| Hit {
+        space: Some(1),
+        ..hit(&format!("b shown {n}"), &format!("/s/{n}"))
+    }));
+    let shown = kept(hits, |hit| hit.space == Some(1), "a");
+    assert_eq!(shown.len(), 4);
+    assert!(shown.iter().all(|hit| hit.space == Some(1)));
 }
 
 #[test]
@@ -75,8 +97,8 @@ fn hits_that_start_with_the_term_come_first_and_are_capped() {
     assert_eq!(ranked(many, "t").len(), HITS_PER_SOURCE);
 }
 
-fn password_file() -> String {
-    let path = std::env::temp_dir().join(format!("ulb-search-{}", std::process::id()));
+fn password_file(name: &str) -> String {
+    let path = std::env::temp_dir().join(format!("ulb-search-{name}-{}", std::process::id()));
     // Built at run time: a literal password reads as a hard-coded secret to CodeQL.
     std::fs::write(&path, format!("demo-{}-{}", std::process::id(), laravel::now())).unwrap();
     path.to_string_lossy().into_owned()
@@ -111,7 +133,7 @@ async fn found(app: &Application, user: &User, q: &str) -> Vec<(String, String)>
 /// check, links a wrong page or leaks a hidden space fails here.
 #[laravel::test]
 async fn every_hit_opens_for_whoever_found_it(app: Application) {
-    let file = password_file();
+    let file = password_file("every-hit");
     app.command_args(["demo:seed", "--password-file", &file])
         .await
         .assert_successful();
@@ -148,6 +170,38 @@ async fn every_hit_opens_for_whoever_found_it(app: Application) {
         spaces.iter().all(|(group, _)| group == "Software-Katalog"),
         "an account outside every team finds only what every account sees: {spaces:?}"
     );
+}
+
+/// A requester outside the desk's team finds the ticket they wrote (found
+/// in review: the core dropped it as a hit of a space they do not see), and
+/// nobody else outside the team does.
+#[laravel::test]
+async fn a_requester_finds_their_own_ticket_at_another_teams_desk(app: Application) {
+    let file = password_file("requester");
+    app.command_args(["demo:seed", "--password-file", &file])
+        .await
+        .assert_successful();
+    std::fs::remove_file(&file).unwrap();
+    let desk = TicketDesk::first_where(TicketDesk::open.eq(true))
+        .await
+        .unwrap()
+        .expect("an open demo desk");
+    let requester = User::factory().create().await.unwrap();
+    let other = User::factory().create().await.unwrap();
+    let store = app::registry::command("tickets.store").expect("registered");
+    let subject = format!("Palettenprobe {}", std::process::id());
+    let (status, body) = doors::rest(
+        &app,
+        &requester,
+        store,
+        &json!({ "desk_id": desk.id, "subject": subject, "body": "Bitte prüfen." }),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let mine = found(&app, &requester, "Palettenprobe").await;
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    app.get(&mine[0].1).acting_as(&requester).await.assert_ok();
+    assert!(found(&app, &other, "Palettenprobe").await.is_empty());
 }
 
 #[laravel::test]

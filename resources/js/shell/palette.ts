@@ -141,11 +141,12 @@ export function rank(entries: readonly PaletteEntry[], input: string): PaletteEn
     const { text, commandsOnly } = parse(input);
     const scored = entries
         .filter((entry) => !commandsOnly || entry.group === 'commands')
-        .map((entry, order) => ({ entry, order, score: score(text, entry.label) }))
+        // Items are matched by the server, also by fields the label does not show (a catalog entity's name):
+        // never dropped here, and kept in the server's order.
+        .map((entry, order) => ({ entry, order, score: entry.group === 'items' ? 0 : score(text, entry.label) }))
         .filter(
             (candidate): candidate is { entry: PaletteEntry; order: number; score: number } => candidate.score !== null,
         )
-        // Items are already matched by the server (title contains the text); keep its order for them.
         .sort((a, b) =>
             a.entry.group === 'items' && b.entry.group === 'items'
                 ? a.order - b.order

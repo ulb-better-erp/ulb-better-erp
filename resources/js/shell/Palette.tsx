@@ -95,6 +95,7 @@ export default function Palette() {
             return;
         }
         let current = true;
+        setFailed(false);
         const timer = window.setTimeout(() => {
             command('GET', `/api/search?q=${encodeURIComponent(text)}`)
                 .then((answer) => {
@@ -111,7 +112,7 @@ export default function Palette() {
     }, [input, open]);
 
     const shown = rank([...entries, ...items], input);
-    const selected = shown[Math.min(active, shown.length - 1)];
+    const selected = shown[Math.max(0, Math.min(active, shown.length - 1))];
 
     const run = (entry: PaletteEntry) => {
         dialog.current?.close();
@@ -148,7 +149,7 @@ export default function Palette() {
                             type="text"
                             role="combobox"
                             aria-expanded={shown.length > 0}
-                            aria-controls="palette-liste"
+                            aria-controls="palette-list"
                             aria-autocomplete="list"
                             aria-activedescendant={selected === undefined ? undefined : optionId(selected)}
                             autoComplete="off"
@@ -163,7 +164,9 @@ export default function Palette() {
                             onKeyDown={(event) => {
                                 if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                                     event.preventDefault();
-                                    setActive(move(Math.min(active, shown.length - 1), shown.length, event.key));
+                                    setActive(
+                                        move(Math.max(0, Math.min(active, shown.length - 1)), shown.length, event.key),
+                                    );
                                 } else if (event.key === 'Enter' && selected !== undefined) {
                                     event.preventDefault();
                                     run(selected);
@@ -179,7 +182,7 @@ export default function Palette() {
                                   : t('palette.count', { count: String(shown.length) })}
                         </p>
                         <ul
-                            id="palette-liste"
+                            id="palette-list"
                             role="listbox"
                             aria-label={t('palette.results')}
                             className="mt-3 flex flex-col gap-1"

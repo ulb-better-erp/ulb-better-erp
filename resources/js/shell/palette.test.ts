@@ -108,6 +108,18 @@ describe('palette matching', () => {
         expect(rank(many, 'bef')).toHaveLength(PER_GROUP);
     });
 
+    it('keeps every item the server found, even when its label does not match (found by name)', () => {
+        const item: PaletteEntry = {
+            key: '/catalog/component/default/opac',
+            group: 'items',
+            label: 'Online-Katalog',
+            detail: null,
+            target: { visit: '/c' },
+        };
+        expect(rank([item], 'opac')).toEqual([item]);
+        expect(rank([item], '> opac')).toEqual([]);
+    });
+
     it('keeps the server order of items', () => {
         const item = (key: string, label: string): PaletteEntry => ({
             key,

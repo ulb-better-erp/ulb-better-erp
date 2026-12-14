@@ -3,11 +3,14 @@
 //!
 //! Each bundle registers a [`SearchSource`] for its records next to its
 //! pages, or declares [`NotSearchable`] with the reason; `tests/search.rs`
-//! fails a bundle that does neither. A source finds candidates by title and
-//! keeps only those its own read check lets the caller open (the check the
-//! record's page runs). The core then drops every hit in a space the caller
-//! does not see or where the source's bundle is switched off, so a source
-//! that forgets its check still leaks nothing of a hidden space. The test
+//! fails a bundle that does neither. The core reads the spaces the caller
+//! sees once and hands them to every source, which narrows its candidates
+//! to them in SQL (before the limit, so hidden rows never crowd out visible
+//! ones) and keeps only what the record's own read check admits. The core
+//! then drops every hit in a space where the bundle is switched off, and
+//! every [`Access::Space`] hit in a space the caller does not see, so a
+//! source that forgets its check still leaks nothing of a hidden space; it
+//! ranks and cuts only after that. The test
 //! `every_hit_opens_for_whoever_found_it` opens every hit as the account
 //! that searched, over the demo data, and expects the page.
 
@@ -20,7 +23,7 @@ use ulb_core::registry::{self as rules, CORE};
 
 use super::{Call, Command, CommandFuture, Method, ShowsNoPersons, all_switches, depends_on, to_json};
 use crate::models::User;
-use crate::spaces::visible_spaces;
+use crate::spaces::{Space, visible_spaces};
 
 /// Longest search term kept; matches the inputs' `maxLength`.
 pub const MAX_QUERY_CHARS: usize = 200;
@@ -32,6 +35,16 @@ pub const HITS_PER_SOURCE: usize = 8;
 /// records among the first ones do not hide visible ones behind them.
 pub const CANDIDATES: u64 = 64;
 
+/// Why the caller may open a hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Seeing its space: the core drops it unless the caller sees the space.
+    Space,
+    /// The record itself, whatever the space (the requester of a ticket):
+    /// the source's read check admitted it; the core checks only the switch.
+    Own,
+}
+
 /// One record found: its title, its page and the space it lies in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
@@ -41,6 +54,8 @@ pub struct Hit {
     pub href: String,
     /// The space of the record; `None` for records outside spaces (catalog).
     pub space: Option<u64>,
+    /// Why the caller may open it.
+    pub access: Access,
 }
 
 /// What a source returns.
@@ -54,8 +69,8 @@ pub struct SearchSource {
     /// The group heading in German, plural, such as `Anfragen`.
     pub group: &'static str,
     /// Records whose title contains the term (case ignored) that `user` may
-    /// open, at most [`CANDIDATES`] read; best first.
-    pub find: for<'a> fn(&'a User, &'a str) -> HitsFuture<'a>,
+    /// open, given the spaces `user` sees; at most [`CANDIDATES`] read.
+    pub find: for<'a> fn(&'a User, &'a str, &'a [Space]) -> HitsFuture<'a>,
 }
 
 inventory::collect!(SearchSource);
@@ -101,6 +116,15 @@ pub fn matches(title: &str, term: &str) -> bool {
     title.to_lowercase().contains(&term.to_lowercase())
 }
 
+/// The hits `allowed` admits, best first, at most [`HITS_PER_SOURCE`]:
+/// filtered before the cut, so hidden hits never take the places of
+/// visible ones.
+#[must_use]
+pub fn kept(mut hits: Vec<Hit>, allowed: impl Fn(&Hit) -> bool, term: &str) -> Vec<Hit> {
+    hits.retain(|hit| allowed(hit));
+    ranked(hits, term)
+}
+
 /// `hits` best first (titles that start with the term before the others,
 /// then by title), at most [`HITS_PER_SOURCE`].
 #[must_use]
@@ -135,19 +159,21 @@ pub async fn search(user: &User, query: &str) -> laravel::Result<Vec<Group>> {
         return Ok(Vec::new());
     };
     let switches = all_switches().await?;
-    let seen: Vec<u64> = visible_spaces(user.id).await?.iter().map(|space| space.id).collect();
+    let spaces = visible_spaces(user.id).await?;
+    let seen: Vec<u64> = spaces.iter().map(|space| space.id).collect();
     let mut groups = Vec::new();
     for source in sources() {
         if !rules::is_on(source.bundle, None, &switches, &depends_on) {
             continue;
         }
-        let hits: Vec<Value> = ranked((source.find)(user, &term).await?, &term)
-            .into_iter()
-            .filter(|hit| {
-                hit.space.is_none_or(|space| {
-                    seen.contains(&space) && rules::is_on(source.bundle, Some(space), &switches, &depends_on)
-                })
+        let allowed = |hit: &Hit| {
+            hit.space.is_none_or(|space| {
+                (hit.access == Access::Own || seen.contains(&space))
+                    && rules::is_on(source.bundle, Some(space), &switches, &depends_on)
             })
+        };
+        let hits: Vec<Value> = kept((source.find)(user, &term, &spaces).await?, allowed, &term)
+            .into_iter()
             .map(|hit| json!({ "title": hit.title, "href": hit.href }))
             .collect();
         if !hits.is_empty() {
@@ -200,17 +226,16 @@ inventory::submit! {
 }
 
 /// Spaces by name: the core's own source.
-fn spaces<'a>(user: &'a User, term: &'a str) -> HitsFuture<'a> {
-    let (user_id, term) = (user.id, term.to_owned());
+fn spaces<'a>(_user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> {
     Box::pin(async move {
-        Ok(visible_spaces(user_id)
-            .await?
-            .into_iter()
-            .filter(|space| matches(&space.name, &term))
+        Ok(seen
+            .iter()
+            .filter(|space| matches(&space.name, term))
             .map(|space| Hit {
                 href: format!("/spaces/{}", space.id),
-                title: space.name,
+                title: space.name.clone(),
                 space: Some(space.id),
+                access: Access::Space,
             })
             .collect())
     })

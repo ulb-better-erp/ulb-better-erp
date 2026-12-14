@@ -259,7 +259,7 @@ pub async fn wiki(user_id: u64, space_id: u64) -> laravel::Result<WikiView> {
 
 /// Page `page_id` of space `space_id`, `404` unless `user_id` sees the
 /// space and the page is one of its wiki.
-pub(crate) async fn visible_page(user_id: u64, space_id: u64, page_id: u64) -> laravel::Result<(Space, WikiPage)> {
+async fn visible_page(user_id: u64, space_id: u64, page_id: u64) -> laravel::Result<(Space, WikiPage)> {
     let space = require_visible(user_id, space_id).await?;
     let page = WikiPage::find(page_id)
         .await?

@@ -21,10 +21,10 @@ export default function Search({ query, groups }: { query: string; groups: Searc
                     {groups.map((group) => (
                         <section
                             key={group.group}
-                            aria-labelledby={`treffer-${uiKey(group.group)}`}
+                            aria-labelledby={`hits-${uiKey(group.group)}`}
                             className="mt-3 flex flex-col gap-1"
                         >
-                            <h2 id={`treffer-${uiKey(group.group)}`} className="text-lg font-semibold">
+                            <h2 id={`hits-${uiKey(group.group)}`} className="text-lg font-semibold">
                                 {group.group}
                             </h2>
                             <ul className="flex flex-col gap-1">

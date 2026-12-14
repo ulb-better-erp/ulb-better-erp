@@ -4,7 +4,8 @@
 
 use super::{KEY, entities};
 use crate::models::User;
-use crate::registry::search::{Hit, HitsFuture, SearchSource, matches};
+use crate::registry::search::{Access, Hit, HitsFuture, SearchSource, matches};
+use crate::spaces::Space;
 
 /// One part of a catalog path, encoded as `encodeURIComponent` does
 /// (`entityPath` in `resources/js/catalog/types.ts`).
@@ -20,7 +21,7 @@ fn encode(part: &str) -> String {
     encoded
 }
 
-fn find<'a>(_user: &'a User, term: &'a str) -> HitsFuture<'a> {
+fn find<'a>(_user: &'a User, term: &'a str, _seen: &'a [Space]) -> HitsFuture<'a> {
     Box::pin(async move {
         Ok(entities()
             .await?
@@ -39,6 +40,7 @@ fn find<'a>(_user: &'a User, term: &'a str) -> HitsFuture<'a> {
                     ),
                     title,
                     space: None,
+                    access: Access::Space,
                 })
             })
             .collect())

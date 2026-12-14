@@ -1,31 +1,45 @@
 //! Tickets in the command palette and on the search page (#285): by
-//! subject, only those the caller may open (`visible_ticket`, the check of
-//! the page `/tickets/{ticket_id}`: the team, or the requester).
+//! subject, those the caller may open as the page `/tickets/{ticket_id}`
+//! decides (`role_of`): every ticket of a space the caller sees, and the
+//! caller's own requests at any desk. Both conditions are in the query, so
+//! hidden tickets never take the places of visible ones; newest first.
 
+use super::KEY;
 use super::models::Ticket;
-use super::{KEY, visible_ticket};
 use crate::models::User;
-use crate::registry::search::{CANDIDATES, Hit, HitsFuture, SearchSource};
+use crate::registry::search::{Access, CANDIDATES, Hit, HitsFuture, SearchSource};
+use crate::spaces::Space;
 
-fn find<'a>(user: &'a User, term: &'a str) -> HitsFuture<'a> {
+/// How the caller may open a ticket of `space_id`: through the space, else
+/// as its requester (the query admits nothing else).
+fn access(seen: &[u64], space_id: u64) -> Access {
+    if seen.contains(&space_id) {
+        Access::Space
+    } else {
+        Access::Own
+    }
+}
+
+fn find<'a>(user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> {
     Box::pin(async move {
+        let spaces: Vec<u64> = seen.iter().map(|space| space.id).collect();
         let candidates = Ticket::query()
-            .filter(Ticket::subject.contains(term))
-            .order_by(Ticket::id)
+            .filter(
+                Ticket::subject.contains(term) & (Ticket::space_id.is_in(&spaces) | Ticket::requester_id.eq(user.id)),
+            )
+            .order_by(Ticket::id.desc())
             .limit(CANDIDATES)
             .get()
             .await?;
-        let mut hits = Vec::new();
-        for ticket in candidates {
-            if visible_ticket(user.id, ticket.id).await.is_ok() {
-                hits.push(Hit {
-                    href: format!("/tickets/{}", ticket.id),
-                    title: ticket.subject,
-                    space: Some(ticket.space_id),
-                });
-            }
-        }
-        Ok(hits)
+        Ok(candidates
+            .into_iter()
+            .map(|ticket| Hit {
+                href: format!("/tickets/{}", ticket.id),
+                access: access(&spaces, ticket.space_id),
+                title: ticket.subject,
+                space: Some(ticket.space_id),
+            })
+            .collect())
     })
 }
 
