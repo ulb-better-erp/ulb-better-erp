@@ -108,8 +108,9 @@ fn password_file(name: &str) -> String {
 /// (checked below, so a change of the demo data cannot make this pass empty).
 const TERMS: &[&str] = &["er", "an", "at", "ka", "ie", "ra", "op"];
 
-/// What `user` finds for `q` through the command, REST door.
-async fn found(app: &Application, user: &User, q: &str) -> Vec<(String, String)> {
+/// What `user` finds for `q` through the command, REST door: group, link
+/// and title of each hit.
+async fn found(app: &Application, user: &User, q: &str) -> Vec<(String, String, String)> {
     let command = app::registry::command("search.index").expect("registered");
     let (status, body) = doors::rest(app, user, command, &json!({ "q": q })).await;
     assert_eq!(status, 200, "{body}");
@@ -118,11 +119,13 @@ async fn found(app: &Application, user: &User, q: &str) -> Vec<(String, String)>
         .iter()
         .flat_map(|group| {
             let name = group["group"].as_str().expect("group").to_owned();
-            group["hits"]
-                .as_array()
-                .expect("hits")
-                .iter()
-                .map(move |hit: &Value| (name.clone(), hit["href"].as_str().expect("href").to_owned()))
+            group["hits"].as_array().expect("hits").iter().map(move |hit: &Value| {
+                (
+                    name.clone(),
+                    hit["href"].as_str().expect("href").to_owned(),
+                    hit["title"].as_str().expect("title").to_owned(),
+                )
+            })
         })
         .collect()
 }
@@ -146,7 +149,12 @@ async fn every_hit_opens_for_whoever_found_it(app: Application) {
     let mut failed = Vec::new();
     for user in &users {
         for q in TERMS {
-            for (group, href) in found(&app, user, q).await {
+            for (group, href, title) in found(&app, user, q).await {
+                // A source matches by title (the catalog also by name, which
+                // its link holds), never everything of a space.
+                if !title.to_lowercase().contains(q) && !href.to_lowercase().contains(q) {
+                    failed.push(format!("user {} found {href} `{title}` for `{q}`", user.id));
+                }
                 groups_found.insert(group);
                 if !opened.insert((user.id, href.clone())) {
                     continue;
@@ -167,7 +175,7 @@ async fn every_hit_opens_for_whoever_found_it(app: Application) {
     );
     let spaces = found(&app, &outsider, "er").await;
     assert!(
-        spaces.iter().all(|(group, _)| group == "Software-Katalog"),
+        spaces.iter().all(|(group, _, _)| group == "Software-Katalog"),
         "an account outside every team finds only what every account sees: {spaces:?}"
     );
 }
@@ -215,4 +223,97 @@ async fn the_search_page_shows_the_same_groups(app: Application) {
         .component("Search")
         .equals("query", "x")
         .equals("groups", json!([]));
+}
+
+/// A team with its space and a member who sees only that space.
+async fn one_team() -> (app::org::OrgUnit, User) {
+    use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
+    use laravel::model::create;
+    let kind = create!(OrgUnitKind {
+        key: "team",
+        label: "Team",
+        isolated: false,
+        owns_services: true
+    })
+    .await
+    .unwrap();
+    let root = create!(OrgUnit {
+        parent_id: None::<u64>,
+        kind_id: kind.id,
+        name: "Organisation"
+    })
+    .await
+    .unwrap();
+    let team = create!(OrgUnit {
+        parent_id: Some(root.id),
+        kind_id: kind.id,
+        name: "Team Suche"
+    })
+    .await
+    .unwrap();
+    create!(app::spaces::Space {
+        team_id: team.id,
+        name: "Suche",
+        class: "V2"
+    })
+    .await
+    .unwrap();
+    let member = User::factory().create().await.unwrap();
+    create!(OrgUnitMember {
+        org_unit_id: team.id,
+        user_id: member.id
+    })
+    .await
+    .unwrap();
+    (team, member)
+}
+
+/// The work-item source reads enough candidates that a title starting with
+/// the term ranks first although ten newer items only contain it, and the
+/// hit names the item's own space.
+#[laravel::test]
+async fn work_items_rank_from_enough_candidates(app: Application) {
+    use app::bundles::gitlab_sync::models::WorkItem;
+    let (team, member) = one_team().await;
+    let mut issue = 9000_u64;
+    let mut add = async |title: String| {
+        issue += 1;
+        laravel::model::create!(WorkItem {
+            org_unit_id: team.id,
+            gitlab_project_id: 101,
+            gitlab_issue_id: Some(issue),
+            gitlab_iid: Some(issue),
+            title: title,
+            state: "opened",
+            web_url: None::<String>,
+            gitlab_updated_at: None,
+            sync_state: "synced"
+        })
+        .await
+        .unwrap()
+    };
+    let first = add("Rangprobe vorn".to_owned()).await;
+    for n in 0..10 {
+        add(format!("Mit Rangprobe {n}")).await;
+    }
+    let hits = found(&app, &member, "Rangprobe").await;
+    assert_eq!(hits.len(), HITS_PER_SOURCE, "{hits:?}");
+    assert_eq!(hits[0].1, format!("/work-items/{}", first.id), "{hits:?}");
+}
+
+/// A catalog entity is found by its name also when its title differs.
+#[laravel::test]
+async fn a_catalog_entity_is_found_by_name(app: Application) {
+    use app::bundles::software_catalog::store_source;
+    let file = "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: namensprobe\n  title: Webauftritt\nspec:\n  type: website\n  lifecycle: production\n  owner: web\n";
+    let read = ulb_bundle_software_catalog::read_file(file).expect("reads");
+    store_source("gitlab:4711", &read.entities).await.expect("store");
+    let user = User::factory().create().await.unwrap();
+    let hits = found(&app, &user, "namensprobe").await;
+    assert_eq!(
+        hits.iter()
+            .map(|(_, href, title)| (href.as_str(), title.as_str()))
+            .collect::<Vec<_>>(),
+        [("/catalog/component/default/namensprobe", "Webauftritt")]
+    );
 }
