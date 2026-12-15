@@ -605,7 +605,7 @@ export const de = {
         title: 'Kennzahlen',
         intro: 'Je Service in Klartext, aus den Bereitstellungen und Störungen in GitLab der letzten {days} Tage. Zum Lernen im Team, nicht zum Vergleich zwischen Teams.',
         services: 'Services',
-        none: 'Für dich sind keine Kennzahlen freigegeben. Sie zeigen sich der Leitung des Teams, dem ein Service im Software-Katalog gehört.',
+        none: 'Für Sie sind keine Kennzahlen freigegeben. Kennzahlen sieht die Leitung des Teams, dem ein Service im Software-Katalog gehört.',
         open: 'Kennzahlen von {title} zeigen',
         team: 'Team {team}',
         delivery: 'Lieferung (DORA)',

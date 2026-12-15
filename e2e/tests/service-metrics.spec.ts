@@ -41,7 +41,7 @@ test('a member without the key sees no metrics', async ({ browser, baseURL }) =>
     cli(['org:join', member.email, 'Team 1.1.1']);
     const page = await signIn(browser, baseURL, member);
     await page.goto('/service-metrics');
-    await expect(page.getByText('Für dich sind keine Kennzahlen freigegeben.')).toBeVisible();
+    await expect(page.getByText('Für Sie sind keine Kennzahlen freigegeben.')).toBeVisible();
     const hidden = await page.request.get('/service-metrics?service=default%2Fkatalogsuche');
     expect(hidden.status()).toBe(404);
 });
