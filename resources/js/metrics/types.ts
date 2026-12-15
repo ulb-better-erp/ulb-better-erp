@@ -1,0 +1,86 @@
+import { t } from '../i18n';
+
+/** How often deployments happen, as the server words it (ulb_bundle_metrics_reports::dora::Cadence). */
+export type Cadence =
+    | { unit: 'per_day'; count: number }
+    | { unit: 'per_week'; count: number }
+    | { unit: 'per_month'; count: number }
+    | { unit: 'rarely' };
+
+/** A duration as the server words it (ulb_bundle_metrics_reports::dora::Span). */
+export type Span =
+    | { unit: 'minutes'; value: number }
+    | { unit: 'hours_tenths'; value: number }
+    | { unit: 'days_tenths'; value: number };
+
+export interface Median {
+    millis: number;
+    span: Span;
+    count: number;
+}
+
+export interface Dora {
+    window_days: number;
+    frequency: { deployments: number; cadence: Cadence; weekly: number[] };
+    lead_time: Median | null;
+    change_failure: { percent: number; incidents: number; deployments: number } | null;
+    time_to_restore: Median | null;
+}
+
+export interface ServiceView {
+    namespace: string;
+    name: string;
+    title: string;
+    team: string | null;
+}
+
+export interface Metrics {
+    service: ServiceView;
+    dora: Dora;
+    projects: { path: string; read_at: number | null; problem: string | null }[];
+    unread: string[];
+}
+
+/** The page of one service. */
+export function servicePath(service: ServiceView): string {
+    return `/service-metrics?service=${encodeURIComponent(`${service.namespace}/${service.name}`)}`;
+}
+
+/** Tenths with a German decimal comma, the comma left out for a whole number. */
+export function tenths(value: number): string {
+    const whole = Math.floor(value / 10);
+    const rest = value % 10;
+    return rest === 0 ? String(whole) : `${whole},${rest}`;
+}
+
+/** A cadence in words: "etwa 2-mal pro Woche". */
+export function cadenceText(cadence: Cadence): string {
+    switch (cadence.unit) {
+        case 'per_day':
+            return cadence.count === 1
+                ? t('metrics.cadence.daily')
+                : t('metrics.cadence.perDay', { count: String(cadence.count) });
+        case 'per_week':
+            return cadence.count === 1
+                ? t('metrics.cadence.weekly')
+                : t('metrics.cadence.perWeek', { count: String(cadence.count) });
+        case 'per_month':
+            return cadence.count === 1
+                ? t('metrics.cadence.monthly')
+                : t('metrics.cadence.perMonth', { count: String(cadence.count) });
+        case 'rarely':
+            return t('metrics.cadence.rarely');
+    }
+}
+
+/** A duration in words: "3,5 Tage", "2,5 Std.", "40 Min.". */
+export function spanText(span: Span): string {
+    switch (span.unit) {
+        case 'minutes':
+            return t('metrics.span.minutes', { value: String(span.value) });
+        case 'hours_tenths':
+            return t('metrics.span.hours', { value: tenths(span.value) });
+        case 'days_tenths':
+            return t('metrics.span.days', { value: tenths(span.value) });
+    }
+}

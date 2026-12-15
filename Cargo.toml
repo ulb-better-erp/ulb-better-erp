@@ -40,6 +40,7 @@ ulb-bundle-chat = { path = "crates/bundles/chat" }
 ulb-bundle-files = { path = "crates/bundles/files" }
 ulb-bundle-gitlab-sync = { path = "crates/bundles/gitlab-sync" }
 ulb-bundle-mail-gateway = { path = "crates/bundles/mail-gateway" }
+ulb-bundle-metrics-reports = { path = "crates/bundles/metrics-reports" }
 ulb-bundle-software-catalog = { path = "crates/bundles/software-catalog" }
 ulb-bundle-tickets = { path = "crates/bundles/tickets" }
 ulb-bundle-wiki = { path = "crates/bundles/wiki" }

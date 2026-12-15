@@ -1,0 +1,7 @@
+{
+    "area": "metrics-reports",
+    "steps": [
+        { "name": "page.metrics_reports.index", "weight": 2, "path": "/service-metrics" },
+        { "name": "api.metrics_reports.index", "weight": 5, "path": "/api/service-metrics" }
+    ]
+}
