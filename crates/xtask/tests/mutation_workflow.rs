@@ -290,7 +290,8 @@ fn test_selection_keeps_a_weekly_full_run_without_it() {
                 path.display()
             ));
         }
-        if !text.contains("objects+=(--object") {
+        let coverage = fs::read_to_string(folder.join("../scripts/mutation-coverage.sh")).unwrap_or_default();
+        if !text.contains("bash .github/scripts/mutation-coverage.sh") || !coverage.contains("objects+=(--object") {
             offenders.push(format!(
                 "{}: coverage of a binary a test starts is only mapped with the binaries as --object",
                 path.display()
