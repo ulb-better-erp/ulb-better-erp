@@ -501,3 +501,133 @@ async fn grafanas_availability_and_response_time_show_beside_dora(app: Applicati
     assert_eq!(body["health"]["availability_permille"], 996);
     assert_eq!(body["health"]["problem"], "Grafana refused the token (403)");
 }
+
+/// A Grafana on the loopback: it answers every instant query with one
+/// value when the bearer token is its own, `302` once `redirect` is set,
+/// and records each request's target.
+struct GrafanaServer {
+    url: String,
+    token_file: String,
+    redirect: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+fn grafana_server() -> GrafanaServer {
+    use std::io::{BufRead, BufReader, Write};
+    let token = fake_gitlab::test_token();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let redirect = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (thread_redirect, thread_seen, thread_token) = (redirect.clone(), seen.clone(), token.clone());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_err() {
+                continue;
+            }
+            let target = line.split_whitespace().nth(1).unwrap_or_default().to_owned();
+            let mut authorized = false;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = header.split_once(':') {
+                    authorized |=
+                        name.eq_ignore_ascii_case("authorization") && value.trim() == format!("Bearer {thread_token}");
+                }
+            }
+            thread_seen.lock().expect("seen").push(target);
+            let body = json!({ "status": "success", "data": { "resultType": "vector", "result": [{ "metric": {}, "value": [1, "0.5"] }] } }).to_string();
+            let head = if thread_redirect.load(std::sync::atomic::Ordering::SeqCst) {
+                "HTTP/1.1 302 Found\r\nlocation: http://elsewhere.test/\r\n".to_owned()
+            } else if authorized {
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n".to_owned()
+            } else {
+                "HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\n".to_owned()
+            };
+            let reply = format!(
+                "{head}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+    let token_file = std::env::temp_dir()
+        .join(format!(
+            "ulb-grafana-{}-{}",
+            std::process::id(),
+            url.rsplit(':').next().unwrap_or_default()
+        ))
+        .to_string_lossy()
+        .into_owned();
+    std::fs::write(&token_file, format!("{token}\n")).expect("token file");
+    GrafanaServer {
+        url,
+        token_file,
+        redirect,
+        seen,
+    }
+}
+
+static GRAFANA_SERVER: std::sync::OnceLock<GrafanaServer> = std::sync::OnceLock::new();
+
+fn with_grafana() -> Application {
+    let server = GRAFANA_SERVER.get_or_init(grafana_server);
+    app::testing::configure()
+        .with_env("GRAFANA_URL", &server.url)
+        .with_env("GRAFANA_TOKEN_FILE", &server.token_file)
+        .with_env("GRAFANA_DATASOURCE_UID", "prom")
+        .with_env("GRAFANA_AVAILABILITY_QUERY", "probe_success{service=\"$service\"}")
+        .with_env("GRAFANA_RESPONSE_TIME_QUERY", "latency_seconds{service=\"$service\"}")
+        .create()
+}
+
+// req: KPI-03.1
+#[laravel::test(app = with_grafana)]
+async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token(app: Application) {
+    let server = GRAFANA_SERVER.get().expect("server");
+    let org = org().await;
+    // A new connection kind starts cleared for V1: nothing is asked.
+    assert_eq!(app::bundles::metrics_reports::grafana::run().await.expect("run"), None);
+    assert!(server.seen.lock().expect("seen").is_empty());
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) VALUES ('grafana', 'V2', {now}, {now})"
+    )
+    .statement()
+    .await
+    .expect("clear");
+    let report = app::bundles::metrics_reports::grafana::run()
+        .await
+        .expect("run")
+        .expect("read");
+    assert_eq!((report.services, report.failed), (2, Vec::<String>::new()));
+    assert!(
+        server
+            .seen
+            .lock()
+            .expect("seen")
+            .iter()
+            .all(|target| target.starts_with("/api/datasources/proxy/uid/prom/"))
+    );
+    let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+    assert_eq!(body["health"]["availability_permille"], 500);
+    // A redirect is never followed: the token stays with this Grafana.
+    server.redirect.store(true, std::sync::atomic::Ordering::SeqCst);
+    let report = app::bundles::metrics_reports::grafana::run()
+        .await
+        .expect("run")
+        .expect("read");
+    server.redirect.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(report.failed.len(), 2, "{report:?}");
+    assert!(
+        report
+            .failed
+            .iter()
+            .all(|failure| failure.contains("redirect (302) not followed")),
+        "{report:?}"
+    );
+}

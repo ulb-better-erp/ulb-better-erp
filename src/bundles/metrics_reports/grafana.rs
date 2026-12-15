@@ -176,23 +176,40 @@ inventory::submit! {
     crate::outbox::connections::ScheduledFlow { job: "metrics_reports.grafana", connection: GRAFANA }
 }
 
+/// One hourly read: nothing while the connection is not cleared, the
+/// bundle is off or Grafana is not configured; otherwise what [`read`] did.
+/// A wrong setting is the report's only failure.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn run() -> laravel::Result<Option<Report>> {
+    if !crate::outbox::connections::admit("metrics_reports.grafana").await {
+        return Ok(None);
+    }
+    let switches = crate::registry::all_switches().await?;
+    if !ulb_core::registry::is_on(KEY, None, &switches, &crate::registry::depends_on) {
+        return Ok(None);
+    }
+    match connect() {
+        Ok(Some((settings, http))) => read(&http, &settings).await.map(Some),
+        Ok(None) => Ok(None),
+        Err(problem) => Ok(Some(Report {
+            services: 0,
+            failed: vec![problem],
+        })),
+    }
+}
+
 #[job(name = "metrics_reports.grafana", timeout = 10.minutes())]
 impl ReadGrafana {
     async fn handle(self) -> laravel::Result<()> {
-        if !crate::outbox::connections::admit("metrics_reports.grafana").await {
-            return Ok(());
-        }
-        let switches = crate::registry::all_switches().await?;
-        if !ulb_core::registry::is_on(KEY, None, &switches, &crate::registry::depends_on) {
-            return Ok(());
-        }
-        match connect() {
-            Ok(Some((settings, http))) => match read(&http, &settings).await {
-                Ok(report) => tracing::info!(services = report.services, failed = report.failed.len(), "grafana read"),
-                Err(error) => tracing::warn!(%error, "grafana read failed"),
-            },
+        match run().await {
+            Ok(Some(report)) => {
+                tracing::info!(services = report.services, failed = report.failed.len(), "grafana read")
+            }
             Ok(None) => {}
-            Err(problem) => tracing::warn!(%problem, "grafana is misconfigured"),
+            Err(error) => tracing::warn!(%error, "grafana read failed"),
         }
         Ok(())
     }
