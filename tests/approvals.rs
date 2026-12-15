@@ -276,6 +276,21 @@ async fn only_managers_change_rules_where_they_take_effect(app: Application) -> 
         404
     );
     assert_eq!(call(&app, &org.lead, "approvals.rules.destroy", &destroy).await.0, 200);
+    // Switched off in the rule's space, the rule cannot be removed there
+    // (the switch check finds the space through the rule). The space is
+    // not id 1, so a rule answering any fixed space would be caught.
+    let (space, role) = if org.space.id == 1 {
+        (org.other_space.id, org.foreign_role)
+    } else {
+        (org.space.id, org.leitung)
+    };
+    let (status, body) = add_rule(&app, &org.admin, json!({ "role_id": role, "space": space })).await;
+    assert_eq!(status, 201, "{body}");
+    let spaced = json!({ "rule_id": body["id"] });
+    set_switch("approvals", space, false).await?;
+    assert_ne!(call(&app, &org.admin, "approvals.rules.destroy", &spaced).await.0, 200);
+    set_switch("approvals", space, true).await?;
+    assert_eq!(call(&app, &org.admin, "approvals.rules.destroy", &spaced).await.0, 200);
     // A stranger sees no rule of a space they do not see.
     add_rule(&app, &org.admin, own).await;
     let (_, listed) = call(&app, &org.stranger, "approvals.rules.index", &json!({})).await;
