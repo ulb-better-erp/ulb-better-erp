@@ -10,6 +10,7 @@ sources:
     resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/7
     title: "core: Organisation units and institutes"
   - id: owner-16-40
+    resource: owner message in the project thread
     title: "Owner, 2026-12-08 16:40 UTC: institutes have their own users; data is edited centrally and decentrally"
 ---
 

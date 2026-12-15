@@ -11,7 +11,7 @@ sources:
     title: "kannst du tests für die anforderungen und dessen listen erstellen? sodass du dir sicher bist, dass der erste release fertg ist mit den gewünschten features?"
   - id: owner-scope
     resource: project thread, 2026-12-14 21:38 UTC
-    title: "Welche Anforderungen gehören zum ersten Release?" answered "Gesamte Anforderungsdatei"
+    title: '"Welche Anforderungen gehören zum ersten Release?" answered "Gesamte Anforderungsdatei"'
   - id: source
     resource: /requirements/source-2026-12-08.md
     title: Requirements file of 2026-12-08

@@ -10,6 +10,7 @@ sources:
     resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/9
     title: "core: Roles defined at run time, scoped to organisation units"
   - id: requirements
+    resource: /requirements/source-2026-12-08.md
     title: "Anforderungen Stakeholder-Plattform, 2026-12-08: ANF-04, RCH-01, RCH-02, KAP-07, KPI-04, KPI-05, AUT-09, KAD-07, FLV-11"
 ---
 

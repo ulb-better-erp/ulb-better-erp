@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-14T08:30:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Owner message in the project, 2026-12-14 06:39 UTC ("Keycloak als oidc Provider für Demo Instanz? Und später kann das eben ausgeschaltet oder konfiguriert werden für Produktion?")
   - id: keycloak-hostname
     resource: https://www.keycloak.org/server/hostname

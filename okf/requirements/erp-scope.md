@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Message of the owner in the project, 2026-12-08 16:37 UTC
   - id: frappe-customize
     resource: https://docs.frappe.io/framework/user/en/basics/doctypes/customize
@@ -28,7 +29,7 @@ Source of every **[E]** below: [owner], 2026-12-08, quoted in German.
 | ERP-01 | The SAP alternative is as easy to configure as ERPNext: "So einfach konfigurierbar möchte ich die SAP alternative haben." | [E] | - |
 | ERP-02 | Personnel management ("personal management"). | [E] | Scope [U]: master data, contracts, working time, absences? No payroll or costs (GRD-12) [V] |
 | ERP-03 | Training ("Fortbildung"). | [E] | [U] requests and approval, events, attendance, feedback (ERPNext has Training Program, Event, Feedback, Result) |
-| ERP-04 | Skills management. | [E] | [U] like ERPNext's Employee Skill Map: skills per designation, rating per person, gaps linked to training [^skill] |
+| ERP-04 | Skills management. | [E] | [U] like ERPNext's Employee Skill Map: skills per designation, rating per person, gaps linked to training [^frappe-skill-map] |
 | ERP-05 | Room and building management ("Raum und Gebäude Management"). | [E] | [U] conflict with GRD-13 "kein Asset-Management", see C14 |
 | ERP-06 | Telephony ("telefon"). | [E] | [U] meaning, see Q10 |
 | ERP-07 | All of ERP-01 to ERP-06 can be adapted by the department itself through DocTypes, as in ERPNext: "All diese Dinge möchte ich via doctypes selbst leicht anpassen können wie in Erpnext." | [E] | Which other modules also run on DocTypes: Q8 |
@@ -53,17 +54,17 @@ From the Frappe documentation, read 2026-12-08:
 
 * Fields define the schema of a DocType; field types include data, number,
   date, Link, Dynamic Link, Table (child table), Select, Attach and
-  layout-only breaks [^fields].
+  layout-only breaks [^frappe-fields].
 * Customize Form changes labels, defaults, flags such as Track Changes, and
   adds Custom Fields without changing the underlying DocType: Custom Field
   and Property Setter are records of their own that override the standard
-  definition [^customize].
+  definition [^frappe-customize].
 * **[U]** Not read in the docs today, from general knowledge of Frappe: each
   DocType is one database table; forms, list views, reports and a REST API
   are generated from the metadata; permissions are per role with read,
   write, create, submit and field levels; workflows and versioning attach
   to any DocType; custom DocTypes can be created in the browser.
 
-[^skill]: Frappe HR, Employee Skill Map.
-[^fields]: Frappe framework, field types.
-[^customize]: Frappe framework, customize.
+[^frappe-skill-map]: Frappe HR, Employee Skill Map.
+[^frappe-fields]: Frappe framework, field types.
+[^frappe-customize]: Frappe framework, customize.

@@ -25,6 +25,7 @@ mod migrations;
 mod mutation;
 mod mutation_files;
 mod npm_deps;
+mod okf_format;
 mod okf_index;
 mod queue;
 mod ratchet;

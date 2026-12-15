@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-11T16:00:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Message of the owner in the project, 2026-12-11 15:37 UTC
   - id: descriptor
     resource: https://github.com/backstage/backstage/blob/master/docs/features/software-catalog/descriptor-format.md
