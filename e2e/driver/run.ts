@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { type Account, createAccount } from './accounts.ts';
-import type { AxeViolation, Driver, ServerTiming, Vitals } from './actors.ts';
+import type { AxeViolation, ServerTiming, UiDriver, Vitals } from './actors.ts';
 import type { Outcome, UiState } from './bridge.ts';
 import { Scenario, type Step, needsAccount, substitute } from './scenario.ts';
 
@@ -104,7 +104,7 @@ export function unmet(expected: Extract<Step, { expect: unknown }>['expect'], st
     return null;
 }
 
-export async function runScenario(driver: Driver, scenario: Scenario, run = 1): Promise<RunResult> {
+export async function runScenario(driver: UiDriver, scenario: Scenario, run = 1): Promise<RunResult> {
     const started = performance.now();
     const persona = scenario.persona;
     if (scenario.status === 'pending' || (persona !== 'guest' && persona !== 'staff')) {
@@ -183,7 +183,7 @@ export async function runScenario(driver: Driver, scenario: Scenario, run = 1): 
 }
 
 /** Runs every scenario `repeat` times with at most `parallel` runs at once; results in a stable order. */
-export async function runAll(driver: Driver, scenarios: Scenario[], parallel = 1, repeat = 1): Promise<RunResult[]> {
+export async function runAll(driver: UiDriver, scenarios: Scenario[], parallel = 1, repeat = 1): Promise<RunResult[]> {
     const jobs = scenarios.flatMap((scenario) =>
         Array.from({ length: repeat }, (_, index) => ({ scenario, run: index + 1 })),
     );
