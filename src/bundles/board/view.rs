@@ -11,8 +11,8 @@ use ulb_bundle_board::{self as rules, Column, Part, Wip};
 use super::{Board, BoardCard, BoardColumn};
 use crate::bundles::gitlab_sync::ITEMS_WRITE;
 use crate::bundles::gitlab_sync::items::PREFIX;
-use crate::bundles::work_items::ChecklistEntry;
 use crate::bundles::gitlab_sync::models::WorkItem;
+use crate::bundles::work_items::ChecklistEntry;
 use crate::models::User;
 use crate::spaces::{SPACES_MANAGE, Space};
 

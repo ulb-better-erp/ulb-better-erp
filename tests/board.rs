@@ -188,7 +188,10 @@ async fn each_space_has_one_board_with_ready_in_progress_and_done(app: Applicati
     let shown = board(&app, &org.member, &org.space).await;
     // Cards carry their checklist progress for the normal density (#284).
     let cards = &shown["columns"][0]["parts"][0]["cards"];
-    assert_eq!((cards[1]["id"].as_u64(), &cards[1]["checklist"]), (Some(org.open.id), &json!([1, 2])));
+    assert_eq!(
+        (cards[1]["id"].as_u64(), &cards[1]["checklist"]),
+        (Some(org.open.id), &json!([1, 2]))
+    );
     assert_eq!(cards[0]["checklist"], json!([0, 0]));
     assert_eq!(
         layout(&shown),
