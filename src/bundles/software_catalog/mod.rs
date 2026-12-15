@@ -20,6 +20,7 @@ pub mod docs;
 pub mod meta;
 mod models;
 mod page;
+mod search;
 pub mod sync;
 
 use std::collections::BTreeSet;

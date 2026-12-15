@@ -56,6 +56,7 @@ fn with(change: impl FnOnce(&mut Value)) -> Vec<String> {
     check(&config, BUDGET, &dockerfiles())
 }
 
+// req: BI-01.1, BI-02.1, BI-04.1
 #[test]
 fn the_bi_stack_as_designed_passes() {
     assert_eq!(check(&config(), BUDGET, &dockerfiles()), Vec::<String>::new());
@@ -204,5 +205,48 @@ fn the_budget_is_a_positive_number() {
         json!({ "compose_bi_memory_limit_bytes": "6g" }),
     ] {
         assert!(budget(&wrong).is_err(), "{wrong}");
+    }
+}
+
+/// The services of the repository's BI stack, by the line that opens each.
+fn repository_services() -> Vec<&'static str> {
+    include_str!("../../../compose.bi.yaml")
+        .lines()
+        .filter_map(|line| line.strip_prefix("    ")?.strip_suffix(':'))
+        .filter(|name| !name.starts_with(' ') && !name.contains(' '))
+        .collect()
+}
+
+// req: BI-01.1, BI-02.1, BI-04.1
+#[test]
+fn the_repository_stack_runs_superset_a_ducklake_warehouse_and_airflow() {
+    let text = include_str!("../../../compose.bi.yaml");
+    let services = repository_services();
+    for name in [
+        "superset",
+        "superset-db",
+        "bi-db",
+        "airflow-api",
+        "airflow-scheduler",
+        "airflow-dag-processor",
+    ] {
+        assert!(services.contains(&name), "{name} missing in {services:?}");
+    }
+    // The warehouse is pg_ducklake, pinned by digest; Superset and Airflow are pinned too.
+    assert!(
+        text.contains("image: &bi-db-image pgducklake/pgducklake:"),
+        "the warehouse image"
+    );
+    assert!(
+        text.contains("FROM apache/superset:") || text.contains("superset.Dockerfile"),
+        "superset image"
+    );
+    assert!(text.contains("image: apache/airflow:"), "the airflow image");
+    for line in text.lines().filter(|line| line.trim_start().starts_with("image:")) {
+        let image = line.trim_start().trim_start_matches("image:").trim();
+        assert!(
+            image.contains("@sha256:") || !image.contains('/') || image.starts_with('*'),
+            "unpinned: {line}"
+        );
     }
 }

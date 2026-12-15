@@ -184,6 +184,7 @@ fn store_input(unit: &OrgUnit, project: u64, title: &str) -> Value {
     json!({ "org_unit_id": unit.id, "project_id": project, "title": title })
 }
 
+// req: GRD-01.1
 #[laravel::test(app = with_gitlab)]
 async fn a_work_item_created_in_the_platform_becomes_a_gitlab_issue(app: Application) {
     let gitlab = fake_gitlab::current();
@@ -271,6 +272,7 @@ async fn a_work_item_created_in_the_platform_becomes_a_gitlab_issue(app: Applica
     assert_eq!(list, json!({ "items": [] }));
 }
 
+// req: GRD-15.1, WI-10.1
 #[laravel::test(app = with_gitlab)]
 async fn a_change_in_the_platform_goes_to_gitlab_and_into_the_history(app: Application) {
     let gitlab = fake_gitlab::current();
@@ -521,6 +523,7 @@ async fn only_writers_of_the_unit_create_and_change_and_only_who_sees_it_reads(a
     assert_eq!(hidden.len(), 0, "an invisible work item resolves like a missing one");
 }
 
+// req: GRD-09.1
 #[laravel::test(app = with_gitlab)]
 async fn a_work_item_lives_in_a_project_of_its_team(app: Application) {
     let org = org().await;
@@ -559,6 +562,7 @@ async fn a_work_item_lives_in_a_project_of_its_team(app: Application) {
     assert_eq!(OutboxEntry::query().get().await.expect("entries").len(), 1);
 }
 
+// req: GRD-07.1, GRD-08.1
 #[laravel::test(app = with_recorded_issues)]
 async fn work_in_gitlab_shows_up_in_the_platform(app: Application) {
     let org = org().await;
@@ -699,4 +703,57 @@ async fn the_scheduled_pull_runs_while_the_bundle_is_on(app: Application) {
     app::registry::set_switch("gitlab-sync", 0, true).await.expect("switch");
     app.job(PullGitLabIssues).await.assert_succeeded();
     assert_eq!(WorkItem::query().get().await.expect("items").len(), 2);
+}
+
+#[laravel::test(app = with_gitlab)]
+async fn a_work_item_made_from_an_artifact_links_to_it_both_ways(app: Application) {
+    let org = org().await;
+    let writer = admission::lead().await;
+    let (_, source) = doors::rest(
+        &app,
+        &writer,
+        command("gitlab_sync.items.store"),
+        &store_input(&org.web, 101, "Anfrage"),
+    )
+    .await;
+    let source = format!("WI-{}", number(&source));
+    // Unknown, malformed and invisible artifacts look alike; nothing is stored.
+    let outsider = outsider().await;
+    let before = WorkItem::query().count().await.expect("count");
+    for (user, from) in [
+        (&writer, "TK-999999"),
+        (&writer, "kaputt"),
+        (&outsider, source.as_str()),
+    ] {
+        let mut input = store_input(&org.web, 101, "Aus Anfrage");
+        input["from"] = json!(from);
+        let (status, body) = both(&app, user, "gitlab_sync.items.store", &input).await;
+        assert!(matches!(status, 403 | 404 | 422), "{from}: {status} {body}");
+        if user.id == writer.id {
+            assert_eq!(
+                (status, body["message"].as_str()),
+                (422, Some("from: no visible artifact with this ID"))
+            );
+        }
+    }
+    assert_eq!(WorkItem::query().count().await.expect("count"), before);
+    let mut input = store_input(&org.web, 101, "Aus Anfrage");
+    input["from"] = json!(format!(" {source} "));
+    let (status, made) = doors::tool(&app, &writer, command("gitlab_sync.items.store"), &input).await;
+    assert_eq!(status, 201, "{made}");
+    let made = format!("WI-{}", number(&made));
+    let (_, links) = app::references::links_of(writer.id, &source)
+        .await
+        .expect("links")
+        .expect("visible");
+    let others: Vec<&str> = links.iter().map(|link| link.other.id.as_str()).collect();
+    assert_eq!(others, [made.as_str()]);
+    let (_, links) = app::references::links_of(writer.id, &made)
+        .await
+        .expect("links")
+        .expect("visible");
+    assert_eq!(
+        links.iter().map(|link| link.other.id.clone()).collect::<Vec<_>>(),
+        [source]
+    );
 }

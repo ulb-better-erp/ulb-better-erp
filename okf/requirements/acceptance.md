@@ -1,0 +1,296 @@
+---
+type: Requirements Acceptance
+title: Acceptance criteria and release scope
+description: Every requirement split into testable criteria, its scope for release 1, and the rule that each criterion of the release names a test.
+tags: [requirements, release, tests, acceptance, ci]
+status: draft
+generated: { by: claude-code/opus-5.5, at: 2026-12-14T23:00:00Z }
+sources:
+  - id: owner-2125
+    resource: project thread, 2026-12-14 21:25 UTC
+    title: "kannst du tests für die anforderungen und dessen listen erstellen? sodass du dir sicher bist, dass der erste release fertg ist mit den gewünschten features?"
+  - id: owner-scope
+    resource: project thread, 2026-12-14 21:38 UTC
+    title: '"Welche Anforderungen gehören zum ersten Release?" answered "Gesamte Anforderungsdatei"'
+  - id: source
+    resource: /requirements/source-2026-12-08.md
+    title: Requirements file of 2026-12-08
+---
+
+# Rule
+
+The [trace](/requirements/trace.md) proves that every requirement reached an
+issue or a page; it does not prove that anything works. This page splits
+every requirement into criteria (`WI-07.1`) a test can check, and gives each
+row its scope for release 1 in the last column:
+
+* `test`: in release 1, and at least one test names it;
+* `gap #n`: in release 1, not tested yet; the feature or its test is
+  missing and issue `#n` builds it (also on a whole requirement nothing
+  of which is built yet);
+* `later #n`: deferred to a later release (none since the owner's
+  decision below);
+* `replaced ...` or `not product ...`: a whole requirement the owner
+  replaced, or one about the concept phase.
+
+A test names the criteria it checks in a comment line directly above it:
+`// req: WI-07.1, UX-05.1`. Rust (`#[test]`, `#[tokio::test]`,
+`#[laravel::test]`, not `#[ignore]`), Playwright (`test(`,
+`test.describe(`) and Vitest (`it(`, `describe(`) count; a skipped test does
+not. `cargo xtask requirement-tests tracked.txt` (CI job "Fragments and OKF
+log") fails when a defined requirement has no row, a `test` row has no
+test, a `gap` or `later` row has one (the row moves to `test`, so the gaps
+only shrink), or a marker names no criterion or stands above no test. On
+success it prints the counts of tested criteria, gaps and deferred rows.
+`extension-points.txt` and `cargo xtask extension-points` catch the class
+of gap that was found first: a hook one bundle offers that no other bundle
+ever fills (the mail intake of tickets, #389).
+
+# Scope of release 1 **[E]**
+
+The owner decided on 2026-12-14 ([owner-scope]) that release 1 holds the
+whole requirements file: every product requirement is in scope, none is
+deferred. A requirement of a bundle that is not built yet is one row
+`gap #n` with the issue that builds it; it is split into criteria when
+its slice is built. Only the replaced requirements (GRD-02, GRD-05) and
+the concept phase (VOR) are out. Release 1 is complete when this page has
+no `gap` left.
+
+A criterion says what is checked, in English; the requirement itself, in
+German, is in the [source](/requirements/source-2026-12-08.md) or on the
+page that defines its ID.
+
+# Criteria
+
+| Criterion | What is checked | Release 1 |
+|---|---|---|
+| GRD-01.1 | A work item made in the platform is stored as an issue in GitLab, not twice | test |
+| GRD-01.2 | A wiki page written in the platform is stored in the team's GitLab wiki | test |
+| GRD-01.3 | Service descriptions are read from catalog-info.yaml files in GitLab | test |
+| GRD-02 | Anreicherung mit SQLite | replaced by PostgreSQL, owner (open points Q2) |
+| GRD-03.1 | The GitLab connection reports version and edition; an edition without Ultimate is degraded | test |
+| GRD-04.1 | Documentation lives in the GitLab wiki of the space | test |
+| GRD-04.2 | Documents are stored in Nextcloud | gap #390 |
+| GRD-05 | Eigenentwicklung in TypeScript | replaced by Laravel for Rust, owner (open points Q5) |
+| GRD-06.1 | A space bundles work items, desk, wiki, files and chat | test |
+| GRD-06.2 | A board with merged cells like Businessmap | gap #27 |
+| GRD-07.1 | A change made in GitLab shows in the platform | test |
+| GRD-07.2 | Workflows run automations (hooks) on their transitions | test |
+| GRD-08.1 | A team that works only in GitLab sees its issue changes in the platform | test |
+| GRD-08.2 | A merge request that names a work item in GitLab is linked to it | test |
+| GRD-09.1 | A work item without code still lives as an issue in a GitLab project of its team | test |
+| GRD-10.1 | GitLab groups map to department, team and projects | test |
+| GRD-11.1 | A service is owned by exactly one team | test |
+| GRD-12 | Kosten bleiben außen vor (a constraint on personnel and capacity) | gap #58 |
+| GRD-13 | Kein Asset-Management (a constraint on facilities) | gap #68 |
+| GRD-14.1 | Every command is offered over MCP with the same answers as REST | test |
+| GRD-14.2 | An AI client drives the web client over MCP and sees the effect | test |
+| GRD-14.3 | uniGPT is connected for MCP and AI in the user interface | gap #85 |
+| GRD-15.1 | A platform user's change goes to GitLab with the platform's account; the history names the person | test |
+| BRD-01 | Kanban mit Swimlanes und verbundenen Zellen | gap #284 |
+| BRD-02 | Prioritäten-Queue als Lane | gap #28 |
+| BRD-03 | Unterspalten „in Arbeit“ und „fertig“ | gap #26 |
+| BRD-04 | Dichtes Board mit WIP-Grenzen im Spaltenkopf | gap #284 |
+| BRD-05.1 | Each team has one space, its services are sections in it | test |
+| BRD-05.2 | Wiki, files and chat belong to the space | test |
+| BRD-05.3 | A board per space | gap #26 |
+| BRD-06.1 | Several work items are made from one ticket, for several spaces or one | gap #51 |
+| WI-01.1 | A click on a card shows the short info, "Groß öffnen" the full page | test |
+| WI-02.1 | The chat column is never covered by a work item | test |
+| WI-03.1 | IDs in a text become badges of the artifacts the reader sees | test |
+| WI-03.2 | A click on a badge shows its short info, "Groß öffnen" changes the page | test |
+| WI-04.1 | Changes from GitLab are kept with GitLab's time stamp | test |
+| WI-04.2 | The history of a work item tells who changed what and when | test |
+| WI-04.3 | The full page shows the history and the flow per column | test |
+| WI-05.1 | Work items are linked with the GitLab kinds blocks, is blocked by, relates to | test |
+| WI-05.2 | A blocked card shows the hint until its blocker is done | test |
+| WI-06.1 | A work item made from a ticket links to the ticket and back | gap #51 |
+| WI-07.1 | A work item keeps a checklist | test |
+| WI-07.2 | A ticket keeps a checklist for its team; the requester does not see it | test |
+| WI-08.1 | Each user chooses how a card opens: short info, docked below or full page; the choice is remembered | test |
+| WI-09.1 | Work across teams becomes one measure with one work item per team | gap #24 |
+| WI-10.1 | A team edits work items in the platform and the change goes to GitLab | test |
+| WI-10.2 | A work item shows its merge requests, pipelines and environments | test |
+| WI-11.1 | The full page shows thread, details, GitLab and files side by side | test |
+| CHT-01.1 | Each space has its own chat in the platform | test |
+| CHT-02.1 | The chat column is on the right, always visible and can be collapsed | test |
+| CHT-03.1 | A thread per artifact, only on an artifact the writer sees | test |
+| CHT-03.2 | Threads show in the space chat as blocks that expand | test |
+| CHT-04.1 | An artifact's page prefills its reference, and the prefill can be switched off | test |
+| CHT-04.2 | Switch between space chat and thread, and start a chat on the shown artifact | test |
+| CHT-05.1 | Actions with / | test |
+| CHT-05.2 | References with # | test |
+| CHT-05.3 | Mentions with @ notify the person | test |
+| CHT-06.1 | A work item and a wiki page are linked, shown on both sides | test |
+| CHT-06.2 | Files of each side show on the other, one level deep | test |
+| CHT-07.1 | Files are a list sorted by name, newest or largest | test |
+| CHT-07.2 | Each file carries a badge of its origin | test |
+| CHT-07.3 | Details show on hover | test |
+| CHT-08.1 | The wiki lives with the team's space, in the team's GitLab group | test |
+| ANF-01 | Vollwertiges Anforderungsmanagement | gap #72 |
+| ANF-02 | Nachverfolgung bis in die Umgebungen | gap #289 |
+| ANF-03 | Fortschritt ohne Vollautomatisierung | gap #289 |
+| ANF-04.1 | Approvals are given by roles that are defined at run time | test |
+| ANF-05.1 | Approval rules bind to a document type, a space or both | test |
+| ANF-06.1 | RACI and DACI name the parts; only the approving part gates | test |
+| ANF-07 | Bilder mit Markierungen in Beschreibungen | gap #72 |
+| ANF-08.1 | The approvals show in a panel right of the document | test |
+| ANF-09 | Nichts nachbauen, was GitLab zeigt | gap #291 |
+| ANF-10 | Verknüpfung mit Penpot | gap #79 |
+| ANF-11 | Stakeholder reichen Anforderungen ein | gap #74 |
+| STK-01 | Rückmeldung zum Stand und zur Umgebung | gap #289 |
+| STK-02 | Schlanke, eigene Sicht | gap #76 |
+| STK-03 | Funktionsumfang der Stakeholder-Sicht | gap #322 |
+| STK-04 | Stand in Klartext-Stufen | gap #289 |
+| STK-05 | Product Owner bekommt dieselbe schlanke Sicht | gap #76 |
+| SVC-01 | Service-Engineering-Prozess abbilden | gap #292 |
+| SVC-02 | Kerndatensatz Service befüllen und per API bereitstellen | gap #292 |
+| SVC-03 | Entscheidungspunkte über Unterspalten | gap #292 |
+| SVC-04 | Nach Freigabe automatisch in die nächste Phase | gap #91 |
+| SVC-05 | Terminplanung für Entscheidungspunkte | gap #105 |
+| SVC-06 | Serviceentwurf ergänzt das Service Register | gap #292 |
+| SVC-07 | Ressourcenplanung am Serviceentwurf | gap #61 |
+| SVC-08 | Nur auf Deutsch | gap #92 |
+| SVC-09 | Interner Servicekatalog, ServiceManager bleibt für externe Dienste | gap #92 |
+| SVC-10 | Katalog nur für die ULB | gap #92 |
+| SVC-11 | Kennzahlen am Service nur für bestimmte Rollen | gap #93 |
+| TKT-01.1 | Tickets live in the platform's own store | test |
+| TKT-01.2 | Status changes give automatic feedback to the requester | test |
+| TKT-01.3 | A ticket leads to work items (project management) | gap #51 |
+| TKT-02.1 | A request written in the portal reaches the team | test |
+| TKT-02.2 | A request by mail becomes a ticket, a reply joins its ticket | gap #389 |
+| TKT-03.1 | The team answers in the ticket in the platform, the requester reads it | test |
+| TKT-04.1 | Every bundle has a load scenario and a run fails outside its thresholds | test |
+| TKT-05.1 | Text blocks with placeholders are filled in for a ticket | test |
+| TKT-05.2 | Internal notes never reach the requester | test |
+| TKT-05.3 | The team sets a deadline by hand, which wins over the SLA's | test |
+| TKT-05.4 | The SLA sets the deadline | gap #47 |
+| TKT-05.5 | The team sets the status by hand | test |
+| TKT-06.1 | A transition is configured with a feedback text that is mailed to the requester | test |
+| TKT-06.2 | The same feedback when another bundle moves the document | test |
+| TKT-07 | Abläufe je Kategorie bzw. SLA | gap #47 |
+| TKT-08 | Abläufe und SLAs zentral gepflegt | gap #47 |
+| TKT-09.1 | One ticket gives work items for several teams | gap #51 |
+| TKT-10.1 | The team pulls the next free ticket | test |
+| TKT-10.2 | The department head pushes a ticket to another team | test |
+| TKT-10.3 | A person assigns themselves, nobody takes it over | test |
+| TKT-10.4 | An AI agent suggests and learns from corrections | gap #87 |
+| TKT-11.1 | A request with the university login | test |
+| TKT-11.2 | A request by mail without a login | gap #389 |
+| TKT-12 | Notfall: Work Item direkt aus der Notfallkarte | gap #53 |
+| AUT-01 | Automatisierungen im Workflow | gap #81 |
+| AUT-02 | Workflows in GitLab CI auslösen | gap #83 |
+| AUT-03 | KI-Agent mit Bestätigung | gap #86 |
+| AUT-04 | Werkzeuge nachrüstbar | gap #81 |
+| AUT-05 | Genehmigte Prozesse laufen deterministisch | gap #222 |
+| AUT-06 | Abläufe als Code in JavaScript | gap #81 |
+| AUT-07 | Isolierte Ausführung, Daten nur über Werkzeuge | gap #81 |
+| AUT-08 | Code einsehbar, aber nicht im Vordergrund | gap #81 |
+| AUT-09 | Freigabe von Werkzeugen und Abläufen über eine Rolle per MR | gap #83 |
+| AUT-10 | Bei Abweichung anhalten und fragen | gap #82 |
+| AUT-11 | Umkehrbarkeit je Werkzeug | gap #82 |
+| AUT-12 | Nicht umkehrbare Schritte am Anfang bestätigen | gap #82 |
+| STR-01 | Portfolio mit Strategie- und OKR-Management | gap #98 |
+| STR-02.1 | The organisation chart is data with any levels; everyone signed in reads it | test |
+| STR-03 | Wer setzt Strategie, Maßnahmen und Initiativen | gap #98 |
+| STR-04 | OKR als Strategie-Werkzeug, Maßnahmen durch die AL | gap #98 |
+| STR-05 | Stabsreferate mit eigenen Zielen | gap #98 |
+| STR-06 | Maßnahmen von unten ableiten, Freigabe durch das Dezernat | gap #98 |
+| STR-07 | Agil statt Wasserfall: Kanban und OKR unter einem Dach | gap #62 |
+| STR-08 | Zentraler Check-in-Bericht | gap #290 |
+| STR-09 | Maßnahmen-Darstellung, Work Items nur als Zahl | gap #99 |
+| STR-10 | Kanban-Boards und Roadmap für Teams | gap #99 |
+| FLV-01 | Prozess nach Flight Levels | gap #101 |
+| FLV-02 | Flow Items als Kategorien | gap #101 |
+| FLV-03 | Ebenen grafisch zusammen darstellen | gap #101 |
+| FLV-04 | Flusskarte als Hauptansicht | gap #101 |
+| FLV-05 | Linien zeigen, worin eingezahlt wird | gap #101 |
+| FLV-06 | Nach unten wachsen, nicht zur Seite | gap #101 |
+| FLV-07 | Wie FL2-Aufgaben in FL3 aufgehen | gap #102 |
+| FLV-08 | Zwei Darstellungen umschaltbar | gap #102 |
+| FLV-09 | Gruppierung nach Abteilung konfigurierbar | gap #102 |
+| FLV-10 | Dezernatssicht ohne Epics, Freigabe möglich | gap #102 |
+| FLV-11 | Maßnahmen-Boards selbst anlegen und auflösen | gap #102 |
+| FLV-12 | Methodenwahl: Flight Levels statt Alternativen | gap #100 |
+| KAD-01 | Kanban-Termine einfach planen | gap #104 |
+| KAD-02 | Plattform bereitet vor und kündigt an, Einladung durch uns | gap #104 |
+| KAD-03 | Termine zusammenlegen | gap #104 |
+| KAD-04 | Klarer Arbeitsfluss für Termine | gap #104 |
+| KAD-05 | Kalenderansicht, auch für Team-Events | gap #105 |
+| KAD-06 | Canvas nur für Reviews, Planung als Formular | gap #104 |
+| KAD-07 | Moderation als Rolle, Teilnehmende ergänzen | gap #104 |
+| KAD-08 | Ankündigung im Raum und per Mail | gap #104 |
+| KAD-09 | Abschätzung und Hinweise aus anderen Teams | gap #105 |
+| KAD-10 | Welche Kanban-Formate es braucht | gap #104 |
+| KAP-01 | Kapazitätsplanung mit Teilzeit und freien Tagen | gap #60 |
+| KAP-02 | Abwesenheiten von Hand nachpflegen | gap #58 |
+| KAP-03 | WIP-Grenzen passen sich an | gap #61 |
+| KAP-04 | Prognose mit Wahrscheinlichkeit | gap #62 |
+| KAP-05 | Puffer legt die AL fest | gap #60 |
+| KAP-06 | „Kapazität zugesagt“ statt „reicht“ | gap #61 |
+| KAP-07 | Kapazitätsdetails nur für die zuständige AL | gap #60 |
+| KPI-01 | DORA- und Service-Kennzahlen leicht verständlich | gap #370 |
+| KPI-02 | Kennzahlen zunächst nur für die AL | gap #288 |
+| KPI-03 | Anbindung von Grafana | gap #107 |
+| KPI-04 | Berichtsrhythmus und Sichtbarkeit | gap #370 |
+| KPI-05 | Freigabe nur durch die AL, nicht erzwingbar | gap #370 |
+| CRM-01 | Organisationen als Stakeholder der Services | gap #95 |
+| CRM-02 | Mit dem Servicekatalog verbunden | gap #96 |
+| CRM-03 | Schnell zu Tickets und Dokumenten | gap #96 |
+| CRM-04 | Absprachen erfassen und am Ticket abrufen | gap #96 |
+| CRM-05 | Schnell ausfüllbar, wenige Pflichtfelder | gap #95 |
+| CRM-06 | Kontaktdaten erst von Hand, dann aus dem Verzeichnis | gap #95 |
+| CRM-07 | Interne Ansprechpersonen ohne Doppelpflege | gap #96 |
+| CRM-08 | Klare Auflistung, wer einen Dienst nutzt | gap #96 |
+| CRM-09 | Arten der Beziehung, Matrix optional | gap #95 |
+| CRM-10 | CRM als Kanban-Format | gap #104 |
+| RCH-01.1 | Roles are created, renamed and deleted at run time | test |
+| RCH-01.2 | Roles are assigned to persons within the own scope | test |
+| RCH-02.1 | The division sees no persons of the teams below | test |
+| RCH-02.2 | The division sees no load of the teams | gap #60 |
+| RCH-03.1 | Stakeholders sign in to the platform without a GitLab account | test |
+| UX-01.1 | Every page is reachable by a click | test |
+| UX-01.2 | Scenario runs stay within the usability budgets | test |
+| UX-02.1 | Light by default, ignores the system mode, a switch to dark persists | test |
+| UX-03.1 | The search is in the top bar, "Mir zugewiesen" is the first entry | test |
+| UX-04.1 | Refusals read as German sentences, never as codes or details of the server | test |
+| UX-05.1 | Artifacts link each other and the link shows on both sides | test |
+| UX-06.1 | All texts are German and the page language is German | test |
+| VOR-01 | Design-Runden mit drei Varianten | not product (concept phase) |
+| VOR-02 | Review-Website mit Dashboard, ohne Neuladen | not product (concept phase) |
+| VOR-03 | Klickbarer Prototyp | not product (concept phase) |
+| VOR-04 | Recherche auf Wunsch | not product (concept phase) |
+| ERP-01 | ERP scope | gap #55 |
+| ERP-02 | ERP scope | gap #58 |
+| ERP-03 | ERP scope | gap #66 |
+| ERP-04 | ERP scope | gap #64 |
+| ERP-05 | ERP scope | gap #68 |
+| ERP-06 | ERP scope | gap #70 |
+| ERP-07 | ERP scope | gap #55 |
+| ORG-01.1 | Institutes see only their own members and data | test |
+| ORG-01.2 | Data is edited centrally and decentrally | test |
+| GEN-01.1 | A load test with many users passes its thresholds | test |
+| GEN-01.2 | Levels of the organisation are data, any names work | test |
+| BRF-01 | Flexible boards | gap #224 |
+| BRF-02 | Flexible boards | gap #220 |
+| BRF-03 | Flexible boards | gap #220 |
+| BRF-04 | Flexible boards | gap #219 |
+| BRF-05 | Flexible boards | gap #221 |
+| BRF-06 | Flexible boards | gap #222 |
+| BRF-07 | Flexible boards | gap #223 |
+| CAT-01.1 | The docs of a service show from its GitLab repository with their navigation | test |
+| CAT-01.2 | A site built elsewhere is linked out | test |
+| CAT-02.1 | Backstage's descriptor format is accepted as specified | test |
+| CAT-02.2 | Entities are read from catalog-info.yaml in GitLab repositories | test |
+| CAT-03.1 | A service described in the UI becomes one merge request in its GitLab repository | test |
+| CAT-04.1 | Extra information (owning team, stakeholders) comes from a DocType definition | test |
+| CAT-04.2 | Three confidentiality classes: data, code, documentation | test |
+| CAT-05.1 | An entity shows its relations from both ends | test |
+| CAT-05.2 | A dependency graph of systems, components, APIs and resources | gap #341 |
+| BI-01.1 | Superset runs as a pinned, isolated Compose service | test |
+| BI-01.2 | Superset dashboards embedded in the platform | gap #377 |
+| BI-02.1 | pg_ducklake runs as the warehouse of the BI stack | test |
+| BI-03.1 | Medallion layers bronze, silver, gold with the first pipeline | gap #376 |
+| BI-04.1 | Airflow runs as the processing service of the BI stack | test |
+| BI-05.1 | Airflow's processing view in the platform | gap #378 |
+| BI-06.1 | What a viewer sees is decided by the data class of the source services | gap #370 |

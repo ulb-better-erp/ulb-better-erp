@@ -94,11 +94,15 @@ async fn link_demo(slug: &str, title: &str, name: &str) -> laravel::Result<()> {
     let item = WorkItem::first_where(WorkItem::title.eq(title))
         .await?
         .ok_or_else(|| missing(format!("work item `{title}`")))?;
-    let file = SpaceFile::first_where(SpaceFile::space_id.eq(page.space_id) & SpaceFile::name.eq(name))
+    let file = SpaceFile::query()
+        .filter(SpaceFile::space_id.eq(page.space_id))
+        .filter(SpaceFile::name.eq(name))
+        .first()
         .await?
         .ok_or_else(|| missing(format!("file `{name}`")))?;
     let linked = WikiPageLink::query()
-        .filter(WikiPageLink::wiki_page_id.eq(page.id) & WikiPageLink::work_item_id.eq(item.id))
+        .filter(WikiPageLink::wiki_page_id.eq(page.id))
+        .filter(WikiPageLink::work_item_id.eq(item.id))
         .count()
         .await?;
     if linked == 0 {

@@ -152,6 +152,7 @@ async fn the_cards_show_the_teams_work_items_newest_first(app: Application) -> l
 
 // Full page (WI-08) ---------------------------------------------------------
 
+// req: WI-11.1
 #[laravel::test]
 async fn the_full_page_shows_thread_details_gitlab_and_files(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
@@ -176,7 +177,16 @@ async fn the_full_page_shows_thread_details_gitlab_and_files(app: Application) -
         .equals("chat.space_id", org.space.id)
         .equals(
             "panels",
-            json!(["thread", "details", "gitlab", "files", "links", "checklist", "history"]),
+            json!([
+                "thread",
+                "details",
+                "gitlab",
+                "files",
+                "links",
+                "measure",
+                "checklist",
+                "history"
+            ]),
         )
         .equals("delivery.id", format!("WI-{}", org.item.id))
         .equals("files.0.name", "Notiz.txt")
@@ -272,8 +282,15 @@ async fn a_lead_attaches_files_that_members_list_on_both_doors(app: Application)
         .iter()
         .filter_map(|file| file["name"].as_str())
         .collect();
-    // REST and MCP each attached one: newest first.
+    // REST and MCP each attached one: newest first, each row its own file.
     assert_eq!(names, ["a.txt", "a.txt"]);
+    let ids: Vec<u64> = listed["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .filter_map(|file| file["id"].as_u64())
+        .collect();
+    assert!(ids.len() == 2 && ids[0] > ids[1], "newest first: {ids:?}");
     assert_eq!(
         listed["files"][0]["url"],
         format!("/files/spaces/{}/{}", org.space.id, listed["files"][0]["id"])
@@ -288,6 +305,36 @@ async fn a_lead_attaches_files_that_members_list_on_both_doors(app: Application)
     .await;
     assert_eq!(other["files"], json!([]));
     assert_eq!(WorkItemFile::query().count().await?, 2);
+    // A link to a file of another space (a moved team, a bad import) is
+    // never shown: the files come only from the item's own space.
+    let elsewhere = create!(Space {
+        team_id: org.spaceless.org_unit_id,
+        name: "Anderswo",
+        class: "V2"
+    })
+    .await?;
+    let foreign = create!(app::bundles::files::SpaceFile {
+        space_id: elsewhere.id,
+        name: "fremd.txt",
+        size: 5_u64,
+        content_type: "text/plain",
+        origin: "work-item",
+        uploaded_by: org.lead.id
+    })
+    .await?;
+    create!(WorkItemFile {
+        work_item_id: org.item.id,
+        space_file_id: foreign.id
+    })
+    .await?;
+    let (_, after) = both(
+        &app,
+        &org.member,
+        "work_items.files.index",
+        &json!({ "item_id": org.item.id }),
+    )
+    .await;
+    assert_eq!(after["files"], listed["files"]);
     Ok(())
 }
 

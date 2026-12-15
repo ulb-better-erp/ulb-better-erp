@@ -169,6 +169,7 @@ async fn show(app: &Application, user: &User, artifact: &str) -> Value {
 
 // Rules ------------------------------------------------------------------------
 
+// req: ANF-05.1
 /// AC 1: a rule binds a role to a type, to a space, or to both.
 #[laravel::test]
 async fn a_rule_binds_a_role_to_a_type_and_or_a_space(app: Application) -> laravel::Result<()> {
@@ -275,6 +276,21 @@ async fn only_managers_change_rules_where_they_take_effect(app: Application) -> 
         404
     );
     assert_eq!(call(&app, &org.lead, "approvals.rules.destroy", &destroy).await.0, 200);
+    // Switched off in the rule's space, the rule cannot be removed there
+    // (the switch check finds the space through the rule). The space is
+    // not id 1, so a rule answering any fixed space would be caught.
+    let (space, role) = if org.space.id == 1 {
+        (org.other_space.id, org.foreign_role)
+    } else {
+        (org.space.id, org.leitung)
+    };
+    let (status, body) = add_rule(&app, &org.admin, json!({ "role_id": role, "space": space })).await;
+    assert_eq!(status, 201, "{body}");
+    let spaced = json!({ "rule_id": body["id"] });
+    set_switch("approvals", space, false).await?;
+    assert_ne!(call(&app, &org.admin, "approvals.rules.destroy", &spaced).await.0, 200);
+    set_switch("approvals", space, true).await?;
+    assert_eq!(call(&app, &org.admin, "approvals.rules.destroy", &spaced).await.0, 200);
     // A stranger sees no rule of a space they do not see.
     add_rule(&app, &org.admin, own).await;
     let (_, listed) = call(&app, &org.stranger, "approvals.rules.index", &json!({})).await;
@@ -336,6 +352,7 @@ async fn whoever_wrote_a_document_cannot_approve_it(app: Application) -> laravel
     Ok(())
 }
 
+// req: ANF-04.1
 #[laravel::test]
 async fn only_a_holder_of_an_applicable_role_approves(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -551,6 +568,7 @@ fn every_writer_source_and_condition_is_registered_once_for_a_known_type() {
 
 // RACI/DACI and the panel (#45) ------------------------------------------------
 
+// req: ANF-06.1
 /// AC 1: every rule names the part of its role's holders; only approving
 /// rules gate; the type's method names the parts (RACI unless DACI).
 #[laravel::test]

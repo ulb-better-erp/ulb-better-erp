@@ -26,6 +26,7 @@ fn all_four() -> Vec<SlotClaim> {
     ]
 }
 
+// req: GRD-06.1
 #[test]
 fn slots_are_board_items_desk_wiki_files_chat_in_this_order() {
     let keys: Vec<&str> = Slot::ALL.iter().map(|slot| slot.key()).collect();
@@ -36,6 +37,7 @@ fn slots_are_board_items_desk_wiki_files_chat_in_this_order() {
     assert!("calendar".parse::<Slot>().is_err());
 }
 
+// req: GRD-11.1
 #[test]
 fn a_space_belongs_to_a_team_that_owns_services() {
     assert_eq!(check_owner(true, false), Ok(()));

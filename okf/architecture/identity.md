@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T18:45:00Z }
 sources:
   - id: issue-8
+    resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/8
     title: "Issue #8, core: Sign-in, accounts and sessions"
   - id: laravel-auth
     resource: https://github.com/laravel/rust-framework/tree/eb0a7ab/docs

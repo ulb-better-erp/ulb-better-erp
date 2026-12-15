@@ -177,6 +177,7 @@ fn writes(key: &str) -> Vec<Value> {
         .collect()
 }
 
+// req: CAT-03.1
 #[laravel::test(app = with_gitlab)]
 async fn a_change_becomes_one_merge_request_through_the_outbox(app: Application) {
     let org = org(true).await;

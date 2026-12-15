@@ -143,6 +143,7 @@ async fn update(app: &Application, user: &User, values: Value, mcp: bool) -> (u1
     }
 }
 
+// req: CAT-04.1
 #[laravel::test]
 async fn the_fields_come_from_the_definition(app: Application) {
     let org = org().await;
@@ -451,6 +452,7 @@ async fn the_page_offers_the_form_only_to_who_may_edit(app: Application) {
 #[path = "../database/migrations/2026_12_13_180000_split_catalog_confidentiality_classes.rs"]
 mod split_classes;
 
+// req: CAT-04.2
 /// Values stored before the split (one `information_class`) become the
 /// three confidentiality classes, so every zone shows what it showed; the
 /// result passes the current definition.

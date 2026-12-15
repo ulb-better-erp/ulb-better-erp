@@ -13,11 +13,11 @@ sources:
     resource: https://github.com/nova-imperium-game/nova-imperium/tree/aef2f4dd
     title: Reference project nova-imperium, main at aef2f4dd
   - id: ref-summary
-    resource: uploads/so-arbeiten-wir.md
+    resource: owner upload so-arbeiten-wir.md, not in the repository
     title: Nova Imperium - so entwickeln wir (summary of the reference setup)
   - id: okf
-    resource: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
-    title: OKF v0.2 (checked at cda573b, 2026-12-08)
+    resource: https://github.com/open-knowledge-format/open-knowledge-format/blob/dfef2d1/SPEC.md
+    title: OKF v0.3 (checked at dfef2d1, 2026-12-15; v0.2 until then)
 ---
 
 # Purpose

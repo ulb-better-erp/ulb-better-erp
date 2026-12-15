@@ -51,7 +51,10 @@ fn every_cargo_mutants_call_ends_in_mutants_exit() {
         let path = entry.expect("entry").path();
         let text = fs::read_to_string(&path).expect("workflow");
         // `--list-files` only lists and exits with 0.
-        let calls = text.matches("cargo mutants ").count() - text.matches("cargo mutants --list-files").count();
+        // `cargo-mutants mutants` is the same program started directly
+        // (test selection keeps `CARGO` set that way).
+        let calls = text.matches("cargo mutants ").count() + text.matches("cargo-mutants mutants ").count()
+            - text.matches("cargo mutants --list-files").count();
         let handled = text.matches("|| cargo xtask mutants-exit $?").count();
         if calls != handled || text.contains("[ $? -eq") {
             offenders.push(format!(

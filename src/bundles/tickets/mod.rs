@@ -12,6 +12,7 @@
 
 mod approvals;
 mod artifact;
+mod checklists;
 mod classes;
 mod commands;
 mod demo;
@@ -20,6 +21,7 @@ mod handling;
 mod models;
 mod page;
 pub mod routing;
+mod search;
 mod text_blocks;
 
 use laravel::model::create;

@@ -6,6 +6,7 @@ import LegalLinks from './LegalLinks';
 import { CHANGELOG_PATH, newestOf, unseen } from './changelog';
 import { NARROW_WIDTH, chatOpen, chatTargetOf, storeChatOpen, storeChatSpace, storedChatSpace } from './chat';
 import ChatPanel from './ChatPanel';
+import Palette from './Palette';
 import { ActionAnchor, ActionButton, ActionLink, Field } from '../ui/controls';
 import Icon from '../ui/Icon';
 import { canvas, panel } from '../ui/surfaces';
@@ -124,7 +125,7 @@ function Main({ children }: { children: ReactNode }) {
 
 /**
  * The bar above the work area, as in the owner's design study: the search, reachable from every page
- * (DS-NAV-01), and the theme switch. On a phone the menu button comes first and the search takes its own row.
+ * (DS-NAV-01), the command palette (#285) and the theme switch. On a phone the menu button comes first and the search takes its own row.
  */
 function TopBar({ children }: { children?: ReactNode }) {
     const { url } = usePage();
@@ -168,7 +169,8 @@ function TopBar({ children }: { children?: ReactNode }) {
                     <Icon name="search" />
                 </ActionButton>
             </form>
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-2">
+                <Palette />
                 <ThemeSwitch />
             </div>
         </header>

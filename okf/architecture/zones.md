@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T21:50:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Message of the owner in the project, 2026-12-08 16:58 UTC
 ---
 

@@ -183,3 +183,7 @@ pub async fn thread(
     rows.reverse();
     Ok((messages(rows).await?, more))
 }
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "messages get their source with #394" }
+}

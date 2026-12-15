@@ -48,7 +48,8 @@ cargo xtask okf-index okf-files.txt           # check (CI)
 ```
 
 The CI job "Fragments and OKF log" runs the check on every tracked file
-below `okf/`; it fails on a stale index, a page without title or
+below `okf/`; it fails on a page that breaks OKF v0.3
+([OKF format](okf-format.md)), a stale index, a page without title or
 description, and a top page or directory the root index does not link.
 
 A pull request that adds a page or a log entry commits no index change;

@@ -72,7 +72,9 @@ Decided by Claude on 2026-12-10 when the first three bundle slices (#18,
   in a declare pull request with comment-only stubs `src/bundles/<key>.rs`;
   wave 1 (chat, files, gitlab-sync, mail-gateway, workflows) is declared,
   and the rest of build step 3 (approvals, sla-workflows, tickets), and
-  software-catalog (#335), and bi-platform (#373).
+  software-catalog (#335), and bi-platform (#373). Since #43 (2026-12-15)
+  every bundle of the table in [bundles](/architecture/bundles.md) is
+  declared, so no further declare pull request is needed for them.
   A slice replaces its stub and adds the dependency line
   `ulb-bundle-<key> = { path = "crates/bundles/<key>" }` to the root
   `Cargo.toml` (sorted; parallel slices rebase, `Cargo.lock` is

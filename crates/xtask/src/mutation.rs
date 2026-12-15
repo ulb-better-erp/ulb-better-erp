@@ -6,6 +6,8 @@
 //! [`DEFAULT_FLOOR`]. Floors are raised from a full CI report, never lowered
 //! by hand (`okf/ops/ci.md`).
 
+pub mod select;
+
 use std::collections::BTreeMap;
 
 use serde_json::Value;

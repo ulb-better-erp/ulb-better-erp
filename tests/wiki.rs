@@ -171,6 +171,7 @@ fn new_page(space: &Space, title: &str, content: &str) -> Value {
 
 // Criterion 1: each team space has a wiki backed by the team's GitLab wiki.
 
+// req: GRD-01.2, GRD-04.1, CHT-08.1
 #[laravel::test(app = with_gitlab)]
 async fn a_page_written_in_the_platform_is_stored_in_the_team_s_gitlab_wiki(app: Application) {
     let gitlab = fake_gitlab::current();
@@ -404,6 +405,7 @@ async fn an_older_delivery_sends_the_newest_text_and_never_brings_back_an_older_
     );
 }
 
+// req: GRD-07.1
 #[laravel::test(app = with_gitlab)]
 async fn pages_made_changed_and_deleted_in_gitlab_appear_in_the_platform(app: Application) {
     let gitlab = fake_gitlab::current();

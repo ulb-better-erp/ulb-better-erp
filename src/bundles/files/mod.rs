@@ -224,3 +224,7 @@ pub async fn download(user_id: u64, space_id: u64, file_id: u64) -> laravel::Res
         .ok_or_else(|| laravel::abort(404))?;
     Ok((view, bytes))
 }
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "files are found with the record that holds them (work item, wiki page) once #394 adds their source" }
+}

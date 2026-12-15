@@ -61,6 +61,7 @@ async fn the_list_shows_the_catalog_with_filters_and_facets(app: Application) ->
     Ok(())
 }
 
+// req: CAT-05.1
 #[laravel::test]
 async fn an_entity_shows_its_relations_from_both_ends(app: Application) -> laravel::Result<()> {
     store_source("demo", &demo()).await?;

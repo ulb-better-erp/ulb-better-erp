@@ -156,6 +156,7 @@ async fn plain_members_and_other_units_create_no_space(app: Application) -> lara
     Ok(())
 }
 
+// req: BRD-05.1
 #[laravel::test]
 async fn a_space_belongs_to_a_team_and_a_team_has_one(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -306,6 +307,7 @@ async fn the_navigation_lists_the_users_spaces_by_name(app: Application) -> lara
     Ok(())
 }
 
+// req: GRD-06.1, BRD-05.2
 #[laravel::test]
 async fn the_space_page_shows_sections_and_slots(app: Application) -> laravel::Result<()> {
     let org = org().await?;

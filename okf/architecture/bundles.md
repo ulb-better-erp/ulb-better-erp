@@ -54,44 +54,58 @@ Acceptance of the bundle and its abuse potential:
 
 # Feature bundles
 
-| # | Bundle | Requirements | Depends on | Replaces |
-|---|---|---|---|---|
-| 1 | gitlab-sync | GRD-01, 03, 07, 08, 09, 10, ANF-02, ANF-09 | core | - |
-| 2 | work-items | WI-01..11 | gitlab-sync | Jira |
-| 3 | board | BRD-01..04, BRD-06, KAP-03 (WIP), BRF-01..07 ([flexible boards](/requirements/flexible-boards.md)) | work-items | Jira, Businessmap |
-| 4 | chat | CHT-01..05 | core | Mattermost |
-| 5 | files | CHT-07, GRD-04 | core | - (Nextcloud port) |
-| 6 | wiki | CHT-06, CHT-08, GRD-04 | gitlab-sync, files | Confluence |
-| 7 | approvals | ANF-04, 05, 06, 08 | workflows | - |
-| 8 | requirements | ANF-01, 02, 03, 07, 11 | work-items, approvals | Jira/Confluence |
-| 9 | penpot-link | ANF-10 | requirements | - |
-| 10 | mail-gateway | TKT-11, KAD-08, S3 | core | - |
-| 11 | sla-workflows | TKT-06, 07, 08 | approvals, workflows | OTRS |
-| 12 | tickets | TKT-01..05, 09, 10, 12, BRD-06 | work-items, mail-gateway, sla-workflows | OTRS, Jira SM |
-| 13 | stakeholder-portal | STK-01..05, ANF-11 | requirements, tickets | - |
-| 14 | automation | AUT-01, 02, 04..12, INT-06 (flow designer like n8n) | approvals, gitlab-sync, workflows | - |
-| 15 | ai-agent | AUT-03, TKT-10, KAD-09 (hints), GRD-14 (in-app) | automation, tickets | - |
-| 16 | capacity | KAP-01..07, SVC-07 | work-items, personnel | SAP (capacity) |
-| 17 | service-catalog | SVC-01..11 | board, approvals, capacity | Confluence template |
-| 18 | strategy-okr | STR-01, 03..10 | work-items, approvals | OpenProject (manual) |
-| 19 | flight-levels | FLV-01..12 | strategy-okr, board | - |
-| 20 | cadences-calendar | KAD-01..10, CRM-10, SVC-05 | chat, mail-gateway, capacity | - |
-| 21 | metrics-reports | KPI-01..05 | gitlab-sync, approvals | - |
-| 22 | customer-relations | CRM-01..09 | service-catalog, tickets, files | - |
-| 23 | doctype-engine | ERP-01, ERP-07 | workflows | ERPNext/Frappe DocTypes |
-| 24 | personnel | ERP-02, KAP-02 (absences) | doctype-engine | SAP HR |
-| 25 | skills | ERP-04 | personnel | SAP / ERPNext skill map |
-| 26 | training | ERP-03 | personnel, skills, approvals | SAP / ERPNext training |
-| 27 | facilities | ERP-05 | doctype-engine | - (scope open, C14) |
-| 28 | telephony | ERP-06 | facilities | - (phone directory, Q10) |
-| 29 | workflows | WF-01 | core | Jira workflows |
-| 30 | integrations | INT-01, INT-04 | workflows | - (webhooks, API tokens) |
-| 31 | software-catalog | CAT-01..05 ([software catalog](/requirements/software-catalog.md)) | gitlab-sync | Backstage (catalog, TechDocs) |
-| 32 | bi-platform | BI-01..06 ([BI platform](/requirements/bi-platform.md)) | software-catalog | Superset, Airflow, pg_ducklake (run beside it) |
+| # | Bundle | Requirements | Depends on | Replaces | Zone |
+|---|---|---|---|---|---|
+| 1 | gitlab-sync | GRD-01, 03, 07, 08, 09, 10, ANF-02, ANF-09 | core | - | N |
+| 2 | work-items | WI-01..11 | gitlab-sync | Jira | N |
+| 3 | board | BRD-01..04, BRD-06, KAP-03 (WIP), BRF-01..07 ([flexible boards](/requirements/flexible-boards.md)) | work-items | Jira, Businessmap | N |
+| 4 | chat | CHT-01..05 | core | Mattermost | N |
+| 5 | files | CHT-07, GRD-04 | core | - (Nextcloud port) | N |
+| 6 | wiki | CHT-06, CHT-08, GRD-04 | gitlab-sync, files | Confluence | N |
+| 7 | approvals | ANF-04, 05, 06, 08 | workflows | - | N |
+| 8 | requirements | ANF-01, 02, 03, 07, 11 | work-items, approvals | Jira/Confluence | N |
+| 9 | penpot-link | ANF-10 | requirements | - | N |
+| 10 | mail-gateway | TKT-11, KAD-08, S3 | core | - | N |
+| 11 | sla-workflows | TKT-06, 07, 08 | approvals, workflows | OTRS | N |
+| 12 | tickets | TKT-01..05, 09, 10, 12, BRD-06 | work-items, mail-gateway, sla-workflows | OTRS, Jira SM | N |
+| 13 | stakeholder-portal | STK-01..05, ANF-11 | requirements, tickets | - | N |
+| 14 | automation | AUT-01, 02, 04..12, INT-06 (flow designer like n8n) | approvals, gitlab-sync, workflows | - | N |
+| 15 | ai-agent | AUT-03, TKT-10, KAD-09 (hints), GRD-14 (in-app) | automation, tickets | - | N |
+| 16 | capacity | KAP-01..07, SVC-07 | work-items, personnel | SAP (capacity) | V3 |
+| 17 | service-catalog | SVC-01..11 | approvals, workflows | Confluence template | N |
+| 18 | strategy-okr | STR-01, 03..10 | work-items, approvals | OpenProject (manual) | N |
+| 19 | flight-levels | FLV-01..12 | strategy-okr, board | - | N |
+| 20 | cadences-calendar | KAD-01..10, CRM-10, SVC-05 | chat, mail-gateway | - | N |
+| 21 | metrics-reports | KPI-01..05 | gitlab-sync, approvals | - | N |
+| 22 | customer-relations | CRM-01..09 | service-catalog, tickets, files | - | N |
+| 23 | doctype-engine | ERP-01, ERP-07 | workflows | ERPNext/Frappe DocTypes | N |
+| 24 | personnel | ERP-02, KAP-02 (absences) | doctype-engine | SAP HR | V3 |
+| 25 | skills | ERP-04 | personnel | SAP / ERPNext skill map | V3 |
+| 26 | training | ERP-03 | personnel, skills, approvals | SAP / ERPNext training | V3 |
+| 27 | facilities | ERP-05 | doctype-engine | - (scope open, C14) | N |
+| 28 | telephony | ERP-06 | facilities | - (phone directory, Q10) | N |
+| 29 | workflows | WF-01 | core | Jira workflows | N |
+| 30 | integrations | INT-01, INT-04 | workflows | - (webhooks, API tokens) | N |
+| 31 | software-catalog | CAT-01..05 ([software catalog](/requirements/software-catalog.md)) | gitlab-sync | Backstage (catalog, TechDocs) | N |
+| 32 | bi-platform | BI-01..06 ([BI platform](/requirements/bi-platform.md)) | software-catalog | Superset, Airflow, pg_ducklake (run beside it) | N |
 
 Bundles personnel, skills, training and capacity run only in the shielded
 V3 zone; see [Zones](/architecture/zones.md). Their dependencies on N
 bundles are reads through N's API, not crate dependencies inside one build.
+The column "Zone" says `V3` for them and `N` for the rest (the
+collaboration bundles run in V3 too, SEC-08). **[V]** No bundle of zone N
+depends on a V3-only bundle, because N never calls V3 (rule 3 of
+[Zones](/architecture/zones.md)); values a V3 bundle releases reach N
+through N's own API. `cargo xtask queue` refuses the page otherwise, and
+also when the drawing below shows other dependencies than the table
+(`crates/xtask/src/queue/graph.rs`). Found on 2026-12-15:
+service-catalog and cadences-calendar named capacity; SVC-07 (roles
+planned on a service draft) is built by capacity, which reads the draft
+from N and releases its values to it. **[V]** service-catalog does not
+depend on board either: a draft's phase and its sub-column ("in Arbeit",
+"bereit", SVC-03) are workflow states of the draft, approval at the
+decision point is the approvals condition that moves it on (SVC-04), and
+the bundle shows its phases as columns on its own page.
 
 Bundle 31 comes from the owner's message of 2026-12-11 15:37 UTC
 ([software catalog](/architecture/software-catalog.md)).
@@ -156,16 +170,14 @@ graph TD
   approvals --> train
   dte --> fac[facilities]
   fac --> tel[telephony]
-  board --> svc[service-catalog]
-  approvals --> svc
-  cap --> svc
+  approvals --> svc[service-catalog]
+  wf --> svc
   wi --> okr[strategy-okr]
   approvals --> okr
   okr --> flv[flight-levels]
   board --> flv
   chat --> kad[cadences-calendar]
   mail --> kad
-  cap --> kad
   gitlab --> kpi[metrics-reports]
   approvals --> kpi
   svc --> crm[customer-relations]

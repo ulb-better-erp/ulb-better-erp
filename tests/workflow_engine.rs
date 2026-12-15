@@ -713,6 +713,7 @@ async fn a_document_stays_on_the_version_it_started_on(app: Application) -> lara
     Ok(())
 }
 
+// req: GRD-07.2
 #[laravel::test]
 async fn hooks_run_in_the_transaction_and_only_while_their_bundle_is_on(app: Application) -> laravel::Result<()> {
     let org = org().await?;

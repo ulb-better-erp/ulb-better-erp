@@ -54,6 +54,22 @@ pub fn check(files: &[(String, String)]) -> Vec<String> {
     problems
 }
 
+/// The requirement IDs that the pages of `files` define (see the module
+/// documentation), without the problems of doubled definitions.
+#[must_use]
+pub fn defined_ids(files: &[(String, String)]) -> BTreeSet<String> {
+    files
+        .iter()
+        .filter_map(|(_, text)| frontmatter::parse(text).ok())
+        .flat_map(|doc| match doc.fields.get("type").copied() {
+            Some("Requirements Source") => headings(doc.body),
+            Some("Requirements") => table_ids(doc.body),
+            _ => Vec::new(),
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Records `ids` as defined on `path`; an ID defined twice is a problem.
 fn define(defined: &mut BTreeMap<String, String>, problems: &mut Vec<String>, path: &str, ids: Vec<&str>) {
     for id in ids {
@@ -90,7 +106,7 @@ fn trace_row(line: &str) -> Option<(&str, &str)> {
 }
 
 /// `AB-12` to `ABCD-12`: two to four capital letters, a dash, two digits.
-fn is_id(word: &str) -> bool {
+pub fn is_id(word: &str) -> bool {
     let Some((letters, digits)) = word.split_once('-') else {
         return false;
     };
@@ -265,6 +281,21 @@ mod tests {
             check(&two),
             ["okf: 2 pages of type Requirements Trace, expected exactly one"]
         );
+    }
+
+    #[test]
+    fn defined_ids_come_from_source_headings_and_requirement_tables_only() {
+        let files = vec![
+            source(&["GRD-01", "VOR-01"]),
+            table("okf/requirements/erp.md", &["ERP-01"]),
+            file(
+                "okf/requirements/other.md",
+                "---\ntype: Decision\n---\n\n| ANF-06 | x |\n### GRD-09 y\n",
+            ),
+            file("okf/raw.md", "### GRD-08 no front matter\n"),
+        ];
+        let ids: Vec<String> = defined_ids(&files).into_iter().collect();
+        assert_eq!(ids, ["ERP-01", "GRD-01", "VOR-01"]);
     }
 
     #[test]

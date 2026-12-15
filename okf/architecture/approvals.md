@@ -101,6 +101,20 @@ Proposed by Claude under the owner's delegation; overridable.
   for a missing and a hidden one). Approvers are named only to who sees
   them as persons (RCH-02).
 
+# Closing package (#43)
+
+How the bundle meets the acceptance criteria every bundle shares
+([bundles](/architecture/bundles.md)):
+
+| Criterion | Where it holds |
+|---|---|
+| All slices closed | #44 (PR 349) and #45 merged |
+| The switch blocks an action and a view | Generic over every bundle: `every_switch_blocks_every_command_and_view_of_its_bundle`; beyond commands, the workflow condition `approvals.approved` never holds while the bundle is off for the space, so a gated transition is neither shown nor run (`approvals_are_workflow_conditions`) |
+| Every command on REST and MCP | Generic: `every_get_command_answers_alike_on_both_doors`, `every_write_command_refuses_alike_on_both_doors`; every command of the bundle, writes included, with a completeness check: `every_command_answers_alike_through_rest_and_mcp`, `the_list_names_every_command_of_the_bundle` (`tests/approval_doors.rs`) |
+| Abuse potential completed | The section below, A1 to A10; `cargo xtask abuse-tests` checks that every named test exists |
+| Playwright | The panel on the workflow page of a demo ticket (`e2e/tests/approvals.spec.ts`) |
+| Requirement criteria | ANF-04.1, ANF-05.1, ANF-06.1, ANF-08.1 are `test` in [acceptance](/requirements/acceptance.md) |
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |

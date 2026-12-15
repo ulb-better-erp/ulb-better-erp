@@ -36,9 +36,9 @@ repository-setup thread; this page records the analysis only.
   word, generated `VERSION`/`CHANGELOG.md`, tag after green push run.
 * Nightly full run, culprit bisection, flaky and CI-time reports, DORA
   weekly.
-* One log file per entry in `okf/log/` (type `log-entry`). Note: OKF v0.2
+* One log file per entry in `okf/log/` (type `log-entry`). Note: OKF v0.3
   §9 defines a single `log.md`; per-file entries are conformant concept
-  documents and avoid merge conflicts.
+  documents (§3.2) and avoid merge conflicts.
 
 # Changed
 
