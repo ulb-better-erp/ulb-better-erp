@@ -31,15 +31,35 @@ pub mod v4_flags;
 // crate, one line per bundle, sorted. Declared a wave ahead of the slices
 // (central-lists pattern), so bundle slices never edit this file.
 pub mod bundles {
+    pub mod ai_agent;
     pub mod approvals;
+    pub mod automation;
     pub mod bi_platform;
+    pub mod board;
+    pub mod cadences_calendar;
+    pub mod capacity;
     pub mod chat;
+    pub mod customer_relations;
+    pub mod doctype_engine;
+    pub mod facilities;
     pub mod files;
+    pub mod flight_levels;
     pub mod gitlab_sync;
+    pub mod integrations;
     pub mod mail_gateway;
+    pub mod metrics_reports;
+    pub mod penpot_link;
+    pub mod personnel;
+    pub mod requirements;
+    pub mod service_catalog;
+    pub mod skills;
     pub mod sla_workflows;
     pub mod software_catalog;
+    pub mod stakeholder_portal;
+    pub mod strategy_okr;
+    pub mod telephony;
     pub mod tickets;
+    pub mod training;
     pub mod wiki;
     pub mod work_items;
     pub mod workflows;
