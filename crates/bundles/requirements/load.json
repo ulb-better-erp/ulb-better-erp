@@ -1,0 +1,4 @@
+{
+    "area": "requirements",
+    "steps": [{ "name": "api.requirements.index", "weight": 10, "path": "/api/requirements" }]
+}

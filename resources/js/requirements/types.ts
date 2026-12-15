@@ -1,0 +1,112 @@
+// Requirements (issue 72, ANF-01, ANF-07): the shapes the server sends and the pure helpers of the page.
+// Markers are numbers per mille of the image; the client draws them as SVG, never from markup.
+
+export type Shape = 'arrow' | 'circle' | 'rect';
+
+export interface Point {
+    x: number;
+    y: number;
+}
+
+export interface Marker {
+    shape: Shape;
+    from: Point;
+    to: Point;
+    label: string;
+}
+
+export interface Image {
+    file_id: number;
+    alt: string;
+    markers: Marker[];
+}
+
+export interface Section {
+    key: string;
+    heading: string;
+    text: string;
+    images: Image[];
+}
+
+export interface Changes {
+    added: string[];
+    changed: string[];
+    removed: string[];
+}
+
+export interface VersionEntry {
+    number: number;
+    title: string;
+    created_at: string;
+    released: boolean;
+    changes: Changes;
+}
+
+export interface SpaceRef {
+    id: number;
+    name: string;
+}
+
+export interface Detail {
+    id: number;
+    ref: string;
+    space: SpaceRef;
+    current_version: number;
+    released_version: number | null;
+    release_note: string | null;
+    version: { number: number; title: string; sections: Section[]; created_at: string };
+    versions: VersionEntry[];
+    state: string | null;
+    may_write: boolean;
+}
+
+export interface Summary {
+    id: number;
+    ref: string;
+    title: string;
+    space: SpaceRef;
+    current_version: number;
+    released_version: number | null;
+    updated_at: string;
+    url: string;
+}
+
+export interface Limits {
+    title: number;
+    sections: number;
+    heading: number;
+    text: number;
+    images: number;
+    markers: number;
+    label: number;
+    scale: number;
+}
+
+export const SHAPES: Shape[] = ['arrow', 'circle', 'rect'];
+
+/** The REST path of a requirement. */
+export function requirementPath(id: number): string {
+    return `/api/requirements/${id}`;
+}
+
+/** The download of a file of a space, which the image shows. */
+export function imageUrl(spaceId: number, fileId: number): string {
+    return `/files/spaces/${spaceId}/${fileId}`;
+}
+
+/** The key after the last section: `3` after `2.1`, `1` for none. */
+export function nextKey(sections: Section[]): string {
+    const last = sections.at(-1);
+    if (last === undefined) return '1';
+    const top = Number.parseInt(last.key.split('.')[0] ?? '0', 10);
+    return String(Number.isNaN(top) ? sections.length + 1 : top + 1);
+}
+
+/** What a version changed, as one short German line's parts; empty when nothing. */
+export function changedKeys(changes: Changes): { added: string; changed: string; removed: string } {
+    return {
+        added: changes.added.join(', '),
+        changed: changes.changed.join(', '),
+        removed: changes.removed.join(', '),
+    };
+}
