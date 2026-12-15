@@ -79,7 +79,7 @@ jobs:
                     echo "shards=[$(seq -s, 0 63)]" >> "$GITHUB_OUTPUT"
                   else
                     echo "select=true" >> "$GITHUB_OUTPUT"
-                    echo "shards=[$(seq -s, 0 15)]" >> "$GITHUB_OUTPUT"
+                    echo "shards=[$(seq -s, 0 23)]" >> "$GITHUB_OUTPUT"
                   fi
             - uses: actions/checkout@v7
               if: steps.mode.outputs.select == 'true'

@@ -149,7 +149,11 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     programs that cannot notice it are left out, so build and test shrink
     together. Not seen by coverage: code evaluated at compile time and doc
     tests; for those, Saturday night (`'23 21 * * 6'`) and a run with
-    `full` test without selection, in four times as many shards. Checked
+    `full` test without selection, in 64 shards; selected nights use 24.
+    First selected run (2026-12-15, by hand, 16 shards): test map 7
+    minutes (88 test programs, none incomplete); about 470 mutants per
+    shard in 111 to 132 minutes (17 s per mutant, before 47 s), so 24
+    shards keep a shard near 90 minutes, below the gate's 135. Checked
     by `select_never_drops_a_program_that_executes_the_mutated_line`
     (`crates/xtask/src/mutation/select.rs`) and
     `test_selection_keeps_a_weekly_full_run_without_it`
