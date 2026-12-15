@@ -11,14 +11,18 @@ use std::process::Command;
 use crate::mutation::select;
 use crate::read_file;
 
-pub const USAGE: &str = "<cargo arguments>  (env MUTANT_TEST_MAP, MUTANT_REAL_CARGO)";
+pub const USAGE: &str = "<cargo arguments>  (env MUTANT_TEST_MAP, MUTANT_SOURCE_ROOT, MUTANT_REAL_CARGO)";
 
 pub fn run(args: &[String]) -> Result<(), Vec<String>> {
     let map = match std::env::var("MUTANT_TEST_MAP") {
         Ok(path) => select::parse_map(&read_file(&path)?).map_err(|error| vec![error])?,
         Err(_) => select::TestMap::new(),
     };
-    let mutated = if map.is_empty() { None } else { select::find_marker(Path::new(".")) };
+    // Without the checkout to compare with, nothing is selected.
+    let mutated = match std::env::var("MUTANT_SOURCE_ROOT") {
+        Ok(source) if !map.is_empty() => select::find_mutation(Path::new("."), Path::new(&source)),
+        _ => None,
+    };
     let args = select::rewrite(args, &map, mutated.as_ref().map(|(file, line)| (file.as_str(), *line)));
     let cargo = std::env::var("MUTANT_REAL_CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let error = Command::new(&cargo).args(&args).exec();

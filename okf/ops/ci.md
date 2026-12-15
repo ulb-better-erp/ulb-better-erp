@@ -153,7 +153,14 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     First selected run (2026-12-15, by hand, 16 shards): test map 7
     minutes (88 test programs, none incomplete); about 470 mutants per
     shard in 111 to 132 minutes (17 s per mutant, before 47 s), so 24
-    shards keep a shard near 90 minutes, below the gate's 135. Checked
+    shards keep a shard near 90 minutes, below the gate's 135.
+    First release run with selection (2026-12-15): 63 files below their
+    floor, because the stand-in took the first file that contained the
+    marker text, and `crates/xtask/src/mutation/select.rs` names it: those
+    mutants ran against no test. Since then the mutated file is the one
+    marked file that differs from the checkout (`MUTANT_SOURCE_ROOT`);
+    test `find_mutation_ignores_files_that_only_mention_the_marker`. The
+    run time above was measured with that fault and is re-measured. Checked
     by `select_never_drops_a_program_that_executes_the_mutated_line`
     (`crates/xtask/src/mutation/select.rs`) and
     `test_selection_keeps_a_weekly_full_run_without_it`
