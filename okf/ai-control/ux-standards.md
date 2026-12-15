@@ -88,12 +88,15 @@ specs; once they do, `clickpaths.spec.ts` names UX-01 and UX-05.
 # Budgets and ratchet
 
 `e2e/clickpath-budgets.json`, lower is better for every value. First
-values from the walk on demo data, 2026-12-14 (walkers: guest, a fresh
-staff account, admin, anna.weber, ben.schulz): 22 pages, deepest 3 clicks
-(catalog docs, ticket, text blocks, work item, workflow document), 4 page
-components not reached by a click (`Search` - a form, not a link;
-`references/Show`; `v4/Index`; `zones/SecondFactor` - V3 only). Every
-other count is 0.
+values from the walk on demo data, 2026-12-15 on main after release
+26.12.1 (walkers: guest, a fresh staff account, admin, anna.weber,
+ben.schulz): 23 pages, deepest 4 clicks (`references/Show`, editing the
+links of a ticket: space, desk, ticket, links), 3 page components not
+reached by a click (`Search` - a form, not a link; `v4/Index`;
+`zones/SecondFactor` - V3 only). Every other count is 0. A page that
+becomes reachable can raise the depth: an unreachable page counts as
+worse than any depth, so such a change may raise `maxClickDepth` while
+`notReached` falls (**[U]** needs the owner's OK under the ratchet).
 
 CI (E2E job, step "Click paths on demo data"): a fresh database with
 `demo:seed`, the walk, the report in the job summary; the step fails on a

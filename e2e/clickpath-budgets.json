@@ -1,6 +1,6 @@
 {
-    "maxClickDepth": 3,
-    "notReached": 4,
+    "maxClickDepth": 4,
+    "notReached": 3,
     "withoutWayHome": 0,
     "inconsistentLabels": 0,
     "untitled": 0,
