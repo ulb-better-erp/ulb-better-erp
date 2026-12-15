@@ -23,7 +23,7 @@ sources:
 |---|---|---|
 | KPI-01 | DORA and service metrics, easy to read | `ulb_bundle_metrics_reports::dora` (the four keys, `Cadence`, `Span`), page `/service-metrics`, `metrics_reports.show` |
 | KPI-02 | Metrics first only for the department head | key `metrics_reports.view` on the owning team; `metrics_reports::visible` |
-| KPI-03 | Grafana's analyses through its API | open, next slice of #107 |
+| KPI-03 | Grafana's analyses through its API | `ulb_bundle_metrics_reports::grafana`, job `metrics_reports.grafana`, tiles "Service" on `/service-metrics` |
 | KPI-04, KPI-05 | Report rhythm, release only by the department head | open, #108 |
 
 # Design [V]
@@ -70,6 +70,22 @@ Proposed by Claude under the owner's delegation; overridable.
   services out without a count. The release to division and directorate
   (KPI-04, KPI-05) is #108.
 
+* **Grafana (KPI-03), recommended option of the owner's decision card
+  (open):** availability and response time per service through Grafana's
+  API, from the Prometheus data source Grafana already reads (Prometheus,
+  `check_mk` and Loki stay behind Grafana). The operator sets one query per
+  metric with `$service` (`GRAFANA_AVAILABILITY_QUERY`,
+  `GRAFANA_RESPONSE_TIME_QUERY`, besides `GRAFANA_URL`,
+  `GRAFANA_TOKEN_FILE`, `GRAFANA_DATASOURCE_UID`); the platform puts in the
+  System's name only when it is a plain catalog name. Teams write no
+  query, so no catalog file reads another department's numbers. Hourly job
+  `metrics_reports.grafana` on the connection `grafana` (V2), which, like
+  every new kind, starts cleared for V1: nothing is read until it is
+  cleared for V2 ([data access](/architecture/data-access.md)). A failed
+  read keeps the last values and says why. The System's annotation
+  `grafana/overview-dashboard` (Backstage's Grafana plugin) becomes the
+  link "In Grafana öffnen" when it is an `https` address.
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |
@@ -80,6 +96,8 @@ Proposed by Claude under the owner's delegation; overridable.
 | M4 | A catalog file makes the platform read another department's project | Only projects of linked teams are read | `a_read_takes_the_production_deliveries_of_the_services_linked_projects` |
 | M5 | A hostile GitLab makes a read endless | Lists through gitlab-sync's paging limit; at most 200 deployments per project and run | `more_than_the_limit_waits_for_the_next_run_oldest_first` |
 | M6 | Persons leak through the metrics | Only times are stored; commands declare `ShowsNoPersons` | `a_read_takes_the_production_deliveries_of_the_services_linked_projects` |
+| M8 | A catalog name breaks out of the operator's query and reads other numbers from Grafana | Only plain names (a-z, 0-9, `-`) go in; teams write no query | `only_a_plain_catalog_name_goes_into_a_query` |
+| M9 | Grafana's token leaks or is carried elsewhere | Token only in the header, never in `Debug`; no redirect followed; `https` in production | `settings_are_all_or_none_and_queries_name_the_service_once` |
 | M7 | The division sees a team's metrics before the release | KPI-05 release, #108 | Open, #108 |
 
 # Demo data

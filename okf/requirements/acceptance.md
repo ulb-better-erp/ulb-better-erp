@@ -231,10 +231,10 @@ page that defines its ID.
 | KAP-07 | Kapazitätsdetails nur für die zuständige AL | gap #60 |
 | KPI-01.1 | The four DORA keys of a service come from GitLab's production deployments, the merge requests they shipped and the incidents of its linked projects, as GitLab defines them | test |
 | KPI-01.2 | Each key reads in plain words (a cadence, a duration in minutes, hours or days) with the count it rests on; a key without data says so | test |
-| KPI-01.3 | Service metrics beyond DORA (availability, response time) are shown beside them | gap #107 |
+| KPI-01.3 | Service metrics beyond DORA (availability, response time) are shown beside them | test |
 | KPI-02.1 | A service's metrics show only to holders of the view key on its owning team (the department head by default) who are cleared for its data class; others get 404 alike for hidden and missing | test |
 | KPI-02.2 | GitLab's own analytics cannot show the numbers past the release: exposing GitLab roles are listed to the department head | gap #288 |
-| KPI-03 | Anbindung von Grafana | gap #107 |
+| KPI-03.1 | Availability and response time of a service come from Grafana's API through the operator's queries, with only the service's plain name put in; a failed read keeps the last values and says why | test |
 | KPI-04 | Berichtsrhythmus und Sichtbarkeit | gap #370 |
 | KPI-05 | Freigabe nur durch die AL, nicht erzwingbar | gap #370 |
 | CRM-01 | Organisationen als Stakeholder der Services | gap #95 |

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cadenceText, servicePath, spanText, tenths } from './types';
+import { availabilityText, cadenceText, responseText, servicePath, spanText, tenths } from './types';
 
 // req: KPI-01.2
 describe('metrics in words', () => {
@@ -20,6 +20,15 @@ describe('metrics in words', () => {
         expect(spanText({ unit: 'hours_tenths', value: 30 })).toBe('3 Std.');
         expect(spanText({ unit: 'days_tenths', value: 35 })).toBe('3,5 Tage');
         expect(tenths(7)).toBe('0,7');
+    });
+
+    // req: KPI-03.1
+    it('says availability in percent and response time in ms or s', () => {
+        expect(availabilityText(996)).toBe('99,6 %');
+        expect(availabilityText(1000)).toBe('100 %');
+        expect(responseText(350)).toBe('350 ms');
+        expect(responseText(1200)).toBe('1,2 s');
+        expect(responseText(1000)).toBe('1 s');
     });
 
     it('links a service by namespace and name', () => {

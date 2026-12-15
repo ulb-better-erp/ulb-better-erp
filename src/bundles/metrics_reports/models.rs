@@ -46,3 +46,16 @@ pub struct MetricsIncident {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// What Grafana said last about a service (KPI-03).
+#[model(table = "metrics_service_health")]
+pub struct MetricsServiceHealth {
+    pub id: u64,
+    pub entity_ref: String,
+    pub availability_permille: Option<i64>,
+    pub response_ms: Option<i64>,
+    pub read_at: Option<Timestamp>,
+    pub problem: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

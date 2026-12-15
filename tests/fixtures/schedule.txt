@@ -5,6 +5,7 @@
 * * * * * gitlab_sync.refresh_oldest -
 * * * * * mail_gateway.poll -
 23 * * * * metrics_reports.read -
+37 * * * * metrics_reports.grafana -
 * * * * * outbox.deliver 10
 * * * * * wiki.pull -
 */15 * * * * software_catalog.sync -

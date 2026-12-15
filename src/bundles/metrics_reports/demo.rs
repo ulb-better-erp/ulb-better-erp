@@ -4,8 +4,8 @@
 //! have deliveries as if read from GitLab: about two deployments a week to
 //! the catalog, a few to the viewer, with merge requests and incidents.
 //! Times count back from the seed, so the page always shows the last 90
-//! days; ids are fixed, so a second run adds nothing. Loaded only by
-//! `demo:seed`.
+//! days; ids are fixed, so a second run adds nothing. Grafana's values
+//! for both are stored as if read. Loaded only by `demo:seed`.
 
 use serde_json::{Value, json};
 use ulb_bundle_metrics_reports::DAY_MS;
@@ -35,12 +35,19 @@ const SERVICES: [(&str, &str, u64, &str); 2] = [
 
 const HOUR: i64 = 3_600_000;
 
+/// What Grafana says about the demo services: availability in tenths of a
+/// percent, response time in milliseconds.
+const HEALTH: [(&str, i64, i64); 2] = [
+    ("system:default/katalogsuche", 996, 1200),
+    ("system:default/viewer", 999, 350),
+];
+
 inventory::submit! {
     DemoSet {
         key: KEY,
         depends_on: &["core-org", "software-catalog", "gitlab-sync"],
         description: "Katalogsuche and the viewer as services with owning teams; 90 days of deployments, merge requests \
-            and incidents of their GitLab projects",
+            and incidents of their GitLab projects; availability and response time as from Grafana",
         seed: seed_metrics,
     }
 }
@@ -54,6 +61,19 @@ fn seed_metrics(_: &DemoContext) -> DemoFuture<'_> {
         for (index, (_, _, project, path)) in SERVICES.into_iter().enumerate() {
             let read = deliveries(index, project, now);
             store_read(project, path, &read, now, now).await?;
+        }
+        // As if Grafana had answered (KPI-03).
+        let seconds = laravel::now().timestamp();
+        for (reference, availability, response) in HEALTH {
+            laravel::db::query!(
+                "INSERT INTO metrics_service_health (entity_ref, availability_permille, response_ms, read_at,
+                     created_at, updated_at)
+                 VALUES ({reference}, {availability}, {response}, {seconds}, {seconds}, {seconds})
+                 ON CONFLICT (entity_ref) DO UPDATE SET availability_permille = EXCLUDED.availability_permille,
+                     response_ms = EXCLUDED.response_ms, read_at = EXCLUDED.read_at"
+            )
+            .statement()
+            .await?;
         }
         Ok(())
     })

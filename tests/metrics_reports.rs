@@ -18,7 +18,7 @@ use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 use ulb_bundle_metrics_reports::dora::{Deployment, Incident};
 use ulb_bundle_metrics_reports::gitlab::{ProjectRead, ReadDeployment, ReadIncident};
-use ulb_bundle_metrics_reports::{DAY_MS, iso8601};
+use ulb_bundle_metrics_reports::{DAY_MS, grafana, iso8601};
 
 mod admission;
 mod doors;
@@ -412,4 +412,88 @@ async fn the_page_shows_the_first_service_and_refuses_a_hidden_one(app: Applicat
     let page = response.assert_ok().assert_inertia();
     assert_eq!(page.prop("metrics").cloned(), Some(Value::Null));
     app.get("/service-metrics").await.assert_redirect();
+}
+
+/// A Grafana that answers every instant query for the portal and refuses
+/// once `refuse` is set.
+struct FakeGrafana {
+    refuse: std::sync::atomic::AtomicBool,
+    seen: std::sync::Mutex<Vec<String>>,
+}
+
+impl grafana::Transport for FakeGrafana {
+    fn get(&self, path: &str) -> impl std::future::Future<Output = Result<(u16, Value), String>> + Send {
+        self.seen.lock().expect("seen").push(path.to_owned());
+        let value = if path.contains("probe_success") {
+            "0.9961"
+        } else {
+            "1.2"
+        };
+        let answer = if self.refuse.load(std::sync::atomic::Ordering::SeqCst) {
+            (403, json!({}))
+        } else {
+            (
+                200,
+                json!({ "status": "success", "data": { "resultType": "vector", "result": [{ "metric": {}, "value": [1, value] }] } }),
+            )
+        };
+        std::future::ready(Ok(answer))
+    }
+}
+
+fn grafana_settings() -> grafana::Settings {
+    grafana::check(
+        grafana::Raw {
+            url: Some("https://grafana.example.test"),
+            token_file: Some("/run/secrets/grafana"),
+            datasource: Some("prom"),
+            availability: Some("avg_over_time(probe_success{service=\"$service\"}[90d])"),
+            response_time: Some("latency_seconds{service=\"$service\"}"),
+        },
+        true,
+    )
+    .expect("settings")
+    .expect("configured")
+}
+
+// req: KPI-01.3, KPI-03.1
+#[laravel::test(app = with_gitlab)]
+async fn grafanas_availability_and_response_time_show_beside_dora(app: Application) {
+    let org = org().await;
+    // Not configured: no Grafana, nothing to read.
+    assert!(matches!(app::bundles::metrics_reports::grafana::connect(), Ok(None)));
+    let (_, before) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+    assert_eq!(before["health"], Value::Null);
+    let fake = FakeGrafana {
+        refuse: std::sync::atomic::AtomicBool::new(false),
+        seen: std::sync::Mutex::new(Vec::new()),
+    };
+    let report = app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
+        .await
+        .expect("read");
+    // Both services with an owning team are asked, each by its own name.
+    assert_eq!((report.services, report.failed.len()), (2, 0));
+    let seen = fake.seen.lock().expect("seen").clone();
+    assert!(
+        seen.iter().any(|path| path.contains("service%3D%22portal%22")),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter().any(|path| path.contains("service%3D%22data%22")),
+        "{seen:?}"
+    );
+    let (status, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["health"]["availability_permille"], 996);
+    assert_eq!(body["health"]["response_ms"], 1200);
+    assert_eq!(body["health"]["problem"], Value::Null);
+    // A refusal keeps the last values and says why.
+    fake.refuse.store(true, std::sync::atomic::Ordering::SeqCst);
+    let report = app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
+        .await
+        .expect("read");
+    assert_eq!(report.failed.len(), 2);
+    let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+    assert_eq!(body["health"]["availability_permille"], 996);
+    assert_eq!(body["health"]["problem"], "Grafana refused the token (403)");
 }

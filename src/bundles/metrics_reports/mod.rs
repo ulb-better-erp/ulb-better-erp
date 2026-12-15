@@ -1,5 +1,5 @@
-//! Bundle `metrics-reports` (#106, first slice #107; KPI-01, KPI-02): the
-//! DORA metrics of every service, in plain words
+//! Bundle `metrics-reports` (#106, first slice #107; KPI-01 to KPI-03): the
+//! DORA and service metrics of every service, in plain words
 //! (`okf/architecture/metrics-reports.md`).
 //!
 //! * **A service** is a System of the software catalog with an owning team
@@ -10,7 +10,9 @@
 //!   department's project.
 //! * **Reading:** every hour ([`sync`]) the deployments, the merge requests
 //!   they shipped and the incidents of those projects are read from GitLab
-//!   and kept for [`ulb_bundle_metrics_reports::KEEP_DAYS`] days.
+//!   and kept for [`ulb_bundle_metrics_reports::KEEP_DAYS`] days; and
+//!   ([`grafana`]) availability and response time from the operator's
+//!   queries through Grafana's API (KPI-03).
 //! * **Who sees a service's metrics:** whoever holds [`VIEW`] on its owning
 //!   team (the role "Leitung" of the department holds it, so the department
 //!   head sees them by default, KPI-02) and is cleared for the data class
@@ -21,6 +23,7 @@
 
 mod commands;
 mod demo;
+pub mod grafana;
 mod models;
 mod page;
 pub mod sync;
@@ -36,7 +39,7 @@ use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access::{self, Source};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{MetricsDeployment, MetricsIncident, MetricsProject};
+pub use models::{MetricsDeployment, MetricsIncident, MetricsProject, MetricsServiceHealth};
 
 use crate::org::OrgUnit;
 use crate::registry::BundleEntry;
@@ -47,6 +50,9 @@ pub const KEY: &str = ulb_bundle_metrics_reports::KEY;
 
 /// The key that shows the metrics of the services of a team.
 pub const VIEW: &str = "metrics_reports.view";
+
+/// Backstage's annotation that names a System's Grafana dashboard.
+pub const DASHBOARD: &str = "grafana/overview-dashboard";
 
 /// Backstage's annotation that names an entity's GitLab project.
 pub const PROJECT_SLUG: &str = "gitlab.com/project-slug";
@@ -92,6 +98,11 @@ impl Classified for MetricsIncident {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
+/// Availability and response time of a service, no person [D].
+impl Classified for MetricsServiceHealth {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
 /// One service: a catalog System with an owning team.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Service {
@@ -107,6 +118,9 @@ pub struct Service {
     pub class: InformationClass,
     /// The GitLab project paths of the system and its components.
     pub projects: BTreeSet<String>,
+    /// Its Grafana dashboard (Backstage's annotation
+    /// `grafana/overview-dashboard`), a web address.
+    pub dashboard: Option<String>,
 }
 
 fn slug_of(document: &Value) -> Option<String> {
@@ -159,6 +173,10 @@ pub async fn services() -> laravel::Result<Vec<Service>> {
             owner,
             class: ulb_bundle_software_catalog::meta::class_of(stored, DATA_CLASS_FIELD),
             projects: projects.remove(reference).unwrap_or_default(),
+            dashboard: entity.document["metadata"]["annotations"][DASHBOARD]
+                .as_str()
+                .filter(|url| url.starts_with("https://") && ulb_bundle_software_catalog::entity::is_web_url(url))
+                .map(str::to_owned),
         });
     }
     found.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
@@ -239,11 +257,28 @@ pub struct ProjectView {
     pub problem: Option<String>,
 }
 
+/// What Grafana said last about a service (KPI-03).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HealthView {
+    /// Availability in tenths of a percent.
+    pub availability_permille: Option<i64>,
+    /// Response time in milliseconds.
+    pub response_ms: Option<i64>,
+    /// When Grafana answered last (seconds since the epoch).
+    pub read_at: Option<i64>,
+    /// Why the last read failed, if it did.
+    pub problem: Option<String>,
+}
+
 /// The metrics of one service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Metrics {
     pub service: ServiceView,
     pub dora: Dora,
+    /// Grafana's values, `None` before the first read.
+    pub health: Option<HealthView>,
+    /// The service's Grafana dashboard, if the catalog names one.
+    pub dashboard: Option<String>,
     /// The projects read, by path.
     pub projects: Vec<ProjectView>,
     /// Paths the catalog names that are no project of a linked team, so
@@ -306,7 +341,19 @@ pub async fn metrics(viewer_id: u64, namespace: &str, name: &str, now_ms: i64) -
         .filter(|path| !known.contains(path.as_str()))
         .cloned()
         .collect();
+    let health = MetricsServiceHealth::first_where(
+        MetricsServiceHealth::entity_ref.eq(format!("system:{}/{}", service.namespace, service.name)),
+    )
+    .await?
+    .map(|row| HealthView {
+        availability_permille: row.availability_permille,
+        response_ms: row.response_ms,
+        read_at: row.read_at.map(|at| at.as_second()),
+        problem: row.problem,
+    });
     Ok(Metrics {
+        health,
+        dashboard: service.dashboard.clone(),
         service: view_of(&service).await?,
         dora: dora::compute(now_ms, &deployments, &incidents),
         projects: read

@@ -5,4 +5,5 @@ warum: Die Abteilungsleitung wollte DORA- und Service-Kennzahlen leicht verstän
 
 Neue Seite „Kennzahlen“: je Service, wie oft er in Produktion geht, wie
 lange Änderungen bis dahin brauchen, wie oft danach eine Störung kommt und
-wie schnell sie behoben ist, in Klartext und aus GitLab gelesen.
+wie schnell sie behoben ist, in Klartext aus GitLab gelesen; dazu
+Verfügbarkeit und Antwortzeit aus Grafana.

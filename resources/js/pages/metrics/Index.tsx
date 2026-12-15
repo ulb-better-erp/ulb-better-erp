@@ -1,11 +1,20 @@
 import type { ReactNode } from 'react';
 
 import { t } from '../../i18n';
-import { cadenceText, servicePath, spanText, type Median, type Metrics, type ServiceView } from '../../metrics/types';
+import {
+    availabilityText,
+    cadenceText,
+    responseText,
+    servicePath,
+    spanText,
+    type Median,
+    type Metrics,
+    type ServiceView,
+} from '../../metrics/types';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { uiKey } from '../../ui/registry';
-import { ActionLink } from '../../ui/controls';
+import { ActionAnchor, ActionLink } from '../../ui/controls';
 
 interface Props {
     services: ServiceView[];
@@ -74,6 +83,49 @@ function Delivery({ metrics }: { metrics: Metrics }) {
     );
 }
 
+/** Availability and response time from Grafana (KPI-03), with the service's dashboard. */
+function ServiceHealth({ metrics }: { metrics: Metrics }) {
+    const { health, dashboard } = metrics;
+    if (health === null && dashboard === null) return null;
+    const value = (shown: number | null | undefined, text: (value: number) => string) =>
+        shown === null || shown === undefined ? t('metrics.noData') : text(shown);
+    return (
+        <section aria-labelledby="metrics-service">
+            <h2 id="metrics-service" className="mt-6 mb-2 text-lg font-semibold">
+                {t('metrics.service')}
+            </h2>
+            {health !== null && (
+                <ul className="flex flex-col gap-2">
+                    <Tile
+                        title={t('metrics.availability.title')}
+                        value={value(health.availability_permille, availabilityText)}
+                        basis={t('metrics.fromGrafana')}
+                    />
+                    <Tile
+                        title={t('metrics.responseTime.title')}
+                        value={value(health.response_ms, responseText)}
+                        basis={t('metrics.fromGrafana')}
+                    />
+                </ul>
+            )}
+            {health?.problem != null && (
+                <p className={`${muted} mt-2`}>{t('metrics.grafanaFailed', { problem: health.problem })}</p>
+            )}
+            {dashboard !== null && (
+                <ActionAnchor
+                    uiId="metrics.grafana"
+                    label={t('metrics.openGrafana')}
+                    href={dashboard}
+                    rel="noopener noreferrer"
+                    className="mt-2 inline-block py-1 underline"
+                >
+                    {t('metrics.openGrafana')}
+                </ActionAnchor>
+            )}
+        </section>
+    );
+}
+
 function Projects({ metrics }: { metrics: Metrics }) {
     return (
         <section aria-labelledby="metrics-projects">
@@ -131,6 +183,7 @@ export default function Index({ services, metrics }: Props) {
             </nav>
             {shown.team !== null && <p className={muted}>{t('metrics.team', { team: shown.team })}</p>}
             <Delivery metrics={metrics} />
+            <ServiceHealth metrics={metrics} />
             <Projects metrics={metrics} />
         </Page>
     );

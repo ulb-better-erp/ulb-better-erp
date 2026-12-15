@@ -641,6 +641,17 @@ export const de = {
             hours: '{value} Std.',
             days: '{value} Tage',
         },
+        service: 'Service',
+        availability: {
+            title: 'Verfügbarkeit',
+            value: '{value} %',
+        },
+        responseTime: {
+            title: 'Antwortzeit',
+        },
+        fromGrafana: 'aus Grafana',
+        grafanaFailed: 'Grafana zuletzt nicht lesbar: {problem}',
+        openGrafana: 'In Grafana öffnen',
         projects: 'Gelesene GitLab-Projekte',
         readFailed: 'Zuletzt nicht lesbar: {problem}',
         notRead: 'Nicht gelesen, weil kein Projekt eines mit GitLab verbundenen Teams: {paths}',

@@ -34,9 +34,18 @@ export interface ServiceView {
     team: string | null;
 }
 
+export interface HealthView {
+    availability_permille: number | null;
+    response_ms: number | null;
+    read_at: number | null;
+    problem: string | null;
+}
+
 export interface Metrics {
     service: ServiceView;
     dora: Dora;
+    health: HealthView | null;
+    dashboard: string | null;
     projects: { path: string; read_at: number | null; problem: string | null }[];
     unread: string[];
 }
@@ -83,4 +92,14 @@ export function spanText(span: Span): string {
         case 'days_tenths':
             return t('metrics.span.days', { value: tenths(span.value) });
     }
+}
+
+/** An availability in tenths of a percent in words: "99,6 %". */
+export function availabilityText(permille: number): string {
+    return t('metrics.availability.value', { value: tenths(permille) });
+}
+
+/** A response time in milliseconds in words: "1,2 s" from a second on, else "350 ms". */
+export function responseText(ms: number): string {
+    return ms >= 1000 ? `${tenths(Math.round(ms / 100))} s` : `${ms} ms`;
 }

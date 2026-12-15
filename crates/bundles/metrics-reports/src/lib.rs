@@ -8,12 +8,15 @@
 //! * [`gitlab`]: the requests to GitLab that bring those deployments, the
 //!   merge requests each one shipped and the incidents, through the
 //!   transport of the bundle `gitlab-sync`.
+//! * [`grafana`]: availability and response time of a service from the
+//!   operator's queries through Grafana's API (KPI-03).
 //!
 //! The application's glue (`app::bundles::metrics_reports`) decides which
 //! projects make up a service, stores what GitLab answered and who sees it.
 
 pub mod dora;
 pub mod gitlab;
+pub mod grafana;
 
 /// Replays recorded GitLab answers in the tests.
 #[cfg(test)]
