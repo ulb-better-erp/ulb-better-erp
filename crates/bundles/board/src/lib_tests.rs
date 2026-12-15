@@ -73,6 +73,10 @@ fn definitions_are_trimmed_and_checked() {
     assert!(check_columns(many.clone()).is_ok());
     many.push(column("zu viel", None, false, false));
     assert_eq!(check_columns(many), Err(BoardError::ColumnCount));
+}
+
+#[test]
+fn names_limits_and_kinds_of_columns_are_checked() {
     let long = "x".repeat(MAX_NAME_CHARS);
     assert!(
         check_columns(vec![
