@@ -143,17 +143,34 @@ page that defines its ID.
 | STK-03 | Funktionsumfang der Stakeholder-Sicht | gap #322 |
 | STK-04 | Stand in Klartext-Stufen | gap #289 |
 | STK-05 | Product Owner bekommt dieselbe schlanke Sicht | gap #76 |
-| SVC-01 | Service-Engineering-Prozess abbilden | gap #292 |
-| SVC-02 | Kerndatensatz Service befüllen und per API bereitstellen | gap #292 |
-| SVC-03 | Entscheidungspunkte über Unterspalten | gap #292 |
-| SVC-04 | Nach Freigabe automatisch in die nächste Phase | gap #91 |
+| SVC-01.1 | Five phases of service engineering with a decision point between each two | test |
+| SVC-01.2 | A draft lacking any field mandatory at a decision point is refused with that field named | test |
+| SVC-01.3 | An edit never empties a field a decision point the draft passed needed | test |
+| SVC-01.4 | A draft moves through the phases on the platform | test |
+| SVC-02.1 | The core data set 2.4 is a field table; the API uses its labels (contract pinned) | test |
+| SVC-02.2 | A new draft needs name and short description; only a manager of a service-owning unit creates and edits | test |
+| SVC-02.3 | The API record holds every label, with Service-ID and status from the platform, on REST and MCP | test |
+| SVC-02.4 | The form generated from the field table sends every field and clears empty ones | test |
+| SVC-02.5 | Integrations read public entries through the API with a token | gap #89 |
+| SVC-03.1 | Every phase before the last has the sub-columns "in Arbeit" and "bereit"; "bereit" raises its decision point | test |
+| SVC-03.2 | Only a draft holding every field its decision point needs is marked ready, by a manager, and stays filled while ready | test |
+| SVC-03.3 | A ready draft goes back to work and its approvals so far are withdrawn | test |
+| SVC-03.4 | The register is a board of the phases and their sub-columns; a ready draft shows its approvals | test |
+| SVC-04.1 | An approved ready draft goes to the next phase, back in work | test |
+| SVC-04.2 | The last approval at the decision point, by someone who did not write the draft, moves it on; the next point starts without approvals | test |
 | SVC-05 | Terminplanung für Entscheidungspunkte | gap #105 |
-| SVC-06 | Serviceentwurf ergänzt das Service Register | gap #292 |
+| SVC-06.1 | The status of the data set follows from the phase of the draft | test |
+| SVC-06.2 | The service register is fed from the drafts | test |
 | SVC-07 | Ressourcenplanung am Serviceentwurf | gap #61 |
-| SVC-08 | Nur auf Deutsch | gap #92 |
-| SVC-09 | Interner Servicekatalog, ServiceManager bleibt für externe Dienste | gap #92 |
-| SVC-10 | Katalog nur für die ULB | gap #92 |
-| SVC-11 | Kennzahlen am Service nur für bestimmte Rollen | gap #93 |
+| SVC-08.1 | The core data set has one German label and help text per field, no second language | test |
+| SVC-09.1 | The register lists the library's internal services in the core data set | test |
+| SVC-10.1 | Visibility privat, lokal, öffentlich decides who reads; nobody outside the library | test |
+| SVC-10.2 | Register, page and API answer by visibility; hidden and missing alike | test |
+| SVC-11.1 | A health metric is on target only on the good side of its target, and says so in words | test |
+| SVC-11.2 | Only holders of service_catalog.health on the unit that looks after the service see its metrics; recording needs that key and service_catalog.manage | test |
+| SVC-11.3 | No other read of the catalog (register, record, page, search) carries a metric | test |
+| SVC-11.4 | The page writes values and targets the German way | test |
+| SVC-11.5 | The page shows the metrics only when asked for (screen sharing on purpose) | test |
 | TKT-01.1 | Tickets live in the platform's own store | test |
 | TKT-01.2 | Status changes give automatic feedback to the requester | test |
 | TKT-01.3 | A ticket leads to work items (project management) | gap #51 |

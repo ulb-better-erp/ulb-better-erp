@@ -1,0 +1,296 @@
+{
+    "name": "Kerndatensatz Service",
+    "version": "2.4",
+    "fields": [
+        {
+            "element": "1.1",
+            "section": "Beschreibung",
+            "key": "id",
+            "label": "Service-ID",
+            "type": "auto",
+            "help": "Wird von der Plattform vergeben."
+        },
+        {
+            "element": "1.2",
+            "section": "Beschreibung",
+            "key": "visibilityLevel",
+            "label": "Sichtbarkeit",
+            "type": "closed_list",
+            "help": "privat: alle aus derselben Einrichtung wie das betreuende Team. lokal: alle Angemeldeten, die einer Einheit der ULB angehören. öffentlich: zusätzlich über die Schnittstelle abrufbar.",
+            "mandatory_from": 0,
+            "options": ["privat", "lokal", "öffentlich"],
+            "default": "privat"
+        },
+        {
+            "element": "1.3",
+            "section": "Beschreibung",
+            "key": "name",
+            "label": "Bezeichnung",
+            "type": "text",
+            "help": "Name des Dienstes.",
+            "mandatory_from": 0,
+            "max_length": 120
+        },
+        {
+            "element": "1.4",
+            "section": "Beschreibung",
+            "key": "shortDescription",
+            "label": "Servicebeschreibung (kurz)",
+            "type": "text",
+            "help": "Ein-Satz-Beschreibung.",
+            "mandatory_from": 0,
+            "max_length": 300
+        },
+        {
+            "element": "1.5",
+            "section": "Beschreibung",
+            "key": "mediumDescription",
+            "label": "Servicebeschreibung (mittel)",
+            "type": "long_text",
+            "help": "Prägnante Beschreibung des Services in einem kurzen Abstract.",
+            "mandatory_from": 1,
+            "max_length": 2000
+        },
+        {
+            "element": "1.7",
+            "section": "Beschreibung",
+            "key": "longDescription",
+            "label": "Servicebeschreibung (lang)",
+            "type": "long_text",
+            "help": "Ausführlicher Text.",
+            "mandatory_from": 3,
+            "max_length": 20000
+        },
+        {
+            "element": "1.14",
+            "section": "Beschreibung",
+            "key": "references",
+            "label": "Verweis auf Dokumente zur Servicebeschreibung",
+            "type": "text",
+            "help": "Verweise auf Dokumente zur Servicebeschreibung bzw. Servicedokumentation (arc42). Ohne eigene Dokumente genügt die lange Beschreibung.",
+            "max_length": 1000
+        },
+        {
+            "element": "1.15",
+            "section": "Beschreibung",
+            "key": "webInfo",
+            "label": "Infos im Web",
+            "type": "text",
+            "help": "Links zu ausführlichen Beschreibungen mit Anleitungen und Kontaktinformationen.",
+            "mandatory_from": 4,
+            "max_length": 1000
+        },
+        {
+            "element": "1.13",
+            "section": "Einordnung",
+            "key": "realizationStatus",
+            "label": "Aktueller Servicestatus",
+            "type": "auto",
+            "help": "Folgt aus der Phase: In Vorbereitung, Aktiv, Abgekündigt oder Außer Betrieb."
+        },
+        {
+            "element": "1.9",
+            "section": "Einordnung",
+            "key": "families",
+            "label": "Servicefamilie",
+            "type": "open_list",
+            "help": "Ein Service kann mehreren Servicefamilien zugeordnet werden.",
+            "mandatory_from": 2
+        },
+        {
+            "element": "1.10",
+            "section": "Einordnung",
+            "key": "groups",
+            "label": "Servicegruppe",
+            "type": "open_list",
+            "help": "Ein Service kann mehreren Servicegruppen zugeordnet werden.",
+            "mandatory_from": 2
+        },
+        {
+            "element": "1.8",
+            "section": "Einordnung",
+            "key": "keywords",
+            "label": "Schlagwörter",
+            "type": "open_list",
+            "help": "Schlagwörter zur Unterstützung der Suche.",
+            "mandatory_from": 2
+        },
+        {
+            "element": "2.1",
+            "section": "Serviceumfang",
+            "key": "features",
+            "label": "Leistungsmerkmale",
+            "type": "long_text",
+            "help": "Beschreibung des Umfangs eines Services aus Sicht der Nutzenden.",
+            "mandatory_from": 2,
+            "max_length": 5000
+        },
+        {
+            "element": "2.2",
+            "section": "Serviceumfang",
+            "key": "variants",
+            "label": "Optionen (Varianten)",
+            "type": "long_text",
+            "help": "Optionen oder Varianten des Services.",
+            "mandatory_from": 3,
+            "max_length": 5000
+        },
+        {
+            "element": "3.1",
+            "section": "Akteure",
+            "key": "targetGroups",
+            "label": "Zielgruppen",
+            "type": "closed_list",
+            "help": "An wen richtet sich der Service?",
+            "mandatory_from": 1,
+            "options": [
+                "Studierende",
+                "(Alle) Mitarbeitende",
+                "Lehrende",
+                "Forschende",
+                "Gäste",
+                "Einrichtungen",
+                "Univerwaltung"
+            ],
+            "multiple": true
+        },
+        {
+            "element": "3.2",
+            "section": "Akteure",
+            "key": "requesters",
+            "label": "Servicenehmer",
+            "type": "text",
+            "help": "Wer kann den Service bestellen, wer zahlt oder würde bei kostenlosen Services dafür zahlen?",
+            "mandatory_from": 2,
+            "max_length": 1000
+        },
+        {
+            "element": "3.3.1",
+            "section": "Akteure",
+            "key": "provider",
+            "label": "Servicegeber",
+            "type": "text",
+            "help": "Welche Einrichtung stellt die Leistung bereit?",
+            "mandatory_from": 1,
+            "max_length": 120,
+            "default": "ULB"
+        },
+        {
+            "element": "3.3.2",
+            "section": "Akteure",
+            "key": "maintainer",
+            "label": "Serviceerbringer (interne Information)",
+            "type": "open_list",
+            "help": "Welche Einrichtung oder welches Team realisiert die Leistung und ist für den Betrieb verantwortlich?",
+            "mandatory_from": 2,
+            "internal": true
+        },
+        {
+            "element": "4.1",
+            "section": "Qualitätsangaben",
+            "key": "deploymentTime",
+            "label": "Bereitstellungszeiten",
+            "type": "text",
+            "help": "Wie schnell steht das Ergebnis des Services zur Verfügung? Beispiel: Innerhalb einer Stunde.",
+            "mandatory_from": 4,
+            "max_length": 500
+        },
+        {
+            "element": "4.2",
+            "section": "Qualitätsangaben",
+            "key": "accessPoint",
+            "label": "Zugangspunkt",
+            "type": "text",
+            "help": "Wo kann der Service genutzt werden?",
+            "mandatory_from": 4,
+            "max_length": 1000
+        },
+        {
+            "element": "4.3",
+            "section": "Qualitätsangaben",
+            "key": "operatingHours",
+            "label": "Betriebszeiten",
+            "type": "text",
+            "help": "Bitte 24/7 oder konkrete Zeiten angeben, zum Beispiel Mo-Fr 9-16 Uhr.",
+            "mandatory_from": 4,
+            "max_length": 500
+        },
+        {
+            "element": "4.4.1",
+            "section": "Qualitätsangaben",
+            "key": "supportHours",
+            "label": "Supportzeiten",
+            "type": "text",
+            "help": "Wann kann der Support in Anspruch genommen werden?",
+            "mandatory_from": 4,
+            "max_length": 500
+        },
+        {
+            "element": "4.4.2",
+            "section": "Qualitätsangaben",
+            "key": "contactOrganizations",
+            "label": "Kontakt (Einrichtungen)",
+            "type": "open_list",
+            "help": "Welche Stellen sind Ansprechpartner beim Support?",
+            "mandatory_from": 4
+        },
+        {
+            "element": "4.4.2",
+            "section": "Qualitätsangaben",
+            "key": "contactPeople",
+            "label": "Kontakt (Funktionen)",
+            "type": "open_list",
+            "help": "Ansprechstellen beim Support als Funktion oder Funktionskennung, ohne Namen von Personen."
+        },
+        {
+            "element": "4.5",
+            "section": "Qualitätsangaben",
+            "key": "quality",
+            "label": "Qualität",
+            "type": "long_text",
+            "help": "Welche Standards werden erfüllt (FAIR, LOD, DFG usw.), welche Qualität wird im Betrieb geboten (Backup, Speicherung, Sicherheit)?",
+            "mandatory_from": 3,
+            "max_length": 5000
+        },
+        {
+            "element": "4.6",
+            "section": "Qualitätsangaben",
+            "key": "serviceLevel",
+            "label": "Service Level",
+            "type": "text",
+            "help": "Verweis auf zugehörige Service Level Statements, OLA oder SLA.",
+            "mandatory_from": 3,
+            "max_length": 1000
+        },
+        {
+            "element": "5.1",
+            "section": "Bezug",
+            "key": "price",
+            "label": "Preis",
+            "type": "text",
+            "help": "Kostenlos, auf Anfrage oder den konkreten Preis eintragen.",
+            "mandatory_from": 3,
+            "max_length": 200
+        },
+        {
+            "element": "5.2.1",
+            "section": "Bezug",
+            "key": "requirements",
+            "label": "Nutzungsvoraussetzungen",
+            "type": "long_text",
+            "help": "Welche Voraussetzungen sind zu erfüllen, damit der Service genutzt werden kann?",
+            "mandatory_from": 3,
+            "max_length": 5000
+        },
+        {
+            "element": "5.2.2",
+            "section": "Bezug",
+            "key": "regulations",
+            "label": "Nutzungsregelungen",
+            "type": "long_text",
+            "help": "AGB, Verträge, Ordnungen, Datenschutzerklärungen.",
+            "mandatory_from": 4,
+            "max_length": 5000
+        }
+    ]
+}
