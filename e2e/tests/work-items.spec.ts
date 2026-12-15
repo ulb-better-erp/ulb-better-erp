@@ -163,3 +163,48 @@ test('a checklist is kept on the full page, and the history shows flow and event
     ).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
+
+// Issue #24 (WI-09, WI-06): a measure across teams with one work item per team; its forecast follows
+// the slowest open part. Joining a second team is tested in tests/work_item_measures.rs (the e2e
+// account leads one team only).
+test('a measure is started, gets a forecast and is left again', async ({ page }) => {
+    // Both projects would start a measure on the same demo work item at once.
+    test.skip(test.info().project.name !== 'desktop', 'one project changes the shared demo item');
+    await openFull(page, TITLE);
+    const number = page.url().split('/').pop() ?? '';
+    // A run before may have left it in a measure.
+    await page.request.delete(`/api/work-items/${number}/measure`);
+    await page.reload();
+    const measure = page.getByRole('main').getByRole('region', { name: 'Maßnahme' });
+    await expect(measure.getByText('Gehört zu keiner teamübergreifenden Maßnahme.')).toBeVisible();
+    await measure.getByRole('textbox', { name: 'Titel der Maßnahme' }).fill('Schnellerer Export');
+    await measure.getByRole('button', { name: 'Maßnahme starten' }).click();
+    await expect(measure.getByText('Schnellerer Export')).toBeVisible();
+    await expect(measure.getByText('Noch keine Prognose: 1 offene Teile ohne Tag.')).toBeVisible();
+    const parts = measure.getByRole('list', { name: 'Teile der Maßnahme (ein Arbeitspaket je Team)' });
+    await expect(parts.getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
+    const day = measure.getByRole('textbox', { name: /Prognose dieses Teams/ });
+    await day.fill('2027-03-31');
+    await measure.getByRole('button', { name: 'Prognose speichern' }).click();
+    await expect(measure.getByText(`Prognose: 2027-03-31, bestimmt vom langsamsten Teil WI-${number}`)).toBeVisible();
+    // A day that does not exist is refused; what was typed stays (DS-FRM-05).
+    await day.fill('2027-02-30');
+    await measure.getByRole('button', { name: 'Prognose speichern' }).click();
+    await expect(measure.getByText('Die Prognose ist ein Tag im Format JJJJ-MM-TT.')).toBeVisible();
+    await expect(day).toHaveValue('2027-02-30');
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await measure.getByRole('button', { name: 'Maßnahme verlassen' }).click();
+    await expect(measure.getByText('Gehört zu keiner teamübergreifenden Maßnahme.')).toBeVisible();
+});
+
+test('the full page has the measure panel and leads to the links with tickets', async ({ page }) => {
+    await openFull(page, TITLE);
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: 'Maßnahme', level: 2 })).toBeVisible();
+    // The links with tickets and other entries (WI-06).
+    await expect(
+        main
+            .getByRole('region', { name: 'Verknüpfungen' })
+            .getByRole('link', { name: 'Verknüpfungen mit Tickets und anderen Einträgen bearbeiten' }),
+    ).toHaveAttribute('href', /\/references\/WI-\d+$/);
+});

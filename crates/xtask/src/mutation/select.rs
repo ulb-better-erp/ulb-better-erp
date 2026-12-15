@@ -81,27 +81,76 @@ pub struct Program {
     pub functions: BTreeMap<String, Vec<(u32, u32)>>,
 }
 
-/// Test programs per package (cargo package name).
-pub type TestMap = BTreeMap<String, BTreeMap<Target, Program>>;
+/// What one coverage run saw.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TestMap {
+    /// Test programs per package (cargo package name).
+    pub packages: BTreeMap<String, BTreeMap<Target, Program>>,
+    /// Line ranges of every function coverage instruments, executed or
+    /// not, per file. A line outside all of them (a constant evaluated at
+    /// compile time, a body a macro hides from coverage, a file coverage
+    /// names differently) gives no evidence: its mutant runs every program.
+    pub known: BTreeMap<String, Vec<(u32, u32)>>,
+}
+
+impl TestMap {
+    /// Whether the map has no package.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.packages.is_empty()
+    }
+}
+
+/// Whether one of `ranges` contains `line`.
+fn contains(ranges: &[(u32, u32)], line: u32) -> bool {
+    ranges.iter().any(|(first, last)| (*first..=*last).contains(&line))
+}
+
+/// A workspace path without `.` and `..` steps: `src/../database/x.rs` is
+/// `database/x.rs`, as the file is found on disk.
+#[must_use]
+pub fn normalize(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
 
 /// Reads a map written by [`write_map`].
 ///
 /// # Errors
 ///
-/// A line that is not `target` or `fn` with its columns.
+/// A line that is not `code`, `target` or `fn` with its columns.
 pub fn parse_map(text: &str) -> Result<TestMap, String> {
-    let mut map = TestMap::new();
+    let mut map = TestMap::default();
     for (number, line) in text.lines().enumerate() {
         if line.trim().is_empty() || line.starts_with('#') {
             continue;
         }
         let columns: Vec<&str> = line.split('\t').collect();
         let bad = || format!("test map line {}: {line:?}", number + 1);
+        if let ["code", file, first, last] = columns.as_slice() {
+            let range = (first.parse().map_err(|_| bad())?, last.parse().map_err(|_| bad())?);
+            map.known.entry((*file).to_owned()).or_default().push(range);
+            continue;
+        }
         let target = match columns.get(2..4) {
             Some([kind, name]) => Target::from_kind(kind, name).ok_or_else(bad)?,
             _ => return Err(bad()),
         };
-        let program = map.entry(columns[1].to_owned()).or_default().entry(target).or_default();
+        let program = map
+            .packages
+            .entry(columns[1].to_owned())
+            .or_default()
+            .entry(target)
+            .or_default();
         match columns.as_slice() {
             ["target", _, _, _, state] => program.always |= *state != "ok",
             ["fn", _, _, _, file, first, last] => {
@@ -120,11 +169,16 @@ pub fn parse_map(text: &str) -> Result<TestMap, String> {
 }
 
 /// The map as text: one `target` line per program, one `fn` line per
-/// executed function.
+/// executed function, one `code` line per known function.
 #[must_use]
 pub fn write_map(map: &TestMap) -> String {
     let mut text = String::from("# Test map of the mutation run (cargo xtask test-map); okf/ops/ci.md.\n");
-    for (package, programs) in map {
+    for (file, ranges) in &map.known {
+        for (first, last) in ranges {
+            let _ = writeln!(text, "code\t{file}\t{first}\t{last}");
+        }
+    }
+    for (package, programs) in &map.packages {
         for (target, program) in programs {
             let (kind, name) = target.columns();
             let state = if program.always { "always" } else { "ok" };
@@ -170,20 +224,21 @@ pub fn package_of(args: &[String]) -> Option<String> {
 /// or `None` to run all of them.
 ///
 /// A program is needed when it executed a function whose lines contain the
-/// mutated line, or when its coverage is incomplete (`always`). A mutant no
-/// program executes cannot be caught; the library's unit tests stand in for
-/// the run, and a package without a library runs everything.
+/// mutated line, or when its coverage is incomplete (`always`). A line that
+/// no function coverage knows contains gives no evidence: all programs run.
+/// A known line no program executes cannot be caught; the library's unit
+/// tests stand in for the run, and a package without a library runs
+/// everything.
 #[must_use]
 pub fn select(map: &TestMap, package: &str, file: &str, line: u32) -> Option<Vec<Target>> {
-    let programs = map.get(package)?;
+    let programs = map.packages.get(package)?;
+    if !map.known.get(file).is_some_and(|ranges| contains(ranges, line)) {
+        return None;
+    }
     let needed: Vec<Target> = programs
         .iter()
         .filter(|(_, program)| {
-            program.always
-                || program
-                    .functions
-                    .get(file)
-                    .is_some_and(|ranges| ranges.iter().any(|(first, last)| (*first..=*last).contains(&line)))
+            program.always || program.functions.get(file).is_some_and(|ranges| contains(ranges, line))
         })
         .map(|(target, _)| target.clone())
         .collect();
@@ -314,15 +369,16 @@ pub fn built_programs(messages: &str) -> Vec<Built> {
 }
 
 /// The map from the built programs and what each left in the coverage run:
-/// `None` when it left no profile, else whether it passed and the
-/// `file\tfirst\tlast` lines of the functions it executed (absolute paths;
-/// files outside `root` are dependencies and dropped).
+/// `None` when it left no profile, else whether it passed and its function
+/// lines `file\tfirst\tlast\texecuted` (absolute paths, `executed` 1 or 0;
+/// files outside `root` are dependencies and dropped, paths normalized).
 #[must_use]
 pub fn build_map(programs: &[(Built, Option<(bool, String)>)], root: &str) -> TestMap {
     let prefix = format!("{}/", root.trim_end_matches('/'));
-    let mut map = TestMap::new();
+    let mut map = TestMap::default();
     for (built, seen) in programs {
         let program = map
+            .packages
             .entry(built.package.clone())
             .or_default()
             .entry(built.target.clone())
@@ -333,16 +389,23 @@ pub fn build_map(programs: &[(Built, Option<(bool, String)>)], root: &str) -> Te
         };
         program.always |= !passed;
         for line in functions.lines() {
-            let mut columns = line.split('\t');
-            let (Some(file), Some(first), Some(last)) = (columns.next(), columns.next(), columns.next()) else {
+            let columns: Vec<&str> = line.split('\t').collect();
+            let [file, first, last, executed] = columns.as_slice() else {
                 continue;
             };
             let (Some(file), Ok(first), Ok(last)) = (file.strip_prefix(&prefix), first.parse(), last.parse()) else {
                 continue;
             };
-            let ranges = program.functions.entry(file.to_owned()).or_default();
-            if !ranges.contains(&(first, last)) {
-                ranges.push((first, last));
+            let file = normalize(file);
+            let known = map.known.entry(file.clone()).or_default();
+            if !known.contains(&(first, last)) {
+                known.push((first, last));
+            }
+            if *executed == "1" {
+                let ranges = program.functions.entry(file).or_default();
+                if !ranges.contains(&(first, last)) {
+                    ranges.push((first, last));
+                }
             }
         }
     }
@@ -360,6 +423,9 @@ mod tests {
     fn sample() -> TestMap {
         parse_map(
             "# comment\n\
+             code\tsrc/a.rs\t1\t40\n\
+             code\tsrc/b.rs\t1\t5\n\
+             code\tsrc/main.rs\t1\t20\n\
              target\tapp\tlib\t-\tok\n\
              fn\tapp\tlib\t-\tsrc/a.rs\t10\t20\n\
              target\tapp\ttest\tregistry\tok\n\
@@ -375,7 +441,7 @@ mod tests {
     #[test]
     fn parse_map_reads_targets_functions_and_always() {
         let map = sample();
-        let app = &map["app"];
+        let app = &map.packages["app"];
         assert_eq!(app.len(), 3);
         assert!(app[&Target::Test("flaky".into())].always);
         assert!(!app[&Target::Lib].always);
@@ -384,7 +450,7 @@ mod tests {
             vec![(15, 30)]
         );
         assert_eq!(
-            map["tool"][&Target::Bin("tool".into())].functions["src/main.rs"],
+            map.packages["tool"][&Target::Bin("tool".into())].functions["src/main.rs"],
             vec![(3, 9)]
         );
     }
@@ -396,6 +462,8 @@ mod tests {
             "fn\tapp\tlib\t-\tsrc/a.rs\tx\t2",
             "fn\tapp\tlib\t-\tsrc/a.rs\t1\ty",
             "other\tapp\tlib\t-\tok",
+            "code\tsrc/a.rs\tx\t2",
+            "code\tsrc/a.rs\t1",
             "target\tapp\texample\tx\tok",
             "target",
         ] {
@@ -409,6 +477,7 @@ mod tests {
         assert_eq!(parse_map(&write_map(&map)).expect("written map parses"), map);
         assert!(write_map(&map).contains("target\tapp\ttest\tflaky\talways\n"));
         assert!(write_map(&map).contains("fn\ttool\tbin\ttool\tsrc/main.rs\t3\t9\n"));
+        assert!(write_map(&map).contains("code\tsrc/a.rs\t1\t40\n"));
     }
 
     #[test]
@@ -450,8 +519,11 @@ mod tests {
 
     #[test]
     fn select_falls_back_to_the_library_or_to_everything() {
-        let map = parse_map("target\tapp\tlib\t-\tok\ntarget\tapp\ttest\tx\tok\ntarget\ttool\tbin\ttool\tok\n")
-            .expect("valid map");
+        let map = parse_map(
+            "code\tsrc/a.rs\t1\t1\ncode\tsrc/main.rs\t1\t1\n\
+             target\tapp\tlib\t-\tok\ntarget\tapp\ttest\tx\tok\ntarget\ttool\tbin\ttool\tok\n",
+        )
+        .expect("valid map");
         assert_eq!(select(&map, "app", "src/a.rs", 1), Some(vec![Target::Lib]));
         assert_eq!(select(&map, "tool", "src/main.rs", 1), None);
     }
@@ -462,7 +534,7 @@ mod tests {
     /// mutant as missed.
     #[test]
     fn select_never_drops_a_program_that_executes_the_mutated_line() {
-        let mut map = TestMap::new();
+        let mut map = TestMap::default();
         let mut seed: u32 = 7;
         let mut next = |limit: u32| {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
@@ -474,17 +546,33 @@ mod tests {
             } else {
                 Target::Test(format!("t{program}"))
             };
-            let entry = map.entry("app".to_owned()).or_default().entry(target).or_default();
+            let entry = map
+                .packages
+                .entry("app".to_owned())
+                .or_default()
+                .entry(target)
+                .or_default();
             for _ in 0..next(6) {
                 let file = format!("src/f{}.rs", next(4));
                 let first = 1 + next(60);
-                entry.functions.entry(file).or_default().push((first, first + next(15)));
+                let range = (first, first + next(15));
+                entry.functions.entry(file.clone()).or_default().push(range);
+                map.known.entry(file).or_default().push(range);
             }
+            // Functions no program executed are known too.
+            let first = 1 + next(60);
+            map.known
+                .entry(format!("src/f{}.rs", next(4)))
+                .or_default()
+                .push((first, first + next(15)));
         }
         for file in (0..4).map(|n| format!("src/f{n}.rs")) {
             for line in 1..80 {
-                let selected = select(&map, "app", &file, line).expect("the package has a library");
-                for (target, program) in &map["app"] {
+                // `None` runs every program, which drops none.
+                let Some(selected) = select(&map, "app", &file, line) else {
+                    continue;
+                };
+                for (target, program) in &map.packages["app"] {
                     let executes = program
                         .functions
                         .get(&file)
@@ -495,6 +583,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The release run of 2026-12-15 found mutants that no test ran: a
+    /// constant (`16 * 1024`, evaluated at compile time), the body of a
+    /// `#[seeder]` function (the macro hides it from coverage) and a module
+    /// under `#[path = "../database/..."]`. None of their lines is in a
+    /// function coverage knows, so each runs every program.
+    #[test]
+    fn a_line_coverage_does_not_know_runs_every_program() {
+        let map = sample();
+        assert_eq!(select(&map, "app", "src/a.rs", 41), None, "after every known function");
+        assert_eq!(select(&map, "app", "src/b.rs", 6), None);
+        assert_eq!(
+            select(&map, "app", "src/unknown.rs", 1),
+            None,
+            "a file coverage never named"
+        );
+        assert_eq!(
+            select(&map, "app", "src/b.rs", 5),
+            Some(vec![Target::Test("flaky".into()), Target::Test("registry".into())])
+        );
+    }
+
+    #[test]
+    fn normalize_resolves_dot_steps() {
+        assert_eq!(normalize("src/../database/seeders/mod.rs"), "database/seeders/mod.rs");
+        assert_eq!(normalize("./src//a/./b.rs"), "src/a/b.rs");
+        assert_eq!(normalize("a/b/../../c.rs"), "c.rs");
+        assert_eq!(normalize("src/a.rs"), "src/a.rs");
     }
 
     #[test]
@@ -650,21 +767,29 @@ mod tests {
             target: Target::Test(name.into()),
             executable: format!("/w/target/{name}"),
         };
-        let functions =
-            "/w/src/a.rs\t3\t9\n/w/src/a.rs\t3\t9\n/home/.cargo/registry/x.rs\t1\t2\nbroken\n/w/src/b.rs\tx\t2\n";
+        let functions = "/w/src/a.rs\t3\t9\t1\n/w/src/a.rs\t3\t9\t1\n/w/src/a.rs\t12\t20\t0\n\
+                         /w/src/../database/s.rs\t1\t4\t1\n/home/.cargo/registry/x.rs\t1\t2\t1\n\
+                         broken\n/w/src/b.rs\tx\t2\t1\n/w/src/b.rs\t1\t2\n";
         let map = build_map(
             &[
                 (built("passed"), Some((true, functions.to_owned()))),
-                (built("failed"), Some((false, "/w/src/c.rs\t1\t1\n".to_owned()))),
+                (built("failed"), Some((false, "/w/src/c.rs\t1\t1\t1\n".to_owned()))),
                 (built("silent"), None),
             ],
             "/w/",
         );
-        let app = &map["app"];
+        let app = &map.packages["app"];
         let passed = &app[&Target::Test("passed".into())];
         assert!(!passed.always);
-        assert_eq!(passed.functions.len(), 1);
+        assert_eq!(passed.functions.len(), 2);
         assert_eq!(passed.functions["src/a.rs"], vec![(3, 9)]);
+        assert_eq!(passed.functions["database/s.rs"], vec![(1, 4)]);
+        assert_eq!(
+            map.known["src/a.rs"],
+            vec![(3, 9), (12, 20)],
+            "unexecuted functions are known"
+        );
+        assert_eq!(map.known.len(), 3);
         assert!(app[&Target::Test("failed".into())].always);
         assert_eq!(app[&Target::Test("failed".into())].functions["src/c.rs"], vec![(1, 1)]);
         assert!(app[&Target::Test("silent".into())].always);

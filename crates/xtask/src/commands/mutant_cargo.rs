@@ -16,7 +16,7 @@ pub const USAGE: &str = "<cargo arguments>  (env MUTANT_TEST_MAP, MUTANT_SOURCE_
 pub fn run(args: &[String]) -> Result<(), Vec<String>> {
     let map = match std::env::var("MUTANT_TEST_MAP") {
         Ok(path) => select::parse_map(&read_file(&path)?).map_err(|error| vec![error])?,
-        Err(_) => select::TestMap::new(),
+        Err(_) => select::TestMap::default(),
     };
     // Without the checkout to compare with, nothing is selected.
     let mutated = match std::env::var("MUTANT_SOURCE_ROOT") {

@@ -507,7 +507,16 @@ async fn the_flow_counts_time_per_state_from_the_history(app: Application) -> la
         .equals("flow.flow_ms", 3_600_000)
         .equals(
             "panels",
-            json!(["thread", "details", "gitlab", "files", "links", "checklist", "history"]),
+            json!([
+                "thread",
+                "details",
+                "gitlab",
+                "files",
+                "links",
+                "measure",
+                "checklist",
+                "history"
+            ]),
         );
     Ok(())
 }
