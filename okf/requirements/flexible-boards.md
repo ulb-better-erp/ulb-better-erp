@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-09T13:40:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Messages of the owner in the project, 2026-12-09 13:18 and 13:21 UTC
   - id: jira-transition
     resource: https://confluence.atlassian.com/jirasoftwareserver/transitioning-an-issue-938845575.html

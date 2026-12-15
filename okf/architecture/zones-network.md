@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-09T09:30:00Z }
 sources:
   - id: owner
+    resource: zones.md
     title: SEC-02 and SEC-03 in /architecture/zones.md
 ---
 

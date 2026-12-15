@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T22:30:00Z }
 sources:
   - id: issue
+    resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/112
     title: Issue #112 "Delivery - release app and release workflow like the reference"
   - id: reference
     resource: https://github.com/nova-imperium-game/nova-imperium/blob/aef2f4dd/okf/ops/branching-release.md

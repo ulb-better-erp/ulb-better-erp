@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:25:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Message of the owner in this thread, 2026-12-08 17:13 UTC
   - id: rusty-v8-musl
     resource: https://github.com/denoland/rusty_v8/issues/49

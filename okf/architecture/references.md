@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T20:30:00Z }
 sources:
   - id: requirements
+    resource: /requirements/source-2026-12-08.md
     title: Anforderungen_Stakeholder-Plattform.md, WI-03 and UX-05 (owner upload, 2026-12-08)
   - id: issue-11
     resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/11

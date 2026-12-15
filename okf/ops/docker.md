@@ -7,6 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T18:00:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Owner messages of 2026-12-08, 17:13 to 17:19 UTC (DEP-01 to DEP-09 in /ops/deployment.md)
 ---
 
