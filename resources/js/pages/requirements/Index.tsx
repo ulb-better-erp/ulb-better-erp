@@ -3,10 +3,19 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 
 import { command, CommandError } from '../../http/command';
 import { t } from '../../i18n';
-import type { Detail, Limits, SpaceRef, Summary } from '../../requirements/types';
+import {
+    type Detail,
+    type Intake,
+    intakePath,
+    type Limits,
+    type ManagedSpace,
+    type SpaceRef,
+    submitPath,
+    type Summary,
+} from '../../requirements/types';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
-import { ActionButton, ActionLink, Field, FieldError, Select, TextArea } from '../../ui/controls';
+import { ActionButton, ActionLink, Alert, Field, FieldError, Select, TextArea } from '../../ui/controls';
 import { uiKey } from '../../ui/registry';
 import { primaryAction } from '../../ui/surfaces';
 
@@ -14,6 +23,10 @@ interface Props {
     requirements: Summary[];
     /** The spaces the viewer may write requirements in. */
     spaces: SpaceRef[];
+    /** The open intakes anyone may submit to (issue 74). */
+    intakes: Intake[];
+    /** The spaces the viewer manages, with their intakes. */
+    managed: ManagedSpace[];
     limits: Limits;
 }
 
@@ -27,16 +40,44 @@ function text(data: FormData, name: string): string {
     return typeof value === 'string' ? value : '';
 }
 
-function CreateForm({ spaces, limits }: { spaces: SpaceRef[]; limits: Limits }) {
+/** Where a new requirement goes: a space the viewer writes in, or an intake (issue 74). */
+interface Target {
+    kind: 'create' | 'submit';
+    options: { value: string; label: string }[];
+    path: (target: string) => string;
+}
+
+const ids = {
+    create: {
+        heading: 'requirements.create',
+        target: 'requirements.space',
+        title: 'requirements.title',
+        goal: 'requirements.goal',
+        submit: 'requirements.create',
+        error: 'requirements-create-error',
+    },
+    submit: {
+        heading: 'requirements.submitTitle',
+        target: 'requirements.intake',
+        title: 'requirements.submit-title',
+        goal: 'requirements.submit-goal',
+        submit: 'requirements.submit',
+        error: 'requirements-submit-error',
+    },
+} as const;
+
+function RequirementForm({ target, limits }: { target: Target; limits: Limits }) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const id = ids[target.kind];
+    const creating = target.kind === 'create';
     const submit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         setBusy(true);
         setError(null);
         try {
-            const created = (await command('POST', `/api/spaces/${text(data, 'space')}/requirements`, {
+            const created = (await command('POST', target.path(text(data, 'target')), {
                 title: text(data, 'title'),
                 sections: [{ key: '1', heading: t('requirements.goal'), text: text(data, 'goal') }],
             })) as Detail;
@@ -46,38 +87,40 @@ function CreateForm({ spaces, limits }: { spaces: SpaceRef[]; limits: Limits }) 
             setBusy(false);
         }
     };
+    const targetLabel = creating ? t('requirements.space') : t('requirements.intake');
     return (
         <form onSubmit={(event) => void submit(event)} className="mb-6 flex max-w-2xl flex-col gap-3">
-            <h2 className="text-lg font-semibold">{t('requirements.create')}</h2>
+            <h2 className="text-lg font-semibold">{t(id.heading)}</h2>
+            {!creating && <p className={muted}>{t('requirements.submitIntro')}</p>}
             <label className="block text-sm">
-                {t('requirements.space')}
+                {targetLabel}
                 <Select
-                    uiId="requirements.space"
-                    label={t('requirements.space')}
+                    uiId={id.target}
+                    label={targetLabel}
                     labelled
-                    name="space"
-                    options={spaces.map((space) => ({ value: String(space.id), label: space.name }))}
+                    name="target"
+                    options={target.options}
                     className={field}
                 />
             </label>
             <label className="block text-sm">
                 {t('requirements.titleField')}
                 <Field
-                    uiId="requirements.title"
+                    uiId={id.title}
                     label={t('requirements.titleField')}
                     labelled
                     name="title"
                     required
                     maxLength={limits.title}
                     error={error}
-                    errorId="requirements-create-error"
+                    errorId={id.error}
                     className={field}
                 />
             </label>
             <label className="block text-sm">
                 {t('requirements.goal')}
                 <TextArea
-                    uiId="requirements.goal"
+                    uiId={id.goal}
                     label={t('requirements.goal')}
                     labelled
                     name="goal"
@@ -87,11 +130,11 @@ function CreateForm({ spaces, limits }: { spaces: SpaceRef[]; limits: Limits }) 
                     className={field}
                 />
             </label>
-            <FieldError id="requirements-create-error" error={error} />
+            <FieldError id={id.error} error={error} />
             <div>
                 <ActionButton
-                    uiId="requirements.create"
-                    label={t('requirements.createSubmit')}
+                    uiId={id.submit}
+                    label={creating ? t('requirements.createSubmit') : t('requirements.submitSubmit')}
                     type="submit"
                     disabledReason={busy ? t('ui.busy') : null}
                     className={`${primaryAction} px-4 py-2`}
@@ -101,13 +144,97 @@ function CreateForm({ spaces, limits }: { spaces: SpaceRef[]; limits: Limits }) 
     );
 }
 
+function intakeState(intake: Intake | null): string {
+    if (intake === null) return t('requirements.intakeNone');
+    return intake.open
+        ? t('requirements.intakeIsOpen', { name: intake.name })
+        : t('requirements.intakeClosed', { name: intake.name });
+}
+
+/** The intake settings of one space the viewer manages (issue 74). */
+function IntakeForm({ space, limits }: { space: ManagedSpace; limits: Limits }) {
+    const [open, setOpen] = useState(space.intake?.open ?? false);
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const key = uiKey(String(space.id));
+    const save = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        setBusy(true);
+        setError(null);
+        try {
+            await command('PUT', intakePath(space.id), { name: text(data, 'name'), open });
+            router.reload();
+        } catch (failure) {
+            setError(failure instanceof CommandError ? failure.message : String(failure));
+        }
+        setBusy(false);
+    };
+    return (
+        <li className="rounded-md border border-zinc-300 p-3 dark:border-zinc-700">
+            <h3 className="font-semibold">{t('requirements.intakeOf', { space: space.name })}</h3>
+            <p className={`${muted} mb-2`}>{intakeState(space.intake)}</p>
+            <form onSubmit={(event) => void save(event)} className="flex max-w-md flex-col gap-3">
+                <label className="block text-sm">
+                    {t('requirements.intakeName', { space: space.name })}
+                    <Field
+                        uiId={`requirements.intake-name:${key}`}
+                        label={t('requirements.intakeName', { space: space.name })}
+                        labelled
+                        name="name"
+                        defaultValue={space.intake?.name ?? space.name}
+                        maxLength={limits.intake_name}
+                        required
+                        className={field}
+                    />
+                </label>
+                <ActionButton
+                    uiId={`requirements.intake-open:${key}`}
+                    label={t('requirements.intakeOpen', { space: space.name })}
+                    checked={open}
+                    onPress={() => setOpen(!open)}
+                    className="self-start rounded-md border border-zinc-400 px-3 py-1 aria-checked:bg-sky-100 dark:aria-checked:bg-sky-900"
+                />
+                {error !== null && <Alert>{error}</Alert>}
+                <ActionButton
+                    uiId={`requirements.intake-save:${key}`}
+                    label={t('requirements.intakeSave', { space: space.name })}
+                    type="submit"
+                    disabledReason={busy ? t('ui.busy') : null}
+                    className={`${primaryAction} self-start px-4 py-2`}
+                />
+            </form>
+        </li>
+    );
+}
+
 // The requirements of every space the viewer sees (issue 72, ANF-01): title, space, newest and released
-// version; a form for a new one in the spaces where the viewer may write.
-export default function Index({ requirements, spaces, limits }: Props) {
+// version; a form for a new one in the spaces where the viewer may write; a form to submit one through an open
+// intake (issue 74, ANF-11); the intake settings of the spaces the viewer manages.
+export default function Index({ requirements, spaces, intakes, managed, limits }: Props) {
     return (
         <Page title={t('requirements.title')}>
             <p className="mb-4 max-w-2xl">{t('requirements.intro')}</p>
-            {spaces.length > 0 && <CreateForm spaces={spaces} limits={limits} />}
+            {spaces.length > 0 && (
+                <RequirementForm
+                    target={{
+                        kind: 'create',
+                        options: spaces.map((space) => ({ value: String(space.id), label: space.name })),
+                        path: (space) => `/api/spaces/${space}/requirements`,
+                    }}
+                    limits={limits}
+                />
+            )}
+            {intakes.length > 0 && (
+                <RequirementForm
+                    target={{
+                        kind: 'submit',
+                        options: intakes.map((intake) => ({ value: String(intake.id), label: intake.name })),
+                        path: submitPath,
+                    }}
+                    limits={limits}
+                />
+            )}
             <h2 className="mb-2 text-lg font-semibold">{t('requirements.list')}</h2>
             {requirements.length === 0 ? (
                 <p>{t('requirements.empty')}</p>
@@ -143,6 +270,18 @@ export default function Index({ requirements, spaces, limits }: Props) {
                         </li>
                     ))}
                 </ul>
+            )}
+            {managed.length > 0 && (
+                <section aria-labelledby="requirements-intakes" className="mt-6">
+                    <h2 id="requirements-intakes" className="mb-2 text-lg font-semibold">
+                        {t('requirements.intakes')}
+                    </h2>
+                    <ul className="flex flex-col gap-3">
+                        {managed.map((space) => (
+                            <IntakeForm key={space.id} space={space} limits={limits} />
+                        ))}
+                    </ul>
+                </section>
             )}
         </Page>
     );

@@ -42,6 +42,8 @@ pub const MAX_LABEL_CHARS: usize = 80;
 pub const MAX_KEY_DEPTH: usize = 3;
 /// Highest number of one part of a key.
 pub const MAX_KEY_PART: u32 = 999;
+/// Longest name of an intake (#74), in characters.
+pub const MAX_INTAKE_NAME_CHARS: usize = 120;
 /// Coordinates of markers are per mille of the image's width and height,
 /// so a marker stays in place at any size the image is drawn.
 pub const SCALE: u16 = 1000;
@@ -159,6 +161,42 @@ pub fn check_title(title: &str) -> Result<String, String> {
         return Err("Der Titel enthält Steuerzeichen.".to_owned());
     }
     Ok(title.to_owned())
+}
+
+/// The name of a space's intake (#74), as submitters see it: trimmed, not
+/// empty, at most [`MAX_INTAKE_NAME_CHARS`] characters, no control
+/// characters.
+///
+/// # Errors
+///
+/// The German reason.
+pub fn check_intake_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Der Name fehlt.".to_owned());
+    }
+    if chars(name) > MAX_INTAKE_NAME_CHARS {
+        return Err(format!("Der Name hat mehr als {MAX_INTAKE_NAME_CHARS} Zeichen."));
+    }
+    if name.chars().any(char::is_control) {
+        return Err("Der Name enthält Steuerzeichen.".to_owned());
+    }
+    Ok(name.to_owned())
+}
+
+/// What a submission from outside the team (#74) may not carry: images,
+/// which are files of the space a submitter cannot read. One problem per
+/// section with images.
+#[must_use]
+pub fn submission_problems(sections: &[Section]) -> Vec<String> {
+    sections
+        .iter()
+        .enumerate()
+        .filter(|(_, section)| !section.images.is_empty())
+        .map(|(index, _)| {
+            format!("sections.{index}.images: Eine Einreichung trägt keine Bilder; das Team ergänzt sie.")
+        })
+        .collect()
 }
 
 fn check_marker(at: &str, marker: &Marker, problems: &mut Vec<String>) {

@@ -59,6 +59,21 @@ const texts = {
     removeMarker: 'Markierung {index} entfernen',
     chooseImage: 'Bitte zuerst ein Bild auswählen.',
     limitReached: 'Die Höchstzahl ist erreicht.',
+    submitTitle: 'Anforderung einreichen',
+    submitIntro:
+        'Sie gehören nicht zum Team? Reichen Sie Ihre Anforderung bei einer Anlaufstelle ein; das Team prüft sie und gibt sie frei.',
+    intake: 'Anlaufstelle',
+    submitSubmit: 'Einreichen',
+    submittedVia: 'Eingereicht über {intake}',
+    submittedMine: 'Von Ihnen eingereicht über {intake}',
+    intakes: 'Anlaufstellen für Einreichungen',
+    intakeOf: 'Anlaufstelle von {space}',
+    intakeName: 'Name der Anlaufstelle von {space}',
+    intakeOpen: 'Nimmt Einreichungen an ({space})',
+    intakeSave: 'Anlaufstelle von {space} speichern',
+    intakeNone: 'Noch keine Anlaufstelle.',
+    intakeIsOpen: 'Die Anlaufstelle „{name}“ nimmt Einreichungen an.',
+    intakeClosed: 'Die Anlaufstelle „{name}“ nimmt keine Einreichungen an.',
 } as const;
 
 export default texts;

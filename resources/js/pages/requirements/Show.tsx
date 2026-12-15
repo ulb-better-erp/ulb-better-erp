@@ -41,19 +41,28 @@ export default function Show({ requirement, limits }: Props) {
                         {requirement.ref} · {t('requirements.inSpace', { space: requirement.space.name })} ·{' '}
                         {t('requirements.version', { version: String(shown.number) })}
                     </p>
-                    <p className="mb-2">
-                        {requirement.state === null
-                            ? t('requirements.noState')
-                            : t('requirements.state', { state: requirement.state })}{' '}
-                        <ActionLink
-                            uiId="requirements.workflow"
-                            label={t('requirements.workflow', { ref: requirement.ref })}
-                            href={`/workflows/documents/${requirement.ref}`}
-                            className="inline-block py-1 underline"
-                        >
-                            {t('requirements.workflowShort')}
-                        </ActionLink>
-                    </p>
+                    {requirement.submitted !== null && (
+                        <p className={`mb-2 ${muted}`}>
+                            {requirement.submitted.mine
+                                ? t('requirements.submittedMine', { intake: requirement.submitted.intake })
+                                : t('requirements.submittedVia', { intake: requirement.submitted.intake })}
+                        </p>
+                    )}
+                    {requirement.sees_space && (
+                        <p className="mb-2">
+                            {requirement.state === null
+                                ? t('requirements.noState')
+                                : t('requirements.state', { state: requirement.state })}{' '}
+                            <ActionLink
+                                uiId="requirements.workflow"
+                                label={t('requirements.workflow', { ref: requirement.ref })}
+                                href={`/workflows/documents/${requirement.ref}`}
+                                className="inline-block py-1 underline"
+                            >
+                                {t('requirements.workflowShort')}
+                            </ActionLink>
+                        </p>
+                    )}
                     {requirement.release_note !== null && (
                         <p className="mb-4 rounded-md border border-zinc-300 p-2 text-sm dark:border-zinc-700">
                             {requirement.release_note}
@@ -131,7 +140,7 @@ export default function Show({ requirement, limits }: Props) {
                         ))}
                     </ol>
                 </div>
-                <Panel artifact={requirement.ref} />
+                {requirement.sees_space && <Panel artifact={requirement.ref} />}
             </div>
         </Page>
     );

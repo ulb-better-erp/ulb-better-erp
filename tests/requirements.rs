@@ -555,11 +555,14 @@ async fn a_requirement_is_a_badge_and_a_search_hit_for_who_sees_it(app: Applicat
 
 // Doors ----------------------------------------------------------------------
 
-const COMMANDS: [&str; 5] = [
+const COMMANDS: [&str; 8] = [
     "requirements.index",
+    "requirements.intake.update",
+    "requirements.intakes.list",
     "requirements.show",
     "requirements.space",
     "requirements.store",
+    "requirements.submit",
     "requirements.update",
 ];
 
@@ -609,6 +612,14 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
         assert_eq!(status, 200, "door {door}: {listed}");
         let (status, listed) = run(&org.member, "requirements.space", json!({ "space_id": org.space.id })).await;
         assert_eq!(status, 200, "door {door}: {listed}");
+        let input = json!({ "space_id": org.space.id, "name": format!("Tür {door}"), "open": true });
+        let (status, intake) = run(&org.lead, "requirements.intake.update", input).await;
+        assert_eq!(status, 200, "door {door}: {intake}");
+        let (status, listed) = run(&org.stranger, "requirements.intakes.list", json!({})).await;
+        assert_eq!(listed["intakes"], json!([intake]), "door {door}: {status}");
+        let input = json!({ "intake_id": intake["id"], "title": "Eingereicht", "sections": sections() });
+        let (status, submitted) = run(&org.stranger, "requirements.submit", input).await;
+        assert_eq!(status, 201, "door {door}: {submitted}");
     }
     called.sort();
     called.dedup();
@@ -656,6 +667,21 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
             json!({ "requirement_id": id, "base_version": 1, "title": "x", "sections": sections() }),
         ),
         (&org.stranger, "requirements.space", json!({ "space_id": org.space.id })),
+        (
+            &org.member,
+            "requirements.intake.update",
+            json!({ "space_id": org.space.id, "name": "x", "open": true }),
+        ),
+        (
+            &org.stranger,
+            "requirements.submit",
+            json!({ "intake_id": 999_999, "title": "x", "sections": sections() }),
+        ),
+        (
+            &org.stranger,
+            "requirements.update",
+            json!({ "requirement_id": id, "base_version": 1, "title": "x", "sections": sections() }),
+        ),
     ] {
         let rest = door_call(&app, 0, user, name, &input).await;
         let mcp = door_call(&app, 1, user, name, &input).await;
@@ -721,5 +747,134 @@ async fn the_page_shows_any_version_and_refuses_an_unknown_one(app: Application)
         .await;
         assert_eq!(status, 404, "{bad}");
     }
+    Ok(())
+}
+
+// Submissions (#74) ----------------------------------------------------------
+
+async fn open_intake(app: &Application, org: &Org, open: bool) -> Value {
+    let input = json!({ "space_id": org.space.id, "name": "Anforderungen an Discovery", "open": open });
+    let (status, intake) = call(app, &org.lead, "requirements.intake.update", &input).await;
+    assert_eq!(status, 200, "{intake}");
+    intake
+}
+
+async fn submit(app: &Application, user: &User, intake: &Value, sections: Value) -> (u16, Value) {
+    let input = json!({ "intake_id": intake, "title": "Fernleihe sichtbar machen", "sections": sections });
+    call(app, user, "requirements.submit", &input).await
+}
+
+async fn intakes(app: &Application, user: &User) -> Value {
+    call(app, user, "requirements.intakes.list", &json!({})).await.1["intakes"].clone()
+}
+
+// req: ANF-11.1
+#[laravel::test]
+async fn whoever_is_not_in_the_team_submits_through_an_open_intake(app: Application) -> laravel::Result<()> {
+    let org = org(&app).await?;
+    let (_, team_only) = store(&app, &org.lead, org.space.id, "Nur fürs Team", sections()).await;
+    assert_eq!(intakes(&app, &org.stranger).await, json!([]));
+    // Only who manages the space opens its intake.
+    let input = json!({ "space_id": org.space.id, "name": "Anforderungen", "open": true });
+    assert_eq!(
+        call(&app, &org.member, "requirements.intake.update", &input).await.0,
+        403
+    );
+    assert_eq!(
+        call(&app, &org.stranger, "requirements.intake.update", &input).await.0,
+        404
+    );
+    let bad = json!({ "space_id": org.space.id, "name": " ", "open": true });
+    assert_eq!(call(&app, &org.lead, "requirements.intake.update", &bad).await.0, 422);
+    let intake = open_intake(&app, &org, true).await;
+    assert_eq!(intakes(&app, &org.stranger).await, json!([intake]));
+    // A submission names every problem and carries no images.
+    let mut with_image = sections();
+    with_image[0]["images"] = json!([{ "file_id": 1, "alt": "Skizze" }]);
+    let (status, refused) = submit(&app, &org.stranger, &intake["id"], with_image).await;
+    assert_eq!(status, 422, "{refused}");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Einreichung trägt keine Bilder"),
+        "{refused}"
+    );
+    let (status, submitted) = submit(&app, &org.stranger, &intake["id"], sections()).await;
+    assert_eq!(status, 201, "{submitted}");
+    let id = submitted["id"].clone();
+    // The submitter reads it under the intake's name, nothing of the team.
+    assert_eq!(submitted["space"]["name"], "Anforderungen an Discovery");
+    assert_eq!(
+        (&submitted["sees_space"], &submitted["may_write"], &submitted["state"]),
+        (&json!(false), &json!(false), &Value::Null)
+    );
+    assert_eq!(
+        submitted["submitted"],
+        json!({ "intake": "Anforderungen an Discovery", "mine": true })
+    );
+    let (_, listed) = call(&app, &org.stranger, "requirements.index", &json!({})).await;
+    assert_eq!(listed["requirements"].as_array().map(Vec::len), Some(1), "{listed}");
+    assert_eq!(listed["requirements"][0]["space"]["name"], "Anforderungen an Discovery");
+    assert_eq!(show(&app, &org.stranger, &team_only["id"]).await.0, 404);
+    assert_eq!(save(&app, &org.stranger, &id, 1, sections()).await.0, 404);
+    app.get(format!("/requirements/{id}"))
+        .acting_as(&org.stranger)
+        .await
+        .assert_ok();
+    // The team sees where it came from.
+    let (_, seen) = show(&app, &org.member, &id).await;
+    assert_eq!(
+        seen["submitted"],
+        json!({ "intake": "Anforderungen an Discovery", "mine": false })
+    );
+    assert_eq!((&seen["sees_space"], &seen["state"]), (&json!(true), &json!("Entwurf")));
+    // A closed intake takes nothing; the submitter still reads their own.
+    open_intake(&app, &org, false).await;
+    assert_eq!(intakes(&app, &org.stranger).await, json!([]));
+    assert_eq!(submit(&app, &org.stranger, &intake["id"], sections()).await.0, 404);
+    assert_eq!(show(&app, &org.stranger, &id).await.0, 200);
+    // A switched-off space hides its intake.
+    open_intake(&app, &org, true).await;
+    set_switch("requirements", org.space.id, false).await?;
+    assert_eq!(intakes(&app, &org.stranger).await, json!([]));
+    assert_eq!(submit(&app, &org.stranger, &intake["id"], sections()).await.0, 404);
+    Ok(())
+}
+
+// req: ANF-11.1
+#[laravel::test]
+async fn a_submission_enters_the_approval_workflow(app: Application) -> laravel::Result<()> {
+    let org = org(&app).await?;
+    let intake = open_intake(&app, &org, true).await;
+    let (_, submitted) = submit(&app, &org.stranger, &intake["id"], sections()).await;
+    let artifact = submitted["ref"].as_str().or_abort(500)?.to_owned();
+    assert_eq!(transition(&app, &org.lead, &artifact, "einreichen").await.0, 200);
+    // The submitter wrote version 1: one of its writers.
+    let source = app::bundles::approvals::writer_source("REQ").or_abort(500)?;
+    let writers = (source.writers)(submitted["id"].as_u64().or_abort(500)?).await?;
+    assert!(writers.contains(&org.stranger.id), "{writers:?}");
+    let approve = json!({ "artifact": artifact });
+    assert_ne!(call(&app, &org.stranger, "approvals.approve", &approve).await.0, 200);
+    assert_eq!(call(&app, &org.head, "approvals.approve", &approve).await.0, 200);
+    assert_eq!(transition(&app, &org.head, &artifact, "freigeben").await.0, 200);
+    let (_, released) = show(&app, &org.stranger, &submitted["id"]).await;
+    assert_eq!(released["released_version"], 1, "{released}");
+    // The page offers the intake to everyone and its settings to who
+    // manages the space.
+    app.get("/requirements")
+        .acting_as(&org.stranger)
+        .await
+        .assert_inertia()
+        .equals("intakes", json!([intake]))
+        .equals("managed", json!([]));
+    app.get("/requirements")
+        .acting_as(&org.lead)
+        .await
+        .assert_inertia()
+        .equals(
+            "managed",
+            json!([{ "id": org.space.id, "name": "Discovery", "intake": intake }]),
+        );
     Ok(())
 }

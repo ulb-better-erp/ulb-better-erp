@@ -130,7 +130,6 @@ page that defines its ID.
 | ANF-08.1 | The approvals show in a panel right of the document | test |
 | ANF-09 | Nichts nachbauen, was GitLab zeigt | gap #291 |
 | ANF-10 | Verknüpfung mit Penpot | gap #79 |
-| ANF-11 | Stakeholder reichen Anforderungen ein | gap #74 |
 | STK-01 | Rückmeldung zum Stand und zur Umgebung | gap #289 |
 | STK-02 | Schlanke, eigene Sicht | gap #76 |
 | STK-03 | Funktionsumfang der Stakeholder-Sicht | gap #322 |
