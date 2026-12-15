@@ -107,7 +107,11 @@ fn with_gitlab() -> Application {
     let recorded: Value = serde_json::from_str(&text).expect("json");
     let after = recorded["after"].as_str().expect("after");
     let moved = text.replace(&encode(after), &encode(&iso8601(first_start(now))));
-    let path = std::env::temp_dir().join(format!("metrics-delivery-{}-{}.json", std::process::id(), now));
+    // One file per call: tests run in parallel and may start in the same
+    // millisecond, and a reader must never see another test's half-written file.
+    static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("metrics-delivery-{}-{call}.json", std::process::id()));
     std::fs::write(&path, moved).expect("write");
     fake_gitlab::fresh(&["healthy", path.to_str().expect("path")])
 }
