@@ -108,7 +108,7 @@ page that defines its ID.
 | WI-07.1 | A work item keeps a checklist | test |
 | WI-07.2 | A ticket keeps a checklist for its team; the requester does not see it | test |
 | WI-08.1 | Each user chooses how a card opens: short info, docked below or full page; the choice is remembered | test |
-| WI-09.1 | Work across teams becomes one measure with one work item per team | gap #24 |
+| WI-09.1 | Work across teams becomes one measure with one work item per team | test |
 | WI-10.1 | A team edits work items in the platform and the change goes to GitLab | test |
 | WI-10.2 | A work item shows its merge requests, pipelines and environments | test |
 | WI-11.1 | The full page shows thread, details, GitLab and files side by side | test |
