@@ -105,10 +105,13 @@ async fn show(
     } else {
         Vec::new()
     };
+    // The team's checklist (#391); the requester gets none.
+    let checklist = super::checklists::of_ticket(&ticket, role).await?;
     Ok(inertia::render(
         "tickets/Show",
         props! {
             ticket => view,
+            checklist => checklist,
             limits => limits(),
             text_blocks => text_blocks,
             statuses => ulb_bundle_tickets::handling::status_values(),
