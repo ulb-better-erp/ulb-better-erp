@@ -49,18 +49,25 @@ fn a_recorded_set_is_checked_whole() {
 }
 
 #[test]
+fn a_service_has_a_bounded_number_of_indicators() {
+    let too_many: Vec<_> = (0..=MAX_INDICATORS)
+        .map(|n| json!({ "key": format!("k{n}"), "label": "K", "value": 1 }))
+        .collect();
+    assert_eq!(
+        check(&json!(too_many)),
+        Err(format!("a service has at most {MAX_INDICATORS} indicators"))
+    );
+    assert_eq!(
+        check(&json!(too_many[..MAX_INDICATORS])).map(|set| set.len()),
+        Ok(MAX_INDICATORS)
+    );
+}
+
+#[test]
 fn the_check_names_what_is_wrong_and_where() {
     let good = json!({ "key": "a", "label": "A", "value": 1 });
-    let mut too_many = vec![];
-    for n in 0..=MAX_INDICATORS {
-        too_many.push(json!({ "key": format!("k{n}"), "label": "K", "value": 1 }));
-    }
     let cases = [
         (json!({}), "indicators must be a list".to_owned()),
-        (
-            json!(too_many),
-            format!("a service has at most {MAX_INDICATORS} indicators"),
-        ),
         (json!([1]), "indicator 1: an indicator must be an object".to_owned()),
         (json!([good, good]), "indicator 2: key a is listed twice".to_owned()),
         (
