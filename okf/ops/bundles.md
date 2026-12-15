@@ -72,7 +72,8 @@ Decided by Claude on 2026-12-10 when the first three bundle slices (#18,
   in a declare pull request with comment-only stubs `src/bundles/<key>.rs`;
   wave 1 (chat, files, gitlab-sync, mail-gateway, workflows) is declared,
   and the rest of build step 3 (approvals, sla-workflows, tickets), and
-  software-catalog (#335), and bi-platform (#373).
+  software-catalog (#335), bi-platform (#373), and requirements,
+  stakeholder-portal and penpot-link (#71, #75, #78).
   A slice replaces its stub and adds the dependency line
   `ulb-bundle-<key> = { path = "crates/bundles/<key>" }` to the root
   `Cargo.toml` (sorted; parallel slices rebase, `Cargo.lock` is

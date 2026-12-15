@@ -37,8 +37,11 @@ pub mod bundles {
     pub mod files;
     pub mod gitlab_sync;
     pub mod mail_gateway;
+    pub mod penpot_link;
+    pub mod requirements;
     pub mod sla_workflows;
     pub mod software_catalog;
+    pub mod stakeholder_portal;
     pub mod tickets;
     pub mod wiki;
     pub mod work_items;
