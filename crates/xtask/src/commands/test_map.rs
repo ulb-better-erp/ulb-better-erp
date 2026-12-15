@@ -2,8 +2,8 @@
 //! writes the test map of the mutation run (`crate::mutation::select`).
 //! The messages are those of `cargo test --no-run --message-format=json`;
 //! the profiles directory has one folder per executable (its file name),
-//! with `exit` (exit codes, one per run) and `functions.tsv` (executed functions as
-//! `file\tfirst\tlast`), written by the job "Mutation tests (test map)".
+//! with `exit` (exit codes, one per run) and `functions.tsv` (functions as
+//! `file\tfirst\tlast\texecuted`), written by the job "Mutation tests (test map)".
 
 use std::path::Path;
 
