@@ -160,7 +160,18 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     mutants ran against no test. Since then the mutated file is the one
     marked file that differs from the checkout (`MUTANT_SOURCE_ROOT`);
     test `find_mutation_ignores_files_that_only_mention_the_marker`. The
-    run time above was measured with that fault and is re-measured. Checked
+    run time above was measured with that fault and is re-measured.
+    Second release run: four files still had mutants that ran against no
+    test: a constant (`16 * 1024`, evaluated at compile time), the body of
+    a `#[seeder]` function (the macro hides it from coverage), a module
+    under `#[path = "../database/..."]` (path with `..`) and the binary
+    `crates/loadtest/src/main.rs`, which a test starts as a process. Since
+    then the map also lists every function coverage knows (`code` lines,
+    executed or not); a mutated line in none of them runs every program
+    (13 of 2,676 app mutants); paths are normalized; and every binary of
+    the build is passed to `llvm-cov export` as `--object`. Tests
+    `a_line_coverage_does_not_know_runs_every_program`,
+    `normalize_resolves_dot_steps`. Checked
     by `select_never_drops_a_program_that_executes_the_mutated_line`
     (`crates/xtask/src/mutation/select.rs`) and
     `test_selection_keeps_a_weekly_full_run_without_it`

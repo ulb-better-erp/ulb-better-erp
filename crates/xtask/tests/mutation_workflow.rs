@@ -290,6 +290,12 @@ fn test_selection_keeps_a_weekly_full_run_without_it() {
                 path.display()
             ));
         }
+        if !text.contains("objects+=(--object") {
+            offenders.push(format!(
+                "{}: coverage of a binary a test starts is only mapped with the binaries as --object",
+                path.display()
+            ));
+        }
         if !text.contains("needs: test-map") || !text.contains("name: mutation-test-map") {
             offenders.push(format!(
                 "{}: a selecting shard must use the map of its own run",

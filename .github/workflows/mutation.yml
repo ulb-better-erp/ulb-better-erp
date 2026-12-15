@@ -117,14 +117,23 @@ jobs:
                   cargo test --workspace --lib --bins --tests --no-run --message-format=json > messages.json
                   cargo test --workspace --lib --bins --tests --no-fail-fast || true
                   llvm="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin"
+                  # A test may start a binary of the workspace (CARGO_BIN_EXE_*):
+                  # its profile lands in the test's folder, so every binary is
+                  # passed as an object too, or its functions stay unmapped.
+                  objects=()
+                  for bin in $(jq -r 'select(.reason == "compiler-artifact" and (.profile.test | not) and .executable != null) | .executable' messages.json); do
+                    objects+=(--object "$bin")
+                  done
+                  # Every function coverage knows, with 1 if this program
+                  # executed it: a line in no known function runs every program.
                   jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable' messages.json |
                   while read -r exe; do
                     dir="$PROFILES/$(basename "$exe")"
                     ls "$dir"/*.profraw > /dev/null 2>&1 || continue
                     "$llvm/llvm-profdata" merge -sparse "$dir"/*.profraw -o "$dir/merged.profdata"
-                    "$llvm/llvm-cov" export --format=text --skip-expansions --instr-profile="$dir/merged.profdata" "$exe" |
-                      jq -r '.data[0].functions[] | select(.count > 0) | (.regions | map(select(.[5] == 0))) as $own | select($own | length > 0)
-                        | [.filenames[0], ($own | map(.[0]) | min), ($own | map(.[2]) | max)] | @tsv' > "$dir/functions.tsv"
+                    "$llvm/llvm-cov" export --format=text --skip-expansions --instr-profile="$dir/merged.profdata" "$exe" "${objects[@]}" |
+                      jq -r '.data[0].functions[] | (.regions | map(select(.[5] == 0))) as $own | select($own | length > 0)
+                        | [.filenames[0], ($own | map(.[0]) | min), ($own | map(.[2]) | max), (if .count > 0 then 1 else 0 end)] | @tsv' > "$dir/functions.tsv"
                   done
             - name: The test map
               if: steps.mode.outputs.select == 'true'
