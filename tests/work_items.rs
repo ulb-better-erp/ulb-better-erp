@@ -704,3 +704,56 @@ async fn the_scheduled_pull_runs_while_the_bundle_is_on(app: Application) {
     app.job(PullGitLabIssues).await.assert_succeeded();
     assert_eq!(WorkItem::query().get().await.expect("items").len(), 2);
 }
+
+#[laravel::test(app = with_gitlab)]
+async fn a_work_item_made_from_an_artifact_links_to_it_both_ways(app: Application) {
+    let org = org().await;
+    let writer = admission::lead().await;
+    let (_, source) = doors::rest(
+        &app,
+        &writer,
+        command("gitlab_sync.items.store"),
+        &store_input(&org.web, 101, "Anfrage"),
+    )
+    .await;
+    let source = format!("WI-{}", number(&source));
+    // Unknown, malformed and invisible artifacts look alike; nothing is stored.
+    let outsider = outsider().await;
+    let before = WorkItem::query().count().await.expect("count");
+    for (user, from) in [
+        (&writer, "TK-999999"),
+        (&writer, "kaputt"),
+        (&outsider, source.as_str()),
+    ] {
+        let mut input = store_input(&org.web, 101, "Aus Anfrage");
+        input["from"] = json!(from);
+        let (status, body) = both(&app, user, "gitlab_sync.items.store", &input).await;
+        assert!(matches!(status, 403 | 404 | 422), "{from}: {status} {body}");
+        if user.id == writer.id {
+            assert_eq!(
+                (status, body["message"].as_str()),
+                (422, Some("from: no visible artifact with this ID"))
+            );
+        }
+    }
+    assert_eq!(WorkItem::query().count().await.expect("count"), before);
+    let mut input = store_input(&org.web, 101, "Aus Anfrage");
+    input["from"] = json!(format!(" {source} "));
+    let (status, made) = doors::tool(&app, &writer, command("gitlab_sync.items.store"), &input).await;
+    assert_eq!(status, 201, "{made}");
+    let made = format!("WI-{}", number(&made));
+    let (_, links) = app::references::links_of(writer.id, &source)
+        .await
+        .expect("links")
+        .expect("visible");
+    let others: Vec<&str> = links.iter().map(|link| link.other.id.as_str()).collect();
+    assert_eq!(others, [made.as_str()]);
+    let (_, links) = app::references::links_of(writer.id, &made)
+        .await
+        .expect("links")
+        .expect("visible");
+    assert_eq!(
+        links.iter().map(|link| link.other.id.clone()).collect::<Vec<_>>(),
+        [source]
+    );
+}

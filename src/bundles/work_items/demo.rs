@@ -1,11 +1,12 @@
 //! Demo set `work-items`: the file "Metadaten-Vorlage.json" of the demo
 //! set `files` (origin work-item) attached to the demo work item "Viewer
 //! für Handschriften" of the same team, so its full page shows a file;
-//! links between demo work items (one blocked card) and a checklist.
+//! links between demo work items (one blocked card), a checklist and a
+//! measure across both demo teams.
 
 use ulb_bundle_work_items::links::{LinkKind, row};
 
-use super::{ChecklistEntry, KEY, WorkItemFile, WorkItemLink};
+use super::{ChecklistEntry, KEY, Measure, MeasurePart, WorkItemFile, WorkItemLink};
 use crate::bundles::files::SpaceFile;
 use crate::bundles::gitlab_sync::models::WorkItem;
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
@@ -32,6 +33,35 @@ const CHECKLISTS: [(&str, &[(&str, bool)]); 1] = [(
         ("Lasttest", false),
     ],
 )];
+
+/// A measure across the two demo teams: title, then its parts (work item
+/// title, the team's forecast).
+const MEASURE: (&str, [(&str, Option<&str>); 2]) = (
+    "Neue Recherche-Oberfläche",
+    [
+        ("Normdaten nachladen", Some("2027-03-31")),
+        ("Viewer für Handschriften", Some("2027-05-29")),
+    ],
+);
+
+async fn seed_measure() -> laravel::Result<()> {
+    let (title, parts) = MEASURE;
+    if Measure::first_where(Measure::title.eq(title)).await?.is_some() {
+        return Ok(());
+    }
+    let measure = laravel::model::create!(Measure { title: title }).await?;
+    for (item, forecast) in parts {
+        let item = demo_item(item).await?;
+        laravel::model::create!(MeasurePart {
+            measure_id: measure.id,
+            work_item_id: item.id,
+            org_unit_id: item.org_unit_id,
+            forecast_on: forecast.map(str::to_owned)
+        })
+        .await?;
+    }
+    Ok(())
+}
 
 async fn demo_item(title: &str) -> laravel::Result<WorkItem> {
     WorkItem::first_where(WorkItem::title.eq(title))
@@ -85,7 +115,7 @@ inventory::submit! {
     DemoSet {
         key: KEY,
         depends_on: &["gitlab-sync", "files"],
-        description: "A file attached to a demo work item, links between demo work items and a checklist",
+        description: "A file attached to a demo work item, links between demo work items, a checklist and a measure",
         seed: seed_work_items,
     }
 }
@@ -115,6 +145,7 @@ fn seed_work_items(_: &DemoContext) -> DemoFuture<'_> {
                 .await?;
             }
         }
-        seed_links_and_checklists().await
+        seed_links_and_checklists().await?;
+        seed_measure().await
     })
 }

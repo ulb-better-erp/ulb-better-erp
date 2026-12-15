@@ -105,10 +105,16 @@ async fn show(
     } else {
         Vec::new()
     };
+    // Artifacts linked to it, such as the work items made from it (WI-06).
+    let linked = crate::references::links_of(user.id, &format!("{}-{}", ulb_bundle_tickets::rules::PREFIX, ticket.id))
+        .await?
+        .map(|(_, links)| links)
+        .unwrap_or_default();
     Ok(inertia::render(
         "tickets/Show",
         props! {
             ticket => view,
+            linked => linked,
             limits => limits(),
             text_blocks => text_blocks,
             statuses => ulb_bundle_tickets::handling::status_values(),
