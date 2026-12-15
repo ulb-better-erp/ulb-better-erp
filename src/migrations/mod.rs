@@ -35,6 +35,27 @@ pub fn backup_needed(recorded: &[String], known: &BTreeSet<&str>) -> bool {
     !recorded.is_empty() && known.iter().any(|name| !recorded.contains(name))
 }
 
+/// The `APP_ENV` values in which `migrate:safe` may migrate a database
+/// with data without a backup first (#179, MIG-08).
+pub const UNGUARDED_ENVIRONMENTS: [&str; 2] = ["local", "testing"];
+
+/// Refuses to migrate a database with data without `--backup-dir` outside
+/// [`UNGUARDED_ENVIRONMENTS`] (#179, MIG-08): production and every other
+/// shared environment take a checked backup before each migration.
+///
+/// # Errors
+///
+/// The message to stop `migrate:safe` with.
+pub fn require_backup(app_env: &str, backup_dir: bool, needed: bool) -> Result<(), String> {
+    if backup_dir || !needed || UNGUARDED_ENVIRONMENTS.contains(&app_env) {
+        return Ok(());
+    }
+    Err(format!(
+        "no migration ran: APP_ENV `{app_env}` needs a checked backup before migrating a database with data; \
+         pass --backup-dir (Compose passes /app/storage/backups, MIG-08 in okf/ops/migrations.md)"
+    ))
+}
+
 /// The refusal text for `unknown` migrations.
 #[must_use]
 pub fn refusal(unknown: &[&str]) -> String {
@@ -105,6 +126,20 @@ pub async fn start_check() -> laravel::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outside_development_a_pending_migration_needs_a_backup_dir() {
+        for env in ["production", "staging", "demo", ""] {
+            let problem = require_backup(env, false, true).unwrap_err();
+            assert!(problem.starts_with("no migration ran"), "{env}: {problem}");
+            assert!(problem.contains("--backup-dir"), "{env}: {problem}");
+            assert_eq!(require_backup(env, true, true), Ok(()), "{env}");
+            assert_eq!(require_backup(env, false, false), Ok(()), "{env}");
+        }
+        for env in UNGUARDED_ENVIRONMENTS {
+            assert_eq!(require_backup(env, false, true), Ok(()), "{env}");
+        }
+    }
 
     #[test]
     fn only_recorded_names_outside_the_known_set_are_unknown() {

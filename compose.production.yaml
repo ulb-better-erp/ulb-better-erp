@@ -11,11 +11,17 @@ x-production-env: &production-env
     OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
     # `json` writes one JSON object per line for a log collector (#269).
     LOG_FORMAT: ${LOG_FORMAT:-json}
+    # The organisation's privacy notice and imprint (#271); a public start without them stops.
+    LEGAL_PRIVACY_PATH: /run/ulb-legal/datenschutz.txt
+    LEGAL_IMPRINT_PATH: /run/ulb-legal/impressum.txt
+
+x-legal-texts: &legal-texts ${ULB_LEGAL_DIR:?set ULB_LEGAL_DIR, the directory with datenschutz.txt and impressum.txt}:/run/ulb-legal:ro
 
 services:
     migrate:
         environment: *production-env
         secrets: [oidc_client_secret]
+        volumes: [*legal-texts]
 
     app:
         environment:
@@ -23,10 +29,12 @@ services:
             # Prometheus scrapes /metrics with this token (#269, okf/ops/monitoring.md).
             METRICS_TOKEN_FILE: /run/secrets/metrics_token
         secrets: [oidc_client_secret, metrics_token]
+        volumes: [*legal-texts]
 
     worker:
         environment: *production-env
         secrets: [oidc_client_secret]
+        volumes: [*legal-texts]
 
     proxy:
         command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]

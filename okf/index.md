@@ -1,5 +1,8 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
+title: ULB-BETTER-ERP decisions
+description: Requirements, architecture, design system and ways of working of the ULB-BETTER-ERP platform. Use it before building or reviewing any part of it.
+license: MIT
 ---
 
 # Overview

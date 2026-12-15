@@ -61,6 +61,7 @@ async function ticket(page: Page): Promise<string> {
     return `TK-${new URL(page.url()).pathname.split('/').pop()}`;
 }
 
+// req: CHT-04.1, CHT-04.2, CHT-05.2
 test("an artifact's page shows its thread, switches to the space chat and prefills the reference", async ({ page }) => {
     const artifact = await ticket(page);
     await page.goto(`/references/${artifact}`);
@@ -111,6 +112,7 @@ test("an artifact's page shows its thread, switches to the space chat and prefil
     expect(results.violations).toEqual([]);
 });
 
+// req: CHT-05.1
 test('slash actions open the space chat, a thread and the help', async ({ page }) => {
     const spaceId = await ownSpace(page);
     await page.goto(`/chat/spaces/${spaceId}`);
@@ -137,6 +139,7 @@ test('slash actions open the space chat, a thread and the help', async ({ page }
     await expect(chat.getByRole('textbox', { name: 'Nachricht' })).toBeVisible();
 });
 
+// req: CHT-05.3
 test('a mentioned team member sees the mention and marks it read', async ({ page, browser, baseURL }) => {
     const name = `Grete${Date.now().toString(36)}`;
     const other = newAccount(name);

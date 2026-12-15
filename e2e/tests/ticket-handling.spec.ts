@@ -82,6 +82,7 @@ async function writeRequest(page: Page, subject: string): Promise<string> {
     return new URL(page.url()).pathname;
 }
 
+// req: TKT-05.1
 test('the team answers with a text block, writes a note and sets status and deadline', async ({
     page,
     browser,

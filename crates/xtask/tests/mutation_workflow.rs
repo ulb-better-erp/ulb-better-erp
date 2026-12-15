@@ -38,6 +38,14 @@ fn numbers_after(text: &str, flag: &str) -> Vec<u32> {
         .collect()
 }
 
+/// Whether a job runs cargo-mutants on mutants: as `cargo mutants` or, where
+/// `CARGO` must stay set (test selection), as `cargo-mutants mutants`. Only
+/// listing files does not count.
+fn mutates(job: &str) -> bool {
+    let calls = job.matches("cargo mutants ").count() + job.matches("cargo-mutants mutants ").count();
+    calls > job.matches("cargo mutants --list-files").count()
+}
+
 /// A sharded mutation run is only as fast as its slowest shard. cargo-mutants
 /// slices by default, so the mutants of the slow app crate filled the first
 /// shards; one ran into its 120-minute timeout and the night failed before
@@ -88,7 +96,7 @@ fn the_mutation_gate_knows_the_timeout_of_every_mutating_job() {
             ));
         }
         for (key, job) in jobs(&text) {
-            let mutates = job.matches("cargo mutants ").count() > job.matches("cargo mutants --list-files").count();
+            let mutates = mutates(&job);
             if !mutates {
                 continue;
             }
@@ -136,7 +144,7 @@ fn every_mutating_job_limits_the_memory_of_its_test_programs() {
         let text = fs::read_to_string(&path).expect("workflow");
         let head = text.split_once("\njobs:\n").map_or(text.as_str(), |(head, _)| head);
         for (key, job) in jobs(&text) {
-            let mutates = job.matches("cargo mutants ").count() > job.matches("cargo mutants --list-files").count();
+            let mutates = mutates(&job);
             if !mutates {
                 continue;
             }
@@ -192,7 +200,7 @@ fn mutation_runs_leave_half_of_the_runners_to_pull_requests() {
         let text = fs::read_to_string(&path).expect("workflow");
         let mut at_once = 0;
         for (key, job) in jobs(&text) {
-            let mutates = job.matches("cargo mutants ").count() > job.matches("cargo mutants --list-files").count();
+            let mutates = mutates(&job);
             if !mutates {
                 continue;
             }
@@ -230,4 +238,65 @@ fn jobs_splits_the_blocks_under_jobs() {
     assert_eq!(numbers_after(&found[0].1, "timeout-minutes:"), vec![5]);
     assert_eq!(found[1].0, "two-b");
     assert_eq!(jobs("on: push\n"), Vec::<(String, String)>::new());
+}
+
+#[test]
+fn mutates_sees_both_spellings_and_not_listing() {
+    assert!(mutates("run: cargo mutants --workspace\n"));
+    assert!(mutates("run: cargo-mutants mutants --workspace\n"));
+    assert!(!mutates("run: cargo mutants --list-files --workspace\n"));
+    assert!(!mutates("run: cargo test\n"));
+}
+
+/// Test selection per mutant (`cargo xtask mutant-cargo`) trusts a coverage
+/// map: what coverage cannot see (code evaluated at compile time, doc tests,
+/// a test whose path depends on timing) is only caught by a run without it.
+/// Every workflow that selects tests therefore also runs without selection
+/// on a schedule at least once a week, and a selecting shard only selects
+/// with the map of the same run.
+#[test]
+fn test_selection_keeps_a_weekly_full_run_without_it() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+    let mut offenders = Vec::new();
+    let mut selecting = 0;
+    for entry in fs::read_dir(&folder).expect("workflow folder") {
+        let path = entry.expect("entry").path();
+        let text = fs::read_to_string(&path).expect("workflow");
+        if !text.contains("mutant-cargo") {
+            continue;
+        }
+        selecting += 1;
+        let crons: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("- cron: "))
+            .map(|cron| cron.trim_matches('\''))
+            .collect();
+        let weekly_full = crons.iter().any(|cron| {
+            let weekly = cron
+                .split_whitespace()
+                .nth(4)
+                .is_some_and(|day| day.parse::<u8>().is_ok());
+            weekly && text.contains(&format!("github.event.schedule == '{cron}'"))
+        });
+        if !weekly_full {
+            offenders.push(format!(
+                "{}: selects tests per mutant, but no weekly cron ({crons:?}) turns the selection off",
+                path.display()
+            ));
+        }
+        if !text.contains("MUTANT_SOURCE_ROOT=") {
+            offenders.push(format!(
+                "{}: the stand-in finds the mutated line only by comparing with the checkout (MUTANT_SOURCE_ROOT)",
+                path.display()
+            ));
+        }
+        if !text.contains("needs: test-map") || !text.contains("name: mutation-test-map") {
+            offenders.push(format!(
+                "{}: a selecting shard must use the map of its own run",
+                path.display()
+            ));
+        }
+    }
+    assert!(selecting > 0, "no workflow selects tests per mutant");
+    assert_eq!(offenders, Vec::<String>::new());
 }

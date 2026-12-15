@@ -19,7 +19,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 | Job | Checks |
 |---|---|
 | Detect changes | scope of the change; a branch that does not contain its base fails first (reference #431); on a pull request the base of every diff is the first parent of the merge commit, not the event's `base.sha`, which is stale when main moved before the checkout |
-| Fragments and OKF log | `cargo xtask check-changes`, `cargo xtask check-log`, `cargo xtask rulesets` and a release dry run ([release](/ops/release.md)), `cargo xtask check-classes` (every `#[model]` has `impl Classified` in its crate); `cargo xtask check-migrations` (MIG-01 to MIG-04, [migrations](/ops/migrations.md)); `cargo xtask conflict-markers` on every tracked file (markers left by a merge in Markdown, JSON, YAML, TOML, which no compiler sees; a `=======` line counts only next to a `<<<<<<<`/`>>>>>>>` line, since Markdown uses it for headings); `cargo xtask abuse-tests` on every tracked OKF page (an "Abuse potential" section has no "To be completed" left, and every backticked name in the `Test` column of its tables is a function in a tracked Rust file or a tracked path, or the row says `Open, #N`; every bundle crate has `okf/architecture/<key>.md` with that section; [core](/architecture/core.md)); `cargo xtask npm-deps` on every tracked `package.json` (each dependency is imported, run by a script, a peer of a direct dependency per the lock file, or an `@types/` package of one of those or of a `tsconfig` `types` entry; each override is in the lock file); `cargo xtask okf-index` (every directory `index.md` is the generated fixed text and every page has title and description, [OKF index](/ops/okf-index.md)); `cargo xtask central-lists` on pull requests ([central lists](/architecture/patterns/central-lists.md)); `cargo xtask shared-files` on pull requests: no edit that grows a file that more than 5 of the last 40 merges edited, unless `shared-files.txt` lists it; a new line there needs `owner-review` ([no new shared lists](/architecture/patterns/shared-files.md)); `cargo xtask recurring-done` on pull requests: the branch `claude/recurring-<task>` adds its done record ([recurring tasks](/ops/recurring.md)); `cargo xtask log-append-only`: no `okf/log/` entry changed or removed, the generated `okf/log/index.md` exempt; fragment or label `kein-changelog` when `src/`, `resources/`, `database/` or `crates/bundles/` change (in the merge queue the labels are read from the pull request named in the queue branch) |
+| Fragments and OKF log | `cargo xtask check-changes`, `cargo xtask check-log`, `cargo xtask rulesets` and a release dry run ([release](/ops/release.md)), `cargo xtask check-classes` (every `#[model]` has `impl Classified` in its crate); `cargo xtask check-migrations` (MIG-01 to MIG-04, [migrations](/ops/migrations.md)); `cargo xtask conflict-markers` on every tracked file (markers left by a merge in Markdown, JSON, YAML, TOML, which no compiler sees; a `=======` line counts only next to a `<<<<<<<`/`>>>>>>>` line, since Markdown uses it for headings); `cargo xtask abuse-tests` on every tracked OKF page (an "Abuse potential" section has no "To be completed" left, and every backticked name in the `Test` column of its tables is a function in a tracked Rust file or a tracked path, or the row says `Open, #N`; every bundle crate has `okf/architecture/<key>.md` with that section; [core](/architecture/core.md)); `cargo xtask npm-deps` on every tracked `package.json` (each dependency is imported, run by a script, a peer of a direct dependency per the lock file, or an `@types/` package of one of those or of a `tsconfig` `types` entry; each override is in the lock file); `cargo xtask okf-index` (every directory `index.md` is the generated fixed text and every page has title and description, [OKF index](/ops/okf-index.md)); `cargo xtask requirement-trace` (every requirement ID of the OKF has one row in the [trace](/requirements/trace.md) naming an issue or an existing OKF page, and no row an unknown ID); `cargo xtask requirement-tests` (every acceptance criterion of release 1 is named by a test with `// req: ID.n`, gaps and deferred rows have none, [acceptance](/requirements/acceptance.md)); `cargo xtask extension-points` (every `inventory::collect!` type is registered outside the tests or waits in `extension-points.txt` with its reason); `cargo xtask central-lists` on pull requests ([central lists](/architecture/patterns/central-lists.md)); `cargo xtask shared-files` on pull requests: no edit that grows a file that more than 5 of the last 40 merges edited, unless `shared-files.txt` lists it; a new line there needs `owner-review` ([no new shared lists](/architecture/patterns/shared-files.md)); `cargo xtask recurring-done` on pull requests: the branch `claude/recurring-<task>` adds its done record ([recurring tasks](/ops/recurring.md)); `cargo xtask log-append-only`: no `okf/log/` entry changed or removed, the generated `okf/log/index.md` exempt; fragment or label `kein-changelog` when `src/`, `resources/`, `database/` or `crates/bundles/` change (in the merge queue the labels are read from the pull request named in the queue branch) |
 | Rust lint and tests | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` and again for the V3 build (`--features zone-v3`); `cargo xtask zone-deps` on `cargo metadata`: the N build reaches no crate marked `[package.metadata.ulb] zone = "v3"` ([zones](/architecture/zones.md)); `cargo llvm-cov --workspace` (the tests, instrumented) plus `tests/zones_v3.rs` in the V3 build, one merged report, and `cargo test --doc` against PostgreSQL 18, then `cargo xtask coverage-gate`; `cargo xtask mutation-files`: every Rust file is listed by `cargo mutants --list-files` or excluded by a glob with its reason |
 | Frontend | `npm run types:check`, `npm test` (Vite+ unit tests), `npm run check` (Vite Plus lint and format), `npm run build`, JavaScript and CSS gzip budget of `budgets.json` with ratchet against the base (`resources/js/build/web-size.ts`, DS-PERF-01), `npm audit --audit-level=high`, `cargo xtask npm-licenses`: every npm production dependency (not `dev` in `package-lock.json`, optional ones included) meets the licence `allow` list of `deny.toml` or an exception with its reason in `npm-licenses.txt`; an exception no package uses fails |
 | E2E (Playwright) | the built app on a fresh database (two `migrate:safe` at once, a third finds nothing, MIG-05/06); `e2e/tests/` on desktop and phone; no script errors, no request to a foreign host; then the V3 build (`--features zone-v3`) on a fresh database with `ZONE=v3`, which runs only `e2e/tests/*.v3.ts` (zone band behind the second factor, #122) |
@@ -133,6 +133,44 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     has GitHub's annotation for a lost runner (`cargo xtask runner-lost`,
     tests in `crates/xtask/src/runner_lost.rs`); any other failure stays
     red.
+  * **[V]** Test selection per mutant (2026-12-14): the night of
+    2026-12-14 had 7,264 mutants and its shards ran into the 180-minute
+    timeout. Measured: a mutant of the app crate cost about 60 s build
+    (all ~75 test programs relinked) plus up to 135 s test; 71 % of all
+    mutants are executed by one test program only. The job `test-map`
+    runs every test program once with coverage (`cargo llvm-cov show-env`,
+    one profile folder per executable) and writes which functions each
+    executes (`cargo xtask test-map`). The shards start `cargo-mutants
+    mutants` with `CARGO` set to `cargo xtask mutant-cargo`, which finds
+    the mutated line by cargo-mutants' marker and restricts `cargo test` to
+    the programs that execute the enclosing function (`--lib`, `--bin`,
+    `--test`); a program that failed or left no profile runs for every
+    mutant of its package. Every mutant is still tested every night; only
+    programs that cannot notice it are left out, so build and test shrink
+    together. Not seen by coverage: code evaluated at compile time and doc
+    tests; for those, Saturday night (`'23 21 * * 6'`) and a run with
+    `full` test without selection, in 64 shards; selected nights use 24.
+    First selected run (2026-12-15, by hand, 16 shards): test map 7
+    minutes (88 test programs, none incomplete); about 470 mutants per
+    shard in 111 to 132 minutes (17 s per mutant, before 47 s), so 24
+    shards keep a shard near 90 minutes, below the gate's 135.
+    First release run with selection (2026-12-15): 63 files below their
+    floor, because the stand-in took the first file that contained the
+    marker text, and `crates/xtask/src/mutation/select.rs` names it: those
+    mutants ran against no test. Since then the mutated file is the one
+    marked file that differs from the checkout (`MUTANT_SOURCE_ROOT`);
+    test `find_mutation_ignores_files_that_only_mention_the_marker`. The
+    run time above was measured with that fault and is re-measured. Checked
+    by `select_never_drops_a_program_that_executes_the_mutated_line`
+    (`crates/xtask/src/mutation/select.rs`) and
+    `test_selection_keeps_a_weekly_full_run_without_it`
+    (`crates/xtask/tests/mutation_workflow.rs`).
+    Not chosen: random subsets (a lowered file is found only by chance,
+    and the per-file floors judge samples) and skipping unchanged mutants
+    (a mutant may only be skipped when nothing its tests execute changed;
+    the app's test programs execute central files that change daily, so
+    only 1 to 11 % of the test time of 2026-12-11 to 2026-12-14 could
+    have been skipped, 0 % with `Cargo.lock` in the key).
 * **[V]** In place of mutation on pull requests, a cheap deterministic gate
   (one instrumented test build, no extra compile): `cargo xtask
   coverage-gate` fails a pull request when a Rust file it adds or changes

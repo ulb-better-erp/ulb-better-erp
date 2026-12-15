@@ -255,6 +255,7 @@ async fn an_institute_does_not_see_the_roles_of_another(app: Application) -> lar
 
 // Defining roles at run time -------------------------------------------------
 
+// req: RCH-01.1
 #[laravel::test]
 async fn roles_are_created_renamed_and_deleted_at_run_time(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -491,6 +492,7 @@ async fn nobody_assigns_more_than_they_hold(app: Application) -> laravel::Result
     Ok(())
 }
 
+// req: RCH-01.2
 #[laravel::test]
 async fn assigning_stays_inside_the_own_scope(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -1010,6 +1012,7 @@ fn change(unit: &OrgUnit, actor: Actor, before: Option<Value>) -> NewEvent {
     }
 }
 
+// req: RCH-02.1
 #[laravel::test]
 async fn the_division_sees_no_persons_of_the_teams_below(app: Application) -> laravel::Result<()> {
     let org = org().await?;

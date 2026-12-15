@@ -134,6 +134,60 @@ async fn a_backup_restores_every_table_to_the_same_content(app: Application) {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Moves the first row (on disk) of every table with two or more rows to
+/// the end of the table, without changing any value: a no-op `UPDATE`
+/// writes a new row version. Content stays the same, only the place on
+/// disk changes, as vacuum and reused space do on a live server.
+async fn shuffle_on_disk(manifest: &Manifest) {
+    let tables: Vec<(String, String)> = manifest
+        .tables
+        .iter()
+        .filter(|table| table.rows > 1)
+        .map(|table| (backup::ident(&table.name), backup::ident(&table.columns[0])))
+        .collect();
+    db::transaction(async |tx| {
+        // Replica mode skips triggers, such as the event log's append-only guard.
+        tx.query("SET LOCAL session_replication_role = replica")
+            .statement()
+            .await?;
+        for (table, first) in &tables {
+            let sql =
+                format!("UPDATE {table} AS t SET {first} = t.{first} WHERE t.ctid = (SELECT min(ctid) FROM {table})");
+            tx.query(db::sqlx::AssertSqlSafe(sql)).statement().await?;
+        }
+        tx.query("SET LOCAL session_replication_role = origin")
+            .statement()
+            .await?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+async fn a_backup_does_not_depend_on_where_rows_lie_on_disk(app: Application) {
+    let _disk = one_at_a_time();
+    let dir = fresh_dir("layout");
+    let (_, before) = seeded_backup(&app, &dir).await;
+    let moved = before.tables.iter().filter(|table| table.rows > 1).count();
+    assert!(moved > 0, "the demo data has tables with several rows");
+    shuffle_on_disk(&before).await;
+    let again = dir.join("again");
+    app.command_args(["backup:create", "--dir", &again.to_string_lossy()])
+        .await
+        .assert_successful();
+    let after = backup::verify(&backup::list(&again).unwrap()[0]).unwrap();
+    for (old, new) in before.tables.iter().zip(&after.tables) {
+        assert_eq!(
+            (&old.name, old.rows, &old.sha256),
+            (&new.name, new.rows, &new.sha256),
+            "table {} changed with the place of its rows on disk",
+            old.name
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[laravel::test]
 async fn every_change_to_a_backup_is_caught(app: Application) {
     let _disk = one_at_a_time();

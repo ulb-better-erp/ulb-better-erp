@@ -79,7 +79,7 @@ Decided by Claude under the owner's delegation; overridable.
   `/workflows/documents/{artifact}` (state and approval panel); only those
   the viewer sees (the page's own space check), so no artifact leaks
   (`the_editor_links_the_documents_the_viewer_sees`).
-* **Information class:** every row is V2; a document's state is shown only
+* **Confidentiality class:** every row is V2; a document's state is shown only
   to who sees the artifact, whose class the references already limit per
   zone.
 

@@ -7,8 +7,10 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-13T18:00:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Message of the owner in the project, 2026-12-13 17:40 UTC
   - id: owner-dac
+    resource: owner message in the project thread
     title: Message of the owner in the project, 2026-12-13 17:34 UTC (data access by confidentiality class)
   - id: ducklake
     resource: https://pgducklake.select/blog/releasing-v1/

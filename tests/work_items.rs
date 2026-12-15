@@ -184,6 +184,7 @@ fn store_input(unit: &OrgUnit, project: u64, title: &str) -> Value {
     json!({ "org_unit_id": unit.id, "project_id": project, "title": title })
 }
 
+// req: GRD-01.1
 #[laravel::test(app = with_gitlab)]
 async fn a_work_item_created_in_the_platform_becomes_a_gitlab_issue(app: Application) {
     let gitlab = fake_gitlab::current();
@@ -271,6 +272,7 @@ async fn a_work_item_created_in_the_platform_becomes_a_gitlab_issue(app: Applica
     assert_eq!(list, json!({ "items": [] }));
 }
 
+// req: GRD-15.1, WI-10.1
 #[laravel::test(app = with_gitlab)]
 async fn a_change_in_the_platform_goes_to_gitlab_and_into_the_history(app: Application) {
     let gitlab = fake_gitlab::current();
@@ -521,6 +523,7 @@ async fn only_writers_of_the_unit_create_and_change_and_only_who_sees_it_reads(a
     assert_eq!(hidden.len(), 0, "an invisible work item resolves like a missing one");
 }
 
+// req: GRD-09.1
 #[laravel::test(app = with_gitlab)]
 async fn a_work_item_lives_in_a_project_of_its_team(app: Application) {
     let org = org().await;
@@ -559,6 +562,7 @@ async fn a_work_item_lives_in_a_project_of_its_team(app: Application) {
     assert_eq!(OutboxEntry::query().get().await.expect("entries").len(), 1);
 }
 
+// req: GRD-07.1, GRD-08.1
 #[laravel::test(app = with_recorded_issues)]
 async fn work_in_gitlab_shows_up_in_the_platform(app: Application) {
     let org = org().await;

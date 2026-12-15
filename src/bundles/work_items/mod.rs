@@ -22,6 +22,7 @@ pub mod links;
 pub mod measures;
 mod models;
 mod page;
+mod search;
 
 use serde::Serialize;
 use ulb_bundle_files::Origin;

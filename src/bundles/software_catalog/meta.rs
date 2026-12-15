@@ -2,8 +2,13 @@
 //! definition `catalog-entity-meta` (`ulb_bundle_software_catalog::meta`),
 //! stored per entity reference.
 //!
-//! * **Class:** an entity's `information_class` hides it wherever this
-//!   build's zone does not admit the class (V3 in zone N); V4 is refused.
+//! * **Confidentiality classes** (Vertraulichkeitsklassen), fields of type
+//!   `confidentiality` in the definition (bundled: data, software code,
+//!   documentation): the catalog entry is hidden wherever this build's zone
+//!   does not admit the class governing the entry (bundled: code), the docs
+//!   pages wherever it does not admit the class governing the docs
+//!   (bundled: documentation); other classes are recorded and shown. V4 is
+//!   refused for each.
 //! * **Owning team:** an organisation unit. A team other than the one whose
 //!   GitLab project holds the file is shown as a problem, not corrected.
 //! * **Stakeholders:** persons and units with a role. A person is named only
@@ -32,7 +37,7 @@ inventory::submit! {
     PermissionEntry {
         key: MANAGE,
         root_only: false,
-        description: "Edit the extra information of software catalog entities (information class, owning team, \
+        description: "Edit the extra information of software catalog entities (confidentiality classes, owning team, \
             stakeholders) whose owning team is this unit or below.",
     }
 }
@@ -74,10 +79,33 @@ pub async fn values_of(reference: &str) -> laravel::Result<Map<String, Value>> {
     )
 }
 
-/// Whether this build's zone admits an entity with `values`.
+/// The key of the class field governing `what` in the bundled definition
+/// (none only if the definition broke its rules, which a test rules out:
+/// then the default class applies).
+#[must_use]
+pub fn governing(what: rules::Governs) -> Option<&'static str> {
+    static BUNDLED: std::sync::LazyLock<Option<Definition>> = std::sync::LazyLock::new(|| rules::bundled().ok());
+    BUNDLED.as_ref().and_then(|definition| definition.governing(what))
+}
+
+/// The class of `values` in the field governing `what`.
+#[must_use]
+pub fn class_for(values: &Map<String, Value>, what: rules::Governs) -> ulb_core::InformationClass {
+    governing(what).map_or_else(Default::default, |key| rules::class_of(values, key))
+}
+
+/// Whether this build's zone admits the catalog entry of an entity with
+/// `values`: the class governing the entry decides (bundled: software code).
 #[must_use]
 pub fn admitted(values: Option<&Map<String, Value>>) -> bool {
-    ZONE.admits(values.map_or_else(Default::default, rules::class_of))
+    ZONE.admits(values.map_or_else(Default::default, |values| class_for(values, rules::Governs::Entry)))
+}
+
+/// Whether this build's zone admits the documentation of an entity with
+/// `values`: the class governing the docs decides (bundled: documentation).
+#[must_use]
+pub fn docs_admitted(values: &Map<String, Value>) -> bool {
+    ZONE.admits(class_for(values, rules::Governs::Docs))
 }
 
 /// A unit or a person as a page names it; a person the viewer does not see

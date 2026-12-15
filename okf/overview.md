@@ -7,17 +7,17 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:00:00Z }
 sources:
   - id: req
-    resource: uploads/Anforderungen_Stakeholder-Plattform.md
+    resource: /requirements/source-2026-12-08.md
     title: Anforderungen Stakeholder- und Workflow-Plattform (ULB), Stand 08.12.2026
   - id: ref
     resource: https://github.com/nova-imperium-game/nova-imperium/tree/aef2f4dd
     title: Reference project nova-imperium, main at aef2f4dd
   - id: ref-summary
-    resource: uploads/so-arbeiten-wir.md
+    resource: owner upload so-arbeiten-wir.md, not in the repository
     title: Nova Imperium - so entwickeln wir (summary of the reference setup)
   - id: okf
-    resource: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
-    title: OKF v0.2 (checked at cda573b, 2026-12-08)
+    resource: https://github.com/open-knowledge-format/open-knowledge-format/blob/dfef2d1/SPEC.md
+    title: OKF v0.3 (checked at dfef2d1, 2026-12-15; v0.2 until then)
 ---
 
 # Purpose
@@ -65,7 +65,11 @@ of the owner in this project.
   ([Rust stack](/architecture/stack.md)).
 * **[E]** MCP interface and a package for AI to drive the web client and
   see the effect in a Playwright browser (owner, 2026-12-08; GRD-14).
-* **[E]** Only available in a test environment (owner, 2026-12-08).
+* **[E]** Production operation is allowed from the first release
+  candidate on (owner, 2026-12-14: "Aufheben."); it lifts the earlier
+  "only available in a test environment" (owner, 2026-12-08). Real personal
+  data only once the privacy notice, imprint and retention of #271 are in
+  place [V].
 * **[E]** Documentation as an OKF bundle; deterministic tests, mutation
   tests, Playwright e2e; CI/CD on GitHub, repository `ulb-better-erp/ulb-better-erp`
   (owner, 2026-12-08).

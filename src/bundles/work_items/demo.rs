@@ -74,11 +74,9 @@ async fn seed_links_and_checklists() -> laravel::Result<()> {
         let (this, other) = (demo_item(this).await?, demo_item(other).await?);
         let row = row(this.id, other.id, kind).map_err(|error| laravel::abort_with(500, error.to_string()))?;
         let present = WorkItemLink::query()
-            .filter(
-                WorkItemLink::from_item_id.eq(row.from)
-                    & WorkItemLink::to_item_id.eq(row.to)
-                    & WorkItemLink::kind.eq(row.kind.key()),
-            )
+            .filter(WorkItemLink::from_item_id.eq(row.from))
+            .filter(WorkItemLink::to_item_id.eq(row.to))
+            .filter(WorkItemLink::kind.eq(row.kind.key()))
             .count()
             .await?;
         if present == 0 {
@@ -93,7 +91,8 @@ async fn seed_links_and_checklists() -> laravel::Result<()> {
     for (title, entries) in CHECKLISTS {
         let item = demo_item(title).await?;
         let present = ChecklistEntry::query()
-            .filter(ChecklistEntry::artifact_prefix.eq("WI") & ChecklistEntry::artifact_number.eq(item.id))
+            .filter(ChecklistEntry::artifact_prefix.eq("WI"))
+            .filter(ChecklistEntry::artifact_number.eq(item.id))
             .count()
             .await?;
         if present == 0 {
@@ -128,7 +127,10 @@ fn seed_work_items(_: &DemoContext) -> DemoFuture<'_> {
             let space = super::team_space(&item)
                 .await?
                 .ok_or_else(|| laravel::abort_with(500, format!("the team of `{title}` has no demo space")))?;
-            let file = SpaceFile::first_where(SpaceFile::space_id.eq(space.id) & SpaceFile::name.eq(name))
+            let file = SpaceFile::query()
+                .filter(SpaceFile::space_id.eq(space.id))
+                .filter(SpaceFile::name.eq(name))
+                .first()
                 .await?
                 .ok_or_else(|| laravel::abort_with(500, format!("demo file `{name}` is missing")))?;
             let attached = WorkItemFile::query()

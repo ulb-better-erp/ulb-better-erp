@@ -1,7 +1,7 @@
 ---
 type: Design
 title: DemoSwitch
-description: Shell part of demo instances: quick switch between the demo accounts, in the navigation and on the login page.
+description: "Shell part of demo instances: quick switch between the demo accounts, in the navigation and on the login page."
 tags: [ui, components, demo, shell]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-11T00:30:00Z }

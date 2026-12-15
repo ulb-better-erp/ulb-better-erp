@@ -25,6 +25,7 @@ async fn the_start_page_renders_in_the_shell(app: Application) {
         .component("Home");
 }
 
+// req: UX-06.1
 #[laravel::test]
 async fn the_page_language_is_german(app: Application) {
     app.get("/")

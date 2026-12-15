@@ -10,6 +10,7 @@ sources:
     resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/7
     title: "core: Organisation units and institutes"
   - id: owner-16-40
+    resource: owner message in the project thread
     title: "Owner, 2026-12-08 16:40 UTC: institutes have their own users; data is edited centrally and decentrally"
 ---
 
@@ -53,7 +54,7 @@ of unit X when one holds:
 
 Everything else is invisible, and invisible means `404`, so another
 institute does not even learn that a record exists. Roles (#9) narrow
-this; they never widen it. Information classes (#6, zone V3) apply on
+this; they never widen it. Confidentiality classes (#6, zone V3) apply on
 top.
 
 * **[D]** The organisation chart itself (names, levels, hierarchy) is

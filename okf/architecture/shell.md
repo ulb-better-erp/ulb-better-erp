@@ -7,7 +7,7 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T18:45:00Z }
 sources:
   - id: req
-    resource: uploads/Anforderungen_Stakeholder-Plattform.md
+    resource: /requirements/source-2026-12-08.md
     title: Requirements UX-01..06, WI-02, CHT-02
   - id: zones
     resource: /architecture/zones.md

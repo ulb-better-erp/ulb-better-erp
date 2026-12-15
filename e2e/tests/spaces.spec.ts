@@ -35,7 +35,7 @@ test('the navigation lists the spaces of the own organisation only', async ({ pa
     await expect(page).toHaveURL(/\/spaces\/\d+$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(own);
     await expect(page.getByText('Team: Team 1.1.1')).toBeVisible();
-    await expect(page.getByText('Informationsklasse V2')).toBeVisible();
+    await expect(page.getByText('Vertraulichkeitsklasse V2')).toBeVisible();
     // The chat bundle fills the slot "Chat" (#30).
     await expect(page.getByRole('list', { name: 'Bereiche' }).getByRole('link', { name: 'Chat' })).toBeVisible();
     // The bundle `files` (issue #33) fills the slot "Dateien".
@@ -45,6 +45,7 @@ test('the navigation lists the spaces of the own organisation only', async ({ pa
     await expect(nav2.getByRole('link', { name: own })).toHaveAttribute('aria-current', 'page');
 });
 
+// req: BRD-05.1
 test('a space shows the services of its team as sections', async ({ page }) => {
     await page.goto('/');
     const nav = await navigation(page);
@@ -66,6 +67,7 @@ test('a space shows the services of its team as sections', async ({ page }) => {
     await expect(page.getByRole('list', { name: 'Services' }).getByText(service)).toBeVisible();
 });
 
+// req: ORG-01.1
 test('a space of another institute is not found', async ({ page }) => {
     const spaces = (await (await page.request.get('/api/spaces')).json()) as { id: number; name: string }[];
     expect(spaces.map((space) => space.name)).toContain(own);

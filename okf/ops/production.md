@@ -36,6 +36,14 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-10T17:10:00Z }
   `src/identity/environments.rs`): local accounts are refused there, so
   nobody could sign in. A loopback `APP_URL` (the minimal `docker compose
   up`) still starts.
+* **[V]** Privacy notice and imprint (#271): `ULB_LEGAL_DIR` holds the
+  organisation's `datenschutz.txt` and `impressum.txt` (plain text, read
+  on every request, [LegalLinks](/design/components/legal-links.md)),
+  mounted read-only into app, worker and migrate as `LEGAL_PRIVACY_PATH`
+  and `LEGAL_IMPRINT_PATH`. A production start on a public `APP_URL`
+  without both readable, non-empty texts stops (`src/config/legal.rs`).
+  Retention and deletion rules of #271 are still open; real personal data
+  only after them [V].
 * **[V]** Monitoring: `METRICS_TOKEN_PATH` (token for `/metrics`) and
   `LOG_FORMAT=json` ([monitoring](/ops/monitoring.md), #269).
 * **[V]** The live server for chat and Redis come with #277; HA (several
@@ -47,4 +55,5 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-10T17:10:00Z }
 |---|---|
 | Required settings are in the template, every template setting is used, no secret values in the template, every Caddyfile variable reaches the proxy | `tests/production_setup.rs` |
 | Public production start without sign-in stops | `a_public_production_start_needs_a_sign_in`, `production_on_a_public_address_without_a_sign_in_stops_the_start` |
+| Public production start without privacy notice or imprint stops; the texts are shown as headings and paragraphs | `a_public_production_start_needs_both_texts`, `production_on_a_public_address_without_an_imprint_stops_the_start`, `tests/legal.rs`; Production smoke fetches `/datenschutz` and `/impressum` |
 | TLS, redirect, Secure cookie and HSTS in the running setup; zones and memory limits of the production files | CI step "Production smoke" in the job "Image" (`compose-zones`, `compose-limits` on the merged files) |

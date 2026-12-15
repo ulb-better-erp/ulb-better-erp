@@ -1,12 +1,13 @@
 ---
 type: Architecture
-title: Two zones for information classes
+title: Two zones for confidentiality classes
 description: The normal zone and the shielded V3 zone for personnel data - one-way data flow, network and build separation, the smooth switch, and the red-team of "users barely notice" against "no leak by operating error".
-tags: [architecture, security, information-class, v3, personnel, zones]
+tags: [architecture, security, confidentiality-class, v3, personnel, zones]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T21:50:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Message of the owner in the project, 2026-12-08 16:58 UTC
 ---
 
@@ -16,7 +17,7 @@ Source of every **[E]**: [owner], 2026-12-08 16:58 UTC.
 
 | ID | Requirement | Marker |
 |---|---|---|
-| SEC-01 | Data is distinguished by information class; personnel data is class V3: "Bei uns wird nach Informationsklasse unterschieden. Personaldaten sind V3." | [E] |
+| SEC-01 | Data is distinguished by confidentiality class; personnel data is class V3: "Bei uns wird nach Informationsklasse unterschieden. Personaldaten sind V3." | [E] |
 | SEC-02 | V3 data is stored separately, in a shielded place; an operating error must not let data out: "es kann nicht passieren, dass durch Fehlbedienung Daten raus gehen." | [E] |
 | SEC-03 | Extra IP filters and access, ideally network and technical separation. | [E] |
 | SEC-04 | Two platforms, one can include the data of the other; the switch between them is smooth through click paths; whoever has the right access and is in the right IP network "merkt es im Grunde nicht". | [E] |
@@ -25,8 +26,9 @@ Source of every **[E]**: [owner], 2026-12-08 16:58 UTC.
 | SEC-07 | V1 is open data, V2 is intranet: "V1 sind offene Daten, V2 Intranet". (owner, 2026-12-08 17:00 UTC) | [E] |
 | SEC-08 | V3 also covers research data and other internal matters: "V3 sind auch Forschungsdaten oder andere Interna." (owner, 2026-12-08 17:18 UTC). "Andere Interna" is not defined further [U]. | [E] |
 | SEC-09 | Data derived from V3 content can be traced through the system; from a V3 record a V2 or V1 view can be produced, like views in PostgreSQL: "Abgeleitete Daten von V3 Inhalten lassen sich verfolgen durchs System. Also dass man aus einem V3 Datensatz eine V2 oder V1 Sicht erzeugen kann, wie in PostgreSQL die Views." (owner, 2026-12-08 17:04 UTC) | [E] |
+| SEC-10 | The classes are called Vertraulichkeitsklassen (confidentiality classes), not Informationsklassen, across the whole platform: "Statt Informationsklasse heißt es Vertraulichkeitsklasse." "Ja soll umbenannt werden." (owner, 2026-12-13 17:04 and 17:34 UTC). Texts and docs use the new name; code identifiers (`InformationClass`) keep theirs [V]. | [E] |
 
-# Information class per data element [D]
+# Confidentiality class per data element [D]
 
 * Every DocType, every field and every typed entity declares its class
   `V1`, `V2`, `V3` or `V4` in its definition; a missing class is a build

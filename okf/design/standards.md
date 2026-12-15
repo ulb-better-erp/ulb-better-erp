@@ -10,7 +10,7 @@ sources:
     resource: project chat, 2026-12-10 00:26 UTC (owner)
     title: "vor allem das Design-System-Dokument. Schau nach, welche Standards man nutzen kann."
   - id: req
-    resource: uploads/Anforderungen_Stakeholder-Plattform.md
+    resource: /requirements/source-2026-12-08.md
     title: section 19 (BITV NRW / EN 301 549 -> WCAG 2.1 AA); gap G2 in /requirements/conflicts.md
   - id: wcag22
     resource: https://www.w3.org/TR/WCAG22/

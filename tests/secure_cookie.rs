@@ -18,6 +18,15 @@ fn production(url: &str) -> laravel::foundation::ApplicationBuilder {
         ("OIDC_USERINFO_URL", "https://idp.example.test/userinfo"),
         ("OIDC_CLIENT_ID", "platform"),
         ("OIDC_CLIENT_SECRET", "test-secret"),
+        // A public production start needs the privacy notice and the imprint (#271).
+        (
+            "LEGAL_PRIVACY_PATH",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/legal/datenschutz.txt"),
+        ),
+        (
+            "LEGAL_IMPRINT_PATH",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/legal/impressum.txt"),
+        ),
         ("CACHE_STORE", "memory"),
         ("FEATURE_STORE", "memory"),
         ("INERTIA_SSR", "false"),
@@ -75,5 +84,13 @@ fn production_on_public_http_with_secure_cookie_starts() {
 fn production_on_a_public_address_without_a_sign_in_stops_the_start() {
     let _app = production("https://erp.example.test")
         .with_env("OIDC_CLIENT_ID", "")
+        .create();
+}
+
+#[test]
+#[should_panic(expected = "without privacy notice or imprint: LEGAL_IMPRINT_PATH must")]
+fn production_on_a_public_address_without_an_imprint_stops_the_start() {
+    let _app = production("https://erp.example.test")
+        .with_env("LEGAL_IMPRINT_PATH", "/nonexistent/impressum.txt")
         .create();
 }

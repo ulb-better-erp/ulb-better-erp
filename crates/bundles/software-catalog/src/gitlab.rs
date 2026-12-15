@@ -58,7 +58,7 @@ struct TreeEntry {
 }
 
 #[derive(Debug, Deserialize)]
-struct Blob {
+pub(crate) struct Blob {
     size: u64,
     encoding: String,
     content: String,
@@ -151,25 +151,36 @@ fn decode(blob: String, found: &Blob) -> Outcome {
 
 /// The blob's text: the size is checked before decoding and again after.
 fn text_of(found: &Blob) -> Result<String, String> {
-    let too_large = || YamlError::TooLarge.to_string();
-    if usize::try_from(found.size).map_or(true, |size| size > MAX_BYTES) {
-        return Err(too_large());
-    }
-    if found.encoding != "base64" {
-        return Err(format!("GitLab sent the file as {:?}, not base64", found.encoding));
-    }
-    let compact: String = found
-        .content
-        .chars()
-        .filter(|character| !character.is_ascii_whitespace())
-        .collect();
-    let bytes = STANDARD
-        .decode(compact)
-        .map_err(|_| "GitLab sent no base64".to_owned())?;
-    if bytes.len() > MAX_BYTES {
-        return Err(too_large());
-    }
+    let bytes = found.decode(MAX_BYTES)?;
     String::from_utf8(bytes).map_err(|_| "the file is not UTF-8 text".to_owned())
+}
+
+/// A blob as GitLab sends it (also the docs' pages and pictures, #340).
+pub(crate) type RawBlob = Blob;
+
+impl Blob {
+    /// The content, the size checked before decoding and after.
+    pub(crate) fn decode(&self, most: usize) -> Result<Vec<u8>, String> {
+        let too_large = || YamlError::TooLarge.to_string();
+        if usize::try_from(self.size).map_or(true, |size| size > most) {
+            return Err(too_large());
+        }
+        if self.encoding != "base64" {
+            return Err(format!("GitLab sent the file as {:?}, not base64", self.encoding));
+        }
+        let compact: String = self
+            .content
+            .chars()
+            .filter(|character| !character.is_ascii_whitespace())
+            .collect();
+        let bytes = STANDARD
+            .decode(compact)
+            .map_err(|_| "GitLab sent no base64".to_owned())?;
+        if bytes.len() > most {
+            return Err(too_large());
+        }
+        Ok(bytes)
+    }
 }
 
 /// Backstage's annotations of where an entity was read, for the file at

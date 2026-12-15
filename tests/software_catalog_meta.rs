@@ -1,6 +1,7 @@
 //! Bundle `software-catalog`, slice #338 (CAT-04): extra information on
-//! catalog entities from the definition `catalog-entity-meta`: information
-//! class (V4 refused, V3 hidden in zone N), owning team, stakeholders
+//! catalog entities from the definition `catalog-entity-meta`: three
+//! confidentiality classes, for data, software code and documentation (V4
+//! refused; V3 code hides the entry in zone N), owning team, stakeholders
 //! (named only to who sees them, RCH-02), on REST and MCP alike.
 
 mod doors;
@@ -16,6 +17,15 @@ use serde_json::{Value, json};
 use ulb_bundle_software_catalog::read_file;
 
 const PORTAL: &str = "component:default/portal";
+
+/// The confidentiality classes of data, code and docs, and `rest`.
+fn classes(data: &str, code: &str, docs: &str, rest: Value) -> Value {
+    let mut values = rest;
+    values["confidentiality_data"] = json!(data);
+    values["confidentiality_code"] = json!(code);
+    values["confidentiality_docs"] = json!(docs);
+    values
+}
 
 fn command(name: &str) -> &'static Command {
     app::registry::command(name).unwrap_or_else(|| panic!("{name} is registered"))
@@ -133,6 +143,7 @@ async fn update(app: &Application, user: &User, values: Value, mcp: bool) -> (u1
     }
 }
 
+// req: CAT-04.1
 #[laravel::test]
 async fn the_fields_come_from_the_definition(app: Application) {
     let org = org().await;
@@ -145,10 +156,19 @@ async fn the_fields_come_from_the_definition(app: Application) {
         .flatten()
         .filter_map(|field| field["key"].as_str())
         .collect();
-    assert_eq!(keys, ["information_class", "owning_unit", "stakeholders"]);
+    assert_eq!(
+        keys,
+        [
+            "confidentiality_data",
+            "confidentiality_code",
+            "confidentiality_docs",
+            "owning_unit",
+            "stakeholders"
+        ]
+    );
     assert_eq!(
         body["meta"]["values"],
-        json!({ "information_class": "V2" }),
+        classes("V2", "V2", "V2", json!({})),
         "defaults shown"
     );
     assert_eq!(body["meta"]["may_edit"], false);
@@ -162,14 +182,15 @@ async fn the_fields_come_from_the_definition(app: Application) {
     let (status, body) = update(
         &app,
         &org.lead,
-        json!({ "information_class": "V1", "owning_unit": org.web.id }),
+        classes("V3", "V1", "V2", json!({ "owning_unit": org.web.id })),
         true,
     )
     .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(
         body["meta"]["values"],
-        json!({ "information_class": "V1", "owning_unit": org.web.id })
+        classes("V3", "V1", "V2", json!({ "owning_unit": org.web.id })),
+        "each class kept on its own; a V3 data class leaves the entry shown"
     );
     assert_eq!(body["meta"]["units"][org.web.id.to_string()], "Web");
     let (status, body) = update(&app, &org.lead, json!({ "farbe": "rot" }), false).await;
@@ -180,21 +201,26 @@ async fn the_fields_come_from_the_definition(app: Application) {
 }
 
 #[laravel::test]
-async fn v4_is_refused_and_v3_is_hidden_in_zone_n(app: Application) {
+async fn v4_is_refused_and_v3_code_is_hidden_in_zone_n(app: Application) {
     let org = org().await;
     portal(&org.web).await;
-    let (status, body) = update(&app, &org.lead, json!({ "information_class": "V4" }), false).await;
-    assert_eq!(
-        (status, body["message"].as_str()),
-        (422, Some("information_class: V4 is never processed by the platform"))
-    );
-    let (status, body) = update(&app, &org.lead, json!({ "information_class": "V3" }), false).await;
+    for field in ["confidentiality_data", "confidentiality_code", "confidentiality_docs"] {
+        let (status, body) = update(&app, &org.lead, json!({ field: "V4" }), false).await;
+        assert_eq!(
+            (status, body["message"].as_str().map(str::to_owned)),
+            (422, Some(format!("{field}: V4 is never processed by the platform")))
+        );
+    }
+    let (status, body) = update(&app, &org.lead, classes("V3", "V2", "V3", json!({})), false).await;
+    assert_eq!(status, 200, "V3 data and docs leave the entry shown: {body}");
+    assert_eq!(body["has_docs"], false, "the portal has no docs annotation");
+    let (status, body) = update(&app, &org.lead, json!({ "confidentiality_code": "V3" }), false).await;
     assert_eq!(
         (status, body),
         (
             200,
             json!({ "ref": PORTAL, "hidden": true,
-                    "reason": "zone N does not admit V3: the entity is no longer shown here" })
+                    "reason": "zone N does not admit the entry's confidentiality class V3: the entity is no longer shown here" })
         ),
         "stored, and no longer shown in zone N"
     );
@@ -421,4 +447,48 @@ async fn the_page_offers_the_form_only_to_who_may_edit(app: Application) {
         .assert_ok()
         .assert_inertia()
         .equals("choices", Value::Null);
+}
+
+#[path = "../database/migrations/2026_12_13_180000_split_catalog_confidentiality_classes.rs"]
+mod split_classes;
+
+// req: CAT-04.2
+/// Values stored before the split (one `information_class`) become the
+/// three confidentiality classes, so every zone shows what it showed; the
+/// result passes the current definition.
+#[laravel::test]
+async fn a_stored_information_class_becomes_three_confidentiality_classes(_app: Application) {
+    use app::bundles::software_catalog::meta;
+    let legacy = |value: Value| value.as_object().cloned().expect("map");
+    meta::store(
+        "component:default/alt",
+        &legacy(json!({ "information_class": "V3", "owning_unit": 7 })),
+    )
+    .await
+    .expect("store");
+    meta::store("component:default/ohne", &legacy(json!({ "owning_unit": 7 })))
+        .await
+        .expect("store");
+    laravel::db::transaction(async |tx| split_classes::migrate(tx).await)
+        .await
+        .expect("migrate");
+    let converted = meta::values_of("component:default/alt").await.expect("values");
+    assert_eq!(
+        Value::Object(converted.clone()),
+        classes("V3", "V3", "V3", json!({ "owning_unit": 7 }))
+    );
+    assert!(
+        !meta::admitted(Some(&converted)) && !meta::docs_admitted(&converted),
+        "V3 stays hidden in zone N"
+    );
+    let definition = meta::definition().expect("definition");
+    assert_eq!(
+        ulb_bundle_software_catalog::meta::check(&definition, &converted).expect("passes the definition"),
+        converted
+    );
+    assert_eq!(
+        Value::Object(meta::values_of("component:default/ohne").await.expect("values")),
+        json!({ "owning_unit": 7 }),
+        "without a class nothing is added"
+    );
 }

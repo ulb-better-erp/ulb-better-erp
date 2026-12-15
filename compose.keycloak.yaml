@@ -1,0 +1,99 @@
+# Demo sign-in through Keycloak (okf/ops/keycloak-demo.md), on top of the demo:
+#   docker compose -f compose.yaml -f compose.keycloak.yaml --env-file demo.env up -d
+# A demo only: `demo:keycloak-realm` refuses outside APP_ENV demo, local and
+# testing. Production never uses this file; there the OIDC_* settings name
+# the organisation's own provider (production.env.example).
+# The browser reaches Keycloak through the proxy at /idp/...; the app asks
+# it inside the network at http://keycloak:8080 (allowed in a demo only).
+
+services:
+    # The realm from the demo accounts: one client, one user per account,
+    # a demo password printed once (`docker compose logs keycloak-realm`).
+    keycloak-realm:
+        image: ${ULB_IMAGE:-ulb-better-erp:local}
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        labels: { ulb.zone: n, ulb.unwritten: '/app/storage/app,/app/storage/backups' }
+        profiles: [demo]
+        environment:
+            APP_ENV: ${APP_ENV:-production}
+            APP_URL: ${APP_URL:-http://localhost:8000}
+            APP_KEY_FILE: /run/ulb-secrets/app_key
+            DATABASE_URL_FILE: /run/ulb-secrets/database_url
+            DB_CONNECTION: postgres
+            LOG_LEVEL: ${LOG_LEVEL:-info}
+            SESSION_DRIVER: database
+            CACHE_STORE: database
+            QUEUE_CONNECTION: database
+        command: [demo:keycloak-realm, --dir, /run/ulb-keycloak]
+        volumes:
+            - secrets:/run/ulb-secrets:ro
+            - keycloak-import:/run/ulb-keycloak
+        tmpfs:
+            - /app/storage/framework:uid=65532,gid=65532
+            - /app/storage/logs:uid=65532,gid=65532
+        healthcheck: { disable: true }
+        restart: 'no'
+        depends_on:
+            seed: { condition: service_completed_successfully }
+        deploy: { resources: { limits: { memory: 128m } } }
+
+    keycloak:
+        image: keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+        labels: { ulb.zone: n }
+        profiles: [demo]
+        command: [start-dev, --import-realm]
+        environment:
+            KC_HTTP_RELATIVE_PATH: /idp
+            KC_HOSTNAME: ${APP_URL:-http://localhost:8000}/idp
+            # The app's back channel (token, userinfo) arrives at http://keycloak:8080.
+            KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+            KC_HTTP_ENABLED: 'true'
+            KC_PROXY_HEADERS: xforwarded
+            KC_HEALTH_ENABLED: 'true'
+            JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=60
+        volumes:
+            - keycloak-import:/opt/keycloak/data/import:ro
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        healthcheck:
+            # The image has no curl or wget; bash's /dev/tcp asks the management port.
+            test:
+                [
+                    CMD-SHELL,
+                    "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /idp/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+                ]
+            interval: 5s
+            timeout: 5s
+            retries: 60
+            start_period: 30s
+        restart: unless-stopped
+        depends_on:
+            keycloak-realm: { condition: service_completed_successfully }
+        deploy: { resources: { limits: { memory: 1g } } }
+
+    app:
+        environment:
+            OIDC_AUTHORIZE_URL: ${APP_URL:-http://localhost:8000}/idp/realms/ulb-demo/protocol/openid-connect/auth
+            OIDC_TOKEN_URL: http://keycloak:8080/idp/realms/ulb-demo/protocol/openid-connect/token
+            OIDC_USERINFO_URL: http://keycloak:8080/idp/realms/ulb-demo/protocol/openid-connect/userinfo
+            OIDC_CLIENT_ID: ulb-better-erp
+            OIDC_CLIENT_SECRET_FILE: /run/ulb-keycloak/client_secret
+        volumes:
+            - keycloak-import:/run/ulb-keycloak:ro
+        depends_on:
+            keycloak-realm: { condition: service_completed_successfully }
+
+    proxy:
+        depends_on:
+            keycloak: { condition: service_healthy }
+
+configs:
+    proxy-n:
+        file: ./docker/keycloak/proxy-n.Caddyfile
+
+volumes:
+    # Takes the owner of the image's empty /run/ulb-keycloak (the app user)
+    # when `keycloak-realm` mounts it first.
+    keycloak-import: { labels: { ulb.zone: n } }

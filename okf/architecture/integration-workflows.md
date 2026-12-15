@@ -7,10 +7,20 @@ status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:10:00Z }
 sources:
   - id: owner
+    resource: owner message in the project thread
     title: Message of the owner in this thread, 2026-12-08 17:03 UTC
   - id: n8n-starter
     resource: https://docsearch.algolia.com/mcp/docs/repo/n8n-io/n8n-nodes-starter
     title: n8n nodes starter (custom nodes as TypeScript npm packages)
+  - id: opendesk
+    resource: https://docs.opendesk.eu/operations/architecture
+    title: openDesk architecture, read 2026-12-08
+  - id: n8nsso
+    resource: activepieces.com page "n8n SSO Pricing - Which Plans Include It (2026)", a competitor's page
+    title: n8n SSO pricing (competitor's page)
+  - id: n8noem
+    resource: https://docs.n8n.io/hosting/oem-deployment/token-exchange
+    title: n8n OEM deployment, token exchange
 ---
 
 # Requirements
@@ -42,7 +52,7 @@ Decided by Claude under the owner's delegation (16:49 UTC); overridable.
   MCP tools and the n8n node all call the same commands with the rights of
   the calling account; no door has an action the others lack.
 * **n8n node (superseded by INT-06, kept as an option for others' n8n):** a TypeScript npm package `tools/n8n-node` built from the n8n
-  node starter [^n8n]; it is generated from the OpenAPI description, plus a
+  node starter [^n8n-starter]; it is generated from the OpenAPI description, plus a
   trigger node that receives the platform's webhooks. Tested against a
   local n8n in CI [V]. Licence of n8n itself (fair-code, not OSI) [U]; the
   node only talks to our API.
@@ -101,7 +111,7 @@ Superseded state below ("n8n, how smooth it can be") is kept for the record.
   expressions referring to earlier nodes, execution list with replay,
   credentials managed apart from flows.
 * **Nodes are tools (AUT-04):** every node declares its inputs, outputs,
-  reversibility (AUT-11) and information class limits. Built-in first set:
+  reversibility (AUT-11) and confidentiality class limits. Built-in first set:
   platform commands (generated from the command layer, so every bundle
   brings its nodes), HTTP request, webhook in/out, schedule, mail
   send/receive via the mail gateway, GitLab, branch/merge/loop, code
@@ -148,7 +158,7 @@ Superseded state below ("n8n, how smooth it can be") is kept for the record.
 | I5 | Webhook storms under 2,000 users | Outbox with rate limits per subscription; the load test includes webhook delivery |
 | I6 | Token leakage of API and n8n accounts | Scoped tokens per account and organisation unit, expiry, no V3 scope in zone N |
 
-[^n8n]: n8n nodes starter.
+[^n8n-starter]: n8n nodes starter.
 [^opendesk]: openDesk architecture, docs.opendesk.eu/operations/architecture, read 2026-12-08.
 [^n8nsso]: activepieces.com, "n8n SSO Pricing: Which Plans Include It (2026)", a competitor's page.
 [^n8noem]: docs.n8n.io/hosting/oem-deployment/token-exchange.

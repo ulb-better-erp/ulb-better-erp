@@ -10,6 +10,20 @@ fn map(value: Value) -> Map<String, Value> {
     }
 }
 
+const DATA_CLASS: &str = "confidentiality_data";
+const CODE_CLASS: &str = "confidentiality_code";
+const DOCS_CLASS: &str = "confidentiality_docs";
+const CLASS_FIELDS: [&str; 3] = [DATA_CLASS, CODE_CLASS, DOCS_CLASS];
+
+/// Values with every bundled confidentiality class `class`, and `rest`.
+fn classes(class: &str, rest: Value) -> Map<String, Value> {
+    let mut values = map(rest);
+    for key in CLASS_FIELDS {
+        values.insert(key.to_owned(), json!(class));
+    }
+    values
+}
+
 fn definition_with(extra: Value) -> Definition {
     let mut definition: Value = serde_json::from_str(DEFINITION).unwrap();
     definition["fields"].as_array_mut().unwrap().push(extra);
@@ -21,32 +35,30 @@ fn the_bundled_definition_reads() {
     let definition = bundled().unwrap();
     assert_eq!(definition.name, "catalog-entity-meta");
     let keys: Vec<&str> = definition.fields.iter().map(|field| field.key.as_str()).collect();
-    assert_eq!(keys, [CLASS_FIELD, OWNER_FIELD, "stakeholders"]);
+    assert_eq!(keys, [DATA_CLASS, CODE_CLASS, DOCS_CLASS, OWNER_FIELD, "stakeholders"]);
+    assert_eq!(definition.governing(Governs::Entry), Some(CODE_CLASS));
+    assert_eq!(definition.governing(Governs::Docs), Some(DOCS_CLASS));
 }
 
 #[test]
 fn defaults_fill_what_is_missing_and_empty_values_remove_a_field() {
     let definition = bundled().unwrap();
-    assert_eq!(
-        check(&definition, &Map::new()).unwrap(),
-        map(json!({ "information_class": "V2" }))
-    );
-    let given = map(json!({ "information_class": "V3", "owning_unit": 7, "stakeholders": [] }));
+    assert_eq!(check(&definition, &Map::new()).unwrap(), classes("V2", json!({})));
+    let given = classes("V3", json!({ "owning_unit": 7, "stakeholders": [] }));
     assert_eq!(
         check(&definition, &given).unwrap(),
-        map(json!({ "information_class": "V3", "owning_unit": 7 }))
+        classes("V3", json!({ "owning_unit": 7 }))
     );
-    let blank = map(json!({ "owning_unit": 7, "information_class": "  " }));
+    let blank = map(json!({ "owning_unit": 7, "confidentiality_code": "  ", "confidentiality_data": "V3" }));
+    let mut expected = classes("V2", json!({ "owning_unit": 7 }));
+    expected.insert(DATA_CLASS.to_owned(), json!("V3"));
     assert_eq!(
         check(&definition, &blank).unwrap(),
-        map(json!({ "information_class": "V2", "owning_unit": 7 })),
-        "blank text is empty, so the default fills it"
+        expected,
+        "blank text is empty, so the default fills it; each class on its own"
     );
     let cleared = map(json!({ "owning_unit": null }));
-    assert_eq!(
-        check(&definition, &cleared).unwrap(),
-        map(json!({ "information_class": "V2" }))
-    );
+    assert_eq!(check(&definition, &cleared).unwrap(), classes("V2", json!({})));
 }
 
 #[test]
@@ -79,30 +91,32 @@ fn a_new_field_in_the_definition_is_taken_without_code() {
 #[test]
 fn v4_is_refused_as_a_value_and_as_an_option() {
     let definition = bundled().unwrap();
-    assert_eq!(
-        check(&definition, &map(json!({ "information_class": "V4" }))).unwrap_err(),
-        [Refusal::new(CLASS_FIELD, "V4 is never processed by the platform")]
-    );
-    let mut with_v4: Value = serde_json::from_str(DEFINITION).unwrap();
-    with_v4["fields"][0]["options"] = json!(["V1", "V2", "V3", "V4"]);
-    assert_eq!(
-        parse(&with_v4.to_string()),
-        Err("V4 is never processed: no option V4".to_owned())
-    );
+    for (index, key) in CLASS_FIELDS.into_iter().enumerate() {
+        assert_eq!(
+            check(&definition, &map(json!({ key: "V4" }))).unwrap_err(),
+            [Refusal::new(key, "V4 is never processed by the platform")]
+        );
+        let mut with_v4: Value = serde_json::from_str(DEFINITION).unwrap();
+        with_v4["fields"][index]["options"] = json!(["V1", "V2", "V3", "V4"]);
+        assert_eq!(
+            parse(&with_v4.to_string()),
+            Err(format!("{key}: V4 is never processed, no option V4"))
+        );
+    }
 }
 
 #[test]
 fn values_of_the_wrong_shape_are_refused_with_their_field() {
     let definition = bundled().unwrap();
     let input = map(json!({
-        "information_class": 2,
+        "confidentiality_code": 2,
         "owning_unit": "Web",
         "stakeholders": [{ "person": 3 }],
         "colour": "red",
     }));
     let refusals = check(&definition, &input).unwrap_err();
     let fields: Vec<&str> = refusals.iter().map(|refusal| refusal.field.as_str()).collect();
-    assert_eq!(fields, ["colour", CLASS_FIELD, OWNER_FIELD, "stakeholders"]);
+    assert_eq!(fields, ["colour", CODE_CLASS, OWNER_FIELD, "stakeholders"]);
     assert_eq!(refusals[0].message, "is no field of the definition");
     assert_eq!(
         check(&definition, &map(json!({ "owning_unit": 0 }))).unwrap_err()[0].message,
@@ -188,14 +202,19 @@ fn stakeholders_are_limited() {
 
 #[test]
 fn class_owner_and_stakeholders_are_read_back() {
-    assert_eq!(class_of(&Map::new()), InformationClass::V2);
+    assert_eq!(class_of(&Map::new(), CODE_CLASS), InformationClass::V2);
+    let values =
+        map(json!({ "confidentiality_code": "V3", "confidentiality_docs": "V1", "confidentiality_data": "V9" }));
+    assert_eq!(class_of(&values, CODE_CLASS), InformationClass::V3);
     assert_eq!(
-        class_of(&map(json!({ "information_class": "V3" }))),
-        InformationClass::V3
+        class_of(&values, DOCS_CLASS),
+        InformationClass::V1,
+        "each class on its own"
     );
     assert_eq!(
-        class_of(&map(json!({ "information_class": "V9" }))),
-        InformationClass::V2
+        class_of(&values, DATA_CLASS),
+        InformationClass::V2,
+        "no class: the default"
     );
     assert_eq!(owner_of(&map(json!({ "owning_unit": 5 }))), Some(5));
     assert_eq!(owner_of(&Map::new()), None);
@@ -211,38 +230,57 @@ fn refused(definition: &Value) -> String {
 
 #[test]
 fn a_definition_that_breaks_the_rules_is_refused() {
-    let class =
-        json!({ "key": "information_class", "label": "K", "type": "select", "options": ["V2"], "required": true });
-    assert!(parse(&with(&json!([class.clone()])).to_string()).is_ok());
-    assert_eq!(refused(&with(&json!([]))), "the field information_class is required");
+    let class = |extra: Value| {
+        let mut fields = class_fields();
+        fields.extend(extra.as_array().unwrap().iter().cloned());
+        with(&Value::Array(fields))
+    };
+    assert!(parse(&class(json!([])).to_string()).is_ok());
     assert_eq!(
-        refused(&with(
-            &json!([class.clone(), { "key": "Gross", "label": "G", "type": "text" }])
-        )),
+        refused(&with(&json!([]))),
+        "a confidentiality field governing the entry is required"
+    );
+    assert_eq!(
+        refused(&class(json!([{ "key": "Gross", "label": "G", "type": "text" }]))),
         "field key \"Gross\" is not snake_case"
     );
     assert_eq!(
-        refused(&with(
-            &json!([class.clone(), { "key": "a", "label": "A", "type": "text" }, { "key": "a", "label": "B", "type": "text" }])
+        refused(&class(
+            json!([{ "key": "a", "label": "A", "type": "text" }, { "key": "a", "label": "B", "type": "text" }])
         )),
         "field a is defined twice"
     );
     assert_eq!(
-        refused(&with(
-            &json!([class.clone(), { "key": "s", "label": "S", "type": "select", "options": [] }])
+        refused(&class(
+            json!([{ "key": "s", "label": "S", "type": "select", "options": [] }])
         )),
         "field s offers no option"
     );
     assert_eq!(
-        refused(&with(
-            &json!([class.clone(), { "key": "s", "label": "S", "type": "select", "options": ["a"], "default": "b" }])
+        refused(&class(
+            json!([{ "key": "s", "label": "S", "type": "select", "options": ["a"], "default": "b" }])
         )),
         "field s: the default is no option"
     );
 }
 
-fn class_field() -> Value {
-    json!({ "key": "information_class", "label": "K", "type": "select", "options": ["V2"], "required": true })
+/// The bundled class fields, as a department would write them.
+fn class_fields() -> Vec<Value> {
+    [
+        (DATA_CLASS, None),
+        (CODE_CLASS, Some("entry")),
+        (DOCS_CLASS, Some("docs")),
+    ]
+    .into_iter()
+    .map(|(key, governs)| {
+        let mut field =
+            json!({ "key": key, "label": "K", "type": "confidentiality", "options": ["V2"], "required": true });
+        if let Some(governs) = governs {
+            field["governs"] = json!(governs);
+        }
+        field
+    })
+    .collect()
 }
 
 fn with(fields: &Value) -> Value {
@@ -251,22 +289,21 @@ fn with(fields: &Value) -> Value {
 
 #[test]
 fn the_class_field_is_a_required_select_of_classes() {
-    let class = class_field();
-    let mut optional = class.clone();
-    optional["required"] = json!(false);
-    assert_eq!(refused(&with(&json!([optional]))), "information_class is required");
-    assert_eq!(
-        refused(&with(
-            &json!([{ "key": "information_class", "label": "K", "type": "text", "required": true }])
-        )),
-        "information_class is a select"
-    );
-    let mut unknown = class;
-    unknown["options"] = json!(["geheim"]);
-    assert_eq!(
-        refused(&with(&json!([unknown]))),
-        "information_class: \"geheim\" is no information class"
-    );
+    for (index, key) in CLASS_FIELDS.into_iter().enumerate() {
+        let changed = |change: &dyn Fn(&mut Value)| {
+            let mut fields = class_fields();
+            change(&mut fields[index]);
+            refused(&with(&Value::Array(fields)))
+        };
+        assert_eq!(
+            changed(&|field| field["required"] = json!(false)),
+            format!("{key} is required")
+        );
+        assert_eq!(
+            changed(&|field| field["options"] = json!(["geheim"])),
+            format!("{key}: \"geheim\" is no confidentiality class")
+        );
+    }
     assert!(refused(&json!({ "name": "x" })).contains("missing field"));
 }
 
@@ -280,4 +317,54 @@ fn keys_are_snake_case_up_to_63_characters() {
     assert!(!is_key("2a"));
     assert!(!is_key("a-b"));
     assert!(!is_key("_a"));
+}
+
+#[test]
+fn confidentiality_classes_are_data_of_the_definition() {
+    // A department adds a class without code: it is checked like the others and kept.
+    let definition = definition_with(json!({
+        "key": "confidentiality_config", "label": "Konfiguration", "type": "confidentiality",
+        "options": ["V1", "V2", "V3"], "default": "V1", "required": true
+    }));
+    let values = check(&definition, &map(json!({ "confidentiality_config": "V3" }))).unwrap();
+    assert_eq!(class_of(&values, "confidentiality_config"), InformationClass::V3);
+    assert_eq!(
+        check(&definition, &map(json!({ "confidentiality_config": "V4" }))).unwrap_err(),
+        [Refusal::new(
+            "confidentiality_config",
+            "V4 is never processed by the platform"
+        )]
+    );
+    assert_eq!(
+        definition.governing(Governs::Entry),
+        Some(CODE_CLASS),
+        "it governs nothing"
+    );
+
+    // Which class governs the entry and the docs is data too.
+    let governs = |fields: Vec<Value>| parse(&with(&Value::Array(fields)).to_string());
+    let mut fields = class_fields();
+    fields[0]["governs"] = json!("entry");
+    assert_eq!(
+        governs(fields).unwrap_err(),
+        "only one confidentiality field governs the entry"
+    );
+    let mut fields = class_fields();
+    fields[0]["governs"] = json!("docs");
+    assert_eq!(
+        governs(fields).unwrap_err(),
+        "only one confidentiality field governs the docs"
+    );
+    let mut fields = class_fields();
+    fields[2].as_object_mut().unwrap().remove("governs");
+    let without_docs = governs(fields).unwrap();
+    assert_eq!(
+        without_docs.governing(Governs::Docs),
+        Some(CODE_CLASS),
+        "docs follow the entry"
+    );
+    assert_eq!(without_docs.fields_governing(Governs::Docs), Vec::<&str>::new());
+    let mut fields = class_fields();
+    fields[1]["governs"] = json!("alles");
+    assert!(governs(fields).unwrap_err().contains("unknown variant"));
 }

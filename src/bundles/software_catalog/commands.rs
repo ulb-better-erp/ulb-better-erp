@@ -125,7 +125,7 @@ fn meta_schema() -> Value {
             "values": {
                 "type": "object",
                 "description": "The values of the fields of the definition catalog-entity-meta (software_catalog.show \
-                    returns it under meta.definition): information_class V1 to V3, owning_unit (an organisation unit \
+                    returns it under meta.definition): confidentiality_data, confidentiality_code and confidentiality_docs (confidentiality classes V1 to V3 of the service's data, software code and documentation), owning_unit (an organisation unit \
                     id), stakeholders as a list of {person: account id or unit: unit id, role}. Replaces all values; \
                     an empty value removes a field.",
             },
@@ -139,8 +139,8 @@ inventory::submit! {
     Command {
         bundle: KEY, name: "software_catalog.meta.update", method: Method::Put,
         path: "/api/catalog/{kind}/{namespace}/{name}/meta", status: 200,
-        description: "Replaces the extra information of a catalog entity: information class (V1 to V3; V4 is \
-            refused), owning team, stakeholders and the other fields of the definition. Needs \
+        description: "Replaces the extra information of a catalog entity: the confidentiality classes of its data, \
+            software code and documentation (V1 to V3 each; V4 is refused), owning team, stakeholders and the other fields of the definition. Needs \
             software_catalog.manage on the owning team (and on a new one). Returns the entity as \
             software_catalog.show does.",
         input_schema: meta_schema, run: run_meta_update,
@@ -214,5 +214,48 @@ fn run_change(call: Call) -> CommandFuture {
             .ok_or_else(|| laravel::abort_with(422, "fields: is a map of field paths to values"))?;
         let (entity, _) = find(&part("kind")?, &part("namespace")?, &part("name")?).await?;
         to_json(change::request(call.user.id, &entity, fields).await?)
+    })
+}
+
+fn docs_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "kind": text_property("Kind of the entity, such as component"),
+            "namespace": text_property("Namespace, usually default"),
+            "name": text_property("Name of the entity"),
+            "page": text_property("Page of the docs folder, such as guide/install.md; default index.md"),
+        },
+        "required": ["kind", "namespace", "name"],
+        "additionalProperties": false,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "software_catalog.docs", method: Method::Get,
+        path: "/api/catalog/{kind}/{namespace}/{name}/docs", status: 200,
+        description: "The TechDocs of a catalog entity, read from its GitLab project (annotation \
+            backstage.io/techdocs-ref: dir:<folder> with mkdocs.yml): site name, navigation and one page as a tree \
+            of allowed elements (no HTML). A prebuilt site (url:) is returned as a link.",
+        input_schema: docs_schema, run: run_docs,
+    }
+}
+inventory::submit! {
+    CommandSpace { command: "software_catalog.docs", space: SpaceOf::Object(no_space_of_entity) }
+}
+inventory::submit! {
+    ShowsNoPersons {
+        command: "software_catalog.docs",
+        reason: "Docs pages from a repository; the platform adds no account to them.",
+    }
+}
+
+fn run_docs(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let part = |name: &str| text_of(&call.input, name).ok_or_else(|| laravel::abort(404));
+        let (entity, _) = find(&part("kind")?, &part("namespace")?, &part("name")?).await?;
+        let page = text_of(&call.input, "page");
+        to_json(super::docs::docs(&entity, page.as_deref()).await?)
     })
 }

@@ -146,7 +146,7 @@ function Rows({
 }
 
 function scalarOptions(field: MetaField, choices: Choices): { value: string; label: string }[] | null {
-    if (field.type === 'select') {
+    if (field.type === 'select' || field.type === 'confidentiality') {
         const options = field.options.map((option) => ({ value: option, label: option }));
         return field.required ? options : [{ value: '', label: t('catalog.meta.none') }, ...options];
     }
@@ -260,7 +260,7 @@ function EditForm({ reference, meta, choices }: { reference: string; meta: MetaV
     );
 }
 
-// The extra information of a catalog entity (issue 338, CAT-04): class, owning team, stakeholders.
+// The extra information of a catalog entity (issue 338, CAT-04): confidentiality classes, owning team, stakeholders.
 export default function Meta({
     reference,
     meta,

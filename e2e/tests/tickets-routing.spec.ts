@@ -94,6 +94,7 @@ async function requester(browser: Browser, baseURL: string | undefined): Promise
     return page;
 }
 
+// req: TKT-10.3
 test('a person takes a ticket, gives it back, and the department head pushes it to another team', async ({
     page,
     browser,
@@ -118,6 +119,7 @@ test('a person takes a ticket, gives it back, and the department head pushes it 
     await expect(page.getByText(subject)).toBeVisible();
 });
 
+// req: TKT-10.1
 test('the team pulls the next free ticket from its queue', async ({ page, browser, baseURL }) => {
     await request(page, await requester(browser, baseURL), own, unique('Ziehen'));
     await page.goto(`/tickets/spaces/${await spaceId(page, own)}`);

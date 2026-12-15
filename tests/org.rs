@@ -130,6 +130,7 @@ async fn guests_get_nothing(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+// req: STR-02.1
 #[laravel::test]
 async fn every_signed_in_user_reads_the_organisation_chart(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -421,6 +422,7 @@ async fn only_empty_leaves_are_deleted(app: Application) -> laravel::Result<()> 
 
 // Members and visibility ---------------------------------------------------
 
+// req: ORG-01.1
 #[laravel::test]
 async fn an_institute_sees_only_its_own_members(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -456,6 +458,7 @@ async fn an_institute_sees_only_its_own_members(app: Application) -> laravel::Re
     Ok(())
 }
 
+// req: ORG-01.2
 #[laravel::test]
 async fn members_are_added_and_removed_decentrally(app: Application) -> laravel::Result<()> {
     let org = org().await?;
@@ -561,6 +564,7 @@ async fn a_release_opens_one_institute_to_another_until_revoked(app: Application
 
 // Levels -------------------------------------------------------------------
 
+// req: GEN-01.2
 #[laravel::test]
 async fn levels_are_data_and_only_the_top_adds_them(app: Application) -> laravel::Result<()> {
     let org = org().await?;

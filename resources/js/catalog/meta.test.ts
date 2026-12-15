@@ -10,9 +10,10 @@ const definition: MetaDefinition = {
     description: '',
     fields: [
         {
-            key: 'information_class',
+            key: 'confidentiality_code',
             label: 'Klasse',
-            type: 'select',
+            type: 'confidentiality',
+            governs: 'entry',
             options: ['V1', 'V2'],
             required: true,
             default: 'V2',
@@ -25,7 +26,7 @@ const definition: MetaDefinition = {
 
 const meta: MetaView = {
     definition,
-    values: { information_class: 'V1', owning_unit: 7 },
+    values: { confidentiality_code: 'V1', owning_unit: 7 },
     units: { '7': 'Team 1.1.1', '8': 'Team 1.1.2' },
     stakeholders: [
         { field: 'stakeholders', party: { kind: 'person', id: 3, name: 'Ben' }, role: 'Fach' },
@@ -46,7 +47,7 @@ describe('catalog extra information', () => {
 
     it('fills the form from what is stored, without persons the editor does not see', () => {
         const form = formOf(meta);
-        expect(form.scalars).toEqual({ information_class: 'V1', note: '', owning_unit: '7' });
+        expect(form.scalars).toEqual({ confidentiality_code: 'V1', note: '', owning_unit: '7' });
         expect(form.rows.stakeholders).toEqual([
             { party: 'person:3', role: 'Fach' },
             { party: 'unit:8', role: 'Betrieb' },
@@ -58,7 +59,7 @@ describe('catalog extra information', () => {
         form.rows.stakeholders!.push({ party: '', role: 'offen' });
         form.scalars.note = '  ';
         expect(valuesOf(definition, form)).toEqual({
-            information_class: 'V1',
+            confidentiality_code: 'V1',
             owning_unit: 7,
             stakeholders: [
                 { person: 3, role: 'Fach' },

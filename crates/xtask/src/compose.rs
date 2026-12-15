@@ -66,7 +66,9 @@ pub fn check_limits(config: &Value, budget_bytes: u64) -> Vec<String> {
 
 /// Findings: no service runs the framework's `migrate` directly; the
 /// deployment runs `migrate:safe`, which holds the migration lock and
-/// refuses a database of a newer version (MIG-06, `okf/ops/migrations.md`).
+/// refuses a database of a newer version (MIG-06, `okf/ops/migrations.md`),
+/// and always with `--backup-dir`, so a checked backup comes before every
+/// migration of a database with data (MIG-08, #179).
 #[must_use]
 pub fn check_migrate(config: &Value) -> Vec<String> {
     let Some(services) = config.get("services").and_then(Value::as_object) else {
@@ -76,15 +78,22 @@ pub fn check_migrate(config: &Value) -> Vec<String> {
     services.sort_by_key(|(name, _)| name.as_str());
     services
         .into_iter()
-        .filter(|(_, service)| {
-            let first = match service.get("command") {
-                Some(Value::Array(words)) => words.first().and_then(Value::as_str),
-                Some(Value::String(line)) => line.split_whitespace().next(),
-                _ => None,
+        .filter_map(|(name, service)| {
+            let words: Vec<&str> = match service.get("command") {
+                Some(Value::Array(words)) => words.iter().filter_map(Value::as_str).collect(),
+                Some(Value::String(line)) => line.split_whitespace().collect(),
+                _ => Vec::new(),
             };
-            first.is_some_and(|word| word == "migrate" || word.starts_with("migrate:") && word != "migrate:safe")
+            match words.first().copied() {
+                Some("migrate:safe") if !words.contains(&"--backup-dir") => Some(format!(
+                    "service `{name}` runs `migrate:safe` without `--backup-dir`; back up before migrating (MIG-08)"
+                )),
+                Some(word) if word == "migrate" || word.starts_with("migrate:") && word != "migrate:safe" => Some(
+                    format!("service `{name}` runs `migrate` directly; run `migrate:safe` (MIG-06)"),
+                ),
+                _ => None,
+            }
         })
-        .map(|(name, _)| format!("service `{name}` runs `migrate` directly; run `migrate:safe` (MIG-06)"))
         .collect()
 }
 
@@ -184,17 +193,21 @@ mod tests {
         let config = serde_json::json!({ "services": {
             "a": { "command": ["migrate", "--force"] },
             "b": { "command": "migrate:fresh --seed" },
-            "c": { "command": ["migrate:safe"] },
+            "c": { "command": ["migrate:safe", "--backup-dir", "/app/storage/backups"] },
             "d": { "command": ["serve"] },
             "e": {},
-            "f": { "command": "migrate:safe" },
+            "f": { "command": "migrate:safe --backup-dir /b" },
             "g": { "command": 3 },
+            "h": { "command": ["migrate:safe"] },
+            "i": { "command": "migrate:safe --runtime-login ulb_app" },
         }});
         assert_eq!(
             check_migrate(&config),
             vec![
                 "service `a` runs `migrate` directly; run `migrate:safe` (MIG-06)",
                 "service `b` runs `migrate` directly; run `migrate:safe` (MIG-06)",
+                "service `h` runs `migrate:safe` without `--backup-dir`; back up before migrating (MIG-08)",
+                "service `i` runs `migrate:safe` without `--backup-dir`; back up before migrating (MIG-08)",
             ]
         );
         assert_eq!(check_migrate(&serde_json::json!({})), Vec::<String>::new());

@@ -183,7 +183,7 @@ pub async fn create(
         .get()
         .await?
         .into_iter()
-        .find(|rule| rule.artifact_type.as_deref() == artifact_type && rule.space_id == space_id)
+        .find(|rule| (rule.artifact_type.as_deref(), rule.space_id) == (artifact_type, space_id))
         .ok_or_else(|| laravel::abort_with(500, "the rule vanished"))?;
     let roles = vec![visible_role(user_id, &tree, role_id).await?];
     let spaces: Vec<Space> = space.into_iter().collect();
