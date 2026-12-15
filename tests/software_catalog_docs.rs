@@ -304,3 +304,112 @@ async fn the_docs_of_an_entity_this_zone_does_not_admit_do_not_show(app: Applica
         .await
         .assert_status(404);
 }
+
+/// `files` (path below `handbuch/`, blob id, content) as the project's
+/// docs folder in the fake GitLab.
+fn gitlab_has(files: &[(&str, &str, &[u8])]) {
+    let fake = fake_gitlab::current();
+    let tree: Vec<Value> = files
+        .iter()
+        .map(|(path, id, _)| json!({ "id": id, "path": format!("handbuch/{path}"), "type": "blob" }))
+        .collect();
+    fake.answer(TREE, 200, json!(tree));
+    for (_, id, content) in files {
+        fake.answer(
+            &format!("GET /api/v4/projects/101/repository/blobs/{id}"),
+            200,
+            json!({ "size": content.len(), "encoding": "base64", "content": ulb_bundle_software_catalog::docs::encode(content) }),
+        );
+    }
+}
+
+const MKDOCS: &[u8] =
+    b"site_name: Portal\nnav:\n  - Betrieb:\n      - Start: betrieb/start.md\n  - Zweite: zweite.md\n";
+
+#[laravel::test(app = with_gitlab)]
+async fn without_an_index_the_first_page_of_the_navigation_opens(app: Application) {
+    portal().await;
+    gitlab_has(&[
+        ("mkdocs.yml", "3333333333333333333333333333333333333333", MKDOCS),
+        (
+            "docs/zweite.md",
+            "4444444444444444444444444444444444444444",
+            b"# Zweite\n",
+        ),
+        (
+            "docs/betrieb/start.md",
+            "5555555555555555555555555555555555555555",
+            b"# Start\n",
+        ),
+    ]);
+    let user = User::factory().create().await.expect("account");
+    let (status, body) = docs(&app, &user, "component:default/portal", None).await;
+    assert_eq!((status, body["page"]["title"].as_str()), (200, Some("Start")), "{body}");
+}
+
+#[laravel::test(app = with_gitlab)]
+async fn an_index_opens_first_whatever_the_navigation_names_first(app: Application) {
+    portal().await;
+    gitlab_has(&[
+        ("mkdocs.yml", "3333333333333333333333333333333333333333", MKDOCS),
+        (
+            "docs/index.md",
+            "6666666666666666666666666666666666666666",
+            b"# Willkommen\n",
+        ),
+        (
+            "docs/betrieb/start.md",
+            "5555555555555555555555555555555555555555",
+            b"# Start\n",
+        ),
+    ]);
+    let user = User::factory().create().await.expect("account");
+    let (status, body) = docs(&app, &user, "component:default/portal", None).await;
+    assert_eq!(
+        (status, body["page"]["title"].as_str()),
+        (200, Some("Willkommen")),
+        "{body}"
+    );
+}
+
+#[laravel::test(app = with_gitlab)]
+async fn the_file_list_is_fresh_for_exactly_one_minute(app: Application) {
+    app.freeze_second();
+    portal().await;
+    gitlab_has_docs();
+    let user = User::factory().create().await.expect("account");
+    let start = laravel::now().timestamp().as_second();
+    assert_eq!(docs(&app, &user, "component:default/portal", None).await.0, 200);
+    app.travel_to(laravel::time::Timestamp::from_second(start + 59).expect("time"));
+    assert_eq!(docs(&app, &user, "component:default/portal", None).await.0, 200);
+    assert_eq!(asked(TREE), 1, "59 seconds later the list is still fresh");
+    app.travel_to(laravel::time::Timestamp::from_second(start + 60).expect("time"));
+    assert_eq!(docs(&app, &user, "component:default/portal", None).await.0, 200);
+    assert_eq!(asked(TREE), 2, "after a minute the list is read again");
+}
+
+#[laravel::test(app = with_gitlab)]
+async fn a_picture_of_up_to_two_mebibytes_is_served(app: Application) {
+    portal().await;
+    let most = vec![7_u8; 2 * 1024 * 1024];
+    let over = vec![7_u8; 2 * 1024 * 1024 + 1];
+    gitlab_has(&[
+        (
+            "docs/index.md",
+            "6666666666666666666666666666666666666666",
+            b"# Willkommen\n",
+        ),
+        ("docs/gross.png", "7777777777777777777777777777777777777777", &most),
+        ("docs/zu-gross.png", "8888888888888888888888888888888888888888", &over),
+    ]);
+    let user = User::factory().create().await.expect("account");
+    let response = app
+        .get("/catalog/component/default/portal/docs-pictures?path=gross.png")
+        .acting_as(&user)
+        .await;
+    response.assert_ok().assert_header("content-type", "image/png");
+    app.get("/catalog/component/default/portal/docs-pictures?path=zu-gross.png")
+        .acting_as(&user)
+        .await
+        .assert_status(502);
+}

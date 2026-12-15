@@ -584,6 +584,16 @@ async fn the_wiki_page_shows_links_files_and_what_could_be_linked(app: Applicati
         .equals("links.items.0.number", org.item.id)
         .equals("candidates", json!([]))
         .equals("may_attach", false);
+    // Files switched off for the space: no files, and nothing to attach,
+    // also for who may upload.
+    set_switch("files", org.space.id, false).await?;
+    app.get(format!("/wiki/spaces/{}?page={}", org.space.id, org.page.id))
+        .acting_as(&org.lead)
+        .await
+        .assert_inertia()
+        .equals("links.files", json!(null))
+        .equals("may_attach", false);
+    set_switch("files", org.space.id, true).await?;
     // A wiki without pages has nothing beside a page.
     app.get(format!("/wiki/spaces/{}", org.data_space.id))
         .acting_as(&org.lead)
