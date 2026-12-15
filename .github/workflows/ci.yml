@@ -530,9 +530,15 @@ jobs:
                   ./target/debug/ulb-better-erp key:generate
                   "$RUNNER_TEMP/ulb-release" migrate --force
                   "$RUNNER_TEMP/ulb-release" db:seed --force
-                  # Backup before migrating (okf/ops/demo-and-maintenance.md): pending migrations, data present.
-                  ./target/debug/ulb-better-erp migrate:safe --backup-dir "$RUNNER_TEMP/pre-migrate"
-                  ./target/debug/ulb-better-erp backup:verify "$(ls -d "$RUNNER_TEMP"/pre-migrate/ulb-backup-* | head -1)"
+                  # Backup before migrating (okf/ops/demo-and-maintenance.md) when migrations are pending, none
+                  # without: right after a release the branch may add no migration to the tagged ones.
+                  first=$(./target/debug/ulb-better-erp migrate:safe --backup-dir "$RUNNER_TEMP/pre-migrate" 2>&1)
+                  echo "$first"
+                  if echo "$first" | grep -q "No pending migrations found."; then
+                    if ls -d "$RUNNER_TEMP"/pre-migrate/ulb-backup-* 2> /dev/null; then echo "::error::backup without pending migrations"; exit 1; fi
+                  else
+                    ./target/debug/ulb-better-erp backup:verify "$(ls -d "$RUNNER_TEMP"/pre-migrate/ulb-backup-* | head -1)"
+                  fi
                   # Captured first: grep -q closing the pipe early would end the command with SIGPIPE.
                   again=$(./target/debug/ulb-better-erp migrate:safe 2>&1)
                   echo "$again"

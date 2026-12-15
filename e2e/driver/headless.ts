@@ -69,7 +69,6 @@ interface Actor {
     context: BrowserContext;
     page: BrowserPage;
     problems: string[];
-    server: ServerTiming[];
     /** Content type of each full (non-Inertia) response by URL: tells a download from a page. */
     documents: Map<string, string>;
 }
@@ -126,10 +125,9 @@ export class HeadlessDriver implements UiDriver {
 
     /**
      * One happy-dom browser per actor (the fetch interceptor is a browser setting): the client and
-     * documents are swapped in, timings and failures recorded.
+     * documents are swapped in, failures recorded.
      */
-    private context(problems: string[], server: ServerTiming[], documents: Map<string, string>): BrowserContext {
-        const started = new WeakMap<object, number>();
+    private context(problems: string[], documents: Map<string, string>): BrowserContext {
         const stores: { local?: Storage; session?: Storage } = {};
         const origin = this.base.origin;
         const client = this.client;
@@ -153,14 +151,10 @@ export class HeadlessDriver implements UiDriver {
                 if (url.origin === origin && url.pathname === CLIENT_PATH) {
                     return new window.Response(client, { headers: { 'content-type': 'text/javascript' } });
                 }
-                started.set(request, performance.now());
             },
             async afterAsyncResponse({ request, response, window }) {
                 const url = new URL(request.url);
                 if (url.origin !== origin) return;
-                const t0 = started.get(request);
-                if (t0 !== undefined)
-                    server.push({ request: `${request.method} ${url.pathname}`, ms: performance.now() - t0 });
                 if (response.status >= 500) problems.push(`HTTP ${response.status}: ${request.method} ${request.url}`);
                 if (request.headers.get('x-inertia') !== null) return;
                 const type = response.headers.get('content-type') ?? '';
@@ -248,9 +242,8 @@ export class HeadlessDriver implements UiDriver {
 
     async open(persona: Persona, device: Device, given?: Account): Promise<{ actor: string; state: UiState }> {
         const problems: string[] = [];
-        const server: ServerTiming[] = [];
         const documents = new Map<string, string>();
-        const context = this.context(problems, server, documents);
+        const context = this.context(problems, documents);
         const page = context.newPage();
         page.setViewport(device === 'phone' ? { width: 412, height: 915 } : { width: 1280, height: 720 });
         page.virtualConsolePrinter.addEventListener('print', () => {
@@ -263,7 +256,7 @@ export class HeadlessDriver implements UiDriver {
             }
         });
         const id = `actor-${this.next++}`;
-        const actor: Actor = { id, persona, context, page, problems, server, documents };
+        const actor: Actor = { id, persona, context, page, problems, documents };
         this.actors.set(id, actor);
         try {
             const response = await page.goto(resolvePath(this.base, '/login'));
@@ -347,8 +340,13 @@ export class HeadlessDriver implements UiDriver {
         return [];
     }
 
-    serverTimes(id: string): ServerTiming[] {
-        return this.actor(id).server.splice(0);
+    /**
+     * No server timings: the host's clock is the event loop that also runs every actor's client, so a
+     * round trip here measures the host, not the server (a 496 ms "server p95" in CI). The browser host
+     * measures them from Resource Timing.
+     */
+    serverTimes(): ServerTiming[] {
+        return [];
     }
 
     problems(id: string): string[] {

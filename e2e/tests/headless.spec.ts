@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { Driver, type Device } from '../driver/actors';
+import { Driver, type Device, type UiDriver } from '../driver/actors';
 import type { UiState } from '../driver/bridge';
 import { walk } from '../driver/clickpaths';
 import { CLIENT_PATH, HeadlessDriver, rewriteDocument, stylesheets } from '../driver/headless';
@@ -113,6 +113,12 @@ test('without a browser the state of every page a click reaches is the browser s
         }
         expect(differ).toEqual([]);
         expect(headless.problems(h.actor)).toEqual([]);
+        // Measures the host cannot take honestly stay unmeasured, so no budget judges its own event loop:
+        // server time, paint and axe come from the browser host only.
+        const host: UiDriver = headless;
+        expect(host.serverTimes(h.actor)).toEqual([]);
+        expect(await host.vitals(h.actor)).toEqual({ lcpMs: null, inpMs: null, cls: null });
+        expect(await host.axe(h.actor)).toEqual([]);
     } finally {
         await Promise.all([headless.shutdown(), browser.shutdown()]);
     }
