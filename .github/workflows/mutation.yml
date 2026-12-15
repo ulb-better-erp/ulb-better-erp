@@ -193,6 +193,7 @@ jobs:
                   chmod +x "$RUNNER_TEMP/cargo-select"
                   echo "MUTANT_REAL_CARGO=$(command -v cargo)" >> "$GITHUB_ENV"
                   echo "MUTANT_TEST_MAP=$PWD/test-map.tsv" >> "$GITHUB_ENV"
+                  echo "MUTANT_SOURCE_ROOT=$PWD" >> "$GITHUB_ENV"
                   echo "CARGO=$RUNNER_TEMP/cargo-select" >> "$GITHUB_ENV"
             # Missed and timed-out mutants are judged by the gate job, not by the exit code (#234).
             - name: Mutate shard ${{ matrix.shard }}

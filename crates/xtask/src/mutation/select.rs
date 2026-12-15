@@ -10,7 +10,7 @@
 //! The test map records, from a coverage run of the unmutated tree, which
 //! functions each test program executes. `cargo xtask mutant-cargo` stands in
 //! for cargo (cargo-mutants reads `CARGO`): for `cargo test` it finds the
-//! mutated line by the marker cargo-mutants writes and restricts the call to
+//! mutated line, the one marked line that differs from the checkout, and restricts the call to
 //! the test programs that execute the enclosing function. Everything it does
 //! not understand runs unchanged. What coverage cannot see (code evaluated at
 //! compile time, doc tests) is left to the weekly full run without
@@ -214,12 +214,17 @@ pub fn rewrite(args: &[String], map: &TestMap, mutated: Option<(&str, u32)>) -> 
     }
 }
 
-/// The file (relative to `root`, with `/`) and line that carry
-/// [`MARKER`]: the mutated line of the current mutant. Build output,
-/// dependencies and hidden directories are skipped.
+/// The mutated file (relative to `copy`, with `/`) and its first changed
+/// line: the one `.rs` file that carries [`MARKER`] and differs from the
+/// same file under `source`, the unmutated tree. A file that only mentions
+/// the marker (this module does) is the same in both trees and does not
+/// count. `None` without a mutation, or when more than one file differs:
+/// then every program runs. Build output, dependencies and hidden
+/// directories are skipped.
 #[must_use]
-pub fn find_marker(root: &Path) -> Option<(String, u32)> {
-    let mut stack = vec![root.to_path_buf()];
+pub fn find_mutation(copy: &Path, source: &Path) -> Option<(String, u32)> {
+    let mut found = Vec::new();
+    let mut stack = vec![copy.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else { continue };
         for entry in entries.filter_map(Result::ok) {
@@ -235,17 +240,30 @@ pub fn find_marker(root: &Path) -> Option<(String, u32)> {
                 continue;
             }
             let Ok(text) = fs::read_to_string(&path) else { continue };
-            if let Some(index) = text.lines().position(|line| line.contains(MARKER)) {
-                let relative = path.strip_prefix(root).ok()?;
+            if !text.contains(MARKER) {
+                continue;
+            }
+            let Ok(relative) = path.strip_prefix(copy) else {
+                continue;
+            };
+            let original = fs::read_to_string(source.join(relative)).unwrap_or_default();
+            let changed = text
+                .lines()
+                .zip(original.lines().chain(std::iter::repeat("")))
+                .position(|(a, b)| a != b);
+            if let Some(index) = changed {
                 let parts: Vec<String> = relative
                     .components()
                     .map(|part| part.as_os_str().to_string_lossy().into_owned())
                     .collect();
-                return Some((parts.join("/"), u32::try_from(index + 1).ok()?));
+                found.push((parts.join("/"), u32::try_from(index + 1).ok()?));
             }
         }
     }
-    None
+    match found.as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    }
 }
 
 /// One test program built by `cargo test --no-run --message-format=json`.
@@ -517,13 +535,29 @@ mod tests {
         assert_eq!(Target::from_kind("bench", "n"), None);
     }
 
-    #[test]
-    fn find_marker_finds_the_mutated_line_and_skips_build_output() {
-        let root = std::env::temp_dir().join(format!("xtask-marker-{}", std::process::id()));
+    /// Two trees in a fresh temporary folder: `copy` (as cargo-mutants
+    /// builds it) and `source` (the checkout).
+    fn trees(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("xtask-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        for dir in ["src/deep", "target/debug", "node_modules/x", ".git"] {
-            fs::create_dir_all(root.join(dir)).expect("dir");
+        let (copy, source) = (root.join("copy"), root.join("source"));
+        for tree in [&copy, &source] {
+            for dir in ["src/deep", "crates/x/src", "target/debug", "node_modules/x", ".git"] {
+                fs::create_dir_all(tree.join(dir)).expect("dir");
+            }
         }
+        (copy, source)
+    }
+
+    /// Writes `text` to `path` in both trees.
+    fn both(copy: &Path, source: &Path, path: &str, text: &str) {
+        fs::write(copy.join(path), text).expect("write");
+        fs::write(source.join(path), text).expect("write");
+    }
+
+    #[test]
+    fn find_mutation_finds_the_changed_line_and_skips_build_output() {
+        let (copy, source) = trees("mutation");
         let marked = format!("fn x() {{}}\n/* {MARKER} */\n");
         for skipped in [
             "target/debug/a.rs",
@@ -531,14 +565,43 @@ mod tests {
             ".git/a.rs",
             "src/deep/notes.txt",
         ] {
-            fs::write(root.join(skipped), &marked).expect("write");
+            fs::write(copy.join(skipped), &marked).expect("write");
         }
-        fs::write(root.join("src/plain.rs"), "fn y() {}\n").expect("write");
-        assert_eq!(find_marker(&root), None);
-        fs::write(root.join("src/deep/m.rs"), format!("a\nb\n    true /* {MARKER} */\n")).expect("write");
-        assert_eq!(find_marker(&root), Some(("src/deep/m.rs".to_owned(), 3)));
-        assert_eq!(find_marker(&root.join("missing")), None);
-        fs::remove_dir_all(&root).expect("clean up");
+        both(&copy, &source, "src/plain.rs", "fn y() {}\n");
+        assert_eq!(find_mutation(&copy, &source), None);
+        both(&copy, &source, "src/deep/m.rs", "a\nb\n    x()\n}\n");
+        fs::write(
+            copy.join("src/deep/m.rs"),
+            format!("a\nb\n    true /* {MARKER} */\n}}\n"),
+        )
+        .expect("write");
+        assert_eq!(find_mutation(&copy, &source), Some(("src/deep/m.rs".to_owned(), 3)));
+        assert_eq!(find_mutation(&copy.join("missing"), &source), None);
+        fs::remove_dir_all(copy.parent().expect("root")).expect("clean up");
+    }
+
+    /// The selection of the first release run found this module, which
+    /// names the marker in its source, before the mutated file, and ran 63
+    /// files' mutants against no test at all. Any file that mentions the
+    /// marker without being mutated, wherever the walk meets it, is skipped;
+    /// two mutated files mean no selection.
+    #[test]
+    fn find_mutation_ignores_files_that_only_mention_the_marker() {
+        let (copy, source) = trees("mention");
+        let mention = format!("pub const MARKER: &str = \"{MARKER}\";\n");
+        for path in ["crates/x/src/select.rs", "src/a.rs", "src/deep/z.rs"] {
+            both(&copy, &source, path, &mention);
+        }
+        both(&copy, &source, "src/deep/m.rs", "fn f() -> bool {\n    g()\n}\n");
+        fs::write(
+            copy.join("src/deep/m.rs"),
+            format!("fn f() -> bool {{\n    true /* {MARKER} */\n}}\n"),
+        )
+        .expect("write");
+        assert_eq!(find_mutation(&copy, &source), Some(("src/deep/m.rs".to_owned(), 2)));
+        fs::write(copy.join("src/a.rs"), format!("{mention}/* {MARKER} */\n")).expect("write");
+        assert_eq!(find_mutation(&copy, &source), None, "two changed files");
+        fs::remove_dir_all(copy.parent().expect("root")).expect("clean up");
     }
 
     #[test]

@@ -284,6 +284,12 @@ fn test_selection_keeps_a_weekly_full_run_without_it() {
                 path.display()
             ));
         }
+        if !text.contains("MUTANT_SOURCE_ROOT=") {
+            offenders.push(format!(
+                "{}: the stand-in finds the mutated line only by comparing with the checkout (MUTANT_SOURCE_ROOT)",
+                path.display()
+            ));
+        }
         if !text.contains("needs: test-map") || !text.contains("name: mutation-test-map") {
             offenders.push(format!(
                 "{}: a selecting shard must use the map of its own run",
