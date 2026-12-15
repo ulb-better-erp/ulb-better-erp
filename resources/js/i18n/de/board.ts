@@ -4,7 +4,6 @@ const texts = {
     columns: 'Spalten des Boards',
     wip: '{wip} Karten',
     overWip: 'über der WIP-Grenze',
-    cards: '{column}: {part}',
     empty: 'Keine Karten.',
     open: '{ref} {title} öffnen',
     move: '{ref} verschieben',
@@ -14,6 +13,9 @@ const texts = {
     noMoveRight: 'Zum Verschieben fehlt Ihnen das Recht „gitlab_sync.items.write“ für dieses Team.',
     compact: 'Kompakte Karten',
     checklist: 'Checkliste {done}/{total}',
+    lane: 'Zeile',
+    laneCount: '{count} Karten',
+    cell: 'Verbunden: {name}',
 } as const;
 
 export default texts;
