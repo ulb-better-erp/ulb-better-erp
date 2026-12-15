@@ -1,19 +1,35 @@
 name: Mutation tests (complete)
 
-# The complete cargo-mutants run of the workspace in 32 shards, as in the
+# The complete cargo-mutants run of the workspace in shards, as in the
 # reference project (nova-imperium, mutation.yml). It runs every night on main
 # as the safety net, and for the release pull request; pull requests, the
 # merge queue and pushes to main run no mutation tests (owner, 2026-12-08;
 # okf/ops/ci.md). ci.yml calls it for a pull request whose head is release/*;
 # "Run workflow" runs it on any branch by hand. A red night on main opens or
 # updates one issue; that issue is fixed first, before other work.
+#
+# Test selection per mutant (okf/ops/ci.md): every mutant is every time
+# tested, but only against the test programs that execute its function (job
+# test-map, `cargo xtask mutant-cargo`). The Saturday night and `full` run
+# without selection, as the safety net for what coverage cannot see.
 on:
     schedule:
-        # 21:23 UTC: with max-parallel the run takes about six hours, so it ends
-        # before the working day and leaves the runners to pull requests.
-        - cron: '23 21 * * *'
+        # 21:23 UTC, so the run ends before the working day and leaves the
+        # runners to pull requests. Saturday is the full run without selection.
+        - cron: '23 21 * * 0-5'
+        - cron: '23 21 * * 6'
     workflow_call:
+        inputs:
+            full:
+                description: Without test selection (every test program for every mutant)
+                type: boolean
+                default: false
     workflow_dispatch:
+        inputs:
+            full:
+                description: Without test selection (every test program for every mutant)
+                type: boolean
+                default: false
 
 permissions:
     contents: read
@@ -30,8 +46,104 @@ env:
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=4294967296 --
 
 jobs:
+    # Which test programs execute which functions, from one coverage run of
+    # the unmutated tree: the input of the test selection. It also sets the
+    # number of shards, the only place it lives (cargo-mutants numbers them
+    # from 0, `--shard k/n`): the full run tests every program for every
+    # mutant and needs four times as many.
+    test-map:
+        name: Mutation tests (test map)
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        outputs:
+            select: ${{ steps.mode.outputs.select }}
+            shards: ${{ steps.mode.outputs.shards }}
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports: ['5432:5432']
+                options: >-
+                    --health-cmd "pg_isready -U postgres" --health-interval 5s
+                    --health-timeout 5s --health-retries 10
+        steps:
+            - name: Selection or full run, and the shards
+              id: mode
+              env:
+                  FULL: ${{ inputs.full == true || github.event.schedule == '23 21 * * 6' }}
+              run: |
+                  if [ "$FULL" = "true" ]; then
+                    echo "select=false" >> "$GITHUB_OUTPUT"
+                    echo "shards=[$(seq -s, 0 63)]" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "select=true" >> "$GITHUB_OUTPUT"
+                    echo "shards=[$(seq -s, 0 23)]" >> "$GITHUB_OUTPUT"
+                  fi
+            - uses: actions/checkout@v7
+              if: steps.mode.outputs.select == 'true'
+              with:
+                  persist-credentials: false
+            - if: steps.mode.outputs.select == 'true'
+              run: rustup show active-toolchain || rustup toolchain install
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+              if: steps.mode.outputs.select == 'true'
+            - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+              if: steps.mode.outputs.select == 'true'
+              with:
+                  tool: cargo-llvm-cov
+            # Each test program writes its profile into a folder named after its
+            # executable, so the coverage of every program stays apart. The
+            # same test programs as cargo-mutants runs: libraries, binaries and
+            # integration tests, without doc tests. A failing program still
+            # counts: the map marks it to run for every mutant of its package.
+            - name: Coverage of every test program
+              if: steps.mode.outputs.select == 'true'
+              run: |
+                  source <(cargo llvm-cov show-env --export-prefix)
+                  export PROFILES="$PWD/profiles"
+                  cat > "$RUNNER_TEMP/profile-runner" <<'EOF'
+                  #!/bin/sh
+                  dir="$PROFILES/$(basename "$1")"
+                  mkdir -p "$dir"
+                  LLVM_PROFILE_FILE="$dir/%p-%m.profraw" prlimit --as=4294967296 -- "$@"
+                  status=$?
+                  echo "$status" >> "$dir/exit"
+                  exit "$status"
+                  EOF
+                  chmod +x "$RUNNER_TEMP/profile-runner"
+                  export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$RUNNER_TEMP/profile-runner"
+                  cargo test --workspace --lib --bins --tests --no-run --message-format=json > messages.json
+                  cargo test --workspace --lib --bins --tests --no-fail-fast || true
+                  llvm="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin"
+                  jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable' messages.json |
+                  while read -r exe; do
+                    dir="$PROFILES/$(basename "$exe")"
+                    ls "$dir"/*.profraw > /dev/null 2>&1 || continue
+                    "$llvm/llvm-profdata" merge -sparse "$dir"/*.profraw -o "$dir/merged.profdata"
+                    "$llvm/llvm-cov" export --format=text --skip-expansions --instr-profile="$dir/merged.profdata" "$exe" |
+                      jq -r '.data[0].functions[] | select(.count > 0) | (.regions | map(select(.[5] == 0))) as $own | select($own | length > 0)
+                        | [.filenames[0], ($own | map(.[0]) | min), ($own | map(.[2]) | max)] | @tsv' > "$dir/functions.tsv"
+                  done
+            - name: The test map
+              if: steps.mode.outputs.select == 'true'
+              run: |
+                  cargo xtask test-map messages.json profiles "$PWD" test-map.tsv
+                  grep -c '^target' test-map.tsv
+                  grep '^target.*always$' test-map.tsv || true
+            - uses: actions/upload-artifact@v7
+              if: steps.mode.outputs.select == 'true'
+              with:
+                  name: mutation-test-map
+                  path: test-map.tsv
+                  if-no-files-found: error
+                  overwrite: true
+                  retention-days: 7
+
     mutation-shard:
         name: Mutation tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+        needs: test-map
         runs-on: ubuntu-latest
         # The gate passes the same value as --shard-timeout-minutes and fails a
         # shard above 75 % of it (#304; test in crates/xtask/tests/mutation_workflow.rs).
@@ -44,43 +156,8 @@ jobs:
             # (CI_TIMEOUT). Test in crates/xtask/tests/mutation_workflow.rs.
             max-parallel: 9
             matrix:
-                # The number of shards lives here only; cargo-mutants numbers
-                # them from 0 (`--shard k/n`).
-                shard:
-                    [
-                        0,
-                        1,
-                        2,
-                        3,
-                        4,
-                        5,
-                        6,
-                        7,
-                        8,
-                        9,
-                        10,
-                        11,
-                        12,
-                        13,
-                        14,
-                        15,
-                        16,
-                        17,
-                        18,
-                        19,
-                        20,
-                        21,
-                        22,
-                        23,
-                        24,
-                        25,
-                        26,
-                        27,
-                        28,
-                        29,
-                        30,
-                        31,
-                    ]
+                # Set by the job test-map.
+                shard: ${{ fromJSON(needs.test-map.outputs.shards) }}
         services:
             postgres:
                 image: postgres:18-alpine
@@ -100,6 +177,23 @@ jobs:
             - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
               with:
                   tool: cargo-mutants
+            # cargo-mutants calls cargo through `CARGO`; the stand-in selects the
+            # test programs per mutant. cargo-mutants is started directly, since
+            # `cargo mutants` would set `CARGO` back to cargo itself.
+            - uses: actions/download-artifact@v8
+              if: needs.test-map.outputs.select == 'true'
+              with:
+                  name: mutation-test-map
+            - name: Test selection per mutant
+              if: needs.test-map.outputs.select == 'true'
+              run: |
+                  cargo build --quiet --package xtask
+                  cp target/debug/xtask "$RUNNER_TEMP/xtask"
+                  printf '#!/bin/sh\nexec "%s" mutant-cargo "$@"\n' "$RUNNER_TEMP/xtask" > "$RUNNER_TEMP/cargo-select"
+                  chmod +x "$RUNNER_TEMP/cargo-select"
+                  echo "MUTANT_REAL_CARGO=$(command -v cargo)" >> "$GITHUB_ENV"
+                  echo "MUTANT_TEST_MAP=$PWD/test-map.tsv" >> "$GITHUB_ENV"
+                  echo "CARGO=$RUNNER_TEMP/cargo-select" >> "$GITHUB_ENV"
             # Missed and timed-out mutants are judged by the gate job, not by the exit code (#234).
             - name: Mutate shard ${{ matrix.shard }}
               env:
@@ -111,7 +205,7 @@ jobs:
               # Round-robin, not the default slices: slices put the slow app crate's
               # mutants into the first shards, which hit their timeout (#304).
               run: >-
-                  cargo mutants --workspace --exclude 'src/zones/*.rs' --shard "$SHARD/$TOTAL"
+                  cargo-mutants mutants --workspace --exclude 'src/zones/*.rs' --shard "$SHARD/$TOTAL"
                   --sharding round-robin --no-shuffle || cargo xtask mutants-exit $?
             - uses: actions/upload-artifact@v7
               with:
@@ -222,10 +316,10 @@ jobs:
     # issue, so floors are never hidden behind a broken run (reference #844).
     failure-issue:
         name: Issue for a night that failed before the gate
-        needs: [mutation-shard, mutation-v3, mutation]
+        needs: [test-map, mutation-shard, mutation-v3, mutation]
         if: >-
             always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
-            (needs.mutation-shard.result == 'failure' || needs.mutation-v3.result == 'failure' ||
+            (needs.test-map.result == 'failure' || needs.mutation-shard.result == 'failure' || needs.mutation-v3.result == 'failure' ||
             (needs.mutation.result == 'failure' && needs.mutation.outputs.gate != 'failure'))
         runs-on: ubuntu-latest
         timeout-minutes: 10
@@ -239,12 +333,14 @@ jobs:
                   GH_REPO: ${{ github.repository }}
                   RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
                   TITLE: Nightly mutation run failed before the gate
+                  MAP: ${{ needs.test-map.result }}
                   SHARDS: ${{ needs.mutation-shard.result }}
                   V3: ${{ needs.mutation-v3.result }}
                   MERGE: ${{ needs.mutation.result }}
               run: |
                   {
                     printf 'The nightly complete mutation run of main (%s) failed before the gate, so no file was checked against its floor:\n\n' "$RUN"
+                    printf -- '- Test map: %s\n' "$MAP"
                     printf -- '- Mutation shards: %s\n- Zone V3 build: %s\n- Merge and gate job: %s\n' "$SHARDS" "$V3" "$MERGE"
                     printf '\nA cancelled shard ran into its timeout-minutes: add shards (okf/ops/ci.md). Find the failing step in the log of the run. Updated every night until the run is green; close this issue when it is.\n'
                   } > body.md
