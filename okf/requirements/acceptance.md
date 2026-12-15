@@ -89,11 +89,14 @@ page that defines its ID.
 | GRD-15.1 | A platform user's change goes to GitLab with the platform's account; the history names the person | test |
 | BRD-01 | Kanban mit Swimlanes und verbundenen Zellen | gap #284 |
 | BRD-02 | Prioritäten-Queue als Lane | gap #28 |
-| BRD-03 | Unterspalten „in Arbeit“ und „fertig“ | gap #26 |
-| BRD-04 | Dichtes Board mit WIP-Grenzen im Spaltenkopf | gap #284 |
+| BRD-03.1 | A column can be split into the sub-columns "in Arbeit" and "fertig"; a card moves between them | test |
+| BRD-04.1 | The WIP limit stands in the column header; a column over it is marked | test |
+| BRD-04.2 | A drop that would pass a column's WIP limit is refused with the reason | test |
+| BRD-04.3 | A dense board as design R1B with a remembered switch between normal and compact cards | test |
 | BRD-05.1 | Each team has one space, its services are sections in it | test |
 | BRD-05.2 | Wiki, files and chat belong to the space | test |
-| BRD-05.3 | A board per space | gap #26 |
+| BRD-05.3 | A board per space | test |
+| BRD-05.4 | A move into a done column closes the GitLab issue, out of one reopens it; the history keeps the column | test |
 | BRD-06.1 | Several work items are made from one ticket, for several spaces or one | gap #51 |
 | WI-01.1 | A click on a card shows the short info, "Groß öffnen" the full page | test |
 | WI-02.1 | The chat column is never covered by a work item | test |

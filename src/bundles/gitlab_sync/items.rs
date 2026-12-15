@@ -428,23 +428,30 @@ fn items_update(call: Call) -> CommandFuture {
         require_write(&call.user, item.org_unit_id).await?;
         let change: Change = call.input()?;
         let change = change.checked().map_err(|problem| laravel::abort_with(422, problem))?;
-        refuse_unless(
-            item.gitlab_iid.is_some(),
-            409,
-            "the work item is not in GitLab yet: change it once it is",
-        )?;
         let user = call.user.id;
-        // Every request is a change of its own: two equal requests are two
-        // changes in the history, as in GitLab.
-        let key = format!("{UPDATE_KIND}:{PREFIX}-{}:{}", item.id, laravel::str::uuid7());
-        let payload = json!({ "item": item.id, "user": user, "change": change });
-        let item = db::transaction(async |_| {
-            crate::outbox::record(UPDATE_KIND, &key, &payload).await?;
-            let mut item = item;
-            laravel::model::update!(item { sync_state: "pending" }).await?;
-            Ok::<_, laravel::Error>(item)
-        })
-        .await?;
+        let item = db::transaction(async |_| queue_change(item, user, &change).await).await?;
         to_json(ItemView::from(item))
     })
+}
+
+/// Sends `change` of `item` to GitLab through the outbox for account
+/// `user_id`: the work item is `pending` until GitLab took it. The caller
+/// checked the right and runs it in its transaction (the board's move).
+///
+/// # Errors
+///
+/// `409` while the work item is not in GitLab yet; database errors.
+pub async fn queue_change(mut item: WorkItem, user_id: u64, change: &Change) -> laravel::Result<WorkItem> {
+    refuse_unless(
+        item.gitlab_iid.is_some(),
+        409,
+        "the work item is not in GitLab yet: change it once it is",
+    )?;
+    // Every request is a change of its own: two equal requests are two
+    // changes in the history, as in GitLab.
+    let key = format!("{UPDATE_KIND}:{PREFIX}-{}:{}", item.id, laravel::str::uuid7());
+    let payload = json!({ "item": item.id, "user": user_id, "change": change });
+    crate::outbox::record(UPDATE_KIND, &key, &payload).await?;
+    laravel::model::update!(item { sync_state: "pending" }).await?;
+    Ok(item)
 }

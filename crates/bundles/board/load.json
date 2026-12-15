@@ -1,0 +1,7 @@
+{
+    "area": "board",
+    "setup": [
+        { "name": "setup.board.spaces", "path": "/api/spaces", "capture": { "space_id": "/[name=Lasttest]/id" } }
+    ],
+    "steps": [{ "name": "page.board.show", "weight": 5, "path": "/board/spaces/{space_id}" }]
+}
