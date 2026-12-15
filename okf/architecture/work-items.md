@@ -83,8 +83,11 @@ Decided by Claude under the owner's delegation; overridable.
   joins with `inventory::submit! { ChecklistHost { prefix, access } }`
   (`404` unless the caller sees the artifact, its space for the switch,
   whether the caller may write). Work items: read who sees them, write
-  with `gitlab_sync.items.write`. One line, at most 500 characters, at
-  most 100 entries.
+  with `gitlab_sync.items.write`. Tickets (#391): read and write for the
+  service team (who sees the ticket's space), `404` for the requester as
+  for an unknown ticket; the ticket page shows it to the team only, and
+  not while `work-items` is off in the space. One line, at most 500
+  characters, at most 100 entries.
 * **Flow:** from the event log of the work item. A step is where an
   event left it: the board's `column` once recorded, else its GitLab
   state; a change that keeps the column is no step. Flow time runs from
@@ -147,6 +150,7 @@ Decided by Claude under the owner's delegation; overridable.
 | WI4 | Files of a switched-off bundle leak through work items | `files` off in the space refuses list and attach | `files_switched_off_in_the_space_leave_the_work_item_without_files` |
 | WI6 | Links reveal hidden work items | Hidden targets are refused like unknown ones and left out of lists; the hint names no item | `changing_links_needs_the_write_key_and_hides_hidden_items`, `bad_links_are_refused_alike_on_both_doors` |
 | WI7 | A checklist entry of another artifact changed through a visible one | An entry is found only through its own artifact | `checklists_refuse_bad_texts_strangers_and_foreign_entries` |
+| WI9 | The requester of a ticket reads the team's working steps | A ticket's checklist answers the requester `404` on both doors, the page leaves it out | `the_requester_never_sees_the_checklist_of_their_ticket` |
 | WI8 | Mass links or entries | At most 50 links and 100 entries; the write limit per account applies | `duplicates_cycles_and_too_many_links_are_refused`, `a_checklist_holds_at_most_a_hundred_entries` |
 | WI9 | One team pulls another team's work into its measure | Joining needs the write key on both units; both doors refuse alike | `changing_a_measure_needs_the_write_key_on_every_team_it_touches` |
 | WI10 | A measure reveals other institutes' work | Hidden parts are only counted; the slowest part is named only if seen; hidden and unknown items refused alike | `changing_a_measure_needs_the_write_key_on_every_team_it_touches` |

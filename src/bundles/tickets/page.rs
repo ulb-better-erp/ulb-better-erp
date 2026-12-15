@@ -105,6 +105,8 @@ async fn show(
     } else {
         Vec::new()
     };
+    // The team's checklist (#391); the requester gets none.
+    let checklist = super::checklists::of_ticket(&ticket, role).await?;
     // Artifacts linked to it, such as the work items made from it (WI-06).
     let linked = crate::references::links_of(user.id, &format!("{}-{}", ulb_bundle_tickets::rules::PREFIX, ticket.id))
         .await?
@@ -114,6 +116,7 @@ async fn show(
         "tickets/Show",
         props! {
             ticket => view,
+            checklist => checklist,
             linked => linked,
             limits => limits(),
             text_blocks => text_blocks,

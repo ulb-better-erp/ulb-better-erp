@@ -163,3 +163,27 @@ test('text blocks and the team view of a ticket pass axe', async ({ page }) => {
     await page.goto(ticketPath);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
+
+// req: WI-07.2
+test('the team keeps a checklist on a ticket that the requester never sees', async ({ page, browser, baseURL }) => {
+    await openDesk(page);
+    const rita = await requester(browser, baseURL);
+    const ticketPath = await writeRequest(rita, unique('Checkliste'));
+    await page.goto(ticketPath);
+    const checklist = page.getByRole('main').getByRole('region', { name: 'Checkliste' });
+    const text = unique('Zugang prüfen');
+    await checklist.getByRole('textbox', { name: 'Neuer Eintrag' }).fill(text);
+    await checklist.getByRole('button', { name: 'Hinzufügen' }).click();
+    const box = checklist.getByRole('checkbox', { name: text });
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await expect(box).toBeChecked();
+    await expect(checklist.getByText('1 von 1 erledigt')).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    await rita.goto(ticketPath);
+    await expect(rita.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(rita.getByRole('region', { name: 'Checkliste' })).toHaveCount(0);
+    await expect(rita.getByText(text)).toHaveCount(0);
+    await rita.context().close();
+});
