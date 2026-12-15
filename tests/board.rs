@@ -801,3 +801,126 @@ async fn cards_in_a_merged_cell_stand_together_under_its_own_limit_req_brd_01_2_
     );
     Ok(())
 }
+
+fn queue_ids(board: &Value, lane: usize) -> Vec<u64> {
+    card_ids(&board["lanes"][lane]["fields"][0]["parts"])
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+#[laravel::test]
+async fn a_lane_marked_as_queue_puts_ranked_cards_first_req_brd_02_1_e4ac(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let third = item(&org.team, "Dritte", "opened", true).await?;
+    let shown = board(&app, &org.lead, &org.space).await;
+    let all = lane_id(&shown, "Alle Karten");
+    let lanes = |queue: bool| {
+        json!({ "space_id": org.space.id, "lanes": [
+            { "id": all, "name": "Geplant" },
+            { "name": "Prioritäten", "queue": queue },
+        ] })
+    };
+    let (status, shown) = doors::rest(&app, &org.lead, command("board.lanes.update"), &lanes(false)).await;
+    assert_eq!(status, 200, "{shown}");
+    let lane = lane_id(&shown, "Prioritäten");
+    let ready = column_id(&shown, "Bereit");
+    // Cards that stood in the lane before it became a queue have no rank.
+    for card in [&org.open, &org.second] {
+        let (status, moved) = place(&app, &org.lead, card, ready, lane).await;
+        assert_eq!(status, 200, "{moved}");
+    }
+    let unranked = queue_ids(&board(&app, &org.lead, &org.space).await, 1);
+    let mut marked = lanes(true);
+    marked["lanes"][1]["id"] = json!(lane);
+    let (status, shown) = both(&app, &org.lead, "board.lanes.update", &marked).await;
+    assert_eq!(status, 200, "{shown}");
+    assert_eq!(
+        (&shown["lanes"][0]["queue"], &shown["lanes"][1]["queue"]),
+        (&json!(false), &json!(true))
+    );
+    assert_eq!(queue_ids(&shown, 1), unranked, "unranked cards keep their order");
+    // A ranked card stands before the unranked ones.
+    let (status, moved) = doors::rest(
+        &app,
+        &org.lead,
+        command("board.cards.move"),
+        &json!({ "item_id": third.id, "column_id": ready, "lane_id": lane, "position": 0 }),
+    )
+    .await;
+    assert_eq!(status, 200, "{moved}");
+    let mut expected = vec![third.id];
+    expected.extend(&unranked);
+    assert_eq!(queue_ids(&board(&app, &org.lead, &org.space).await, 1), expected);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_queue_lane_orders_its_cards_by_rank_set_on_both_doors(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let third = item(&org.team, "Dritte", "opened", true).await?;
+    let shown = board(&app, &org.lead, &org.space).await;
+    let all = lane_id(&shown, "Alle Karten");
+    let (status, shown) = doors::rest(
+        &app,
+        &org.lead,
+        command("board.lanes.update"),
+        &json!({ "space_id": org.space.id, "lanes": [
+            { "id": all, "name": "Geplant" },
+            { "name": "Prioritäten", "queue": true },
+        ] }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    assert_eq!(
+        (&shown["lanes"][0]["queue"], &shown["lanes"][1]["queue"]),
+        (&json!(false), &json!(true))
+    );
+    let queue = lane_id(&shown, "Prioritäten");
+    let ready = column_id(&shown, "Bereit");
+    let rank = |item: &WorkItem, position: Option<u64>| {
+        let mut input = json!({ "item_id": item.id, "column_id": ready, "lane_id": queue });
+        if let Some(position) = position {
+            input["position"] = json!(position);
+        }
+        input
+    };
+    // Without a position a card joins at the end; with one it goes there.
+    for (card, position) in [(&org.open, None), (&org.second, Some(0)), (&third, Some(1))] {
+        let (status, moved) = doors::rest(&app, &org.lead, command("board.cards.move"), &rank(card, position)).await;
+        assert_eq!(status, 200, "{moved}");
+    }
+    let shown = board(&app, &org.lead, &org.space).await;
+    assert_eq!(queue_ids(&shown, 1), [org.second.id, third.id, org.open.id]);
+    // A rank change alone, the same on REST and MCP.
+    let (status, _) = both(&app, &org.lead, "board.cards.move", &rank(&org.open, Some(0))).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        queue_ids(&board(&app, &org.lead, &org.space).await, 1),
+        [org.open.id, org.second.id, third.id]
+    );
+    let (status, _) = both(&app, &org.member, "board.cards.move", &rank(&third, Some(0))).await;
+    assert_eq!(status, 403);
+    // A position past the end means last.
+    let (status, answer) = both(&app, &org.lead, "board.cards.move", &rank(&org.open, Some(501))).await;
+    assert_eq!(status, 422, "the schema bounds a position: {answer}");
+    let (status, answer) = both(&app, &org.lead, "board.cards.move", &rank(&org.open, Some(500))).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(
+        queue_ids(&board(&app, &org.lead, &org.space).await, 1),
+        [org.second.id, third.id, org.open.id]
+    );
+    // Out of the queue the rank is gone; the rest keeps its order.
+    let (status, _) = place(&app, &org.lead, &org.second, ready, all).await;
+    assert_eq!(status, 200);
+    let stored =
+        app::bundles::board::BoardCard::first_where(app::bundles::board::BoardCard::work_item_id.eq(org.second.id))
+            .await?
+            .expect("card");
+    assert_eq!((stored.rank, stored.lane_id), (None, Some(all)));
+    let shown = board(&app, &org.lead, &org.space).await;
+    assert_eq!(queue_ids(&shown, 1), [third.id, org.open.id]);
+    // A plain lane keeps newest first.
+    assert_eq!(queue_ids(&shown, 0), [org.second.id]);
+    Ok(())
+}

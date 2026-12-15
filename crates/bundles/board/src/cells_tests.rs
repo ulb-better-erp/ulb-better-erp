@@ -4,7 +4,10 @@ use super::{
 use crate::{BoardError, Column};
 
 fn lane(name: &str) -> Lane {
-    Lane { name: name.to_owned() }
+    Lane {
+        name: name.to_owned(),
+        queue: false,
+    }
 }
 
 fn cell(lanes: (usize, usize), columns: (usize, usize)) -> Cell {

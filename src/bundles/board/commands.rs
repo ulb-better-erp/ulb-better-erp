@@ -5,6 +5,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use ulb_bundle_board::cells::{self, Cell, CellError, Lane, cell_at};
+use ulb_bundle_board::queue::{self, Ranked};
 use ulb_bundle_board::{self as rules, BoardError, Column, Part};
 use ulb_bundle_gitlab_sync::items::{Change, State};
 use ulb_core::events::{Actor, NewEvent, PLATFORM};
@@ -74,6 +75,7 @@ fn lanes_schema() -> Value {
                     "properties": {
                         "id": { "type": "integer", "minimum": 1 },
                         "name": { "type": "string", "minLength": 1, "maxLength": rules::MAX_NAME_CHARS },
+                        "queue": { "type": "boolean", "description": "A priority queue: its cards stand in rank order" },
                     },
                     "required": ["name"],
                     "additionalProperties": false,
@@ -121,6 +123,10 @@ fn move_schema() -> Value {
                 "type": "integer", "minimum": 1,
                 "description": "Lane (row), default the card's lane; a merged cell takes the card at its first lane and column",
             },
+            "position": {
+                "type": "integer", "minimum": 0, "maximum": rules::CARDS,
+                "description": "In a queue lane: the place among the target's cards, 0 first; default last",
+            },
         },
         "required": ["item_id", "column_id"],
         "additionalProperties": false,
@@ -159,8 +165,8 @@ inventory::submit! {
     Command {
         bundle: KEY, name: "board.lanes.update", method: Method::Put, path: "/api/board/spaces/{space_id}/lanes",
         status: 200,
-        description: "Sets up the lanes (rows) of a space's board: 1 to 100 lanes, unique names. A lane given \
-            with its `id` keeps its cards; the cards of a lane left out move to the first lane, and merged cells \
+        description: "Sets up the lanes (rows) of a space's board: 1 to 100 lanes, unique names, each maybe a \
+            priority queue whose cards stand in rank order. A lane given with its `id` keeps its cards; the cards of a lane left out move to the first lane, and merged cells \
             that no longer fit are removed. Needs spaces.manage on the space's team (403).",
         input_schema: lanes_schema, run: update_lanes,
     }
@@ -183,7 +189,8 @@ inventory::submit! {
     Command {
         bundle: KEY, name: "board.cards.move", method: Method::Post, path: "/api/board/cards/{item_id}/move",
         status: 200,
-        description: "Moves a work item's card on its space's board to a column and sub-column. Into a done \
+        description: "Moves a work item's card on its space's board to a lane, column and sub-column; in a \
+            queue lane `position` sets its rank (0 first, default last) and the place is ranked anew. Into a done \
             column it closes the GitLab issue, out of one it reopens it (the work item is pending until GitLab \
             took it). 409 when the column is at its WIP limit or the work item is not in GitLab yet and the \
             move would change its state. Needs gitlab_sync.items.write on the work item's team (403).",
@@ -267,6 +274,8 @@ fn update_columns(call: Call) -> CommandFuture {
 struct LaneInput {
     id: Option<u64>,
     name: String,
+    #[serde(default)]
+    queue: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -280,8 +289,17 @@ fn update_lanes(call: Call) -> CommandFuture {
         require_manager(&call.user, &space).await?;
         let input: LanesInput = call.input()?;
         let ids: Vec<Option<u64>> = input.lanes.iter().map(|lane| lane.id).collect();
-        let wanted = cells::check_lanes(input.lanes.into_iter().map(|lane| Lane { name: lane.name }).collect())
-            .map_err(|error| cell_refused(&error))?;
+        let wanted = cells::check_lanes(
+            input
+                .lanes
+                .into_iter()
+                .map(|lane| Lane {
+                    name: lane.name,
+                    queue: lane.queue,
+                })
+                .collect(),
+        )
+        .map_err(|error| cell_refused(&error))?;
         let board = ensure(&space).await?;
         laravel::db::transaction(async |_| {
             lock(&board).await?;
@@ -360,6 +378,7 @@ struct MoveInput {
     column_id: u64,
     part: Option<String>,
     lane_id: Option<u64>,
+    position: Option<usize>,
 }
 
 fn move_card(call: Call) -> CommandFuture {
@@ -438,14 +457,43 @@ fn move_card(call: Call) -> CommandFuture {
             );
             let part_key = part.key();
             laravel::db::query!(
-                "INSERT INTO board_cards (work_item_id, column_id, lane_id, part, state, created_at, updated_at)
-                 VALUES ({item_id}, {column_id}, {lane_id}, {part_key}, {state}, {now}, {now})
+                "INSERT INTO board_cards (work_item_id, column_id, lane_id, part, state, rank, created_at, updated_at)
+                 VALUES ({item_id}, {column_id}, {lane_id}, {part_key}, {state}, NULL, {now}, {now})
                  ON CONFLICT (work_item_id) DO UPDATE SET column_id = EXCLUDED.column_id,
                      lane_id = EXCLUDED.lane_id, part = EXCLUDED.part, state = EXCLUDED.state,
-                     updated_at = EXCLUDED.updated_at"
+                     rank = NULL, updated_at = EXCLUDED.updated_at"
             )
             .statement()
             .await?;
+            // A queue lane: the whole place is ranked anew, the moved card at its position (BRD-02).
+            if layout.lanes.get(lane).is_some_and(|row| row.queue) {
+                let others: Vec<Ranked> = places
+                    .iter()
+                    .filter(|(id, place)| {
+                        **id != item.id && (place.lane, place.column, place.part) == (lane, index, part)
+                    })
+                    .map(|(id, place)| Ranked {
+                        id: *id,
+                        rank: place.rank,
+                    })
+                    .collect();
+                for (id, rank) in queue::rerank(others, item.id, input.position) {
+                    // A card without a row gets one at the place it stands; a row keeps all but its rank.
+                    let card_state = items
+                        .iter()
+                        .find(|other| other.id == id && id != item.id)
+                        .map_or(state.as_str(), |other| other.state.as_str());
+                    let id = id.cast_signed();
+                    laravel::db::query!(
+                        "INSERT INTO board_cards (work_item_id, column_id, lane_id, part, state, rank, created_at,
+                             updated_at)
+                         VALUES ({id}, {column_id}, {lane_id}, {part_key}, {card_state}, {rank}, {now}, {now})
+                         ON CONFLICT (work_item_id) DO UPDATE SET rank = EXCLUDED.rank, updated_at = EXCLUDED.updated_at"
+                    )
+                    .statement()
+                    .await?;
+                }
+            }
             // The history keeps the column, so the flow counts the time in it (WI-07).
             let step = |at: Option<view::Place>| {
                 at.and_then(|place| {
