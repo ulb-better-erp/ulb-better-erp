@@ -231,11 +231,12 @@ sources:
 * The image is built with Buildx (GitHub Actions cache).
 * `cargo xtask image-check` on `docker image inspect`: entry point
   `["/ulb"]`, command `["serve"]`, health check through the CLI, user
-  `65532:65532`, size at most `image_bytes` of `budgets.json` (24 MB
-  [D]; measured on the runner 16.9 MB, then 18.4 MB after three feature
-  bundles merged the same evening, so the budget leaves room for growth by
-  features and catches a jump such as debug symbols or a shell). The budget
-  is raised only with `owner-review`.
+  `65532:65532`, size at most `image_bytes` of `budgets.json` (20.5 MB
+  [E] 2026-12-16: the release build uses fat LTO with one codegen unit,
+  which took the image from 24.07 MB to 19.79 MB and the Image job from
+  21 to 38 minutes; the budget sits just above that, so a jump such as
+  debug symbols or a shell fails at once and growth by features is looked
+  at every few bundles). The budget is raised only with `owner-review`.
 * `/bin/sh` must not start in the image; `ulb list` must answer;
   `ulb healthcheck` must fail without a server.
 * The zone V3 image is built from the same `Dockerfile` with
@@ -268,31 +269,26 @@ single-host setup: `docker compose -f compose.yaml -f compose.bi.yaml up -d`.
 
 * **[V]** Own file, not a profile of `compose.yaml`: the platform's
   configuration and its checks stay as they are, and an operator who does
-  not want BI never pulls its images (about 5 GB).
+  not want BI never pulls its images.
 * **[V]** Services, all labelled `ulb.stack: bi`: `bi-secrets` (one-shot),
   `bi-db` (pg_ducklake 1.0.2 on Postgres 18: the warehouse and Airflow's
-  metadata), `superset-db` (Postgres 18, Superset's metadata only),
-  `superset-init` and `superset` (6.1.0), `airflow-init`, `airflow-api`,
-  `airflow-scheduler` (LocalExecutor) and `airflow-dag-processor` (3.4.1),
-  `proxy-bi` (Caddy). Images pinned by digest; Superset derives from its
-  lean image only to add `psycopg2-binary` and `Authlib`
-  (`docker/bi/superset.Dockerfile`), as Superset's documentation
-  recommends; Renovate updates the digests and these two pins.
-* **[V]** Own origins: Superset at `:8088`, Airflow at `:8089` through
-  `proxy-bi` (fixed address `172.30.232.10`); never under the platform's
-  origin, so a script fault in either cannot act as the platform.
-  Superset's CSP names the platform (`APP_URL`) as its only
-  `frame-ancestors`.
+  metadata), `airflow-init`, `airflow-api`, `airflow-scheduler`
+  (LocalExecutor) and `airflow-dag-processor` (3.4.1), `proxy-bi` (Caddy).
+  Images pinned by digest; Renovate updates the digests.
+* **[E]** No Superset since 2026-12-16 (owner): dashboards are native in
+  the platform ([BI platform](/architecture/bi-platform.md), #377).
+  `cargo xtask bi-compose` refuses a service that runs it again.
+* **[V]** Own origin: Airflow at `:8089` through `proxy-bi` (fixed address
+  `172.30.232.10`); never under the platform's origin, so a script fault
+  in it cannot act as the platform.
 * **[V]** Networks: `bi` (the BI services, `proxy-bi`, and the platform's
-  `proxy`, through which Airflow reaches the platform's API in #376) and
-  the internal `bi-meta` (Superset and `superset-db` only). No BI service
-  shares a network with `db`, `app` or `worker`.
-* **[D]** Superset's metadata on its own server (found 2026-12-13):
-  DuckLake on local storage needs `pg_read_server_files` and
-  `pg_write_server_files` for the pipeline login, which then reads and
-  writes any file of `bi-db` and counts as its administrator. So nothing of
-  Superset (its roles, the guest role of #377) or of the platform lives on
-  that server.
+  `proxy`, through which Airflow reaches the platform's API in #376). No
+  BI service shares a network with `db`, `app` or `worker`; the read path
+  of the platform to gold comes with #412.
+* **[D]** The pipeline login is administrator of `bi-db` (found
+  2026-12-13): DuckLake on local storage needs `pg_read_server_files` and
+  `pg_write_server_files`, with which it reads and writes any file of that
+  server. So nothing of the platform lives on that server.
 * **[D]** pg_ducklake is created by the image in `POSTGRES_DB=warehouse`;
   created later by our script, the `ducklake` schema lacked the grants for
   the extension's roles, and its superuser role lacks `CREATE` on that
@@ -300,24 +296,20 @@ single-host setup: `docker compose -f compose.yaml -f compose.bi.yaml up -d`.
   grants it.
 * **[V]** Secrets: `docker/bi/secrets.sh` writes them once into the volume
   `bi-secrets`, one directory per consumer and owned by its user
-  (`bi-db/`, `superset-db/`, `superset/`, `airflow/`); each consumer mounts
+  (`bi-db/`, `airflow/`); each consumer mounts
   only its directory (`volume.subpath`, Docker 26 or newer). Airflow reads
-  them through its `_CMD` options. No default password: the admin
-  passwords of Superset and Airflow are generated
-  (`.../superset/admin_password`, `.../airflow/passwords.json`).
+  them through its `_CMD` options. No default password: Airflow's admin
+  password is generated (`.../airflow/passwords.json`).
 * **[V]** Memory: limits add up to at most
   `compose_bi_memory_limit_bytes` of `budgets.json` = 6 GiB **[E]**
   (owner, 2026-12-13 19:22 UTC: "6 GB" extra on the server). Measured 2026-12-13 after the start, idle: scheduler
-  451 MB, API 254 MB, DAG processor 228 MB, Superset 210 MB, bi-db 114 MB,
-  superset-db 51 MB.
-* **[U]** Sign-in of authors through OIDC: Superset reads `OIDC_*` and the
-  Compose secret `oidc_client_secret` (production override, not yet in
-  `compose.production.yaml`); Airflow keeps its simple auth manager until
-  the view of #378.
+  451 MB, API 254 MB, DAG processor 228 MB, bi-db 114 MB. Without
+  Superset (2026-12-16) the limits add up to well under the budget; the
+  budget stays for the platform's later BI work.
+* **[U]** Airflow keeps its simple auth manager until the view of #378.
 
 Checks (CI job "BI platform"):
 
-* hadolint on `docker/bi/superset.Dockerfile`.
 * `cargo xtask compose-zones` on the configuration with `compose.bi.yaml`;
   a service of our binary trusts exactly the proxies that share a network
   with it (per network since #375), so the second proxy needs no change of
@@ -326,12 +318,13 @@ Checks (CI job "BI platform"):
   every `FROM` pinned by digest; no secret as a value; `cap_drop: [ALL]`,
   `no-new-privileges`, `cap_add` only `CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
   `SETGID`, `SETUID`; no network shared with a service outside the BI stack
-  but a proxy; `ulb.bi.only` limits who meets `superset-db`; every reader
+  but a proxy; `ulb.bi.only` limits who meets a restricted server; no
+  replaced component (Superset); every reader
   of `bi-secrets` mounts a subpath; memory within the budget.
-* Smoke (`tests/bi/smoke.sh`): all services healthy, Superset and Airflow
-  answer through `proxy-bi`, `frame-ancestors` is the platform's origin,
-  the generated passwords sign in and `admin` does not, no consumer sees
-  another's secrets, Airflow reaches neither `superset-db` nor `db`, the
+* Smoke (`tests/bi/smoke.sh`): all services healthy, Airflow answers
+  through `proxy-bi` and nothing at the old Superset port, the generated
+  password signs in and `admin` does not, no consumer sees another's
+  secrets, Airflow does not reach `db`, the
   pipeline login writes and reads a DuckLake table.
 
 # Security scans and SBOM (DEP-02)

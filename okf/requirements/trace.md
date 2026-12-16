@@ -212,4 +212,13 @@ The issue numbers were read from the titles and bodies of all issues on
 | BI-03 | [BI platform](/requirements/bi-platform.md) | #376 |
 | BI-04 | [BI platform](/requirements/bi-platform.md) | #375, #376, #378 |
 | BI-05 | [BI platform](/requirements/bi-platform.md) | #378 |
-| BI-06 | [BI platform](/requirements/bi-platform.md) | #376, #377 |
+| BI-06 | [BI platform](/requirements/bi-platform.md) | #370, #376, #412, #413 |
+| BI-07 | [BI platform](/requirements/bi-platform.md) | #377, #414 |
+| BI-08 | [BI platform](/requirements/bi-platform.md) | #416 |
+| BI-09 | [BI platform](/requirements/bi-platform.md) | #411, #412 |
+| BI-10 | [BI platform](/requirements/bi-platform.md) | #413 |
+| BI-11 | [BI platform](/requirements/bi-platform.md) | #415 |
+| BI-12 | [BI platform](/requirements/bi-platform.md) | #414 |
+| BI-13 | [BI platform](/requirements/bi-platform.md) | #413, #417 |
+| BI-14 | [BI platform](/requirements/bi-platform.md) | #413 |
+| BI-15 | [BI platform](/requirements/bi-platform.md) | #415, #416 |

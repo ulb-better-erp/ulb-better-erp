@@ -3,8 +3,8 @@
 # own script (0001) has created pg_ducklake in POSTGRES_DB=warehouse; doing
 # that here instead left the ducklake metadata schema without grants for
 # its roles, which existed already (found 2026-12-13). Here: Airflow's
-# metadata database and the pipeline login. The platform's database and
-# Superset's metadata are other servers on other networks.
+# metadata database and the pipeline login. The platform's database is
+# another server on another network.
 # Runs once, from the image's entrypoint, before the server listens.
 set -euo pipefail
 secrets=/run/bi-secrets
@@ -24,7 +24,7 @@ GRANT CONNECT, CREATE ON DATABASE warehouse TO bi_pipeline;
 -- (pg_ducklake docs/access_control.md). Only the pipeline login gets
 -- them, never a reader (#376): with them a login reads and writes any file
 -- of this server, so it counts as this server's administrator, and
--- nothing of Superset or the platform lives here.
+-- nothing of the platform lives here.
 GRANT ducklake_superuser, pg_read_server_files, pg_write_server_files TO bi_pipeline;
 SQL
 # Creating a DuckLake table writes its inlined-data table into the schema

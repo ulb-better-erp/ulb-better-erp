@@ -321,7 +321,7 @@ fn record_shared(service: &Value, zone: &str, built: &Zones, images: &mut Zones,
 }
 
 /// Whether `service` runs our binary: built from the root `Dockerfile`.
-/// Another image built here (Superset with its driver, #375) is not.
+/// Another image built here (a third-party image with an added driver) is not.
 fn ours(service: &Value) -> bool {
     service.get("build").is_some_and(|build| {
         build
@@ -584,8 +584,8 @@ mod tests {
                 "networks": { "bi": { "ipv4_address": "172.30.232.10" } }
             });
             c["services"]["proxy"]["networks"]["bi"] = json!(null);
-            c["services"]["superset"] = json!({
-                "image": "ulb-superset", "build": { "context": "docker/bi", "dockerfile": "superset.Dockerfile" },
+            c["services"]["tool"] = json!({
+                "image": "ulb-tool", "build": { "context": "docker/bi", "dockerfile": "tool.Dockerfile" },
                 "labels": { "ulb.zone": "n" }, "networks": { "bi": null }
             });
             change(c);
@@ -598,10 +598,10 @@ mod tests {
         assert_eq!(with_bi_proxy(|_| {}), Vec::<String>::new());
         // An image built from another Dockerfile is not our binary and sets no TRUSTED_PROXIES.
         assert_eq!(
-            with_bi_proxy(|c| c["services"]["superset"]["build"]["dockerfile"] = json!("Dockerfile")),
+            with_bi_proxy(|c| c["services"]["tool"]["build"]["dockerfile"] = json!("Dockerfile")),
             vec![
-                "proxy `proxy` reaches `superset` on network `bi` without a fixed address there, so `superset` cannot trust exactly it",
-                "service `superset` trusts proxies {}; the proxies on its networks are {\"172.30.232.10\"} (TRUSTED_PROXIES)",
+                "proxy `proxy` reaches `tool` on network `bi` without a fixed address there, so `tool` cannot trust exactly it",
+                "service `tool` trusts proxies {}; the proxies on its networks are {\"172.30.232.10\"} (TRUSTED_PROXIES)",
             ]
         );
         // The app on the BI network as well: both proxies reach it, both must be trusted exactly.

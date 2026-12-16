@@ -33,7 +33,7 @@ use std::pin::Pin;
 
 use ulb_core::{Classified, InformationClass};
 
-pub use documents::{ApprovalView, Holder, MAX_HOLDERS, RuleState, StatusView, approve, is_approved, status};
+pub use documents::{ApprovalView, Holder, MAX_HOLDERS, RuleState, StatusView, approve, is_approved, status, withdraw};
 pub use methods::{MethodView, method_of, methods, set_method};
 pub use models::{Approval, ApprovalMethod, ApprovalRule};
 pub use rules::{RuleView, create, delete, index};
@@ -99,6 +99,34 @@ pub struct WriterSource {
 
 inventory::collect!(WriterSource);
 
+/// What an approval hook returns.
+pub type ApprovedFuture = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send>>;
+
+/// What the bundle of an artifact type does once a document of it is
+/// approved, whichever door the last approval came through: the bundle of
+/// the type registers it with `inventory::submit!` next to its code (a
+/// service draft moves to its next phase, SVC-04). It runs after the
+/// approval is stored; an error reaches the approver.
+#[derive(Debug)]
+pub struct OnApproved {
+    /// The artifact type, such as `SV`.
+    pub prefix: &'static str,
+    /// The bundle that offers it.
+    pub bundle: &'static str,
+    /// Called with the document's number.
+    pub run: fn(u64) -> ApprovedFuture,
+}
+
+inventory::collect!(OnApproved);
+
+/// The approval hook of artifact type `prefix`.
+#[must_use]
+pub fn on_approved(prefix: &str) -> Option<&'static OnApproved> {
+    inventory::iter::<OnApproved>
+        .into_iter()
+        .find(|hook| hook.prefix == prefix)
+}
+
 /// The writer source of artifact type `prefix`.
 #[must_use]
 pub fn writer_source(prefix: &str) -> Option<&'static WriterSource> {
@@ -138,6 +166,21 @@ pub fn writer_problems() -> Vec<String> {
                 source.prefix, source.bundle, kind.bundle
             )),
             Some(_) => {}
+        }
+    }
+    let hooks: Vec<&OnApproved> = inventory::iter::<OnApproved>.into_iter().collect();
+    for (index, hook) in hooks.iter().enumerate() {
+        if hooks[..index].iter().any(|other| other.prefix == hook.prefix) {
+            problems.push(format!(
+                "approval hook of artifact type `{}` is registered twice",
+                hook.prefix
+            ));
+        }
+        if writer_source(hook.prefix).is_none_or(|source| source.bundle != hook.bundle) {
+            problems.push(format!(
+                "approval hook of artifact type `{}` from bundle `{}` has no writer source of that bundle",
+                hook.prefix, hook.bundle
+            ));
         }
     }
     problems

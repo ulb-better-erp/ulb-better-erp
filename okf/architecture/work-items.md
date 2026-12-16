@@ -140,6 +140,20 @@ Decided by Claude under the owner's delegation; overridable.
 | `work_items.measure.store` / `.update` / `.destroy` | `POST`/`PATCH`/`DELETE /api/work-items/{item_id}/measure` | `gitlab_sync.items.write` on the unit (`403`) |
 | `work_items.measure.parts.store` | `POST /api/work-items/{item_id}/measure/parts` | `gitlab_sync.items.write` on both units; the joining item must be visible (`422`) |
 
+# Closing package (#21)
+
+How the bundle meets the acceptance criteria every bundle shares
+([bundles](/architecture/bundles.md)):
+
+| Criterion | Where it holds |
+|---|---|
+| All slices closed | #22, #23 and #24 (PR 362) merged |
+| The switch blocks an action and a view | Generic over every bundle: `every_switch_blocks_every_command_and_view_of_its_bundle` |
+| Every command on REST and MCP | Generic: `every_get_command_answers_alike_on_both_doors`, `every_write_command_refuses_alike_on_both_doors`; the bundle's own tests compare both doors per command (`tests/work_item_links.rs`, `tests/work_item_measures.rs`, `tests/work_item_page.rs`) |
+| Abuse potential completed | The section below, WI1 to WI13; `cargo xtask abuse-tests` checks that every named test exists and, since #21, that no row ID is used twice on a page (WI9 was) |
+| Playwright | `e2e/tests/work-items.spec.ts`: short info, full page, detail mode, links, checklist and history, measures |
+| Requirement criteria | WI-09.1 flipped to `test`; WI-06.1 stays a gap of #51 (work items from a ticket for several teams, bundle tickets) |
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |
@@ -152,7 +166,7 @@ Decided by Claude under the owner's delegation; overridable.
 | WI7 | A checklist entry of another artifact changed through a visible one | An entry is found only through its own artifact | `checklists_refuse_bad_texts_strangers_and_foreign_entries` |
 | WI9 | The requester of a ticket reads the team's working steps | A ticket's checklist answers the requester `404` on both doors, the page leaves it out | `the_requester_never_sees_the_checklist_of_their_ticket` |
 | WI8 | Mass links or entries | At most 50 links and 100 entries; the write limit per account applies | `duplicates_cycles_and_too_many_links_are_refused`, `a_checklist_holds_at_most_a_hundred_entries` |
-| WI9 | One team pulls another team's work into its measure | Joining needs the write key on both units; both doors refuse alike | `changing_a_measure_needs_the_write_key_on_every_team_it_touches` |
+| WI13 | One team pulls another team's work into its measure | Joining needs the write key on both units; both doors refuse alike | `changing_a_measure_needs_the_write_key_on_every_team_it_touches` |
 | WI10 | A measure reveals other institutes' work | Hidden parts are only counted; the slowest part is named only if seen; hidden and unknown items refused alike | `changing_a_measure_needs_the_write_key_on_every_team_it_touches` |
 | WI11 | A work item linked to a ticket the creator cannot see | `from` must be visible to the caller; unknown, hidden and malformed IDs refused alike, nothing stored | `a_work_item_made_from_an_artifact_links_to_it_both_ways` |
 | WI12 | Mass parts or measures | At most 20 teams per measure, one measure per work item; the write limit per account applies | `one_work_item_per_team_and_at_most_twenty_teams`, `every_write_command_is_limited_per_account_on_both_doors` |

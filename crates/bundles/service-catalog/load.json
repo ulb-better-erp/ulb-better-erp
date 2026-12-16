@@ -1,0 +1,8 @@
+{
+    "area": "service-catalog",
+    "steps": [
+        { "name": "page.service_catalog.index", "weight": 2, "path": "/services" },
+        { "name": "api.service_catalog.index", "weight": 10, "path": "/api/services" },
+        { "name": "api.service_catalog.fields", "weight": 2, "path": "/api/service-fields" }
+    ]
+}

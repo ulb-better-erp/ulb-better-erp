@@ -75,6 +75,7 @@ pub fn check(pages: &[(String, String)], paths: &BTreeSet<String>, functions: &B
     let mut problems = Vec::new();
     for (page, text) in pages {
         let mut test_column = None;
+        let mut ids = BTreeSet::new();
         for (number, line) in abuse_sections(text) {
             if line.contains("To be completed") {
                 problems.push(format!("{page}:{number}: the abuse section is not completed"));
@@ -90,6 +91,10 @@ pub fn check(pages: &[(String, String)], paths: &BTreeSet<String>, functions: &B
                 test_column = Some(row.iter().position(|cell| *cell == "Test"));
                 continue;
             };
+            // A row's ID names one risk in reviews and logs: never twice on a page.
+            if column.is_some() && !ids.insert(row[0]) {
+                problems.push(format!("{page}:{number}: the row ID `{}` is used twice", row[0]));
+            }
             let Some(cell) = column.and_then(|column| row.get(column)) else {
                 continue;
             };
@@ -178,6 +183,18 @@ mod tests {
                 "okf/page.md:6: `tests/gone.rs` is neither a test function nor a tracked file",
             ]
         );
+    }
+
+    #[test]
+    fn a_row_id_used_twice_on_a_page_is_found() {
+        let text = format!("{HEAD}| R1 | x | `a_test` |\n| R2 | y | `a_test` |\n| R1 | z | `other_test` |\n");
+        assert_eq!(run(&text), ["okf/page.md:7: the row ID `R1` is used twice"]);
+        // The same ID on two pages is two risks.
+        let pages = [
+            ("okf/a.md".to_owned(), format!("{HEAD}| R1 | x | `a_test` |\n")),
+            ("okf/b.md".to_owned(), format!("{HEAD}| R1 | x | `a_test` |\n")),
+        ];
+        assert_eq!(check(&pages, &set(&[]), &set(&["a_test"])), Vec::<String>::new());
     }
 
     #[test]

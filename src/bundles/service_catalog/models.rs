@@ -1,0 +1,51 @@
+//! The stored rows of the bundle `service-catalog` (#92). Model only: the
+//! rules are in `ulb_bundle_service_catalog`, the class in `mod.rs`.
+
+use laravel::db::Json;
+use laravel::model::model;
+use laravel::time::Timestamp;
+use serde_json::{Map, Value};
+
+/// One service draft: the values of the core data set and its phase.
+#[model(table = "services")]
+pub struct Service {
+    pub id: u64,
+    /// The unit that looks after the service; its kind owns services.
+    pub owner_unit_id: u64,
+    /// `ulb_bundle_service_catalog::phase::Phase::key`.
+    pub phase: String,
+    /// `ulb_bundle_service_catalog::phase::Retirement::key`, only in phase
+    /// `operate`.
+    pub retirement: Option<String>,
+    /// `ulb_bundle_service_catalog::phase::Step::key`: the sub-column.
+    pub step: String,
+    /// The values keyed by the data set's API labels.
+    pub field_values: Json<Map<String, Value>>,
+    pub created_by: Option<u64>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// An account that wrote a draft: it never approves the draft's decision
+/// points (four-eyes rule, #91).
+#[model(table = "service_writers")]
+pub struct ServiceWriter {
+    pub id: u64,
+    pub service_id: u64,
+    pub user_id: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// The current health metrics of one service (#93): only holders of
+/// `service_catalog.health` read them.
+#[model(table = "service_health")]
+pub struct ServiceHealth {
+    pub id: u64,
+    pub service_id: u64,
+    /// The indicators as `ulb_bundle_service_catalog::health::check` takes them.
+    pub indicators: Json<Value>,
+    pub recorded_by: Option<u64>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

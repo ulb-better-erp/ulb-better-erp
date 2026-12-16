@@ -13,8 +13,10 @@
 //! * a BI service shares a network only with BI services and proxies, never
 //!   with the platform's database or app;
 //! * a service labelled `ulb.bi.only: a,b` shares networks only with `a` and
-//!   `b` (Superset's metadata server: not Airflow, whose pipeline login can
-//!   read the warehouse server's files);
+//!   `b` (for a server that Airflow, whose pipeline login can read the
+//!   warehouse server's files, must not meet);
+//! * no service runs a component the owner replaced (Superset, by native
+//!   dashboards, 2026-12-16, #377), by service name, image or Dockerfile;
 //! * the secrets volume is mounted with a `subpath` by every reader, so no
 //!   consumer reads another's directory; only the writer (`ulb.bi.role:
 //!   secrets`) mounts it whole;
@@ -35,6 +37,9 @@ const SECRETS_VOLUME: &str = "bi-secrets";
 /// service's user needs (Postgres images, the secrets writer).
 const CAPABILITIES: [&str; 5] = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"];
 const SECRET_WORDS: [&str; 4] = ["PASSWORD", "SECRET", "KEY", "TOKEN"];
+/// Components the owner replaced, with what replaced them; matched without
+/// case in a service's name, image and Dockerfile.
+const REPLACED: [(&str, &str); 1] = [("superset", "native dashboards since 2026-12-16 (#377)")];
 
 fn label<'a>(service: &'a Value, name: &str) -> Option<&'a str> {
     service
@@ -117,6 +122,24 @@ fn check_image(name: &str, service: &Value, dockerfiles: &[(String, String)], pr
         }
         (None, None) => problems.push(format!("service `{name}` has no image")),
         _ => {}
+    }
+}
+
+/// No component that the owner replaced.
+fn check_replaced(name: &str, service: &Value, problems: &mut Vec<String>) {
+    let fields = [
+        Some(name),
+        service.get("image").and_then(Value::as_str),
+        service.pointer("/build/dockerfile").and_then(Value::as_str),
+    ];
+    for (component, by) in REPLACED {
+        if fields
+            .iter()
+            .flatten()
+            .any(|field| field.to_lowercase().contains(component))
+        {
+            problems.push(format!("service `{name}` runs `{component}`, which was replaced: {by}"));
+        }
     }
 }
 
@@ -214,6 +237,7 @@ pub fn check(config: &Value, budget_bytes: u64, dockerfiles: &[(String, String)]
     }
     let mut total = 0_u64;
     for (name, service) in services.iter().filter(|(_, service)| is_bi(service)) {
+        check_replaced(name, service, &mut problems);
         check_image(name, service, dockerfiles, &mut problems);
         check_environment(name, service, &mut problems);
         check_privileges(name, service, &mut problems);
