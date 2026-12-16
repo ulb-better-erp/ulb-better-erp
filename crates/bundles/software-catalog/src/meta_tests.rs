@@ -38,6 +38,7 @@ fn the_bundled_definition_reads() {
     assert_eq!(keys, [DATA_CLASS, CODE_CLASS, DOCS_CLASS, OWNER_FIELD, "stakeholders"]);
     assert_eq!(definition.governing(Governs::Entry), Some(CODE_CLASS));
     assert_eq!(definition.governing(Governs::Docs), Some(DOCS_CLASS));
+    assert_eq!(definition.governing(Governs::Data), Some(DATA_CLASS));
 }
 
 #[test]
@@ -267,7 +268,7 @@ fn a_definition_that_breaks_the_rules_is_refused() {
 /// The bundled class fields, as a department would write them.
 fn class_fields() -> Vec<Value> {
     [
-        (DATA_CLASS, None),
+        (DATA_CLASS, Some("data")),
         (CODE_CLASS, Some("entry")),
         (DOCS_CLASS, Some("docs")),
     ]
@@ -340,8 +341,10 @@ fn confidentiality_classes_are_data_of_the_definition() {
         Some(CODE_CLASS),
         "it governs nothing"
     );
+}
 
-    // Which class governs the entry and the docs is data too.
+#[test]
+fn which_class_governs_entry_docs_and_data_is_data_too() {
     let governs = |fields: Vec<Value>| parse(&with(&Value::Array(fields)).to_string());
     let mut fields = class_fields();
     fields[0]["governs"] = json!("entry");
@@ -354,6 +357,20 @@ fn confidentiality_classes_are_data_of_the_definition() {
     assert_eq!(
         governs(fields).unwrap_err(),
         "only one confidentiality field governs the docs"
+    );
+    let mut fields = class_fields();
+    fields.push(json!({ "key": "data_again", "label": "K", "type": "confidentiality", "options": ["V2"], "required": true, "governs": "data" }));
+    assert_eq!(
+        governs(fields).unwrap_err(),
+        "only one confidentiality field governs the data"
+    );
+    let mut fields = class_fields();
+    fields[0].as_object_mut().unwrap().remove("governs");
+    let without_data = governs(fields).unwrap();
+    assert_eq!(
+        without_data.governing(Governs::Data),
+        None,
+        "the data follow no other class: without a field every service is V2"
     );
     let mut fields = class_fields();
     fields[2].as_object_mut().unwrap().remove("governs");

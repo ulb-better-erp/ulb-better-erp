@@ -7,9 +7,11 @@
 //! an issue or a page, but not that any test checks the behaviour. A closed
 //! issue is no proof that the feature works.
 //!
-//! The one page of type `Requirements Acceptance` has a table whose first
-//! cell is a requirement ID (`WI-07`) or a criterion of it (`WI-07.1`), and
-//! whose last cell is the release scope:
+//! The pages of type `Requirements Acceptance` (the main page and one page
+//! per feature area, so that lanes adding requirements do not all edit one
+//! shared list) have tables whose first cell is a requirement ID (`WI-07`)
+//! or a criterion of it (`WI-07.1`), and whose last cell is the release
+//! scope:
 //!
 //! * `test`: the criterion is in the release and a test names it;
 //! * `gap #n`: in the release, but no test yet (feature or test missing);
@@ -25,8 +27,8 @@
 //! and without `#[ignore]`, a Playwright `test(` or `test.describe(`, or a
 //! Vitest `it(`, `test(` or `describe(` (never `.skip`, `.only` or `.fixme`).
 //!
-//! Fails on: a defined ID without a row, a row of an unknown ID, an ID with
-//! both a whole row and criteria, a doubled row, an unknown scope, `test`
+//! Fails on: no page, a defined ID without a row, a row of an unknown ID, an
+//! ID with both a whole row and criteria, a doubled row (also across pages), an unknown scope, `test`
 //! without a test, `gap` or `later` with a test (the row moves to `test`,
 //! so the list of gaps only shrinks), a marker that names no criterion and
 //! a marker that stands above no test.
@@ -76,37 +78,38 @@ struct Marker {
 #[must_use]
 pub fn check(okf: &[(String, String)], tests: &[(String, String)]) -> (Vec<String>, Summary) {
     let mut problems = Vec::new();
-    let pages: Vec<(&String, &str)> = okf
+    let mut pages: Vec<(&String, &str)> = okf
         .iter()
         .filter_map(|(path, text)| {
             let doc = frontmatter::parse(text).ok()?;
             (doc.fields.get("type").copied() == Some("Requirements Acceptance")).then_some((path, doc.body))
         })
         .collect();
-    let [(page, body)] = pages.as_slice() else {
-        problems.push(format!(
-            "okf: {} pages of type Requirements Acceptance, expected exactly one",
-            pages.len()
-        ));
+    // The main page has the shortest path (`acceptance.md` before
+    // `acceptance-<area>.md`): it names the problems of a missing row.
+    pages.sort_by_key(|(path, _)| (path.len(), *path));
+    let Some((main, _)) = pages.first() else {
+        problems.push("okf: no page of type Requirements Acceptance".to_owned());
         return (problems, Summary::default());
     };
-    let rows = rows(page, body, &mut problems);
+    let mut rows = BTreeMap::new();
+    for (page, body) in &pages {
+        collect_rows(page, body, &mut rows, &mut problems);
+    }
     let defined = defined_ids(okf);
-    problems.extend(coverage_of_ids(page, &rows, &defined));
+    problems.extend(coverage_of_ids(main, &rows, &defined));
     let markers: Vec<Marker> = tests.iter().flat_map(|(path, text)| markers(path, text)).collect();
-    let tested = tested(page, &markers, &rows, &mut problems);
-    let summary = judge(page, &rows, &tested, &mut problems);
+    let tested = tested(&markers, &rows, &mut problems);
+    let summary = judge(&rows, &tested, &mut problems);
     (problems, summary)
 }
 
+/// One row of an acceptance page: its scope and the page it stands on.
+type Rows<'a> = BTreeMap<&'a str, (Scope, &'a str)>;
+
 /// The criteria named by a marker above a test; a marker above no test or
 /// naming no criterion is a problem.
-fn tested<'a>(
-    page: &str,
-    markers: &'a [Marker],
-    rows: &BTreeMap<&str, Scope>,
-    problems: &mut Vec<String>,
-) -> BTreeSet<&'a str> {
+fn tested<'a>(markers: &'a [Marker], rows: &Rows<'_>, problems: &mut Vec<String>) -> BTreeSet<&'a str> {
     let mut tested = BTreeSet::new();
     for marker in markers {
         if !marker.on_test {
@@ -114,7 +117,10 @@ fn tested<'a>(
         }
         for name in &marker.names {
             if !name.contains('.') || !rows.contains_key(name.as_str()) {
-                problems.push(format!("{}: {name} is no criterion of {page}", marker.place));
+                problems.push(format!(
+                    "{}: {name} is no criterion of an acceptance page",
+                    marker.place
+                ));
             } else if marker.on_test {
                 tested.insert(name.as_str());
             }
@@ -124,9 +130,9 @@ fn tested<'a>(
 }
 
 /// Compares each row's scope with its tests and counts the rows.
-fn judge(page: &str, rows: &BTreeMap<&str, Scope>, tested: &BTreeSet<&str>, problems: &mut Vec<String>) -> Summary {
+fn judge(rows: &Rows<'_>, tested: &BTreeSet<&str>, problems: &mut Vec<String>) -> Summary {
     let mut summary = Summary::default();
-    for (id, scope) in rows {
+    for (id, (scope, page)) in rows {
         let has_test = tested.contains(id);
         match scope {
             Scope::Test if !has_test => problems.push(format!("{page}: {id} is marked test, but no test names it")),
@@ -145,9 +151,8 @@ fn judge(page: &str, rows: &BTreeMap<&str, Scope>, tested: &BTreeSet<&str>, prob
     summary
 }
 
-/// The rows of the acceptance table: ID or criterion and its scope.
-fn rows<'a>(page: &str, body: &'a str, problems: &mut Vec<String>) -> BTreeMap<&'a str, Scope> {
-    let mut rows = BTreeMap::new();
+/// Adds the rows of one acceptance page: ID or criterion and its scope.
+fn collect_rows<'a>(page: &'a str, body: &'a str, rows: &mut Rows<'a>, problems: &mut Vec<String>) {
     for line in body.lines() {
         let Some(cells) = cells(line) else { continue };
         let (Some(first), Some(last)) = (cells.first(), cells.last()) else {
@@ -165,11 +170,14 @@ fn rows<'a>(page: &str, body: &'a str, problems: &mut Vec<String>) -> BTreeMap<&
             problems.push(format!("{page}: {first} has no valid scope: {last}"));
             continue;
         };
-        if rows.insert(*first, scope).is_some() {
-            problems.push(format!("{page}: {first} has more than one row"));
+        if let Some((_, other)) = rows.insert(*first, (scope, page)) {
+            if other == page {
+                problems.push(format!("{page}: {first} has more than one row"));
+            } else {
+                problems.push(format!("{page}: {first} has a row on {other} too"));
+            }
         }
     }
-    rows
 }
 
 /// The scope of a last cell; `test` only for criteria, `replaced` and `not
@@ -194,7 +202,7 @@ fn scope(cell: &str, criterion: bool) -> Option<Scope> {
 
 /// Every defined ID has rows, either one whole row or criteria; no row
 /// names an undefined ID.
-fn coverage_of_ids(page: &str, rows: &BTreeMap<&str, Scope>, defined: &BTreeSet<String>) -> Vec<String> {
+fn coverage_of_ids(page: &str, rows: &Rows<'_>, defined: &BTreeSet<String>) -> Vec<String> {
     let mut problems = Vec::new();
     let mut whole: BTreeSet<&str> = BTreeSet::new();
     let mut parted: BTreeSet<&str> = BTreeSet::new();
@@ -440,8 +448,8 @@ mod tests {
         assert_eq!(
             run(&okf, &tests),
             [
-                "tests/b.rs:1: WI-01 is no criterion of okf/requirements/acceptance.md",
-                "tests/b.rs:1: WI-01.2 is no criterion of okf/requirements/acceptance.md",
+                "tests/b.rs:1: WI-01 is no criterion of an acceptance page",
+                "tests/b.rs:1: WI-01.2 is no criterion of an acceptance page",
                 "tests/c.rs:1: the marker stands above no test",
                 "tests/d.rs:1: the marker stands above no test",
                 "e2e/tests/e.spec.ts:1: the marker stands above no test",
@@ -463,18 +471,56 @@ mod tests {
     }
 
     #[test]
-    fn no_or_two_acceptance_pages_fail() {
+    fn no_acceptance_page_fails() {
         assert_eq!(
             run(&[source(&["WI-01"])], &[]),
-            ["okf: 0 pages of type Requirements Acceptance, expected exactly one"]
+            ["okf: no page of type Requirements Acceptance"]
         );
-        let two = vec![
-            acceptance(&[]),
-            file("okf/b.md", "---\ntype: Requirements Acceptance\n---\n"),
+    }
+
+    fn area(rows: &[&str]) -> (String, String) {
+        let (_, text) = acceptance(rows);
+        file("okf/requirements/acceptance-area.md", &text)
+    }
+
+    #[test]
+    fn rows_of_several_acceptance_pages_count_together() {
+        // A feature area keeps its rows on its own page, so lanes adding
+        // requirements do not all edit one shared list (shared-files check).
+        let okf = vec![
+            source(&["WI-01", "WI-02"]),
+            acceptance(&["| WI-01 | Whole | gap #1 |"]),
+            area(&["| WI-02.1 | Part | test |", "| WI-02.2 | Part | gap #2 |"]),
+        ];
+        let tests = vec![file("tests/a.rs", &rust_test("// req: WI-02.1"))];
+        let (problems, summary) = check(&okf, &tests);
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!(
+            summary,
+            Summary {
+                tested: 1,
+                gaps: 2,
+                later: 0
+            }
+        );
+
+        let missing = vec![source(&["WI-01", "WI-02"]), area(&["| WI-02.1 | Part | gap #2 |"])];
+        assert_eq!(
+            run(&missing, &[]),
+            ["okf/requirements/acceptance-area.md: no row for WI-01"]
+        );
+    }
+
+    #[test]
+    fn a_row_on_two_acceptance_pages_fails() {
+        let okf = vec![
+            source(&["WI-01"]),
+            acceptance(&["| WI-01.1 | Part | gap #1 |"]),
+            area(&["| WI-01.1 | Part | gap #1 |"]),
         ];
         assert_eq!(
-            run(&two, &[]),
-            ["okf: 2 pages of type Requirements Acceptance, expected exactly one"]
+            run(&okf, &[]),
+            ["okf/requirements/acceptance-area.md: WI-01.1 has a row on okf/requirements/acceptance.md too"]
         );
     }
 
@@ -529,11 +575,12 @@ mod tests {
         let mut problems = Vec::new();
         let body =
             "text\n| ID | x | y |\n|---|---|---|\n| WI-01.1 | a | test |\n| note | b | test |\n|WI-02|b|later #1|\n";
-        let rows = rows("p.md", body, &mut problems);
+        let mut rows = Rows::new();
+        collect_rows("p.md", body, &mut rows, &mut problems);
         assert_eq!(problems, Vec::<String>::new());
         assert_eq!(
             rows.into_iter().collect::<Vec<_>>(),
-            [("WI-01.1", Scope::Test), ("WI-02", Scope::Later)]
+            [("WI-01.1", (Scope::Test, "p.md")), ("WI-02", (Scope::Later, "p.md"))]
         );
     }
 }
