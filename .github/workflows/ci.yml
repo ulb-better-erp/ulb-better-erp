@@ -216,6 +216,24 @@ jobs:
                     && [[ "$LABELS" != *",kein-changelog,"* ]]; then
                     echo "::error::Add a fragment in changes/ or the label kein-changelog (changes/README.md)."; exit 1
                   fi
+            - name: Part of, docs apart from code, 24 hours, 1,500 lines, test changes approved (okf/ops/way-of-working.md)
+              if: github.event_name == 'pull_request' && needs.changes.outputs.base != ''
+              env:
+                  BASE: ${{ needs.changes.outputs.base }}
+                  BRANCH: ${{ github.head_ref }}
+                  PR: ${{ github.event.pull_request.number }}
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  # Read live: the description may change after the run started.
+                  pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+                  echo "$pr" | jq -r '.body // ""' > pr-body.txt
+                  auto=()
+                  [ "$(echo "$pr" | jq -r '.auto_merge != null')" = "true" ] && auto=(--auto-merge)
+                  # HEAD is GitHub's merge commit; its second parent is the head of the branch.
+                  git log --no-merges --format='%H%x1f%at%x1f%B%x1e' "$BASE..HEAD^2" > pr-commits.txt
+                  git diff --numstat "$BASE" HEAD > pr-numstat.txt
+                  cargo xtask pr-rules --body pr-body.txt --commits pr-commits.txt --numstat pr-numstat.txt \
+                    --now "$(date +%s)" --branch "$BRANCH" "${auto[@]}"
             - name: The branch of a recurring task adds its done record (okf/ops/recurring.md)
               if: github.event_name == 'pull_request' && needs.changes.outputs.base != ''
               env:
