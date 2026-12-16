@@ -36,6 +36,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros"] }
 tracing = "0.1"
 ulb-bundle-approvals = { path = "crates/bundles/approvals" }
+ulb-bundle-bi-platform = { path = "crates/bundles/bi-platform" }
 ulb-bundle-chat = { path = "crates/bundles/chat" }
 ulb-bundle-files = { path = "crates/bundles/files" }
 ulb-bundle-gitlab-sync = { path = "crates/bundles/gitlab-sync" }

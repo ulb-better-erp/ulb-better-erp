@@ -1,0 +1,4 @@
+{
+    "area": "bi-platform",
+    "steps": [{ "name": "api.bi.datasets.index", "weight": 5, "path": "/api/bi/datasets" }]
+}

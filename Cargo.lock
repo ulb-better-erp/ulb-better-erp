@@ -4527,6 +4527,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ulb-bundle-approvals",
+ "ulb-bundle-bi-platform",
  "ulb-bundle-chat",
  "ulb-bundle-files",
  "ulb-bundle-gitlab-sync",
@@ -4543,6 +4544,14 @@ dependencies = [
 
 [[package]]
 name = "ulb-bundle-approvals"
+version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "ulb-core",
+]
+
+[[package]]
+name = "ulb-bundle-bi-platform"
 version = "0.0.0"
 dependencies = [
  "thiserror",
