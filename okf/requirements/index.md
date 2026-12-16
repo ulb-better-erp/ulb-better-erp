@@ -3,3 +3,21 @@
 # Requirements
 
 Every page here has front matter with `title` and `description`. List them with `grep -H -m1 '^description:' okf/requirements/*.md`, or browse the directory. This index names no page, so a new page never edits it and two pull requests with pages never conflict here (okf/ops/okf-index.md).
+
+* [Anf](/requirements/anf/index.md) - the pages in requirements/anf/
+* [Aut](/requirements/aut/index.md) - the pages in requirements/aut/
+* [Brd](/requirements/brd/index.md) - the pages in requirements/brd/
+* [Cht](/requirements/cht/index.md) - the pages in requirements/cht/
+* [Crm](/requirements/crm/index.md) - the pages in requirements/crm/
+* [Flv](/requirements/flv/index.md) - the pages in requirements/flv/
+* [Grd](/requirements/grd/index.md) - the pages in requirements/grd/
+* [Kad](/requirements/kad/index.md) - the pages in requirements/kad/
+* [Kap](/requirements/kap/index.md) - the pages in requirements/kap/
+* [Kpi](/requirements/kpi/index.md) - the pages in requirements/kpi/
+* [Rch](/requirements/rch/index.md) - the pages in requirements/rch/
+* [Stk](/requirements/stk/index.md) - the pages in requirements/stk/
+* [Str](/requirements/str/index.md) - the pages in requirements/str/
+* [Svc](/requirements/svc/index.md) - the pages in requirements/svc/
+* [Tkt](/requirements/tkt/index.md) - the pages in requirements/tkt/
+* [Ux](/requirements/ux/index.md) - the pages in requirements/ux/
+* [Wi](/requirements/wi/index.md) - the pages in requirements/wi/
