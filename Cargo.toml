@@ -92,6 +92,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-# The container image ships one binary; symbols only make it larger.
+# The container image ships one binary; symbols only make it larger. Fat LTO
+# with one codegen unit makes it about 30 % smaller (owner, 2026-12-16).
 [profile.release]
 strip = true
+lto = "fat"
+codegen-units = 1
