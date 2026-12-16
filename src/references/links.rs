@@ -162,6 +162,27 @@ pub async fn link(user_id: u64, from: &str, to: &str) -> laravel::Result<Result<
     }
 }
 
+/// Links `derived`, just made by `user_id`, to `source`, the artifact it
+/// was made from (WI-06: a work item from a ticket). The caller has
+/// checked that `user_id` sees `source`; runs in the caller's transaction.
+///
+/// # Errors
+///
+/// A database error; `422` if both are the same artifact.
+pub async fn link_derived(user_id: u64, derived: &RefId, source: &RefId) -> laravel::Result<()> {
+    let (a, b) = rules::link_ends(derived.clone(), source.clone())
+        .map_err(|_| laravel::abort_with(422, "an artifact cannot be made from itself"))?;
+    create!(ReferenceLink {
+        a_prefix: a.prefix(),
+        a_number: a.number(),
+        b_prefix: b.prefix(),
+        b_number: b.number(),
+        created_by: Some(user_id),
+    })
+    .await?;
+    Ok(())
+}
+
 /// Removes the link between `from` and `to` for `user_id`, who must see
 /// both. Removing a link that does not exist is `NotFound`.
 ///

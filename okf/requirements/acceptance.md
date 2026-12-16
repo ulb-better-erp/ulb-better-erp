@@ -106,7 +106,7 @@ page that defines its ID.
 | WI-05.2 | A blocked card shows the hint until its blocker is done | test |
 | WI-06.1 | A work item made from a ticket links to the ticket and back | gap #51 |
 | WI-07.1 | A work item keeps a checklist | test |
-| WI-07.2 | Checklists on other artifacts | gap #391 |
+| WI-07.2 | A ticket keeps a checklist for its team; the requester does not see it | test |
 | WI-08.1 | Each user chooses how a card opens: short info, docked below or full page; the choice is remembered | test |
 | WI-09.1 | Work across teams becomes one measure with one work item per team | gap #24 |
 | WI-10.1 | A team edits work items in the platform and the change goes to GitLab | test |
@@ -231,9 +231,12 @@ page that defines its ID.
 | KAP-05 | Puffer legt die AL fest | gap #60 |
 | KAP-06 | „Kapazität zugesagt“ statt „reicht“ | gap #61 |
 | KAP-07 | Kapazitätsdetails nur für die zuständige AL | gap #60 |
-| KPI-01 | DORA- und Service-Kennzahlen leicht verständlich | gap #370 |
-| KPI-02 | Kennzahlen zunächst nur für die AL | gap #288 |
-| KPI-03 | Anbindung von Grafana | gap #107 |
+| KPI-01.1 | The four DORA keys of a service come from GitLab's production deployments, the merge requests they shipped and the incidents of its linked projects, as GitLab defines them | test |
+| KPI-01.2 | Each key reads in plain words (a cadence, a duration in minutes, hours or days) with the count it rests on; a key without data says so | test |
+| KPI-01.3 | Service metrics beyond DORA (availability, response time) are shown beside them | test |
+| KPI-02.1 | A service's metrics show only to holders of the view key on its owning team (the department head by default) who are cleared for its data class; others get 404 alike for hidden and missing | test |
+| KPI-02.2 | GitLab's own analytics cannot show the numbers past the release: exposing GitLab roles are listed to the department head | gap #288 |
+| KPI-03.1 | Availability and response time of a service come from Grafana's API through the operator's queries, with only the service's plain name put in; a failed read keeps the last values and says why | test |
 | KPI-04 | Berichtsrhythmus und Sichtbarkeit | gap #370 |
 | KPI-05 | Freigabe nur durch die AL, nicht erzwingbar | gap #370 |
 | CRM-01 | Organisationen als Stakeholder der Services | gap #95 |

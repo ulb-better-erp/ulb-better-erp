@@ -1,7 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-import type { Driver } from './actors.ts';
+import type { UiDriver } from './actors.ts';
+import { compact } from './compact.ts';
 
 // The MCP surface of the driver (issue #190, okf/ai-control/ui-bridge.md). Fixed tools in a fixed
 // order; every text read from the app comes back inside `untrusted_app_content`.
@@ -41,7 +42,10 @@ export const TOOLS = [
     'console_errors',
 ] as const;
 
-export function createDriverServer(driver: Driver): McpServer {
+/** A host; only the browser host can take screenshots (okf/ai-control/headless.md). */
+export type HostDriver = UiDriver & { screenshot?(id: string, fullPage: boolean): Promise<Buffer> };
+
+export function createDriverServer(driver: HostDriver): McpServer {
     const server = new McpServer({ name: 'ulb-ai-driver', version: '0.1.0' });
 
     server.registerTool(
@@ -80,14 +84,14 @@ export function createDriverServer(driver: Driver): McpServer {
         'ui_state',
         {
             description:
-                'Current state of the web client: page, user, busy flag, every action with enabled/disabled and the reason, fields with values and errors, messages, open dialogs. No HTML.',
-            inputSchema: z.object({ actor }),
+                'Current state of the web client: page, user, busy flag, every action with enabled/disabled and the reason, fields with values and errors, messages, open dialogs. No HTML. format "compact": a few short lines instead of JSON (legend in okf/ai-control/headless.md).',
+            inputSchema: z.object({ actor, format: z.enum(['json', 'compact']).default('json') }),
             annotations: { readOnlyHint: true, openWorldHint: false },
         },
-        ({ actor }) =>
+        ({ actor, format }) =>
             guarded(
                 () => driver.state(actor),
-                (state) => result({ ...state }),
+                (state) => (format === 'compact' ? result({ compact: compact(state) }) : result({ ...state })),
             ),
     );
 
@@ -144,6 +148,8 @@ export function createDriverServer(driver: Driver): McpServer {
         },
         async ({ actor, fullPage }) => {
             try {
+                if (driver.screenshot === undefined)
+                    throw new Error('no screenshot without a browser: start the driver with the browser host');
                 const png = await driver.screenshot(actor, fullPage);
                 return { content: [{ type: 'image' as const, data: png.toString('base64'), mimeType: 'image/png' }] };
             } catch (error) {

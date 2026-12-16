@@ -3,6 +3,8 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { t } from '../../i18n';
 import { command } from '../../http/command';
+import type { BadgeInfo } from '../../references/badges';
+import Linked from '../../references/Linked';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { entryPath, send } from '../../tickets/api';
@@ -10,6 +12,7 @@ import { insertText, notePath, renderPath } from '../../tickets/handling';
 import RoutingPanel from '../../tickets/RoutingPanel';
 import TeamTools, { statusLabel, type Deadline } from '../../tickets/TeamTools';
 import { ActionButton, Alert, TextArea } from '../../ui/controls';
+import { ChecklistPanel, type Checklist } from '../../work-items/Panels';
 import { clearSent } from '../../ui/fields';
 import { primaryAction } from '../../ui/surfaces';
 
@@ -40,6 +43,10 @@ interface Props {
     /** The space's text blocks, for the team only (#50). */
     text_blocks: { id: number; title: string }[];
     statuses: string[];
+    /** The team's checklist of the ticket (#391); `null` for the requester. */
+    checklist: Checklist | null;
+    /** Entries linked to the ticket, such as the work items made from it (WI-06). */
+    linked: { other: BadgeInfo }[];
 }
 
 function authorOf(entry: Entry, ticket: Props['ticket']): string {
@@ -49,7 +56,7 @@ function authorOf(entry: Entry, ticket: Props['ticket']): string {
 }
 
 /** One ticket with its entries and the answer field (TKT-01..03, #49). */
-export default function Show({ ticket, limits, text_blocks, statuses }: Props) {
+export default function Show({ ticket, limits, text_blocks, statuses, checklist, linked }: Props) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [text, setText] = useState('');
@@ -94,6 +101,7 @@ export default function Show({ ticket, limits, text_blocks, statuses }: Props) {
                 </span>
             </p>
             {team && <RoutingPanel ticketId={ticket.id} />}
+            {team && <Linked artifact={ticket.ref} linked={linked} />}
             {team && (
                 <TeamTools
                     ticketId={ticket.id}
@@ -102,6 +110,14 @@ export default function Show({ ticket, limits, text_blocks, statuses }: Props) {
                     deadline={ticket.deadline ?? null}
                     overdue={ticket.overdue ?? false}
                 />
+            )}
+            {checklist !== null && (
+                <section aria-labelledby="ticket-checklist" className="mb-6">
+                    <h2 id="ticket-checklist" className="mb-2 text-lg font-semibold">
+                        {t('workItems.panels.checklist')}
+                    </h2>
+                    <ChecklistPanel checklist={checklist} />
+                </section>
             )}
             <ol aria-label={ticket.ref} className="mb-6 flex flex-col gap-3">
                 {ticket.entries.map((entry) => (

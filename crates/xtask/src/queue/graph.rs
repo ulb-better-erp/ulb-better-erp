@@ -1,7 +1,11 @@
 //! The bundle graph from `okf/architecture/bundles.md`: the table "Feature
 //! bundles" (columns "Bundle" and "Depends on") and the numbered list
 //! "Build order" (`N. key, key, ... (comment)`). The page is the one source;
-//! the queue fails when it cannot read it.
+//! the queue fails when it cannot read it. The column "Zone" and the drawing
+//! under "Dependency graph" are checked against the table: no bundle of
+//! zone N depends on a V3-only bundle (one-way data flow,
+//! `okf/architecture/zones.md`), and the drawing shows exactly the table's
+//! dependencies.
 
 use super::model::{BundleInfo, LAST_WAVE};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +58,111 @@ fn dependencies(text: &str) -> Result<BTreeMap<String, Vec<String>>, String> {
         }
     }
     Ok(graph)
+}
+
+/// Whether each bundle runs only in the shielded V3 zone, from the column
+/// "Zone" of the table "Feature bundles": `V3` (V3 only) or `N` (zone N;
+/// the collaboration bundles also run in V3).
+fn v3_only(text: &str) -> Result<BTreeMap<String, bool>, String> {
+    let rows: Vec<Vec<String>> = section(text, "Feature bundles")?
+        .into_iter()
+        .filter(|line| line.trim_start().starts_with('|'))
+        .map(cells)
+        .collect();
+    let header = rows.first().ok_or("table `Feature bundles` not found")?;
+    let (key_at, zone_at) = (column(header, "Bundle")?, column(header, "Zone")?);
+    let mut zones = BTreeMap::new();
+    for row in rows.iter().skip(2) {
+        let key = row.get(key_at).ok_or("row without `Bundle`")?.clone();
+        let only = match row.get(zone_at).map(String::as_str) {
+            Some("V3") => true,
+            Some("N") => false,
+            other => {
+                return Err(format!(
+                    "bundle `{key}` has zone `{}`; expected `N` or `V3`",
+                    other.unwrap_or_default()
+                ));
+            }
+        };
+        zones.insert(key, only);
+    }
+    Ok(zones)
+}
+
+/// Fails when a bundle of zone N depends on a V3-only bundle: N never calls
+/// V3 (`okf/architecture/zones.md`, rule 3); released values reach N through
+/// N's own API, never through a dependency.
+fn check_zones(graph: &BTreeMap<String, BundleInfo>, v3_only: &BTreeMap<String, bool>) -> Result<(), String> {
+    let only = |key: &str| v3_only.get(key).copied().unwrap_or(false);
+    for (key, info) in graph {
+        if only(key) {
+            continue;
+        }
+        if let Some(dep) = info.depends_on.iter().find(|dep| only(dep)) {
+            return Err(format!(
+                "bundle `{key}` of zone N depends on the V3-only bundle `{dep}`; N never calls V3"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The edges `(bundle, dependency)` of the mermaid drawing under
+/// "Dependency graph": `a --> b` means b depends on a; a node is `alias` or
+/// `alias[bundle-key]`, and an alias once named stands for its key everywhere.
+fn drawn(text: &str) -> Result<BTreeSet<(String, String)>, String> {
+    let lines = section(text, "Dependency graph")?;
+    let body: Vec<&str> = lines
+        .iter()
+        .skip_while(|line| line.trim() != "```mermaid")
+        .skip(1)
+        .take_while(|line| line.trim() != "```")
+        .copied()
+        .collect();
+    if body.is_empty() {
+        return Err("section `# Dependency graph` has no mermaid drawing".to_owned());
+    }
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    let node = |token: &str, names: &mut BTreeMap<String, String>| -> String {
+        let token = token.trim();
+        match token.split_once('[') {
+            Some((alias, rest)) => {
+                let key = rest.trim_end_matches(']').to_owned();
+                names.insert(alias.to_owned(), key.clone());
+                key
+            }
+            None => token.to_owned(),
+        }
+    };
+    let mut raw = Vec::new();
+    for line in &body {
+        match line.split_once("-->") {
+            Some((from, to)) => raw.push((node(from, &mut names), node(to, &mut names))),
+            None => {
+                node(line, &mut names);
+            }
+        }
+    }
+    let key = |name: &String| names.get(name).cloned().unwrap_or_else(|| name.clone());
+    Ok(raw.iter().map(|(from, to)| (key(to), key(from))).collect())
+}
+
+/// Fails when the drawing and the table "Feature bundles" disagree.
+fn check_drawing(text: &str, graph: &BTreeMap<String, BundleInfo>) -> Result<(), String> {
+    let drawn = drawn(text)?;
+    let table: BTreeSet<(String, String)> = graph
+        .iter()
+        .flat_map(|(key, info)| info.depends_on.iter().map(move |dep| (key.clone(), dep.clone())))
+        .collect();
+    if let Some((key, dep)) = table.difference(&drawn).next() {
+        return Err(format!("the drawing lacks `{dep} --> {key}` of the table"));
+    }
+    if let Some((key, dep)) = drawn.difference(&table).next() {
+        return Err(format!(
+            "the drawing shows `{dep} --> {key}`, which the table does not name"
+        ));
+    }
+    Ok(())
 }
 
 /// The build-order step of each bundle from the list "Build order".
@@ -146,8 +255,9 @@ fn check_order(graph: &BTreeMap<String, BundleInfo>) -> Result<(), String> {
 /// # Errors
 ///
 /// A missing section, table or column, a duplicate, a bundle outside the
-/// build order, an unknown dependency, a cycle, or a bundle built before its
-/// dependency.
+/// build order, an unknown dependency, a cycle, a bundle built before its
+/// dependency, a bundle of zone N on a V3-only one, or a drawing that does
+/// not match the table.
 pub fn parse(text: &str) -> Result<BTreeMap<String, BundleInfo>, String> {
     let deps = dependencies(text)?;
     let mut steps = waves(text)?;
@@ -171,6 +281,8 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, BundleInfo>, String> {
     check_keys(&graph)?;
     check_acyclic(&graph)?;
     check_order(&graph)?;
+    check_zones(&graph, &v3_only(text)?)?;
+    check_drawing(text, &graph)?;
     Ok(graph)
 }
 
@@ -179,8 +291,9 @@ mod tests {
     use super::*;
 
     const PAGE: &str = "# Rules\n\n| Bundle | x |\n\n# Feature bundles\n\n\
-| # | Bundle | Depends on |\n|---|---|---|\n| 1 | gitlab-sync | core |\n| 2 | work-items | gitlab-sync |\n\
-| 3 | chat | - |\n\ntext\n\n# Build order\n\nintro.\n\n1. core, gitlab-sync, work-items (Jira, core flow)\n2. chat\n\nFormat: 3 words.\n";
+| # | Bundle | Depends on | Zone |\n|---|---|---|---|\n| 1 | gitlab-sync | core | N |\n| 2 | work-items | gitlab-sync | N |\n\
+| 3 | chat | - | N |\n\ntext\n\n# Dependency graph\n\n```mermaid\ngraph TD\n  core --> gitlab[gitlab-sync]\n\
+  gitlab --> wi[work-items]\n  chat\n```\n\n# Build order\n\nintro.\n\n1. core, gitlab-sync, work-items (Jira, core flow)\n2. chat\n\nFormat: 3 words.\n";
 
     fn info(deps: &[&str], wave: u8) -> BundleInfo {
         BundleInfo {
@@ -271,6 +384,58 @@ mod tests {
         for (page, expected) in cases {
             assert_eq!(parse(&page), Err(expected.to_owned()), "{expected}");
         }
+    }
+
+    #[test]
+    fn no_bundle_of_zone_n_depends_on_a_v3_only_bundle() {
+        let v3 = PAGE.replace("| 1 | gitlab-sync | core | N |", "| 1 | gitlab-sync | core | V3 |");
+        assert_eq!(
+            parse(&v3),
+            Err(
+                "bundle `work-items` of zone N depends on the V3-only bundle `gitlab-sync`; N never calls V3"
+                    .to_owned()
+            )
+        );
+        let both = v3.replace(
+            "| 2 | work-items | gitlab-sync | N |",
+            "| 2 | work-items | gitlab-sync | V3 |",
+        );
+        assert_eq!(
+            parse(&both).map(|graph| graph.len()),
+            Ok(4),
+            "V3 may depend on N and on V3"
+        );
+        for zone in ["", "v3", "N, V3"] {
+            let page = PAGE.replace("| 3 | chat | - | N |", &format!("| 3 | chat | - | {zone} |"));
+            assert_eq!(
+                parse(&page),
+                Err(format!("bundle `chat` has zone `{zone}`; expected `N` or `V3`"))
+            );
+        }
+        assert_eq!(
+            parse(&PAGE.replace("| Zone |", "| Where |")),
+            Err("table has no column `Zone`".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_drawing_shows_exactly_the_dependencies_of_the_table() {
+        assert_eq!(
+            parse(&PAGE.replace("gitlab --> wi[work-items]\n", "wi[work-items]\n")),
+            Err("the drawing lacks `gitlab-sync --> work-items` of the table".to_owned())
+        );
+        assert_eq!(
+            parse(&PAGE.replace("  chat\n", "  chat --> wi\n")),
+            Err("the drawing shows `chat --> work-items`, which the table does not name".to_owned())
+        );
+        assert_eq!(
+            parse(&PAGE.replace("```mermaid", "```text")),
+            Err("section `# Dependency graph` has no mermaid drawing".to_owned())
+        );
+        assert_eq!(
+            parse(&PAGE.replace("# Dependency graph", "# Graph")),
+            Err("section `# Dependency graph` not found".to_owned())
+        );
     }
 
     #[test]

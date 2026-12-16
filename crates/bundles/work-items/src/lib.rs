@@ -10,6 +10,7 @@ use std::fmt;
 pub mod checklists;
 pub mod flow;
 pub mod links;
+pub mod measures;
 
 /// The bundle's key.
 pub const KEY: &str = "work-items";
@@ -34,6 +35,8 @@ pub enum Panel {
     Files,
     /// Links to other work items (WI-05).
     Links,
+    /// The measure across teams the work item is part of (WI-09).
+    Measure,
     /// The checklist (WI-04).
     Checklist,
     /// Flow figures and the timeline of events (WI-07).
@@ -42,12 +45,13 @@ pub enum Panel {
 
 impl Panel {
     /// Every panel, in reading order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Thread,
         Self::Details,
         Self::GitLab,
         Self::Files,
         Self::Links,
+        Self::Measure,
         Self::Checklist,
         Self::History,
     ];
@@ -61,6 +65,7 @@ impl Panel {
             Self::GitLab => "gitlab",
             Self::Files => "files",
             Self::Links => "links",
+            Self::Measure => "measure",
             Self::Checklist => "checklist",
             Self::History => "history",
         }
