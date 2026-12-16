@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Way of working taken over from Nova Polis
-description: The owner's way of working of 2026-12-16 (from nova-polis), what already matched here, what changes, and the decisions taken to close the gaps.
+description: The owner's way of working of 2026-12-16 (from nova-polis), what already matched here, what changes, and the decisions that close the gaps.
 tags: [process, rules, requirements, ci, release, recurring]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-16T23:50:00Z }
@@ -12,6 +12,9 @@ sources:
   - id: owner-gaps
     resource: project thread "Adopt Nova Polis way of working", 2026-12-16 23:04 UTC
     title: "Finde Lösungen für jede Lücke, die du identifizierst"
+  - id: owner-update
+    resource: project thread "Adopt Nova Polis way of working", 2026-12-16 23:09 UTC
+    title: "Änderungen an der Arbeitsweise (Stand 2026-12-16), bitte übernehmen"
   - id: owner-decide
     resource: project chat, 2026-12-16 14:29 UTC
     title: "Entscheidungen nicht beim Owner abwarten; Peter kann im Nachgang umentscheiden"
@@ -22,7 +25,9 @@ sources:
 
 # Basis
 
-* **[E]** This project works like Nova Polis ([owner-summary]). The binding
+* **[E]** This project works like Nova Polis ([owner-summary]); the
+  owner's version of 2026-12-16 23:09 UTC ([owner-update]) wins where the
+  two differ. The binding
   text is `okf/ops/way-of-working.md` of nova-polis ([nova-polis]); this page
   maps each of its rules to this repository: what already matched, what
   changes, and which check enforces it.
@@ -38,20 +43,28 @@ sources:
 | Rule (Nova Polis) | Here before | Change |
 |---|---|---|
 | One file per requirement, `okf/requirements/<group>/<id>.md`, content only | One file `requirements/source-2026-12-08.md` with all requirements; criteria and their status in `requirements/acceptance.md` | Split, see below |
-| One issue per file, links both ways | Issues per slice and per bundle, not per requirement; 37 IDs only in issues | One issue per requirement |
-| Status only as label `in arbeit` / `abgenommen` / `abgelehnt` | Status `test` / `gap #n` in `acceptance.md`; labels `ready`, `in progress`, `in review` | Labels, status leaves the files |
+| One issue per file (labels `anforderung`, `system: X`), its first paragraph links the file, the file names the issue, the CI checks both | Issues per slice and per bundle, not per requirement; 37 IDs only in issues | One issue per requirement, check in CI |
+| Status only on the issue: `status: in arbeit` / `status: abgenommen` / `status: abgelehnt` | Status `test` / `gap #n` in `acceptance.md`; labels `ready`, `in progress`, `in review` | Labels, status leaves the files |
 | "Part of #N", never "Closes" | [How we work](/ops/workflow.md) says `Closes #n` | Check in CI |
 | Everything discussed becomes a requirement; new wishes are not built at once | Partly (do not invent requirements) | Rule below |
 | The specification is on `main` before it is built | Not checked | Check in the queue |
+| Prioritisation by a deterministic script, five levels | `cargo xtask queue` is deterministic, but sorts by stage, wave and "Geklärt" | New order, see [Prioritisation](/ops/way-of-working.md#prioritisation) |
 
 * **[D]** Group is the ID prefix in lower case (`WI-07` →
   `okf/requirements/wi/WI-07.md`). The file holds the requirement text and
   its criteria (`WI-07.1` …) from `acceptance.md`, nothing about status or
   scope. The issue number sits in the front matter key `x-ulb-issue`.
+* **[E]** Every requirement issue carries `anforderung` and one
+  `system: X` label; its first paragraph links the file, the file names the
+  issue, and the CI checks both ([owner-update]). **[D]** `X` is the bundle
+  key (`system: tickets`); the existing `bundle:<key>` labels stay for the
+  queue until it reads `system:`.
 * **[D]** A check (`cargo xtask requirements`, job "Fragments and OKF log")
   fails when a requirement file names no issue, two files name the same
-  issue, or a file carries a status word (`status` other than `draft`,
-  `gap #`, `done`, `in arbeit`, `abgenommen`, `abgelehnt`).
+  issue, a file carries a status word (front matter `status` other than
+  `draft`, or `gap #`, `in arbeit`, `abgenommen`, `abgelehnt` in the text),
+  or, with a GitHub token, when the issue's first paragraph does not link
+  the file or the issue lacks `anforderung`.
 * **[D]** `requirement-tests` keeps the `// req: WI-07.1` markers: a
   criterion of a requirement whose issue carries `abgenommen` must name a
   test. Until the split is merged, `acceptance.md` keeps working as today.
@@ -59,12 +72,37 @@ sources:
   names its requirement issue with "Part of #N"; a slice issue is closed by
   its thread once its last pull request merged, a requirement issue only at
   acceptance.
-* **[D]** `in arbeit` replaces `in progress` (same meaning, the queue reads
-  both until the old one is gone). The thread that starts sets it; it is the
-  claim against a second start.
-* **[D]** A new wish from a talk with the owner becomes a requirement file
-  and an issue in an `okf/`-only pull request; it is built when the queue
-  offers it, not in the same thread.
+* **[D]** `status: in arbeit` replaces `in progress` (same meaning, the
+  queue reads both until the old one is gone). The thread that starts sets
+  it; it is the claim against a second start.
+* **[E]** Everything discussed with the owner is only recorded as a
+  requirement plus issue and not built at once; the main task comes first
+  ([owner-update]). **[D]** The file of such a requirement carries
+  `x-ulb-origin: conversation`; the main task here is release 1, the whole
+  requirements file of 2026-12-08 ([release scope](/requirements/acceptance.md)),
+  whose files carry `x-ulb-origin: source-2026-12-08`.
+
+# Prioritisation
+
+* **[E]** A deterministic script orders the work, no free choice. Each level
+  decides only on a tie of the one before: 1 the main task before
+  requirements from conversations, 2 blocks other issues, 3 a system that is
+  already being built, 4 smallest first, 5 ID. The work loop delegates the
+  packages the script prints ([owner-update]).
+* **[D]** The script is `cargo xtask queue`. Before the five levels stay the
+  repairs it already puts first: a red `main` or nightly, `blocks-ci`,
+  security bugs and own pull requests that need work. A red nightly stops
+  new work ([owner-update]); repairs still go out.
+* **[D]** The five levels read only data: 1 `x-ulb-origin` of the
+  requirement files the issue names (an issue without one counts as main
+  task when it names a requirement ID of the source file); 2 the number of
+  open issues that name it as "blocked by" (GitHub sub-issue and
+  dependency API, or "Blocked by #n" in their text); 3 its `system:` /
+  `bundle:` label has an open pull request or an issue with
+  `status: in arbeit`; 4 size is the number of acceptance criteria (the
+  issue's checkboxes plus the criteria of its requirement files); 5 the
+  issue number. `wave:`, `prio:` and the oldest "Geklärt" no longer order
+  new work.
 
 # Pull requests and pipeline
 
@@ -75,9 +113,9 @@ sources:
 | Auto-merge on green CI through the queue, no approval | Matches (owner, 2026-12-10) | none |
 | No mutants on a pull request | Matches | none |
 | The queue tests only the changed lines | The queue runs no mutants | `cargo mutants --in-diff` in the merge group |
-| Full run daily at 0:13 (mutants, CodeQL, load with failover), by hand too | Mutants nightly 21:23 UTC; CodeQL on every pull request and queue entry; load only as smoke and as recurring task | One nightly at 0:13 Berlin |
-| Release only after a green full run; red opens an issue | Release pull request runs its own mutation run; red night opens an issue | Release refused unless the last nightly is green |
-| Ratchets on cost per request, run time, runner minutes | Image, bundle and memory budgets; mutation shard time | Three new ratchets |
+| Full run daily (mutants, CodeQL, load and failover run), by hand too | Mutants nightly 21:23 UTC; CodeQL on every pull request and queue entry; load only as smoke and as recurring task | One nightly at 0:13 Berlin |
+| Release only after a green full run on the commit; red opens an issue and the loop starts nothing new | Release pull request runs its own mutation run; red night opens an issue | Release refused unless the last nightly is green |
+| Ratchets on cost per request, run time, runner minutes (first text only) | Image, bundle and memory budgets; mutation shard time | Three new ratchets |
 | Images only from GHCR, not Docker Hub | No Docker Hub since PR 431, but `mirror.gcr.io` and one `docker.io` exception | Mirror to `ghcr.io` |
 | Patch and minor automatically, grouped, through the queue; major by hand | Renovate merges nothing | `automerge` for patch and minor |
 
@@ -94,16 +132,21 @@ sources:
 * **[D]** Changed-line mutants: the merge group runs `cargo mutants
   --in-diff` against its base with the test selection of the nightly; a
   missed mutant fails the entry. Time limit as the nightly shards.
-* **[D]** The nightly starts at 0:13 Europe/Berlin: crons `13 22 * * *` and
-  `13 23 * * *`, the run goes on only when the Berlin hour is 0. It runs
+* **[D]** The nightly starts at 0:13 Europe/Berlin (the time of the
+  owner's first text): crons `13 22 * * *` and `13 23 * * *`, the run goes
+  on only when the Berlin hour is 0. It runs
   the mutants (Saturday without selection, as today), CodeQL and the load
   run. CodeQL leaves pull requests and the queue. Failover is part of the
   load run once the HA setup ([deployment](/ops/deployment.md)) exists;
   until then the load run checks the single server and the failover step is
   marked **[U]**.
-* **[D]** Release: the release workflow refuses unless the newest completed
-  scheduled nightly on `main` is green and no nightly issue is open; the
-  mutation run of the release pull request is dropped.
+* **[E]** A release only after a green full run on that commit; a red run
+  opens an issue and the loop starts nothing new ([owner-update]).
+  **[D]** The release workflow takes the commit of the newest green nightly
+  on `main` (scheduled or by hand) and cuts the release pull request from
+  it; it refuses while a nightly issue is open. The mutation run of the
+  release pull request is dropped: the release pull request changes only
+  `VERSION`, `CHANGELOG.md` and fragments, and a check keeps it that way.
 * **[D]** Cost per request is the median server time and the median number
   of database queries per request of the nightly load run; run time is the
   wall clock of the CI Gate; runner minutes are the sum over the jobs of one
@@ -140,31 +183,42 @@ Self-rescheduling appointments of the coordinator, not repository workflows.
 * **[E]** Nightly at 3:30 an Opus review, security and quality apart: every
   newly merged pull request on its own, plus one call only on the interplay
   of the changes, with summaries and interfaces ([owner-summary]).
-* **[E]** Weekly Fable pattern analysis: security on Thursday, quality on
-  Monday. It only opens issues ([owner-summary]).
-* **[E]** The existing code is reviewed once, separately ([owner-summary]).
+* **[E]** Weekly a Fable pattern analysis of the nightly reviews: security
+  on Thursday, quality on Monday. It only opens issues and repairs nothing
+  ([owner-update]).
+* **[E]** The existing code is reviewed once; the findings become issues
+  ([owner-update]).
 * **[D]** The recurring tasks `security-audit` and `conflict-patterns`
   ([recurring](/ops/recurring.md)) are replaced by these runs; the other
   rows stay.
 
 # Acceptance
 
-* **[E]** Done means accepted, not only green tests; acceptance includes
-  bot test rounds with a report ([owner-summary]).
-* **[D]** A bot test round drives the preview headless
+* **[E]** Done means accepted, not only green tests. Weekly bot test
+  rounds, each with a report as an issue labelled `testrunde`
+  ([owner-update]).
+* **[D]** The weekly round is a fourth appointment of the coordinator
+  (Wednesday). It drives the preview headless
   ([headless UX](/ai-control/ux-standards.md), `npm --prefix e2e run ui`)
-  along the requirement's click paths and criteria and posts a report on
-  the requirement issue (steps, findings, screenshots, commit). When it
-  passes, the coordinator sets `abgenommen` and closes the issue; the
-  owner can reopen it. A failed round leaves a failing test and a new
-  "Part of #N" pull request.
+  along the click paths and criteria of every requirement whose issue has
+  a merged "Part of" pull request since the last round, and opens one issue
+  `testrunde` with the report (steps, findings, screenshots, commit), which
+  links each requirement issue. A requirement that passed gets
+  `status: abgenommen` from the coordinator and is closed; the owner can
+  reopen it. A failure leaves a failing test and a new "Part of #N" pull
+  request.
 
 # Owner and coordinator
 
 Things no thread can do:
 
-* Create the three appointments (work loop every 2 h, review 3:30, Fable
-  weekly Thursday and Monday) and the one-off review of existing code.
+* Create the appointments: work loop every 2 h, review 3:30, Fable weekly
+  Thursday and Monday, bot test round weekly; and the one-off review of the
+  existing code.
+* Create the labels `anforderung`, `system: <key>` per bundle,
+  `status: in arbeit`, `status: abgenommen`, `status: abgelehnt`,
+  `testrunde` (a thread can do this through the API; done by this thread
+  if allowed).
 * Start threads with the model roles above.
 * Turn on "Allow auto-merge" for Renovate (already on for the queue) and
   give the Renovate app the merge queue.
