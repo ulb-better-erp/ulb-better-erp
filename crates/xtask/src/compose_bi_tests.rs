@@ -228,11 +228,8 @@ fn the_repository_stack_runs_a_ducklake_warehouse_and_airflow_and_no_superset() 
         "Superset was replaced by native dashboards (#377)"
     );
     // The warehouse is pg_ducklake, pinned by digest; Airflow is pinned too.
-    assert!(
-        text.contains("image: &bi-db-image pgducklake/pgducklake:"),
-        "the warehouse image"
-    );
-    assert!(text.contains("image: apache/airflow:"), "the airflow image");
+    assert!(text.contains("pgducklake/pgducklake:18"), "the warehouse image");
+    assert!(text.contains("/apache/airflow:"), "the airflow image");
     for line in text.lines().filter(|line| line.trim_start().starts_with("image:")) {
         let image = line.trim_start().trim_start_matches("image:").trim();
         assert!(

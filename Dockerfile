@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=mirror.gcr.io/docker/dockerfile:1
 # Image of ULB-BETTER-ERP: one static binary on `scratch` (okf/ops/docker.md).
 # Base images are pinned by digest through Renovate (docker:pinDigests).
 

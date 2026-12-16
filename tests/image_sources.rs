@@ -65,6 +65,12 @@ fn references(text: &str) -> Vec<String> {
                 found.push(value.to_owned());
             }
         }
+        // The Dockerfile frontend and BuildKit itself are images too.
+        for prefix in ["# syntax=", "driver-opts: image="] {
+            if let Some(image) = line.strip_prefix(prefix) {
+                found.push(image.trim().to_owned());
+            }
+        }
         if let Some(rest) = line.strip_prefix("FROM ") {
             let words: Vec<&str> = rest.split_whitespace().filter(|word| !word.starts_with("--")).collect();
             if let Some(image) = words.first()
@@ -130,13 +136,47 @@ fn no_image_is_pulled_from_docker_hub() {
     );
 }
 
+/// `docker/setup-buildx-action` pulls `moby/buildkit` from Docker Hub
+/// unless `driver-opts` names another image (found when the first fix
+/// still failed the job "Image").
+#[test]
+fn buildx_names_its_buildkit_image() {
+    for file in sources() {
+        let text = read(&file);
+        let lines: Vec<&str> = text.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
+            if line.contains("uses: docker/setup-buildx-action@") {
+                let named = lines
+                    .iter()
+                    .skip(at + 1)
+                    .take(4)
+                    .any(|next| next.trim().starts_with("driver-opts: image="));
+                assert!(
+                    named,
+                    "{file}:{}: setup-buildx-action without `driver-opts: image=...`",
+                    at + 1
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn the_scan_finds_every_kind_of_reference() {
-    let text = "services:\n  db:\n    image: postgres:18\n  app:\n    image: ${ULB_IMAGE:-x:local}\n\
+    let text = "# syntax=docker/dockerfile:1\ndriver-opts: image=moby/buildkit:1\nservices:\n  db:\n    image: postgres:18\n  app:\n    image: ${ULB_IMAGE:-x:local}\n\
                 FROM node:24 AS client\nFROM client\nFROM scratch\n\
                 run: docker run --rm -v \"$PWD:/w\" --network n hadolint/hadolint:v2 x\n\
                 run: docker run --rm \"$image\" list\n";
-    assert_eq!(references(text), ["postgres:18", "node:24", "hadolint/hadolint:v2"]);
+    assert_eq!(
+        references(text),
+        [
+            "docker/dockerfile:1",
+            "moby/buildkit:1",
+            "postgres:18",
+            "node:24",
+            "hadolint/hadolint:v2"
+        ]
+    );
     for hub in [
         "postgres:18",
         "library/postgres",
