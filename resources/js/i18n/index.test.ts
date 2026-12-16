@@ -31,3 +31,21 @@ describe('German text table', () => {
         expect(leaves(de).filter((text) => jargon.test(text))).toEqual([]);
     });
 });
+
+describe('one text file per area', () => {
+    const sources = import.meta.glob<string>('./de/*.ts', { query: '?raw', import: 'default', eager: true });
+
+    it('each file declares the member named after the file, so t() keys match what de holds', () => {
+        const mismatched = Object.entries(sources)
+            .map(([path, source]) => [path.slice('./de/'.length, -'.ts'.length), source] as const)
+            .filter(([key, source]) => !new RegExp(`interface Texts \\{\\s*${key}: typeof texts;\\s*\\}`).test(source))
+            .map(([key]) => key);
+        expect(mismatched).toEqual([]);
+    });
+
+    it('de holds exactly the files', () => {
+        const keys = Object.keys(sources).map((path) => path.slice('./de/'.length, -'.ts'.length));
+        expect(Object.keys(de).sort((a, b) => a.localeCompare(b))).toEqual(keys.sort((a, b) => a.localeCompare(b)));
+        expect(keys.length).toBeGreaterThan(20);
+    });
+});

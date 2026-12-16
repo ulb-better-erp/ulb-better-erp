@@ -75,10 +75,19 @@ Decided by Claude on 2026-12-10 when the first three bundle slices (#18,
   software-catalog (#335), and bi-platform (#373). Since #43 (2026-12-15)
   every bundle of the table in [bundles](/architecture/bundles.md) is
   declared, so no further declare pull request is needed for them.
-  A slice replaces its stub and adds the dependency line
-  `ulb-bundle-<key> = { path = "crates/bundles/<key>" }` to the root
-  `Cargo.toml` (sorted; parallel slices rebase, `Cargo.lock` is
-  regenerated, never hand-merged).
+  **[D]** Since 2026-12-16 the crate is declared ahead too: every declared
+  bundle has a stub crate `crates/bundles/<key>/` (comment-only
+  `src/lib.rs`, a `Cargo.toml` with the workspace fields; zone V3 crates
+  carry `[package.metadata.ulb] zone = "v3"`) and its dependency line in
+  the root `Cargo.toml` (V3 crates `optional = true`, enabled by
+  `zone-v3`), so `Cargo.lock` has it as well. A slice replaces the stub
+  files of its crate and its glue module and edits neither the root
+  `Cargo.toml` nor `Cargo.lock` (unless it brings a new external crate).
+  Reason: five parallel bundle lanes queued one after another on these
+  lines. `tests/bundle_declarations.rs` fails when a declared bundle lacks
+  its crate or line, or a crate is not declared; the registry test skips a
+  stub crate until its slice registers the `BundleEntry`. Decided by Claude
+  under the owner's delegation.
 * **Alternative not taken:** moving the registry, `User` and the core glue
   into a library crate that bundles depend on: a large move of merged code
   with no gain for the first slices. Revisit when a bundle must be built
@@ -91,11 +100,19 @@ Decided by Claude on 2026-12-10 when the first three bundle slices (#18,
 * **[V]** Every bundle owns its migrations, routes, views and pages inside
   its crate, so two bundle PRs touch disjoint files.
 * **[V]** Changelog fragments and log entries are one new file each.
-* Remaining shared lines (conflict hotspots), one line per bundle, sorted
-  by key so parallel additions land on different lines:
-  * the dependency line in the root `Cargo.toml`;
-  * the module line in `src/lib.rs` (declared ahead, see above);
-  * `Cargo.lock` (regenerate, never hand-merge).
+* **[D]** No list that grows with every bundle is edited by a bundle slice
+  (2026-12-16, `tests/bundle_declarations.rs`):
+  * the module line in `src/lib.rs`, the crate and its dependency line in
+    the root `Cargo.toml` (and so `Cargo.lock`): declared ahead, see above;
+  * German texts: one file per top-level key, `resources/js/i18n/de/<key>.ts`,
+    which adds its member to `Texts` by declaration merging; `de.ts` only
+    joins the folder ([shell](/architecture/shell.md));
+  * demo rows: pinned per demo set, `tests/fixtures/demo-rows/<set>.txt`
+    (`table rows` per line), not per table; the permissions of the root
+    roles Administration and Leitung are checked against the
+    `PermissionEntry` inventory instead of a count
+    ([demo data](/ops/demo-and-maintenance.md));
+  * acceptance criteria: one page per area (#426).
 
 # Where Laravel for Rust and the bundle layout disagree
 

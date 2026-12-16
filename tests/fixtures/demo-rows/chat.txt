@@ -1,0 +1,2 @@
+chat_mentions 1
+chat_messages 4
