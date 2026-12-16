@@ -14,6 +14,8 @@ start only from `cargo xtask queue`.
 The decisions are an OKF bundle in `okf/`. Load only what the task needs.
 
 - Taking over: `okf/handoff.md` (state, open owner items)
+- Way of working (taken over from Nova Polis: requirements, "Part of #N",
+  nightly, model roles, acceptance): `okf/ops/way-of-working.md`
 - Entry point: `okf/index.md`; legend of the markers (E = owner decision,
   V = proposal, U = unverified) in `okf/overview.md`
 - Open points: `okf/open-points.md`

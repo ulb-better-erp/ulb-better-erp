@@ -35,8 +35,8 @@ sources:
 |---|---|
 | Owner | Decides scope and rules; alone raises ratchets and budgets (label `owner-review`); says when a release pull request is made. |
 | Coordinator (Claude project) | Orders the work, starts one thread per package, reviews diffs, keeps OKF current. Does not build. |
-| Issue threads | Build one package (usually one issue) in one PR and drive it through the CI Gate. **[V]** At most two at the same time, as in the reference. |
-| Renovate | Opens dependency PRs, merges nothing itself. |
+| Issue threads | Build one package (usually one issue) in one PR and drive it through the CI Gate. **[E]** At most four at the same time ([way of working](/ops/way-of-working.md)). |
+| Renovate | Opens dependency PRs; patch and minor merge through the queue. |
 
 # Issues
 
@@ -57,7 +57,9 @@ sources:
 * **[V]** Lifecycle: create with a form and a domain label → clarify;
   decisions go into OKF as E/V/U and into the issue text, and a comment
   starting with `Geklärt` lists them → `ready` → `in progress` →
-  `in review` → closed by `Closes #n` in the PR.
+  `in review`. **[E]** A pull request writes `Part of #n`, never `Closes`;
+  a requirement issue is closed only at acceptance
+  ([way of working](/ops/way-of-working.md), owner 2026-12-16).
 * **[V]** Questions to the owner: section "Open questions" in the issue
   text, numbered, 3 to 5 options each with the recommendation first, label
   `frage-owner`.
@@ -84,8 +86,8 @@ sources:
 * Review with the code-review skill before ready ([Code review](/ops/code-review.md)).
 * **[V]** Every review finding is first caught by a failing deterministic
   test or gate, then fixed.
-* **[V]** Squash merge when the CI Gate is green and no finding is open,
-  through the merge queue of `main` once the owner turns it on.
+* **[E]** Squash merge through the merge queue of `main` when the CI Gate
+  is green and no finding is open; no approval needed (owner 2026-12-10).
 * **[V]** Bring `main` into a branch only when needed, and then merge,
   never rebase.
 * **[V]** After two failed attempts at the same problem: describe it to the
@@ -102,9 +104,10 @@ sources:
 
 # Dependencies
 
-* **[V]** `renovate.json` as in the reference: Renovate merges nothing,
-  majors and minors below 1.0 wait for the owner's tick in the Dependency
-  Dashboard, `minimumReleaseAge` 3 days, security PRs do not wait.
+* **[E]** Patch and minor updates merge automatically, grouped, through
+  the merge queue; majors and minors below 1.0 wait for the owner's tick in
+  the Dependency Dashboard, `minimumReleaseAge` 3 days, security PRs do not
+  wait ([way of working](/ops/way-of-working.md), owner 2026-12-16).
 * **[V]** `laravel-rust` is 0.x (beta): every update of it is a minor
   below 1.0 and so waits for the owner; upgrade with the skill
   `.agents/skills/upgrading-laravel-rust`.
