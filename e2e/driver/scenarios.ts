@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { Driver } from './actors.ts';
+import { Driver, type UiDriver } from './actors.ts';
+import { HeadlessDriver } from './headless.ts';
 import { SCENARIOS, loadScenarios, runAll, runnable, writeResults } from './run.ts';
 import { type Budgets, loosened, markdown, scenarioReport } from './metrics.ts';
 import { fileFindings } from './file-findings.ts';
@@ -25,6 +26,8 @@ const { values, positionals } = parseArgs({
         'check-budgets': { type: 'string' },
         findings: { type: 'string' },
         file: { type: 'boolean', default: false },
+        // `headless`: no browser (okf/ai-control/headless.md); lab values and axe stay with the browser host.
+        host: { type: 'string', default: 'browser' },
     },
 });
 
@@ -54,7 +57,8 @@ if (values['check-budgets'] !== undefined) {
 } else {
     const scenarios = runnable(loadScenarios(positionals[0] ?? ''));
     const runId = `scenarios-${new Date().toISOString().replace(/[:.]/g, '-')}`;
-    const driver = new Driver(undefined, runId);
+    const driver: UiDriver =
+        values.host === 'headless' ? new HeadlessDriver(undefined, runId) : new Driver(undefined, runId);
     try {
         const results = await runAll(driver, scenarios, Number(values.parallel), Number(values.repeat));
         const dir = dirname(driver.journal);

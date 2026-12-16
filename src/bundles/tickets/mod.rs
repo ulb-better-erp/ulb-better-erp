@@ -12,6 +12,7 @@
 
 mod approvals;
 mod artifact;
+mod checklists;
 mod classes;
 mod commands;
 mod demo;

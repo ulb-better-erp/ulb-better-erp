@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: Work items
-description: Bundle work-items (issue 21, slices 22 and 23) - cards, short info, full page, detail mode, files, links (blocks, relates), checklists of artifacts, flow figures and timeline, rights, switches and abuse potential.
+description: Bundle work-items (issue 21, slices 22 to 24) - cards, short info, full page, detail mode, files, links, checklists, flow and timeline, measures across teams, work items from tickets, rights, switches and abuse potential.
 tags: [architecture, bundle, work-items, gitlab, spaces]
 status: draft
 generated: { by: claude-code/opus-5.5, at: 2026-12-12T23:30:00Z }
@@ -15,6 +15,9 @@ sources:
   - id: issue-23
     resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/23
     title: "work-items: Links, checklists and history"
+  - id: issue-24
+    resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/24
+    title: "work-items: Ownership by team and cross-team measures"
 ---
 
 # Requirements
@@ -27,6 +30,8 @@ sources:
 | WI-05 | Links blocks, is blocked by, relates to; a blocked card shows a hint | `ulb_bundle_work_items::links`, `work_items.links.*` |
 | WI-04 | Checklists on work items and other artifacts that register them | `ulb_bundle_work_items::checklists`, `ChecklistHost`, `work_items.checklists.*` |
 | WI-07 | History: time per column, flow time, waiting time, flow efficiency, timeline of events | `ulb_bundle_work_items::flow`, `work_items.flow`, `events.history` |
+| WI-09 | Each work item has one team; work across teams is a measure with one work item per team, its forecast follows the slowest part | `work_items.org_unit_id NOT NULL`, `ulb_bundle_work_items::measures`, `work_items.measure.*` |
+| WI-06 | A work item made from a ticket links to the ticket and back | `gitlab_sync.items.store` with `from`, `references::link_derived`, `Linked` on both pages |
 
 # Layout [D]
 
@@ -78,8 +83,11 @@ Decided by Claude under the owner's delegation; overridable.
   joins with `inventory::submit! { ChecklistHost { prefix, access } }`
   (`404` unless the caller sees the artifact, its space for the switch,
   whether the caller may write). Work items: read who sees them, write
-  with `gitlab_sync.items.write`. One line, at most 500 characters, at
-  most 100 entries.
+  with `gitlab_sync.items.write`. Tickets (#391): read and write for the
+  service team (who sees the ticket's space), `404` for the requester as
+  for an unknown ticket; the ticket page shows it to the team only, and
+  not while `work-items` is off in the space. One line, at most 500
+  characters, at most 100 entries.
 * **Flow:** from the event log of the work item. A step is where an
   event left it: the board's `column` once recorded, else its GitLab
   state; a change that keeps the column is no step. Flow time runs from
@@ -87,6 +95,35 @@ Decided by Claude under the owner's delegation; overridable.
   now; waiting time is time in waiting columns (waiting, blocked, wartet,
   blockiert, until the board marks its own); efficiency = (flow − waiting)
   / flow. The timeline is `events.history` with its person rules.
+
+# Measures and tickets (#24) [V]
+
+* **One team [D]:** a work item belongs to exactly one team, its unit
+  (`work_items.org_unit_id`, not null). Moving it to another team is a
+  GitLab move and not part of this slice.
+* **Measure [D]** (slice decision WI-09): work across teams becomes one
+  measure with one work item per team (`measures`, `measure_parts`; the
+  database keeps one part per team and one measure per work item, so two
+  requests at once cannot both pass). At most 20 teams.
+* **Forecast [V]:** each team keeps a day for its part (`forecast_on`,
+  YYYY-MM-DD) until the capacity bundle forecasts it (KAP-04). The
+  measure's forecast is the latest day of its open parts and names that
+  part; it is unknown while an open part has no day; done when every
+  part is closed.
+* **Visibility [V]:** a measure is reached through one of its work items:
+  who sees that work item sees the measure with the parts they see; the
+  others are only counted, and the slowest part is named only if seen.
+  Starting, joining, a forecast and leaving need `gitlab_sync.items.write`
+  on the work item's unit; joining needs it on both work items' units, so
+  no team pulls another team's work in. A measure without parts is
+  removed.
+* **From a ticket (WI-06) [V]:** `gitlab_sync.items.store` takes `from`,
+  an artifact ID the caller sees (else `422`, alike for unknown, hidden
+  and malformed); the new work item and the artifact get a references
+  link in the same transaction. The work item's links panel and the
+  ticket (for its team) list the linked entries and lead to the
+  references page to edit them. The ticket flow that creates one work
+  item per team (#51) uses this.
 
 # Commands
 
@@ -99,6 +136,9 @@ Decided by Claude under the owner's delegation; overridable.
 | `work_items.checklists.show` | `GET /api/checklists/{artifact}` | the host's read rule (`404`) |
 | `work_items.checklists.store` / `.update` / `.destroy` | `POST /api/checklists/{artifact}`, `PATCH`/`DELETE …/{entry_id}` | the host's write rule (`403`) |
 | `work_items.flow` | `GET /api/work-items/{item_id}/flow` | sees the work item |
+| `work_items.measure.show` | `GET /api/work-items/{item_id}/measure` | sees the work item; parts of hidden items only counted |
+| `work_items.measure.store` / `.update` / `.destroy` | `POST`/`PATCH`/`DELETE /api/work-items/{item_id}/measure` | `gitlab_sync.items.write` on the unit (`403`) |
+| `work_items.measure.parts.store` | `POST /api/work-items/{item_id}/measure/parts` | `gitlab_sync.items.write` on both units; the joining item must be visible (`422`) |
 
 # Abuse potential [V]
 
@@ -110,5 +150,10 @@ Decided by Claude under the owner's delegation; overridable.
 | WI4 | Files of a switched-off bundle leak through work items | `files` off in the space refuses list and attach | `files_switched_off_in_the_space_leave_the_work_item_without_files` |
 | WI6 | Links reveal hidden work items | Hidden targets are refused like unknown ones and left out of lists; the hint names no item | `changing_links_needs_the_write_key_and_hides_hidden_items`, `bad_links_are_refused_alike_on_both_doors` |
 | WI7 | A checklist entry of another artifact changed through a visible one | An entry is found only through its own artifact | `checklists_refuse_bad_texts_strangers_and_foreign_entries` |
+| WI9 | The requester of a ticket reads the team's working steps | A ticket's checklist answers the requester `404` on both doors, the page leaves it out | `the_requester_never_sees_the_checklist_of_their_ticket` |
 | WI8 | Mass links or entries | At most 50 links and 100 entries; the write limit per account applies | `duplicates_cycles_and_too_many_links_are_refused`, `a_checklist_holds_at_most_a_hundred_entries` |
+| WI9 | One team pulls another team's work into its measure | Joining needs the write key on both units; both doors refuse alike | `changing_a_measure_needs_the_write_key_on_every_team_it_touches` |
+| WI10 | A measure reveals other institutes' work | Hidden parts are only counted; the slowest part is named only if seen; hidden and unknown items refused alike | `changing_a_measure_needs_the_write_key_on_every_team_it_touches` |
+| WI11 | A work item linked to a ticket the creator cannot see | `from` must be visible to the caller; unknown, hidden and malformed IDs refused alike, nothing stored | `a_work_item_made_from_an_artifact_links_to_it_both_ways` |
+| WI12 | Mass parts or measures | At most 20 teams per measure, one measure per work item; the write limit per account applies | `one_work_item_per_team_and_at_most_twenty_teams`, `every_write_command_is_limited_per_account_on_both_doors` |
 | WI5 | Mass uploads | The limits of `files` (1 MiB over REST/MCP) and the write limit per account apply | `every_write_command_is_limited_per_account_on_both_doors` |

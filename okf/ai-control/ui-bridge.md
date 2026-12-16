@@ -25,6 +25,8 @@ Markers: **[E]** owner, **[D]** Claude under the owner's delegation of
 | AIC-05 | Recurring flows as replayable scenarios, runnable in parallel against the app | #191 | [U] until #191 |
 | AIC-06 | UX metrics, researched, evaluated by tooling ([UX metrics](/ai-control/ux-metrics.md)) | #192 | [U] until #192 |
 | AIC-07 | Claude draws the conclusions and turns them into work (issues) | #193 | [U] until #193 |
+| AIC-08 | The same control without a browser, token-cheap state (owner 2026-12-14) | - | [Headless control](/ai-control/headless.md) |
+| AIC-09 | Click paths as tests and metrics, CI gates from UX standards (owner 2026-12-14) | - | [UX standards](/ai-control/ux-standards.md) |
 
 All of it exists only in test environments (S6, AC-Q1).
 

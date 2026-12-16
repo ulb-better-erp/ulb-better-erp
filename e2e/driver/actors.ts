@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { type Browser, type BrowserContext, chromium, devices, type Page } from '@playwright/test';
 
-import { createAccount } from './accounts.ts';
+import { type Account, createAccount } from './accounts.ts';
 import AxeBuilder from '@axe-core/playwright';
 
 import { awaitBridge, fillTrusted, type Outcome, pressTrusted, uiState, type UiState } from './bridge.ts';
@@ -57,7 +57,26 @@ const VITALS = `${readFileSync(join(dirname(createRequire(import.meta.url).resol
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export class Driver {
+/** What the scenario runner, the crawler and the MCP server need from a host: a browser or none (headless.ts). */
+export interface UiDriver {
+    readonly host: 'browser' | 'headless';
+    readonly journal: string;
+    /** `account` signs in a given account (a demo person) instead of a fresh staff account. */
+    open(persona: Persona, device: Device, account?: Account): Promise<{ actor: string; state: UiState }>;
+    close(id: string): Promise<void>;
+    state(id: string): Promise<UiState>;
+    press(id: string, action: string): Promise<Outcome>;
+    fill(id: string, field: string, value: string): Promise<Outcome>;
+    navigate(id: string, path: string): Promise<UiState>;
+    vitals(id: string): Promise<Vitals>;
+    axe(id: string): Promise<AxeViolation[]>;
+    serverTimes(id: string): ServerTiming[];
+    problems(id: string): string[];
+    shutdown(): Promise<void>;
+}
+
+export class Driver implements UiDriver {
+    readonly host = 'browser' as const;
     // The promise, not the browser: parallel opens must share one launch, or a second browser leaks
     // and keeps the process alive.
     private browser: Promise<Browser> | undefined;
@@ -106,7 +125,7 @@ export class Driver {
         );
     }
 
-    async open(persona: Persona, device: Device): Promise<{ actor: string; state: UiState }> {
+    async open(persona: Persona, device: Device, given?: Account): Promise<{ actor: string; state: UiState }> {
         const browser = await this.launch();
         const context = await browser.newContext({
             ...(device === 'phone' ? devices['Pixel 7'] : devices['Desktop Chrome']),
@@ -147,11 +166,17 @@ export class Driver {
             // The bridge is the attestation of a test-env build: without it the driver refuses.
             await awaitBridge(page, response, problems);
             if (persona === 'staff') {
-                const account = createAccount('driver');
+                const account = given ?? createAccount('driver');
                 await fillTrusted(page, 'login.email', account.email);
                 await fillTrusted(page, 'login.password', account.password);
                 const signedIn = await pressTrusted(page, 'login.submit');
-                if (signedIn.state.user === null) throw new Error('sign-in of the new staff account failed');
+                if (signedIn.state.user === null) {
+                    throw new Error(
+                        given
+                            ? `sign-in of ${given.email} failed (password file?)`
+                            : 'sign-in of the new staff account failed',
+                    );
+                }
             }
         } catch (error) {
             await this.close(id);
