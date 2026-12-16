@@ -35,6 +35,17 @@ sources:
   zone data, `rust:1.99-alpine` for the binary; a build fails when `ldd`
   shows a shared library. Base images are pinned by digest through
   Renovate.
+* **[D]** Image sources: no image comes from Docker Hub directly. Docker
+  Hub images go through `mirror.gcr.io` (`mirror.gcr.io/library/postgres`,
+  `mirror.gcr.io/apache/airflow`; Google's mirror, same digests, no
+  account), others come from their publisher's registry (`ghcr.io` for
+  hadolint, gitleaks, sockudo, Trivy). Reason: on 2026-12-16 from about
+  20:15 UTC every CI pull from Docker Hub failed (`429 Too Many Requests`
+  on `auth.docker.io`, `authentication required`) and failed every pull
+  request at once. `tests/image_sources.rs` reads the workflows, the
+  `Dockerfile` and every `compose*.yaml` and fails on a reference without
+  a registry host or with `docker.io`. Decided by Claude under the owner's
+  delegation.
 
 # Secrets as files
 

@@ -2,7 +2,7 @@
 # Image of ULB-BETTER-ERP: one static binary on `scratch` (okf/ops/docker.md).
 # Base images are pinned by digest through Renovate (docker:pinDigests).
 
-FROM node:24-alpine AS client
+FROM mirror.gcr.io/library/node:24-alpine AS client
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -11,13 +11,13 @@ COPY resources ./resources
 COPY public ./public
 RUN npm run build
 
-FROM alpine:3.23 AS tzdata
+FROM mirror.gcr.io/library/alpine:3.23 AS tzdata
 # Always the newest zone data; the base image is pinned by digest through Renovate.
 # hadolint ignore=DL3018
 RUN apk add --no-cache tzdata
 
 # The official image already has gcc, musl-dev and ca-certificates.
-FROM rust:1.99-alpine AS server
+FROM mirror.gcr.io/library/rust:1.99-alpine AS server
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 # cargo-auditable embeds the dependency list in the binary, so Trivy and the
 # SBOM see the Rust crates of a `scratch` image (okf/ops/docker.md).

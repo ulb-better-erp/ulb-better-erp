@@ -72,7 +72,7 @@ x-app: &app
         - /app/storage/logs:uid=65532,gid=65532
 
 x-proxy: &proxy
-    image: caddy:2.11-alpine
+    image: mirror.gcr.io/library/caddy:2.11-alpine
     read_only: true
     user: '65532:65532'
     cap_drop: [ALL]
@@ -139,7 +139,7 @@ services:
         deploy: { resources: { limits: { memory: 64m } } }
 
     db:
-        image: postgres:18-alpine
+        image: mirror.gcr.io/library/postgres:18-alpine
         environment:
             POSTGRES_USER: ulb
             POSTGRES_DB: ulb
@@ -204,7 +204,7 @@ services:
     # Redis for the live server, which scales over it (Q14): several `live`
     # replicas share channels and presence through it. Nothing is stored.
     redis:
-        image: redis:8-alpine
+        image: mirror.gcr.io/library/redis:8-alpine
         labels: { ulb.zone: n }
         user: '999:1000'
         read_only: true
@@ -233,7 +233,7 @@ services:
     # at http://live:6001, browsers subscribe through the proxy. Private
     # channels are granted by the app (`/broadcasting/auth`).
     live:
-        image: sockudo/sockudo:5.3.0
+        image: ghcr.io/sockudo/sockudo:5.3.0
         labels: { ulb.zone: n }
         read_only: true
         cap_drop: [ALL]
@@ -311,7 +311,7 @@ services:
         deploy: { resources: { limits: { memory: 64m } } }
 
     db-v3:
-        image: postgres:18-alpine
+        image: mirror.gcr.io/library/postgres:18-alpine
         profiles: [v3]
         labels: { ulb.zone: v3 }
         environment:
