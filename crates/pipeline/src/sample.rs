@@ -169,6 +169,14 @@ fn node(rng: &mut Rng, index: usize, before: &[Node]) -> Node {
 
 fn source(rng: &mut Rng) -> Kind {
     let most = if rng.one_in(3) { 7 } else { 2 };
+    if rng.one_in(8) {
+        // One service too long for its line: stays alone between the brackets.
+        let name = rng.ident(70);
+        return Kind::Source {
+            api: "/api/a".to_owned(),
+            services: vec![format!("component:default/{name}")],
+        };
+    }
     let services = (0..=rng.below(most))
         .map(|at| {
             let len = 1 + rng.below(14);

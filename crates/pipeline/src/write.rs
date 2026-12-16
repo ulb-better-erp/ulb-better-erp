@@ -213,7 +213,7 @@ fn render(item: &Item, indent: usize, trailing: &str) -> Vec<String> {
     else {
         return vec![format!("{pad}{flat}{trailing}")];
     };
-    if indent + width(&flat) + width(trailing) <= WIDTH || items.is_empty() {
+    if indent + width(&flat) + width(trailing) <= WIDTH {
         return vec![format!("{pad}{flat}{trailing}")];
     }
     let inner = " ".repeat(indent + 4);
@@ -221,8 +221,11 @@ fn render(item: &Item, indent: usize, trailing: &str) -> Vec<String> {
     if *kind == Brackets::Def && items.len() == 1 {
         body.push(',');
     }
+    // A single item cannot be split further: Black keeps it between the
+    // brackets even when that line is too long (found by edge_tests).
+    let single = matches!(items.as_slice(), [Item::Atom(_)]);
     let hug = *kind != Brackets::List || items.len() == 1;
-    if hug && indent + 4 + width(&body) <= WIDTH {
+    if single || (hug && indent + 4 + width(&body) <= WIDTH) {
         return vec![
             format!("{pad}{open}"),
             format!("{inner}{body}"),

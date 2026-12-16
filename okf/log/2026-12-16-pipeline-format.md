@@ -16,5 +16,7 @@ checks 2000 random pipelines against `ruff format`. The review found
 five more: `WITH` on its own line, schema names hidden by quotes or
 comments, docstrings whose lines share extra indentation, control
 characters, and wide characters in titles; each has a test over its
-whole class
+whole class. Boundary tests for the mutation floor found one more:
+a single list item too long for its line stays alone between the
+brackets (Black cannot split it), where the writer had exploded it
 ([BI pipelines](/architecture/bi-pipelines.md)).
