@@ -674,6 +674,7 @@ export const de = {
         projects: 'Gelesene GitLab-Projekte',
         readFailed: 'Zuletzt nicht lesbar: {problem}',
         notRead: 'Nicht gelesen, weil kein Projekt eines mit GitLab verbundenen Teams: {paths}',
+    },
     services: {
         title: 'Servicekatalog',
         intro: 'Die internen Dienste der ULB nach dem Kerndatensatz Service. Das Service Register entsteht aus den Serviceentwürfen.',
