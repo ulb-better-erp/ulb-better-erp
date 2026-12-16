@@ -32,8 +32,10 @@ and the three confidentiality classes per service
 # Terms
 
 * **Data class of a service**: the catalog field that `governs: data`
-  (bundled: `confidentiality_data`, V1..V3, V4 refused). Until PR 363 it is
-  only recorded; with slice DAC-S2 it governs.
+  (bundled: `confidentiality_data`, V1..V3, V4 refused). Since DAC-S2
+  (#368) it governs: `app::bundles::software_catalog::data_class::data_class`
+  reads it, V2 without an entry or a value; a change is announced to every
+  `DataClassListener` in the storing transaction.
 * **Connection** (Anbindung): one external system the platform exchanges a
   service's data with, in either direction: a Grafana instance, a GitLab
   instance, a mail server, a webhook target, an AI client over MCP, a
@@ -168,7 +170,7 @@ plus a per-service narrowing.
 | Slice | Content | After |
 |---|---|---|
 | DAC-S1 | Core rules `ulb_core::zone::data_access` (dataset class, may_transfer, clearance, suspension state), permission keys, property tests | - |
-| DAC-S2 | Catalog: `governs: data` on the confidentiality field type; `app::data_access::data_class(service)` | PR 363 |
+| DAC-S2 | Catalog: `governs: data` on the confidentiality field type; `software_catalog::data_class::data_class(service)`, change listeners (built, #368) | PR 363 |
 | DAC-S3 | Connections: table, commands, four-eyes clearance, link and suspension, `DataFlow` declaration for every outbox kind and sync, check at transfer | S1, S2 |
 | DAC-S4 | BI datasets: registration with source services, display gate, classification test of BI read commands | S1, S2, metrics-reports bundle |
 | DAC-S5 | Per-service narrowing of clearance (Q-DAC-1) | S1, S2 |
