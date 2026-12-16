@@ -41,7 +41,7 @@ not the product, so 154 product requirements.
 | CHG | Changelog with reasons, owner message of 2026-12-09 ([changelog](/architecture/changelog.md)) | 7 | 6 | 0 | 1 | core (shell), release tooling |
 | BRF | Flexible Kanban boards, owner message of 2026-12-09 ([flexible boards](/requirements/flexible-boards.md)) | 7 | 6 | 0 | 1 | board |
 | CAT | Software catalog like Backstage, owner message of 2026-12-11 ([software catalog](/requirements/software-catalog.md)) | 5 | 5 | 0 | 0 | software-catalog |
-| BI | BI platform with Superset, pg_ducklake and Airflow, owner message of 2026-12-13 ([BI platform](/requirements/bi-platform.md)) | 6 | 5 | 0 | 1 | bi-platform |
+| BI | BI platform: native dashboards by chat, pg_ducklake and Airflow, owner messages of 2026-12-13 and 2026-12-16 ([BI platform](/requirements/bi-platform.md)) | 15 | 9 | 1 | 5 | bi-platform |
 | MIG | Stable migrations with IDs, owner message of 2026-12-09 ([migrations](/ops/migrations.md)) | 8 | 6 | 0 | 2 | release tooling, core |
 
 # Which tool each module replaces **[V]**

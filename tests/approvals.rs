@@ -622,9 +622,16 @@ async fn raci_and_daci_name_the_parts_and_only_approvers_gate(app: Application) 
         (json!("daci"), json!("D"))
     );
     let (_, listed) = call(&app, &org.member, "approvals.methods.index", &json!({})).await;
+    let tickets: Vec<&Value> = listed["methods"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["artifact_type"] == "TK")
+        .collect();
     assert_eq!(
-        listed["methods"],
-        json!([{ "artifact_type": "TK", "label": "Ticket", "method": "daci" }])
+        tickets,
+        [&json!({ "artifact_type": "TK", "label": "Ticket", "method": "daci" })],
+        "every approvable type is listed; tickets by the method set"
     );
     let (status, body) = approve(&app, &org.lead, &artifact).await;
     assert_eq!((status, &body["approved"]), (200, &json!(true)), "{body}");

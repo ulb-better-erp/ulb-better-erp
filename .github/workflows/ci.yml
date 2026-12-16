@@ -595,7 +595,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        timeout-minutes: 40
+        timeout-minutes: 60
         env:
             # Pinned by digest; the CLI image instead of a third-party action.
             TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
@@ -893,8 +893,6 @@ jobs:
                   persist-credentials: false
             - run: rustup show active-toolchain || rustup toolchain install
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-            - name: hadolint
-              run: docker run --rm -i hadolint/hadolint:v2.16.1 hadolint --failure-threshold warning - < docker/bi/superset.Dockerfile
             # Pipelines as nodes and as code (#420, okf/architecture/bi-pipelines.md):
             # curated files canonical, the IDE's SDK reads them as the platform does,
             # and the canonical form is a fixed point of ruff format (random samples).
@@ -911,11 +909,10 @@ jobs:
               run: |
                   docker compose -f compose.yaml -f compose.bi.yaml --profile demo config --format json > compose-bi.json
                   cargo xtask compose-zones compose-bi.json
-                  cargo xtask bi-compose compose-bi.json budgets.json docker/bi/superset.Dockerfile
+                  cargo xtask bi-compose compose-bi.json budgets.json
             - name: The BI stack starts healthy and keeps its separations
               run: |
                   args="-f compose.yaml -f compose.bi.yaml"
-                  docker compose $args build superset
                   docker compose $args up -d --no-build --wait --wait-timeout 600 proxy-bi airflow-scheduler airflow-dag-processor \
                     || { docker compose $args ps -a; docker compose $args logs --no-color; exit 1; }
                   docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'

@@ -145,7 +145,8 @@ rule relies on: pg_ducklake 1.0.2 does not enforce table `SELECT` grants
 on DuckLake tables, so the per-class gold layer is plain PostgreSQL with
 one role per class; the pipeline login needs `pg_read_server_files` and
 `pg_write_server_files`, which makes it admin-equivalent on the warehouse
-server, so Superset's metadata runs on a server of its own.
+server, so nothing of the platform lives on that server (Superset, which
+had its metadata there, was replaced by native dashboards on 2026-12-16).
 
 ## 5. Clearance keys (Q-DAC-1)
 
