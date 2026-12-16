@@ -34,4 +34,4 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-11 | Python nodes run isolated | gap #423 |
 | PIPE-12 | The editor works by keyboard and screen reader | gap #422 |
 | PIPE-13 | Pipelines in a GitLab repository | gap #424 |
-| PIPE-14 | Local runner for the IDE | gap #425 |
+| PIPE-14.1 | The local runner fills the demo gold table from fixtures on plain PostgreSQL | test |
