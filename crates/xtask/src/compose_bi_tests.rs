@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use super::*;
 
 const PINNED: &str = "postgres:18-alpine@sha256:abc";
-const DOCKERFILE: &str = "FROM apache/superset:6.1.0-lean@sha256:def\nUSER root\n";
+const DOCKERFILE: &str = "FROM example/tool:1.0@sha256:def\nUSER root\n";
 
 fn service(networks: &[&str]) -> Value {
     let networks: serde_json::Map<String, Value> =
@@ -20,12 +20,12 @@ fn service(networks: &[&str]) -> Value {
 
 /// A trimmed config of the platform and its BI stack.
 fn config() -> Value {
-    let mut superset = service(&["bi", "bi-meta"]);
-    superset["build"] = json!({ "context": "/repo/docker/bi", "dockerfile": "superset.Dockerfile" });
-    superset["image"] = json!("ulb-superset:6.1.0");
-    superset["volumes"] = json!([{ "type": "volume", "source": "bi-secrets", "target": "/run/bi-secrets", "volume": { "subpath": "superset" } }]);
-    let mut superset_db = service(&["bi-meta"]);
-    superset_db["labels"]["ulb.bi.only"] = json!("superset");
+    let mut tool = service(&["bi", "tool-meta"]);
+    tool["build"] = json!({ "context": "/repo/docker/bi", "dockerfile": "tool.Dockerfile" });
+    tool["image"] = json!("ulb-tool:1.0");
+    tool["volumes"] = json!([{ "type": "volume", "source": "bi-secrets", "target": "/run/bi-secrets", "volume": { "subpath": "tool" } }]);
+    let mut tool_db = service(&["tool-meta"]);
+    tool_db["labels"]["ulb.bi.only"] = json!("tool");
     let mut writer = service(&[]);
     writer["labels"]["ulb.bi.role"] = json!("secrets");
     writer["cap_add"] = json!(["CHOWN", "FOWNER"]);
@@ -38,14 +38,14 @@ fn config() -> Value {
             "bi-secrets": writer,
             "bi-db": service(&["bi"]),
             "airflow": service(&["bi"]),
-            "superset": superset,
-            "superset-db": superset_db
+            "tool": tool,
+            "tool-db": tool_db
         }
     })
 }
 
 fn dockerfiles() -> Vec<(String, String)> {
-    vec![("docker/bi/superset.Dockerfile".to_owned(), DOCKERFILE.to_owned())]
+    vec![("docker/bi/tool.Dockerfile".to_owned(), DOCKERFILE.to_owned())]
 }
 
 const BUDGET: u64 = 6 * 1024 * 1024 * 1024;
@@ -56,7 +56,7 @@ fn with(change: impl FnOnce(&mut Value)) -> Vec<String> {
     check(&config, BUDGET, &dockerfiles())
 }
 
-// req: BI-01.1, BI-02.1, BI-04.1
+// req: BI-02.1, BI-04.1
 #[test]
 fn the_bi_stack_as_designed_passes() {
     assert_eq!(check(&config(), BUDGET, &dockerfiles()), Vec::<String>::new());
@@ -83,18 +83,16 @@ fn every_image_and_every_from_is_pinned_by_digest() {
         vec!["service `bi-db` has no image"]
     );
     let unpinned = vec![(
-        "docker/bi/superset.Dockerfile".to_owned(),
-        "FROM --platform=linux/amd64 apache/superset:6.1.0-lean AS base\nfrom python:3@sha256:x\n".to_owned(),
+        "docker/bi/tool.Dockerfile".to_owned(),
+        "FROM --platform=linux/amd64 example/tool:1.0 AS base\nfrom python:3@sha256:x\n".to_owned(),
     )];
     assert_eq!(
         check(&config(), BUDGET, &unpinned),
-        vec![
-            "service `superset`: `FROM apache/superset:6.1.0-lean` in docker/bi/superset.Dockerfile is not pinned by digest"
-        ]
+        vec!["service `tool`: `FROM example/tool:1.0` in docker/bi/tool.Dockerfile is not pinned by digest"]
     );
     assert_eq!(
         check(&config(), BUDGET, &[]),
-        vec!["service `superset` is built from `superset.Dockerfile`, which was not given to the check"]
+        vec!["service `tool` is built from `tool.Dockerfile`, which was not given to the check"]
     );
 }
 
@@ -160,8 +158,8 @@ fn the_bi_stack_never_shares_a_network_with_the_platform() {
 #[test]
 fn a_restricted_service_meets_only_whom_it_names() {
     assert_eq!(
-        with(|c| c["services"]["airflow"]["networks"]["bi-meta"] = Value::Null),
-        vec!["service `superset-db` (`ulb.bi.only: superset`) shares network `bi-meta` with `airflow`"]
+        with(|c| c["services"]["airflow"]["networks"]["tool-meta"] = Value::Null),
+        vec!["service `tool-db` (`ulb.bi.only: tool`) shares network `tool-meta` with `airflow`"]
     );
 }
 
@@ -169,10 +167,8 @@ fn a_restricted_service_meets_only_whom_it_names() {
 fn every_reader_mounts_only_its_own_secrets_directory() {
     for volume in [json!({}), json!({ "subpath": "" })] {
         assert_eq!(
-            with(|c| c["services"]["superset"]["volumes"][0]["volume"] = volume),
-            vec![
-                "service `superset` mounts the whole volume `bi-secrets`; mount its own directory with `volume.subpath`"
-            ]
+            with(|c| c["services"]["tool"]["volumes"][0]["volume"] = volume),
+            vec!["service `tool` mounts the whole volume `bi-secrets`; mount its own directory with `volume.subpath`"]
         );
     }
 }
@@ -217,29 +213,24 @@ fn repository_services() -> Vec<&'static str> {
         .collect()
 }
 
-// req: BI-01.1, BI-02.1, BI-04.1
+// req: BI-02.1, BI-04.1, BI-07.1
 #[test]
-fn the_repository_stack_runs_superset_a_ducklake_warehouse_and_airflow() {
+fn the_repository_stack_runs_a_ducklake_warehouse_and_airflow_and_no_superset() {
     let text = include_str!("../../../compose.bi.yaml");
     let services = repository_services();
-    for name in [
-        "superset",
-        "superset-db",
-        "bi-db",
-        "airflow-api",
-        "airflow-scheduler",
-        "airflow-dag-processor",
-    ] {
+    for name in ["bi-db", "airflow-api", "airflow-scheduler", "airflow-dag-processor"] {
         assert!(services.contains(&name), "{name} missing in {services:?}");
     }
-    // The warehouse is pg_ducklake, pinned by digest; Superset and Airflow are pinned too.
+    assert!(
+        text.lines()
+            .filter(|line| line.to_lowercase().contains("superset"))
+            .all(|line| line.trim_start().starts_with('#')),
+        "Superset was replaced by native dashboards (#377)"
+    );
+    // The warehouse is pg_ducklake, pinned by digest; Airflow is pinned too.
     assert!(
         text.contains("image: &bi-db-image pgducklake/pgducklake:"),
         "the warehouse image"
-    );
-    assert!(
-        text.contains("FROM apache/superset:") || text.contains("superset.Dockerfile"),
-        "superset image"
     );
     assert!(text.contains("image: apache/airflow:"), "the airflow image");
     for line in text.lines().filter(|line| line.trim_start().starts_with("image:")) {
@@ -249,4 +240,33 @@ fn the_repository_stack_runs_superset_a_ducklake_warehouse_and_airflow() {
             "unpinned: {line}"
         );
     }
+}
+
+// req: BI-07.1
+#[test]
+fn a_replaced_component_cannot_come_back() {
+    for (name, image) in [
+        ("superset", "apache/superset:6.1.0@sha256:abc"),
+        ("dash", "ghcr.io/example/Superset-lean@sha256:abc"),
+    ] {
+        let found = with(|c| {
+            c["services"][name] = service(&["bi"]);
+            c["services"][name]["image"] = json!(image);
+        });
+        assert_eq!(
+            found,
+            vec![format!(
+                "service `{name}` runs `superset`, which was replaced: native dashboards since 2026-12-16 (#377)"
+            )],
+            "{name}"
+        );
+    }
+    // Built from a Dockerfile that names it.
+    let found = with(|c| c["services"]["tool"]["build"]["dockerfile"] = json!("superset.Dockerfile"));
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("runs `superset`, which was replaced")),
+        "{found:?}"
+    );
 }

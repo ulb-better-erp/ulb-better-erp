@@ -290,10 +290,19 @@ page that defines its ID.
 | CAT-04.2 | Three confidentiality classes: data, code, documentation | test |
 | CAT-05.1 | An entity shows its relations from both ends | test |
 | CAT-05.2 | A dependency graph of systems, components, APIs and resources | gap #341 |
-| BI-01.1 | Superset runs as a pinned, isolated Compose service | test |
-| BI-01.2 | Superset dashboards embedded in the platform | gap #377 |
+| BI-01 | Superset shows BI data | replaced by native dashboards BI-07, owner 2026-12-16 ([BI platform](/requirements/bi-platform.md)) |
 | BI-02.1 | pg_ducklake runs as the warehouse of the BI stack | test |
 | BI-03.1 | Medallion layers bronze, silver, gold with the first pipeline | gap #376 |
 | BI-04.1 | Airflow runs as the processing service of the BI stack | test |
 | BI-05.1 | Airflow's processing view in the platform | gap #378 |
 | BI-06.1 | What a viewer sees is decided by the data class of the source services | gap #370 |
+| BI-07.1 | No Superset in the BI stack; the checks refuse it | test |
+| BI-07.2 | Dashboards render natively in the platform | gap #414 |
+| BI-08 | Dashboards built by chat on the gold layer | gap #416 |
+| BI-09 | Semantic layer over gold | gap #411 |
+| BI-10 | Schema-validated dashboard spec | gap #413 |
+| BI-11 | LLM providers configured by the admin, OpenAI-compatible | gap #415 |
+| BI-12 | Manual builder without LLM | gap #414 |
+| BI-13 | Versioned and certified dashboards | gap #413 |
+| BI-14 | Sharing per space with the data-class gate | gap #413 |
+| BI-15 | LLM sees only allowed data; audit; budgets | gap #416 |
