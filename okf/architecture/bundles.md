@@ -87,7 +87,7 @@ Acceptance of the bundle and its abuse potential:
 | 29 | workflows | WF-01 | core | Jira workflows | N |
 | 30 | integrations | INT-01, INT-04 | workflows | - (webhooks, API tokens) | N |
 | 31 | software-catalog | CAT-01..05 ([software catalog](/requirements/software-catalog.md)) | gitlab-sync | Backstage (catalog, TechDocs) | N |
-| 32 | bi-platform | BI-01..06 ([BI platform](/requirements/bi-platform.md)) | software-catalog | Superset, Airflow, pg_ducklake (run beside it) | N |
+| 32 | bi-platform | BI-02..15 ([BI platform](/requirements/bi-platform.md)) | software-catalog | Airflow, pg_ducklake (run beside it); LLM providers (OpenAI-compatible) | N |
 
 Bundles personnel, skills, training and capacity run only in the shielded
 V3 zone; see [Zones](/architecture/zones.md). Their dependencies on N

@@ -1,10 +1,10 @@
 ---
 type: Requirements
-title: BI platform of 2026-12-13
-description: The owner's request for Superset as BI display, pg_ducklake with a medallion layer as BI platform, and Airflow for processing with its UI integrated.
-tags: [requirements, bi, superset, airflow, ducklake, medallion, data-access]
+title: BI platform of 2026-12-13 and 2026-12-16
+description: The owner's BI requests - pg_ducklake medallion, Airflow with its UI integrated, and since 2026-12-16 native dashboards built by chat instead of Superset.
+tags: [requirements, bi, llm, dashboards, airflow, ducklake, medallion, data-access]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-13T18:00:00Z }
+generated: { by: claude-code/opus-5.5, at: "2026-12-16T17:00:00Z" }
 sources:
   - id: owner
     resource: owner message in the project thread
@@ -18,6 +18,15 @@ sources:
   - id: superset-embed
     resource: https://superset.apache.org/user-docs/using-superset/embedding
     title: Apache Superset, embedding dashboards (read 2026-12-13)
+  - id: owner-native
+    resource: owner message in the project thread
+    title: Message of the owner in the project, 2026-12-16 15:57 UTC (native dashboards by chat instead of Superset)
+  - id: owner-llm
+    resource: owner message in the project thread
+    title: Message of the owner in the project, 2026-12-16 15:59 UTC (LLM providers configured by the admin)
+  - id: basedash
+    resource: https://www.basedash.com/data-sources
+    title: Basedash, data sources and AI features (link of the owner, read 2026-12-16)
   - id: airflow-auth
     resource: https://airflow.apache.org/docs/apache-airflow/3.4.0/core-concepts/auth-manager/index.html
     title: Apache Airflow 3.4, auth manager (read 2026-12-13)
@@ -34,14 +43,46 @@ gates ([owner-dac], [data access](/architecture/data-access.md)).
 
 | ID | Requirement | Marker | Open part |
 |---|---|---|---|
-| BI-01 | Apache Superset shows BI data: "Superset integrieren dafür?" (asked as a question; the recommendation was given in the thread) | [E] | - |
+| BI-01 | Apache Superset shows BI data: "Superset integrieren dafür?" (asked as a question; the recommendation was given in the thread). Replaced by BI-07 on 2026-12-16 ([owner-native]) | [E] | replaced |
 | BI-02 | pg_ducklake is the BI platform: "als bi Plattform pg_ducklake" | [E] | Maturity: pipelines must also run on plain Postgres [V] |
 | BI-03 | Medallion layers: "mit Medaillon layer" | [E] | Layers bronze, silver, gold [V] |
 | BI-04 | Apache Airflow processes the data: "airflow für die Daten Verarbeitung" | [E] | - |
-| BI-05 | Airflow's processing UI is integrated: "mit Integration der verarbeitungdoberfläche von airflow" | [E] | How: own view or iframe, owner question Q-BI-1 |
+| BI-05 | Airflow's processing UI is integrated: "mit Integration der verarbeitungdoberfläche von airflow" | [E] | Own view plus link (Q-BI-1, owner 2026-12-13 18:29 UTC) |
 | BI-06 | What a viewer sees is decided by the data class of the source services (DAC-02, [owner-dac]) | [E] | Rules: [data access](/architecture/data-access.md) |
 
+# Native dashboards (2026-12-16)
+
+Source: [owner-native], 2026-12-16 15:57 UTC, with the link [basedash]:
+"wäre das nicht eine bessere alternative als superset als BI Platform? ich
+finde den ansatz toll, dass man auf den goldenem layer dann via sprachchat
+seine dashboards erarbeiten kann. ... gerne wird es nativ integriert und
+wir machen es selbst. gerne nutzt du frameworks nach, damit ein llm diese
+dashboards leicht konfigurieren kann wie es basedash macht. ... aber das
+mit ducklake bleibt." And [owner-llm], 15:59 UTC: "das verwendete llm
+provider und modell wird zentral vom admin konfiguriert, auch mehrere
+möglich und immer via openai-compatible endpoints."
+
+BI-09..BI-15 are requirements this request brings, derived by Claude and
+decided under the owner's delegation of 2026-12-16 14:29 UTC (decide on
+earlier decisions, the owner may revise); see
+[design](/architecture/bi-platform.md).
+
+| ID | Requirement | Marker | Open part |
+|---|---|---|---|
+| BI-07 | Dashboards are native in the platform and built by ourselves; no Superset: "gerne wird es nativ integriert und wir machen es selbst" | [E] | - |
+| BI-08 | A person builds dashboards on the gold layer by language chat with an LLM: "via sprachchat seine dashboards erarbeiten" | [E] | Spoken input later; text chat first [V] |
+| BI-09 | A semantic layer (measures, dimensions, descriptions) over gold is what the LLM and the builder work on; the LLM never writes SQL | [V] | - |
+| BI-10 | Dashboards are a declarative, schema-validated spec an LLM configures easily: "frameworks ..., damit ein llm diese dashboards leicht konfigurieren kann" | [E] | Format `ulb-dashboard/1` with Vega-Lite charts [V] |
+| BI-11 | LLM providers and models are configured centrally by the admin, several possible, always OpenAI-compatible endpoints ([owner-llm]) | [E] | - |
+| BI-12 | Dashboards can be built and read without any LLM (manual builder on the same spec) | [V] | - |
+| BI-13 | Dashboards are versioned (history, diff, restore); curated ones live as reviewed files in the repository | [V] | - |
+| BI-14 | Dashboards are shared per space; a viewer who may not see every tile's data gets `404` (BI-06) | [V] | - |
+| BI-15 | The LLM sees only datasets the person may see; result rows go to a provider only up to its cleared class; every chat turn, tool call and query is audited; token budgets per person and provider | [V] | - |
+
 # Fit check (2026-12-13) [V]
+
+Written for Superset (BI-01, replaced); the rows on pg_ducklake, images
+and Airflow still hold.
 
 | Topic | Finding |
 |---|---|

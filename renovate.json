@@ -33,13 +33,6 @@
             "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
             "matchStrings": ["(?<depName>zricethezav/gitleaks):(?<currentValue>v?[0-9][0-9.]*)"],
             "datasourceTemplate": "docker"
-        },
-        {
-            "description": "Python packages pinned in Superset's image of the BI platform (docker/bi/superset.Dockerfile, #375).",
-            "customType": "regex",
-            "managerFilePatterns": ["/^docker/bi/superset\\.Dockerfile$/"],
-            "matchStrings": ["(?<depName>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<currentValue>[0-9][0-9.]*)"],
-            "datasourceTemplate": "pypi"
         }
     ]
 }
