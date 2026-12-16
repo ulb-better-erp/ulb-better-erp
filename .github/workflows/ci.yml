@@ -1,11 +1,11 @@
 name: CI
 
 # The required check is the job "CI Gate" (okf/ops/ci.md).
-# Fast iteration on main (owner, 2026-12-08): pull requests, the merge queue
-# and pushes to main run no mutation tests; the line coverage gate and its
-# ratchet take their place. The complete mutation run (mutation.yml, 12
-# shards) runs every night on main and for the release pull request (head
-# release/*).
+# Fast iteration on main (owner, 2026-12-08): pull requests and pushes to
+# main run no mutation tests; the line coverage gate and its ratchet take
+# their place. The merge queue mutates only the changed lines (job mutation);
+# the complete mutation run with CodeQL (mutation.yml) runs every night on
+# main, and a release needs it green on its commit (okf/ops/way-of-working.md).
 on:
     pull_request:
     merge_group:
@@ -608,17 +608,66 @@ jobs:
                   # A restore never writes over rows.
                   if $bin backup:restore "$(ls -d "$RUNNER_TEMP"/a/ulb-backup-*)"; then exit 1; fi
 
-    # In CI only the release pull request runs the complete mutation run.
+    # The merge queue tests only the changed lines (okf/ops/way-of-working.md):
+    # cargo-mutants on the diff of the merge group against its base. Pull
+    # requests run no mutants; the daily full run (mutation.yml) runs all of
+    # them, and a release needs it green. A missed mutant fails the entry; a
+    # timeout does not, since a slow runner says nothing about the test.
     mutation:
-        name: Mutation (release pull request)
+        name: Mutation (changed lines, shard ${{ matrix.shard }})
         needs: changes
-        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
-        # The called workflow declares issues: write for its nightly issue
-        # steps, which never run here; a caller must grant at least that.
-        permissions:
-            contents: read
-            issues: write
-        uses: ./.github/workflows/mutation.yml
+        if: github.event_name == 'merge_group' && needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-latest
+        # Below the queue's check timeout of 60 minutes (.github/rulesets/main.json).
+        timeout-minutes: 50
+        strategy:
+            fail-fast: true
+            # Four runners of twenty (crates/xtask/tests/mutation_workflow.rs).
+            max-parallel: 4
+            matrix:
+                shard: [0, 1, 2, 3]
+        env:
+            # As in mutation.yml: a mutant that allocates in a loop aborts in seconds.
+            CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=4294967296 --
+        services:
+            postgres:
+                image: mirror.gcr.io/library/postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports: ['5432:5432']
+                options: >-
+                    --health-cmd "pg_isready -U postgres" --health-interval 5s
+                    --health-timeout 5s --health-retries 10
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - name: The changed lines
+              id: diff
+              env:
+                  BASE: ${{ needs.changes.outputs.base }}
+              run: |
+                  git diff "$BASE" HEAD -- '*.rs' ':!src/zones/' > queue.diff
+                  if [ -s queue.diff ]; then echo "rust=true" >> "$GITHUB_OUTPUT"; else echo "rust=false" >> "$GITHUB_OUTPUT"; fi
+            - if: steps.diff.outputs.rust == 'true'
+              run: rustup show active-toolchain || rustup toolchain install
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+              if: steps.diff.outputs.rust == 'true'
+            - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+              if: steps.diff.outputs.rust == 'true'
+              with:
+                  tool: cargo-mutants
+            - name: Mutate the changed lines (shard ${{ matrix.shard }} of 4)
+              if: steps.diff.outputs.rust == 'true'
+              env:
+                  SHARD: ${{ matrix.shard }}
+                  CARGO_INCREMENTAL: 1
+              # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
+              run: >-
+                  cargo mutants --in-diff queue.diff --workspace --shard "$SHARD/4" --sharding round-robin --no-shuffle
+                  || cargo xtask mutants-exit $? --missed-fails
 
     image:
         name: Image
