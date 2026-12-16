@@ -6,8 +6,7 @@
 //! page shows) are in the crate `ulb_bundle_software_catalog`; this module
 //! stores the entities per source and reads them back:
 //!
-//! * **See the catalog:** everyone signed in; it is intranet data (V2) and
-//!   names teams, not accounts. Classes per entity come with #338.
+//! * **See the catalog:** everyone signed in, within each entity's classes.
 //! * **Change it:** no door yet; entities come from the demo set and from
 //!   the `catalog-info.yaml` of the projects of linked teams in GitLab
 //!   ([`sync`], #337). Each source has a row in `catalog_sources`: its

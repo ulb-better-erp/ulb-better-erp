@@ -141,10 +141,9 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   (data, software code, documentation). A class field may say what it
   `governs`: exactly one governs the catalog `entry`, at most one the
   `docs` (without one the docs follow the entry's class), at most one the
-  `data` (#368; without one every service counts as V2); other classes
-  are recorded and shown. Values stored with the earlier single
-  `information_class` were copied to the three bundled classes by a
-  migration.
+  `data` (#368); other classes are recorded and shown. Values stored with
+  the earlier single `information_class` were copied to the three bundled
+  classes by a migration.
 * Table `catalog_entity_meta` (one row per lowercase entity reference,
   values as JSON). Values are checked against the definition: unknown
   fields refused, empty ones dropped, defaults filled; a stakeholder is a
@@ -154,13 +153,8 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   class the zone does not admit (`ZONE.admits`, so V3 in zone N) is left
   out of list, search, page and relations, on every door. The docs class
   governs the docs pages (404 and no docs link otherwise, #340). The data
-  class (`governs: data`) decides what data of the service may go to a
-  connection and who sees it in BI ([data access](/architecture/data-access.md)):
-  read only through `app::bundles::software_catalog::data_class::data_class`
-  (V2 without an entry or a value); a change is announced in the storing
-  transaction to every `DataClassListener` (#369 suspends links), tests
-  `the_data_class_governs_data_and_a_change_is_announced`,
-  `no_value_counts_as_v2_and_the_data_field_decides`.
+  class (`governs: data`, V2 without a value) gates connections and BI
+  ([data access](/architecture/data-access.md)).
 * Edit: `software_catalog.meta.update` (`PUT
   /api/catalog/{kind}/{namespace}/{name}/meta`) needs
   `software_catalog.manage` on the deciding unit (the owning team, else
