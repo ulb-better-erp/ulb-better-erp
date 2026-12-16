@@ -7,8 +7,9 @@
 //!   documentation): the catalog entry is hidden wherever this build's zone
 //!   does not admit the class governing the entry (bundled: code), the docs
 //!   pages wherever it does not admit the class governing the docs
-//!   (bundled: documentation); other classes are recorded and shown. V4 is
-//!   refused for each.
+//!   (bundled: documentation); the class governing the data (bundled: data)
+//!   decides connections and BI through `super::data_class` (#368); other
+//!   classes are recorded and shown. V4 is refused for each.
 //! * **Owning team:** an organisation unit. A team other than the one whose
 //!   GitLab project holds the file is shown as a problem, not corrected.
 //! * **Stakeholders:** persons and units with a role. A person is named only
@@ -384,7 +385,15 @@ pub async fn update(
         ));
     }
     keep_unseen(editor_id, &definition, &stored, &mut values).await?;
-    store(reference, &values).await
+    let changed = super::data_class::change(reference, &stored, &values, editor_id);
+    laravel::db::transaction(async |_| {
+        store(reference, &values).await?;
+        if let Some(changed) = &changed {
+            super::data_class::announce(changed).await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
 }
 
 /// Stores checked `values` for `reference` (one statement).

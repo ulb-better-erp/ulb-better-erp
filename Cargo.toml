@@ -35,16 +35,38 @@ sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros"] }
 tracing = "0.1"
+# One line per declared bundle (src/bundles/), stubs included, declared ahead
+# of the slices like src/lib.rs: a bundle slice edits neither this file nor
+# Cargo.lock (tests/bundle_declarations.rs).
+ulb-bundle-ai-agent = { path = "crates/bundles/ai-agent" }
 ulb-bundle-approvals = { path = "crates/bundles/approvals" }
+ulb-bundle-automation = { path = "crates/bundles/automation" }
+ulb-bundle-bi-platform = { path = "crates/bundles/bi-platform" }
+ulb-bundle-board = { path = "crates/bundles/board" }
+ulb-bundle-cadences-calendar = { path = "crates/bundles/cadences-calendar" }
+ulb-bundle-capacity = { path = "crates/bundles/capacity", optional = true }
 ulb-bundle-chat = { path = "crates/bundles/chat" }
+ulb-bundle-customer-relations = { path = "crates/bundles/customer-relations" }
+ulb-bundle-doctype-engine = { path = "crates/bundles/doctype-engine" }
+ulb-bundle-facilities = { path = "crates/bundles/facilities" }
 ulb-bundle-files = { path = "crates/bundles/files" }
+ulb-bundle-flight-levels = { path = "crates/bundles/flight-levels" }
 ulb-bundle-gitlab-sync = { path = "crates/bundles/gitlab-sync" }
+ulb-bundle-integrations = { path = "crates/bundles/integrations" }
 ulb-bundle-mail-gateway = { path = "crates/bundles/mail-gateway" }
 ulb-bundle-metrics-reports = { path = "crates/bundles/metrics-reports" }
+ulb-bundle-penpot-link = { path = "crates/bundles/penpot-link" }
+ulb-bundle-personnel = { path = "crates/bundles/personnel", optional = true }
 ulb-bundle-requirements = { path = "crates/bundles/requirements" }
 ulb-bundle-service-catalog = { path = "crates/bundles/service-catalog" }
+ulb-bundle-skills = { path = "crates/bundles/skills", optional = true }
+ulb-bundle-sla-workflows = { path = "crates/bundles/sla-workflows" }
 ulb-bundle-software-catalog = { path = "crates/bundles/software-catalog" }
+ulb-bundle-stakeholder-portal = { path = "crates/bundles/stakeholder-portal" }
+ulb-bundle-strategy-okr = { path = "crates/bundles/strategy-okr" }
+ulb-bundle-telephony = { path = "crates/bundles/telephony" }
 ulb-bundle-tickets = { path = "crates/bundles/tickets" }
+ulb-bundle-training = { path = "crates/bundles/training", optional = true }
 ulb-bundle-wiki = { path = "crates/bundles/wiki" }
 ulb-bundle-work-items = { path = "crates/bundles/work-items" }
 ulb-bundle-workflows = { path = "crates/bundles/workflows" }
@@ -54,7 +76,7 @@ ulb-core = { path = "crates/core" }
 # `--features zone-v3`. A V3-only bundle is an optional dependency that only
 # this feature enables (`cargo xtask zone-deps` fails if the N build reaches it).
 [features]
-zone-v3 = []
+zone-v3 = ["dep:ulb-bundle-capacity", "dep:ulb-bundle-personnel", "dep:ulb-bundle-skills", "dep:ulb-bundle-training"]
 
 [workspace]
 resolver = "3"

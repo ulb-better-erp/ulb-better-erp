@@ -55,10 +55,15 @@ sources:
     names it with a reason; a named table must still be empty, so the file
     only shrinks (ratchet). A new table never goes into the file: its
     bundle or core part gets demo data instead.
-  * the rows of every table after `demo:seed` are pinned, one file per
-    table in `tests/fixtures/demo-rows/` (#345): a set that loses or gains
-    a row fails; after a deliberate change `DEMO_ROWS=write cargo test
-    --test demo` rewrites them for review;
+  * the rows each set adds to each table are pinned, one file per set in
+    `tests/fixtures/demo-rows/<set>.txt` (`table rows` per line; #345, per
+    set since 2026-12-16 so a bundle edits only its own file): the test
+    runs the sets one by one in run order, then `demo:seed` on top must
+    change nothing; a set that loses or gains a row fails; after a
+    deliberate change `DEMO_ROWS=write cargo test --test demo` rewrites
+    them for review. `role_permissions` counts without the root roles
+    Administration and Leitung, whose keys are compared with the
+    `PermissionEntry` inventory instead (they grow with every bundle);
   * what a set promises to show is one SQL query per set in
     `tests/fixtures/demo-promises/<set>.sql` that answers `true` (values
     the row counts cannot see, such as a due date or which mail carries

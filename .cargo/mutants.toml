@@ -15,6 +15,11 @@ exclude_globs = [
     # Succeeds only against a running server: tests/console.rs covers the
     # failure, the Compose smoke of the job "Image" the success.
     "src/console/healthcheck.rs",
+    # Random test data for the pipeline format's property tests and its ruff
+    # check: a mutant only changes which pipelines are drawn (measured 66 %,
+    # the rest are equivalent shifts of the generator); the tests
+    # `the_samples_reach_every_*` pin that the drawn ones cover every form.
+    "crates/pipeline/src/sample.rs",
 ]
 exclude_re = [
     # Equivalent: an empty leaked Vec is the same empty slice as the default.

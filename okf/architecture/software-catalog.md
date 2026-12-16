@@ -140,10 +140,10 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   `confidentiality_data`, `confidentiality_code` and `confidentiality_docs`
   (data, software code, documentation). A class field may say what it
   `governs`: exactly one governs the catalog `entry`, at most one the
-  `docs` (without one the docs follow the entry's class); other classes
-  are recorded and shown. Values stored with the earlier single
-  `information_class` were copied to the three bundled classes by a
-  migration.
+  `docs` (without one the docs follow the entry's class), at most one the
+  `data` (#368); other classes are recorded and shown. Values stored with
+  the earlier single `information_class` were copied to the three bundled
+  classes by a migration.
 * Table `catalog_entity_meta` (one row per lowercase entity reference,
   values as JSON). Values are checked against the definition: unknown
   fields refused, empty ones dropped, defaults filled; a stakeholder is a
@@ -153,8 +153,8 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   class the zone does not admit (`ZONE.admits`, so V3 in zone N) is left
   out of list, search, page and relations, on every door. The docs class
   governs the docs pages (404 and no docs link otherwise, #340). The data
-  class describes data the service holds, which the catalog does not; it
-  is recorded and shown.
+  class (`governs: data`, V2 without a value) gates connections and BI
+  ([data access](/architecture/data-access.md)).
 * Edit: `software_catalog.meta.update` (`PUT
   /api/catalog/{kind}/{namespace}/{name}/meta`) needs
   `software_catalog.manage` on the deciding unit (the owning team, else

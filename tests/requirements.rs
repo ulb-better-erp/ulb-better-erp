@@ -176,6 +176,7 @@ async fn show(app: &Application, user: &User, id: &Value) -> (u16, Value) {
 
 // Versions -------------------------------------------------------------------
 
+// req: ANF-01.1
 #[laravel::test]
 async fn a_requirement_is_written_in_versions_that_never_change(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -241,6 +242,7 @@ async fn a_requirement_is_written_in_versions_that_never_change(app: Application
     Ok(())
 }
 
+// req: ANF-01.1
 #[laravel::test]
 async fn every_problem_of_a_version_is_named_at_once(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -277,6 +279,7 @@ async fn every_problem_of_a_version_is_named_at_once(app: Application) -> larave
 
 // Rights ---------------------------------------------------------------------
 
+// req: ANF-01.1
 #[laravel::test]
 async fn only_writers_of_the_space_write_and_only_who_sees_it_reads(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -337,6 +340,7 @@ async fn only_writers_of_the_space_write_and_only_who_sees_it_reads(app: Applica
     Ok(())
 }
 
+// req: ANF-01.1
 #[laravel::test]
 async fn the_switch_of_a_space_stops_its_requirements(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -373,6 +377,7 @@ async fn approved(app: &Application, user: &User, artifact: &str) -> Value {
         .clone()
 }
 
+// req: ANF-01.2
 #[laravel::test]
 async fn approvals_are_given_to_a_version_and_release_it(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -420,6 +425,7 @@ async fn approvals_are_given_to_a_version_and_release_it(app: Application) -> la
     Ok(())
 }
 
+// req: ANF-01.2
 #[laravel::test]
 async fn every_author_of_a_version_is_a_writer(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -454,6 +460,7 @@ fn with_image(file: u64) -> Value {
         ] }] }])
 }
 
+// req: ANF-07.1
 #[laravel::test]
 async fn images_are_files_of_the_space_and_carry_markers(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -521,6 +528,7 @@ async fn images_are_files_of_the_space_and_carry_markers(app: Application) -> la
 
 // Badges and search ----------------------------------------------------------
 
+// req: ANF-01.1
 #[laravel::test]
 async fn a_requirement_is_a_badge_and_a_search_hit_for_who_sees_it(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -661,6 +669,7 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
     Ok(())
 }
 
+// req: ANF-01.1
 #[laravel::test]
 async fn the_page_shows_any_version_and_refuses_an_unknown_one(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;

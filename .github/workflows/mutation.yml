@@ -60,7 +60,7 @@ jobs:
             shards: ${{ steps.mode.outputs.shards }}
         services:
             postgres:
-                image: postgres:18-alpine
+                image: mirror.gcr.io/library/postgres:18-alpine
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -135,7 +135,7 @@ jobs:
                 shard: ${{ fromJSON(needs.test-map.outputs.shards) }}
         services:
             postgres:
-                image: postgres:18-alpine
+                image: mirror.gcr.io/library/postgres:18-alpine
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -202,7 +202,7 @@ jobs:
         timeout-minutes: 180
         services:
             postgres:
-                image: postgres:18-alpine
+                image: mirror.gcr.io/library/postgres:18-alpine
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel

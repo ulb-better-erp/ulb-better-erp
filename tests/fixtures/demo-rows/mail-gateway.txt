@@ -1,0 +1,4 @@
+mail_gateway_appointments 2
+mail_gateway_attachments 1
+mail_gateway_mailboxes 1
+mail_gateway_messages 2

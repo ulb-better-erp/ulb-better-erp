@@ -1,0 +1,16 @@
+[package]
+name = "ulb-pipeline"
+version = "0.0.0"
+description = "Pipelines of the BI medallion layers as nodes and as Python code (format ulb-pipeline/1): parser, canonical writer, rules; free of the web framework."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+ulb-core = { path = "../core" }
+
+[lints]
+workspace = true

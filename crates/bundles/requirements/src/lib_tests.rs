@@ -44,6 +44,7 @@ fn a_title_is_trimmed_and_limited() {
     assert!(check_title("a\u{7}b").is_err());
 }
 
+// req: ANF-01.1
 #[test]
 fn a_version_is_numbered_sections_in_ascending_order() {
     let ok = check_content(&json!([
@@ -126,6 +127,7 @@ fn marker(shape: &str, from: (u16, u16), to: (u16, u16), label: &str) -> serde_j
     json!({ "shape": shape, "from": { "x": from.0, "y": from.1 }, "to": { "x": to.0, "y": to.1 }, "label": label })
 }
 
+// req: ANF-07.1
 #[test]
 fn images_carry_arrows_circles_and_rectangles_as_vectors() {
     let sections = check_content(&json!([{ "key": "1", "text": "Fehler in der Trefferliste",
@@ -144,6 +146,7 @@ fn images_carry_arrows_circles_and_rectangles_as_vectors() {
     assert_eq!(files_of(&sections), [7]);
 }
 
+// req: ANF-07.1
 #[test]
 fn every_limit_of_an_image_and_its_markers_is_checked() {
     let image = |file: u64, alt: &str, markers: Vec<serde_json::Value>| json!([{ "key": "1", "text": "x", "images": [{ "file_id": file, "alt": alt, "markers": markers }] }]);
@@ -163,6 +166,7 @@ fn one_image(markers: &[serde_json::Value]) -> serde_json::Value {
     json!([{ "key": "1", "text": "x", "images": [{ "file_id": 1, "alt": "a", "markers": markers }] }])
 }
 
+// req: ANF-07.1
 #[test]
 fn every_limit_of_a_marker_is_checked() {
     let image = |_: u64, _: &str, markers: Vec<serde_json::Value>| one_image(&markers);
@@ -202,6 +206,7 @@ fn every_limit_of_a_marker_is_checked() {
     );
 }
 
+// req: ANF-07.1
 #[test]
 fn every_limit_of_the_images_of_a_section_is_checked() {
     let image = |_: u64, _: &str, markers: Vec<serde_json::Value>| one_image(&markers);
@@ -226,6 +231,7 @@ fn every_limit_of_the_images_of_a_section_is_checked() {
     assert_eq!(files_of(&ok), (1..=MAX_IMAGES as u64).collect::<Vec<_>>());
 }
 
+// req: ANF-01.1
 #[test]
 fn a_version_names_the_sections_it_added_changed_and_removed() {
     let read = |value: serde_json::Value| check_content(&value).expect("valid");
@@ -261,6 +267,7 @@ fn a_version_names_the_sections_it_added_changed_and_removed() {
     );
 }
 
+// req: ANF-01.2
 #[test]
 fn a_newer_version_waits_while_the_released_one_is_built() {
     assert_eq!(release_note(1, None), None);

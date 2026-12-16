@@ -11,7 +11,8 @@
 //! the platform's scale, V1 to V3; V4 is never processed. Which and how many
 //! classes an entity has is data too (bundled: data, software code,
 //! documentation); a class field may say what it governs: exactly one
-//! governs the catalog entry, at most one the docs pages.
+//! governs the catalog entry, at most one the docs pages, at most one the
+//! service's data (connections and BI, #368, okf/architecture/data-access.md).
 
 use std::collections::BTreeSet;
 
@@ -60,6 +61,10 @@ pub enum Governs {
     Entry,
     /// The docs pages (#340).
     Docs,
+    /// The service's data: what may go to a connection and who sees it in
+    /// BI (#368, DAC-01, DAC-02). Without such a field every service counts
+    /// as V2.
+    Data,
 }
 
 /// One field of the definition.
@@ -157,7 +162,7 @@ fn is_key(key: &str) -> bool {
 /// No JSON of the shape; a key twice or not `snake_case`; a select
 /// without options or a default it does not offer; no required
 /// confidentiality field required with classes V1 to V3 only, not exactly
-/// one governing the entry, more than one governing the docs.
+/// one governing the entry, more than one governing the docs or the data.
 pub fn parse(text: &str) -> Result<Definition, String> {
     let definition: Definition = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let mut keys = BTreeSet::new();
@@ -193,6 +198,9 @@ pub fn parse(text: &str) -> Result<Definition, String> {
     }
     if definition.fields_governing(Governs::Docs).len() > 1 {
         return Err("only one confidentiality field governs the docs".to_owned());
+    }
+    if definition.fields_governing(Governs::Data).len() > 1 {
+        return Err("only one confidentiality field governs the data".to_owned());
     }
     Ok(definition)
 }

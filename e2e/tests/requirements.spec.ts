@@ -21,6 +21,7 @@ test.beforeAll(() => {
     cli(['org:join', account().email, 'Team 1.1.1', '--manages']);
 });
 
+// req: ANF-01.1, ANF-07.1
 test('a lead writes a requirement and marks an image in its next version', async ({ page }) => {
     // Unique per run and project: the projects share one database.
     const title = `Merkliste ${test.info().project.name} ${Date.now().toString(36)}`;
