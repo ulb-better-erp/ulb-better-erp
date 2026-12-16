@@ -4,13 +4,16 @@
     "scripts": {
         "test": "playwright test",
         "driver": "node driver/main.ts",
-        "scenarios": "node driver/scenarios.ts"
+        "scenarios": "node driver/scenarios.ts",
+        "headless:build": "vp build --config headless/vite.config.ts",
+        "ui": "node driver/ui.ts"
     },
     "devDependencies": {
         "@axe-core/playwright": "4.14.1",
         "@modelcontextprotocol/client": "2.5.0",
         "@modelcontextprotocol/server": "2.5.0",
         "@playwright/test": "1.65.2",
+        "happy-dom": "21.0.4",
         "web-vitals": "6.2.3",
         "zod": "4.6.7"
     }

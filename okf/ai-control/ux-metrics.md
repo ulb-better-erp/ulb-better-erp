@@ -80,6 +80,13 @@ Notes:
 * **[U]** Time on task has no budget yet; the report keeps the p75 per
   scenario for comparison between versions.
 
+# Click paths and ISO 9241-110 rules
+
+The walk over every link a person can click, its rules and budgets
+(`e2e/clickpath-budgets.json`): [UX standards](/ai-control/ux-standards.md).
+The scenarios also run without a browser ([Headless control](/ai-control/headless.md));
+there the lab values and axe stay unmeasured.
+
 # Not measurable by tooling
 
 Satisfaction (SUS, SEQ), learnability and trust need people. The report

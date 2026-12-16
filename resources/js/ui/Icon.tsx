@@ -17,6 +17,7 @@ export const icons = {
     remove: 'M6 6l12 12M18 6 6 18',
     inbox: 'M4 13.5 6.5 5h11l2.5 8.5V19H4ZM4 13.5h5l1 2h4l1-2h5',
     catalog: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    chart: 'M4 20h16M7 16v-5M12 16V7M17 16v-8',
     flow: 'M6 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM18 15.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM6 8.5v3a3 3 0 0 0 3 3h6a3 3 0 0 1 3 1',
 } as const;
 
