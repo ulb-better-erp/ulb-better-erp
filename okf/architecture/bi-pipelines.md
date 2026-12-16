@@ -115,7 +115,17 @@ restricted that the graph is exactly its structure and nothing else.
 * **[V]** A Python package `ulb_pipelines` in `bi/sdk/` gives the IDE the
   decorators for completion and type checks; a CI test imports every
   curated file with it and compares the result to the Rust parser's JSON,
-  so the two readings cannot drift. A local runner (PIPE-14) comes later.
+  so the two readings cannot drift.
+* **[V]** Local runner (PIPE-14, #425): `bi/sdk/local_run.py <file>
+  [--fixtures <dir>]` prints one SQL script for `psql`. Each source node
+  reads `<dir>/<node>.json` (a JSON array of `doc` rows) instead of the
+  platform's API, each SQL node becomes `CREATE TABLE ... AS` its query.
+  Locally gold is the single schema `gold`, because the class split needs
+  the catalog. Python nodes are refused (they run only in the isolated
+  runner of #423). The demo's fixtures live in
+  `bi/pipelines/fixtures/opac_tickets/`; a Rust test runs the script and
+  checks the gold rows. A file without `pipeline(...)` or without a node
+  fails in the SDK before any SQL is printed.
 * **[V]** The canonical form is checked against the real formatter: CI
   writes 2000 random valid pipelines (`cargo xtask bi-pipeline-samples`)
   and `ruff format --check` must leave every one unchanged. Black's rules

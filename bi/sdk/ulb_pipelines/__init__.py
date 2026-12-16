@@ -74,6 +74,8 @@ def load(path):
     _spec = {"format": FORMAT, "nodes": []}
     try:
         module = runpy.run_path(path)
+        if "key" not in _spec or not _spec["nodes"]:
+            raise ValueError(f"{path}: no pipeline(...) header or no node")
         _spec["doc"] = inspect.cleandoc(module.get("__doc__") or "")
         return _spec
     finally:

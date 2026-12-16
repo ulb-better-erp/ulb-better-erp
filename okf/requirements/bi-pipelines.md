@@ -45,4 +45,4 @@ of [BI platform](bi-platform.md).
 | PIPE-11 | Python nodes run isolated: rows in, rows out, no warehouse credentials, no network | [V] | - |
 | PIPE-12 | The editor works by keyboard and screen reader: every action of the canvas exists in a list view | [V] | - |
 | PIPE-13 | A pipeline can live in a GitLab repository: a push imports it, a deploy from the editor opens a merge request | [V] | Later slice |
-| PIPE-14 | A developer runs a pipeline file locally against plain Postgres with the same Python package the IDE uses | [V] | Later slice |
+| PIPE-14 | A developer runs a pipeline file locally against plain Postgres with the same Python package the IDE uses | [V] | #425 |
