@@ -1,0 +1,6 @@
+catalog_changes 1
+catalog_doc_blobs 5
+catalog_doc_sites 1
+catalog_entities 15
+catalog_entity_meta 1
+catalog_sources 2

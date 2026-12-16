@@ -2,8 +2,9 @@
 //! bundle and core part at once: each bundle has a demo set, `demo:seed`
 //! runs twice without a change, and it leaves no table empty that
 //! `demo-exempt.txt` does not name (a ratchet that only shrinks). What it
-//! seeds is pinned too: the rows of every table (`tests/fixtures/demo-rows/`,
-//! one file per table) and what each set promises to show
+//! seeds is pinned too: the rows each set adds to each table
+//! (`tests/fixtures/demo-rows/`, one file per set, so a new bundle edits
+//! only its own file) and what each set promises to show
 //! (`tests/fixtures/demo-promises/`, one SQL file per set).
 
 use std::collections::BTreeMap;
@@ -58,7 +59,11 @@ fn password_file(name: &str) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Rows of every table of the application's schema.
+/// Rows of every table of the application's schema. `role_permissions`
+/// counts without the rows of the two root roles that follow the
+/// `PermissionEntry` inventory (see [`DERIVED_ROLES`]): those grow with
+/// every bundle's permission keys, which made the pinned count a file every
+/// bundle edited (`okf/ops/demo-and-maintenance.md`).
 async fn row_counts() -> BTreeMap<String, i64> {
     let names: String = db::transaction(async |tx| {
         tx.query(
@@ -71,9 +76,17 @@ async fn row_counts() -> BTreeMap<String, i64> {
     .await
     .unwrap()
     .unwrap_or_default();
+    let roles = DERIVED_ROLES.map(|name| format!("'{name}'")).join(", ");
     let mut counts = BTreeMap::new();
     for name in names.split(',').filter(|name| !name.is_empty()) {
-        let sql = format!("SELECT count(*) FROM \"{}\"", name.replace('"', "\"\""));
+        let sql = if name == "role_permissions" {
+            format!(
+                "SELECT count(*) FROM role_permissions WHERE role_id NOT IN \
+                 (SELECT id FROM roles WHERE name IN ({roles}))"
+            )
+        } else {
+            format!("SELECT count(*) FROM \"{}\"", name.replace('"', "\"\""))
+        };
         let count = db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(sql.clone())).scalar::<i64>().await)
             .await
             .unwrap()
@@ -81,6 +94,41 @@ async fn row_counts() -> BTreeMap<String, i64> {
         counts.insert(name.to_owned(), count);
     }
     counts
+}
+
+/// The root roles whose permissions are the inventory's
+/// (`roles::give_root_role`): Administration holds every key, Leitung
+/// every key that is not root-only. Checked against the inventory instead
+/// of a pinned count.
+const DERIVED_ROLES: [&str; 2] = [app::roles::ADMINISTRATION, app::roles::LEAD];
+
+/// The root roles hold exactly what the `PermissionEntry` inventory gives
+/// them, nothing more and nothing less.
+async fn assert_derived_roles_follow_the_inventory() {
+    let all: Vec<&str> = app::roles::permissions().iter().map(|entry| entry.key).collect();
+    let not_root: Vec<&str> = app::roles::permissions()
+        .iter()
+        .filter(|entry| !entry.root_only)
+        .map(|entry| entry.key)
+        .collect();
+    for (role, expected) in [(app::roles::ADMINISTRATION, all), (app::roles::LEAD, not_root)] {
+        let sql = format!(
+            "SELECT coalesce(string_agg(p.permission, ',' ORDER BY p.permission), '') FROM role_permissions p \
+             JOIN roles r ON r.id = p.role_id WHERE r.name = '{role}'"
+        );
+        let held: String =
+            db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(sql.clone())).scalar::<String>().await)
+                .await
+                .unwrap()
+                .unwrap_or_default();
+        let held: Vec<&str> = held.split(',').filter(|key| !key.is_empty()).collect();
+        let mut expected = expected;
+        expected.sort_unstable();
+        assert_eq!(
+            held, expected,
+            "demo role `{role}` holds other keys than the inventory gives it"
+        );
+    }
 }
 
 fn exempt() -> BTreeMap<String, String> {
@@ -118,44 +166,84 @@ fn fixtures(dir: &str, extension: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// A demo set that loses a row (an existence check that matches too
-/// much, a skipped branch) or grows one changes a pinned count. After a
-/// deliberate change, `DEMO_ROWS=write cargo test --test demo` rewrites
-/// the files; review their diff.
-fn assert_rows_as_pinned(counts: &BTreeMap<String, i64>) {
-    let counts: BTreeMap<&String, i64> = counts
+/// The rows each set adds to each table, in run order: `before` and
+/// `after` are the counts around the set's run.
+fn added(before: &BTreeMap<String, i64>, after: &BTreeMap<String, i64>) -> BTreeMap<String, i64> {
+    after
         .iter()
         .filter(|(table, _)| table.as_str() != "migrations")
-        .map(|(table, rows)| (table, *rows))
-        .collect();
+        .map(|(table, rows)| (table.clone(), rows - before.get(table).copied().unwrap_or(0)))
+        .filter(|(_, rows)| *rows != 0)
+        .collect()
+}
+
+/// `table rows` per line, sorted by table: one set's pinned file.
+fn rows_file(rows: &BTreeMap<String, i64>) -> String {
+    rows.iter().map(|(table, rows)| format!("{table} {rows}\n")).collect()
+}
+
+fn parse_rows_file(set: &str, text: &str) -> BTreeMap<String, i64> {
+    text.lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let (table, rows) = line
+                .split_once(' ')
+                .unwrap_or_else(|| panic!("demo-rows/{set}.txt: `{line}` is not `table rows`"));
+            let rows = rows
+                .trim()
+                .parse()
+                .unwrap_or_else(|_| panic!("demo-rows/{set}.txt: `{line}`: not a number"));
+            (table.to_owned(), rows)
+        })
+        .collect()
+}
+
+/// A demo set that loses a row (an existence check that matches too
+/// much, a skipped branch) or grows one changes its pinned file. One file
+/// per set (`tests/fixtures/demo-rows/<set>.txt`), so a bundle that adds
+/// demo rows edits only its own file, even in tables other sets fill too
+/// (found 2026-12-16: one file per table made every bundle edit
+/// `role_permissions.txt` and `workflows.txt`). After a deliberate change,
+/// `DEMO_ROWS=write cargo test --test demo` rewrites the files; review
+/// their diff.
+fn assert_rows_as_pinned(sets: &BTreeMap<&str, BTreeMap<String, i64>>) {
     if std::env::var("DEMO_ROWS").as_deref() == Ok("write") {
         let _ = std::fs::remove_dir_all(PINNED_ROWS);
         std::fs::create_dir_all(PINNED_ROWS).unwrap();
-        for (table, rows) in &counts {
-            std::fs::write(format!("{PINNED_ROWS}/{table}.txt"), format!("{rows}\n")).unwrap();
+        for (set, rows) in sets {
+            std::fs::write(format!("{PINNED_ROWS}/{set}.txt"), rows_file(rows)).unwrap();
         }
     }
-    let pinned: BTreeMap<String, i64> = fixtures(PINNED_ROWS, ".txt")
+    let pinned: BTreeMap<String, BTreeMap<String, i64>> = fixtures(PINNED_ROWS, ".txt")
         .into_iter()
-        .map(|(table, text)| {
-            let rows = text
-                .trim()
-                .parse()
-                .unwrap_or_else(|_| panic!("demo-rows/{table}.txt: not a number"));
-            (table, rows)
+        .map(|(set, text)| {
+            let rows = parse_rows_file(&set, &text);
+            (set, rows)
         })
         .collect();
-    let differ: Vec<String> = counts
-        .iter()
-        .filter(|(table, rows)| pinned.get(table.as_str()) != Some(*rows))
-        .map(|(table, rows)| format!("{table}: pinned {:?}, seeded {rows}", pinned.get(table.as_str())))
-        .chain(
-            pinned
-                .keys()
-                .filter(|table| !counts.contains_key(table))
-                .map(|table| format!("{table}: pinned, but no such table")),
-        )
-        .collect();
+    let mut differ: Vec<String> = Vec::new();
+    for (set, rows) in sets {
+        let Some(pinned) = pinned.get(*set) else {
+            differ.push(format!("{set}: no file demo-rows/{set}.txt"));
+            continue;
+        };
+        for table in rows.keys().chain(pinned.keys()) {
+            if rows.get(table) != pinned.get(table) {
+                differ.push(format!(
+                    "{set}: {table}: pinned {:?}, seeded {:?}",
+                    pinned.get(table),
+                    rows.get(table)
+                ));
+            }
+        }
+    }
+    differ.extend(
+        pinned
+            .keys()
+            .filter(|set| !sets.contains_key(set.as_str()))
+            .map(|set| format!("demo-rows/{set}.txt: no such demo set")),
+    );
+    differ.dedup();
     assert!(
         differ.is_empty(),
         "demo:seed rows differ from tests/fixtures/demo-rows (DEMO_ROWS=write rewrites them): {differ:?}"
@@ -185,14 +273,40 @@ async fn assert_promises_kept() {
 
 #[laravel::test]
 async fn demo_seed_runs_twice_and_fills_every_table(app: Application) {
+    // Set by set in run order, to see what each set adds; the full
+    // command then runs twice on top and must change nothing.
+    let context = demo::DemoContext {
+        password: laravel::hash::make(&format!("demo-{}-{}", std::process::id(), laravel::now()))
+            .await
+            .unwrap(),
+        renew_passwords: true,
+    };
+    let mut before = row_counts().await;
+    let mut sets = BTreeMap::new();
+    for set in demo::ordered().unwrap() {
+        demo::run(&[set], &context).await.unwrap();
+        let after = row_counts().await;
+        sets.insert(set.key, added(&before, &after));
+        before = after;
+    }
+    assert_rows_as_pinned(&sets);
+    assert_derived_roles_follow_the_inventory().await;
+    assert_promises_kept().await;
     let file = password_file("twice");
     app.command_args(["demo:seed", "--password-file", &file])
         .await
         .assert_successful()
         .assert_error_output_contains("Demo data of");
     let first = row_counts().await;
-    assert_rows_as_pinned(&first);
-    assert_promises_kept().await;
+    let changed: Vec<String> = before
+        .iter()
+        .filter(|(table, rows)| first.get(*table) != Some(rows))
+        .map(|(table, rows)| format!("{table}: {rows} -> {:?}", first.get(table)))
+        .collect();
+    assert!(
+        changed.is_empty(),
+        "demo:seed after the sets changed row counts: {changed:?}"
+    );
     app.command_args(["demo:seed", "--password-file", &file])
         .await
         .assert_successful();
@@ -209,6 +323,8 @@ async fn demo_seed_runs_twice_and_fills_every_table(app: Application) {
     let empty: Vec<&String> = first
         .iter()
         .filter(|(table, rows)| **rows == 0 && !exempt.contains_key(*table))
+        // Its counted rows leave out the derived roles, which are never empty.
+        .filter(|(table, _)| table.as_str() != "role_permissions")
         .map(|(table, _)| table)
         .collect();
     assert!(

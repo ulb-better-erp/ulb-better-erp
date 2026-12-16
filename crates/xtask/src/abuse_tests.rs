@@ -121,6 +121,16 @@ pub fn check(pages: &[(String, String)], paths: &BTreeSet<String>, functions: &B
     problems
 }
 
+/// Whether a bundle crate's `src/lib.rs` is a declared stub: comments and
+/// blank lines only (`okf/ops/bundles.md`, declared ahead). A stub has no
+/// commands yet, so it needs no page; its first slice brings one.
+#[must_use]
+pub fn is_stub(lib_rs: &str) -> bool {
+    lib_rs
+        .lines()
+        .all(|line| line.trim().is_empty() || line.trim_start().starts_with("//"))
+}
+
 /// One line per bundle crate (a tracked `crates/bundles/<key>/Cargo.toml`
 /// in `paths`) whose page `okf/architecture/<key>.md` is missing from
 /// `pages` or has no `# Abuse potential` section.
@@ -164,6 +174,12 @@ mod tests {
     }
 
     const HEAD: &str = "# Abuse potential [V]\n\n| # | Risk | Test |\n|---|---|---|\n";
+
+    #[test]
+    fn a_comment_only_lib_is_a_stub() {
+        assert!(is_stub("//! Bundle `x`: declared ahead.\n\n// more\n"));
+        assert!(!is_stub("//! Bundle `x`.\npub fn f() {}\n"));
+    }
 
     #[test]
     fn named_tests_files_and_open_issues_pass() {

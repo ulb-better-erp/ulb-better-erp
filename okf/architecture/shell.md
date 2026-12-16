@@ -20,13 +20,20 @@ sources:
 |---|---|---|
 | UX-01, UX-03 | Simple like Businessmap; search in the top bar and "Mir zugewiesen" as the first entry at the top left (owner, 2026-12-10: the prototype is the preferred UI) | `resources/js/shell/Shell.tsx`, `navigation.ts` |
 | UX-02 | Light by default, working switch, never follows the system mode | `shell/theme.ts`, `@custom-variant dark` in `resources/css/app.css` |
-| UX-04, UX-06 | German, not technical | `resources/js/i18n/de.ts`, `t()` |
+| UX-04, UX-06 | German, not technical | `resources/js/i18n/de/`, `t()` |
 | WI-02, CHT-02 | Chat right, always visible, collapsible, no floating button, never covered | chat column in `Shell.tsx`, `shell/chat.ts` |
 
 # Decisions
 
 * **[D]** Every visible text goes through `t(key)` from `resources/js/i18n`;
-  only `de.ts` ships. Keys are typed, so a missing key fails `tsc`.
+  only German ships. Keys are typed, so a missing key fails `tsc`.
+* **[D]** One text file per top-level key: `resources/js/i18n/de/<key>.ts`
+  exports its texts and adds the member `<key>` to the interface `Texts`
+  (`resources/js/i18n/texts.ts`) by declaration merging; `de.ts` joins the
+  folder with `import.meta.glob` and holds no text. A new area adds a file
+  and edits no shared one (2026-12-16: five bundle lanes conflicted in the
+  one `de.ts`). `index.test.ts` checks that every file declares the member
+  named after it. Decided by Claude under the owner's delegation.
 * **[D]** Forms of address: "Sie".
 * **[D]** Theme choice is stored in the browser (`localStorage` key
   `ulb.theme`) and applied before the first render; without a stored
