@@ -904,6 +904,22 @@ jobs:
                   docker compose -f compose.yaml -f compose.bi.yaml --profile demo config --format json > compose-bi.json
                   cargo xtask compose-zones compose-bi.json
                   cargo xtask bi-compose compose-bi.json budgets.json
+            # The one image only Docker Hub has (tests/image_sources.rs): kept in
+            # the Actions cache by digest, so a Docker Hub outage (2026-12-16)
+            # blocks the job only until one pull has succeeded.
+            - name: Cache the images only Docker Hub has
+              uses: actions/cache@v4
+              with:
+                  path: hub-images.tar
+                  key: hub-images-${{ hashFiles('compose.bi.yaml') }}
+            - name: Load or pull the images only Docker Hub has
+              run: |
+                  images=$(grep -o 'docker\.io/[^ ]*' compose.bi.yaml | sort -u)
+                  if [ -f hub-images.tar ]; then docker load -i hub-images.tar; exit 0; fi
+                  for image in $images; do
+                    for attempt in 1 2 3 4 5; do docker pull "$image" && break; [ "$attempt" = 5 ] && exit 1; sleep 30; done
+                  done
+                  docker save -o hub-images.tar $images
             - name: The BI stack starts healthy and keeps its separations
               run: |
                   args="-f compose.yaml -f compose.bi.yaml"
