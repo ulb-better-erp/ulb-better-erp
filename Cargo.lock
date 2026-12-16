@@ -4531,6 +4531,7 @@ dependencies = [
  "ulb-bundle-files",
  "ulb-bundle-gitlab-sync",
  "ulb-bundle-mail-gateway",
+ "ulb-bundle-metrics-reports",
  "ulb-bundle-software-catalog",
  "ulb-bundle-tickets",
  "ulb-bundle-wiki",
@@ -4587,6 +4588,17 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "ulb-core",
+]
+
+[[package]]
+name = "ulb-bundle-metrics-reports"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+ "ulb-bundle-gitlab-sync",
  "ulb-core",
 ]
 
