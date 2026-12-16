@@ -94,6 +94,7 @@ jobs:
         permissions:
             contents: read
             pull-requests: read
+            issues: read # the issues labelled anforderung (cargo xtask requirements)
         steps:
             - uses: actions/checkout@v7
               with:
@@ -134,6 +135,17 @@ jobs:
                   cargo xtask okf-index okf-files.txt
             - name: Every requirement ID is traced to an issue or a page (okf/requirements/trace.md)
               run: cargo xtask requirement-trace okf-files.txt
+            - name: One file per requirement, one issue per file, no status in the file (okf/ops/way-of-working.md)
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  : > anforderung.json
+                  for page in $(seq 1 20); do
+                    gh api "repos/$GITHUB_REPOSITORY/issues?labels=anforderung&state=all&per_page=100&page=$page" > page.json
+                    [ "$(jq length page.json)" = "0" ] && break
+                    cat page.json >> anforderung.json
+                  done
+                  cargo xtask requirements okf-files.txt --issues anforderung.json
             - name: Every criterion of the release names a test (okf/requirements/acceptance.md)
               run: cargo xtask requirement-tests tracked.txt
             - name: Every extension point is registered or waits with its issue (extension-points.txt)
