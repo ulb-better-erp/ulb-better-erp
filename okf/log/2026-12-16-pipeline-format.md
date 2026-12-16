@@ -20,3 +20,9 @@ whole class. Boundary tests for the mutation floor found one more:
 a single list item too long for its line stays alone between the
 brackets (Black cannot split it), where the writer had exploded it
 ([BI pipelines](/architecture/bi-pipelines.md)).
+
+Finding at the merge queue: `okf/requirements/acceptance.md` had become a
+shared list (edited by 6 of the last 40 merges). `requirement-tests` now
+reads every page of type `Requirements Acceptance`, a row on two pages
+fails, and the PIPE rows live on `acceptance-bi-pipelines.md`; later
+feature areas add their own page instead of editing the main one.

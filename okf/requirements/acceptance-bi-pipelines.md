@@ -1,0 +1,37 @@
+---
+type: Requirements Acceptance
+title: Acceptance criteria of the BI pipelines
+description: The PIPE requirements split into testable criteria with their release scope; kept apart from the main acceptance page so feature lanes do not edit one shared list.
+tags: [requirements, release, tests, acceptance, bi, pipelines]
+status: draft
+generated: { by: claude-code/opus-5.5, at: 2026-12-16T19:00:00Z }
+---
+
+# Rows
+
+The rule and the scopes are those of the [main page](/requirements/acceptance.md);
+`cargo xtask requirement-tests` reads every page of type
+`Requirements Acceptance` as one table. A feature area keeps its rows on
+its own page like this one, because the main page had become a list most
+pull requests edited (shared-files check, okf/architecture/patterns.md).
+The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
+
+| Criterion | What is checked | Release 1 |
+|---|---|---|
+| PIPE-01 | Developers build Airflow pipelines inside the platform (node editor page) | gap #422 |
+| PIPE-02.1 | A pipeline's nodes and edges are the functions and parameters of one Python file | test |
+| PIPE-02.2 | Nodes are built visually in the platform | gap #422 |
+| PIPE-03.1 | A file written in an IDE is read as it was written, or refused with line and reason | test |
+| PIPE-03.2 | A file is imported into the platform on every door | gap #421 |
+| PIPE-04.1 | Code and nodes are two views of one file: write then read gives the pipeline back | test |
+| PIPE-05 | Airflow runs the deployed pipelines through one DAG factory | gap #376 |
+| PIPE-06 | Nodes and code fill bronze, silver and gold in the warehouse | gap #376 |
+| PIPE-07.1 | The platform writes one canonical form a formatter leaves unchanged | test |
+| PIPE-08.1 | Reading a file runs nothing | test |
+| PIPE-09.1 | A gold table lands in the schema of its computed class | test |
+| PIPE-09.2 | Authoring needs its right and the clearance of every source | gap #421 |
+| PIPE-10 | Versions, and deploy by a second person | gap #376 |
+| PIPE-11 | Python nodes run isolated | gap #423 |
+| PIPE-12 | The editor works by keyboard and screen reader | gap #422 |
+| PIPE-13 | Pipelines in a GitLab repository | gap #424 |
+| PIPE-14 | Local runner for the IDE | gap #425 |
