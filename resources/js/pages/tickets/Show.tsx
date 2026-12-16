@@ -9,6 +9,7 @@ import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { entryPath, send } from '../../tickets/api';
 import { insertText, notePath, renderPath } from '../../tickets/handling';
+import CategoryPanel, { type TicketCategory } from '../../tickets/CategoryPanel';
 import RoutingPanel from '../../tickets/RoutingPanel';
 import TeamTools, { statusLabel, type Deadline } from '../../tickets/TeamTools';
 import { ActionButton, Alert, TextArea } from '../../ui/controls';
@@ -37,6 +38,8 @@ interface Props {
         requester: { name: string | null; email: string | null };
         deadline?: Deadline | null;
         overdue?: boolean;
+        /** The team's only (issue 47). */
+        category?: TicketCategory | null;
         entries: Entry[];
     };
     limits: { body: number };
@@ -101,6 +104,7 @@ export default function Show({ ticket, limits, text_blocks, statuses, checklist,
                 </span>
             </p>
             {team && <RoutingPanel ticketId={ticket.id} />}
+            {team && <CategoryPanel ticketId={ticket.id} category={ticket.category ?? null} />}
             {team && <Linked artifact={ticket.ref} linked={linked} />}
             {team && (
                 <TeamTools

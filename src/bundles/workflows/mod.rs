@@ -153,6 +153,51 @@ pub fn hook_problems() -> Vec<String> {
     problems
 }
 
+/// What a chooser returns: the workflow a document starts on, none for the
+/// workflow bound to its type.
+pub type ChooseFuture = Pin<Box<dyn Future<Output = laravel::Result<Option<u64>>> + Send>>;
+
+/// Picks the workflow of one document of an artifact type before it
+/// starts, instead of the one workflow bound to the type (TKT-07: a
+/// ticket's category names its flow). Registered with `inventory::submit!`
+/// by the bundle of the type; a document that started keeps its version.
+#[derive(Debug)]
+pub struct WorkflowChooser {
+    /// The artifact type, such as `TK`.
+    pub prefix: &'static str,
+    /// The bundle that offers it.
+    pub bundle: &'static str,
+    /// Called with the document's number; `None` falls back to the binding.
+    pub choose: fn(u64) -> ChooseFuture,
+}
+
+inventory::collect!(WorkflowChooser);
+
+/// The chooser of artifact type `prefix`.
+#[must_use]
+pub fn chooser(prefix: &str) -> Option<&'static WorkflowChooser> {
+    inventory::iter::<WorkflowChooser>
+        .into_iter()
+        .find(|chooser| chooser.prefix == prefix)
+}
+
+/// Problems of the registered choosers: a type with two choosers would
+/// start its documents on either.
+#[must_use]
+pub fn chooser_problems() -> Vec<String> {
+    let all: Vec<&WorkflowChooser> = inventory::iter::<WorkflowChooser>.into_iter().collect();
+    all.iter()
+        .enumerate()
+        .filter(|(index, chooser)| all[..*index].iter().any(|other| other.prefix == chooser.prefix))
+        .map(|(_, chooser)| {
+            format!(
+                "workflow chooser of artifact type `{}` is registered twice",
+                chooser.prefix
+            )
+        })
+        .collect()
+}
+
 /// What a hook condition is asked: the artifact, its space, and who
 /// wants to run a transition.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4533,6 +4533,7 @@ dependencies = [
  "ulb-bundle-mail-gateway",
  "ulb-bundle-metrics-reports",
  "ulb-bundle-service-catalog",
+ "ulb-bundle-sla-workflows",
  "ulb-bundle-software-catalog",
  "ulb-bundle-tickets",
  "ulb-bundle-wiki",
@@ -4610,6 +4611,15 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "ulb-bundle-sla-workflows"
+version = "0.0.0"
+dependencies = [
+ "jiff 1.1.0",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,0 +1,16 @@
+[package]
+name = "ulb-bundle-sla-workflows"
+version = "0.0.0"
+description = "Bundle sla-workflows: the central catalog of request categories with their flow and SLA, and deadlines computed in service hours, free of the web framework."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { version = "1", features = ["serde", "tzdb-bundle-always"] }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

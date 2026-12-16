@@ -181,12 +181,16 @@ page that defines its ID.
 | TKT-05.1 | Text blocks with placeholders are filled in for a ticket | test |
 | TKT-05.2 | Internal notes never reach the requester | test |
 | TKT-05.3 | The team sets a deadline by hand, which wins over the SLA's | test |
-| TKT-05.4 | The SLA sets the deadline | gap #47 |
+| TKT-05.4 | The SLA sets the deadline, counted in service hours with holidays and summer time | test |
 | TKT-05.5 | The team sets the status by hand | test |
 | TKT-06.1 | A transition is configured with a feedback text that is mailed to the requester | test |
 | TKT-06.2 | The same feedback when another bundle moves the document | test |
-| TKT-07 | Abläufe je Kategorie bzw. SLA | gap #47 |
-| TKT-08 | Abläufe und SLAs zentral gepflegt | gap #47 |
+| TKT-07.1 | A category names its flow and its SLA | test |
+| TKT-07.2 | A ticket's category picks the flow it starts on (a guest's VPN access without the test step) | test |
+| TKT-07.3 | The team sets a ticket's category on its page; the requester never reads it | test |
+| TKT-08.1 | One central catalog that only holders of its role on the root unit edit; everyone reads it | test |
+| TKT-08.2 | The catalog's form reads service hours and holidays as people type them | test |
+| TKT-08.3 | The catalog page adds, changes and removes categories | test |
 | TKT-09.1 | One ticket gives work items for several teams | gap #51 |
 | TKT-10.1 | The team pulls the next free ticket | test |
 | TKT-10.2 | The department head pushes a ticket to another team | test |

@@ -143,10 +143,24 @@ async fn load(id: &RefId) -> laravel::Result<Loaded> {
             fields,
         });
     }
-    let binding = WorkflowBinding::first_where(WorkflowBinding::artifact_type.eq(id.prefix()))
-        .await?
-        .ok_or_else(|| laravel::abort_with(404, format!("artifact type `{}` runs on no workflow", id.prefix())))?;
-    let version = latest(binding.workflow_id).await?;
+    // A document that has not started runs on what its type's chooser picks
+    // (a ticket's category, TKT-07), else on the workflow bound to its type.
+    let chosen = match super::chooser(id.prefix()) {
+        Some(chooser) => (chooser.choose)(id.number()).await?,
+        None => None,
+    };
+    let workflow_id = match chosen {
+        Some(workflow_id) => workflow_id,
+        None => {
+            WorkflowBinding::first_where(WorkflowBinding::artifact_type.eq(id.prefix()))
+                .await?
+                .ok_or_else(|| {
+                    laravel::abort_with(404, format!("artifact type `{}` runs on no workflow", id.prefix()))
+                })?
+                .workflow_id
+        }
+    };
+    let version = latest(workflow_id).await?;
     let definition = definition_of(&version)?;
     let fields = Fields {
         state: definition.initial.clone(),

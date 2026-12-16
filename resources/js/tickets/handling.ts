@@ -18,6 +18,11 @@ export function deadlinePath(ticketId: number): string {
     return `/api/tickets/${ticketId}/deadline`;
 }
 
+/** Where the team sets a ticket's category (issue 47). */
+export function categoryPath(ticketId: number): string {
+    return `/api/tickets/${ticketId}/category`;
+}
+
 export function notePath(ticketId: number): string {
     return `/api/tickets/${ticketId}/notes`;
 }

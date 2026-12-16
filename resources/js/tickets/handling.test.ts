@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     blocksPath,
+    categoryPath,
     deadlinePath,
     fromLocalInput,
     insertText,
@@ -16,6 +17,7 @@ describe('ticket handling', () => {
     it('builds the command paths', () => {
         expect(statusPath(3)).toBe('/api/tickets/3/status');
         expect(deadlinePath(3)).toBe('/api/tickets/3/deadline');
+        expect(categoryPath(3)).toBe('/api/tickets/3/category');
         expect(notePath(3)).toBe('/api/tickets/3/notes');
         expect(renderPath(3, 9)).toBe('/api/tickets/3/text-blocks/9');
         expect(blocksPath(7)).toBe('/api/spaces/7/ticket-text-blocks');
