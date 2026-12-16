@@ -1,0 +1,3 @@
+wiki_page_files 1
+wiki_page_links 1
+wiki_pages 4

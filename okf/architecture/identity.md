@@ -157,7 +157,7 @@ which this design leaves room for (no remember-me cookie).
 * [U] Who grants `staff` to an IdP account: an admin page or the roles
   slice; until then `user:create` or the database.
 * The login page uses the shell's text table (`login.*` in
-  `resources/js/i18n/de.ts`); the server-side messages in
+  `resources/js/i18n/de/`); the server-side messages in
   `src/http/handlers/auth/mod.rs` stay German constants in Rust [U] until
   the server has a text table.
 * [U] The OIDC button and the callback messages have feature tests only;

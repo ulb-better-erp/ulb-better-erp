@@ -1,1 +1,5 @@
-3
+workflow_bindings 1
+workflow_documents 1
+workflow_transitions 1
+workflow_versions 1
+workflows 1
