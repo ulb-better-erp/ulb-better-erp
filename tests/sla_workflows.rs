@@ -207,3 +207,31 @@ async fn a_category_sets_the_sla_deadline_and_the_flow_of_a_ticket(app: Applicat
         (200, Value::Null, Value::Null)
     );
 }
+
+// req: TKT-08.1
+#[laravel::test]
+async fn the_catalog_page_offers_workflows_only_to_its_keepers(app: Application) {
+    let f = fixture().await.unwrap();
+    let keeper = keeper(&f).await;
+    let id = workflow(&keeper, "vpn", &["neu", "fertig"]).await;
+    category(&app, &keeper, "VPN-Zugang", Some(id), always(60)).await;
+    let response = app.get("/sla-categories").acting_as(&keeper).await;
+    let page = response.assert_ok().assert_inertia();
+    page.component("sla/Index");
+    assert_eq!(page.prop("may_manage").cloned(), Some(json!(true)));
+    let offered = page.prop("workflows").and_then(Value::as_array).map(Vec::len);
+    assert!(offered.is_some_and(|n| n >= 1), "the keeper chooses from the workflows");
+    let response = app.get("/sla-categories").acting_as(&f.member).await;
+    let page = response.assert_ok().assert_inertia();
+    assert_eq!(page.prop("may_manage").cloned(), Some(json!(false)));
+    assert_eq!(
+        page.prop("workflows").cloned(),
+        Some(json!([])),
+        "no choice for a reader"
+    );
+    assert_eq!(
+        page.prop("categories").map(|list| list[0]["name"].clone()),
+        Some(json!("VPN-Zugang"))
+    );
+    app.get("/sla-categories").await.assert_redirect();
+}
