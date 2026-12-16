@@ -1,0 +1,32 @@
+---
+type: Requirement
+title: "SVC-01 Service-Engineering-Prozess abbilden"
+description: "Requirement SVC-01 (service-catalog) of the requirements file of 2026-12-08, word for word, with its acceptance criteria."
+tags: [requirements, svc, service-catalog]
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T00:00:00Z }
+x-ulb-issue: 491
+x-ulb-origin: source-2026-12-08
+x-ulb-system: service-catalog
+sources:
+  - id: source
+    resource: /requirements/source-2026-12-08.md
+    title: Requirements file of 2026-12-08 (verbatim, German)
+---
+
+# SVC-01 Service-Engineering-Prozess abbilden
+
+The owner's text, word for word from the [source](/requirements/source-2026-12-08.md).
+Its "Status" line is the state of the owner's decision, not the state of
+the work: that is only the `status:` label of issue #491.
+
+**Als** Abteilung **möchte ich**, dass die Plattform den Service-Engineering-Prozess aus dem Handbuch abbildet (fünf Phasen mit Entscheidungspunkten), in dem wir uns bewegen wollen.
+- Begründung: „hier wird ein service engineering prozess beschrieben, in dem wir uns bewegen wollen für einen servicekatalog, den wir auch betreiben“.
+- Quelle: Chat (PDFs).
+- Status: entschieden.
+
+## Criteria
+
+- **SVC-01.1** Five phases of service engineering with a decision point between each two
+- **SVC-01.2** A draft lacking any field mandatory at a decision point is refused with that field named
+- **SVC-01.3** An edit never empties a field a decision point the draft passed needed
+- **SVC-01.4** A draft moves through the phases on the platform

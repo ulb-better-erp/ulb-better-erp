@@ -1,0 +1,29 @@
+---
+type: Requirement
+title: "KAD-01 Kanban-Termine einfach planen"
+description: "Requirement KAD-01 (cadences-calendar) of the requirements file of 2026-12-08, word for word, with its acceptance criteria."
+tags: [requirements, kad, cadences-calendar]
+generated: { by: claude-code/opus-5.5, at: 2026-12-17T00:00:00Z }
+x-ulb-issue: 548
+x-ulb-origin: source-2026-12-08
+x-ulb-system: cadences-calendar
+sources:
+  - id: source
+    resource: /requirements/source-2026-12-08.md
+    title: Requirements file of 2026-12-08 (verbatim, German)
+---
+
+# KAD-01 Kanban-Termine einfach planen
+
+The owner's text, word for word from the [source](/requirements/source-2026-12-08.md).
+Its "Status" line is the state of the owner's decision, not the state of
+the work: that is only the `status:` label of issue #548.
+
+**Als** Moderation **möchte ich** Kanban-Termine wie Replenishment, CRM-Termine oder „Prozess verbessern“ in der Plattform einfach planen.
+- Begründung: „Kanban meetings wie replenishment und CRM müssen auch unterstützt werden so das man das Event replenishment oder den Prozess verbessern immer recht einfach planen kann.“
+- Quelle: Chat.
+- Status: entschieden.
+
+## Criteria
+
+Not split into criteria yet; that happens when the requirement is built.

@@ -50,6 +50,20 @@ sources:
 | The specification is on `main` before it is built | Not checked | Check in the queue |
 | Prioritisation by a deterministic script, five levels | `cargo xtask queue` is deterministic, but sorts by stage, wave and "Geklärt" | New order, see [Prioritisation](/ops/way-of-working.md#prioritisation) |
 
+* **[D]** The 154 product requirements of the source are split, each with
+  its issue (labels `anforderung`, `system: <bundle>` by ID prefix: GRD,
+  RCH and UX to `core`, BRD `board`, WI `work-items`, CHT `chat`, ANF
+  `requirements`, STK `stakeholder-portal`, SVC `service-catalog`, TKT
+  `tickets`, AUT `automation`, STR `strategy-okr`, FLV `flight-levels`, KAD
+  `cadences-calendar`, KAP `capacity`, KPI `metrics-reports`, CRM
+  `customer-relations`). The four VOR entries are about the concept phase,
+  not the product, and get no file. GRD-02 and GRD-05, which the owner
+  replaced, have files and closed issues with `status: abgelehnt`. The
+  owner's "Status: entschieden / geändert" line stays in the text: it is
+  the state of his decision, not of the work.
+* **[U]** Requirements of other pages (BI platform, flexible boards,
+  software catalog, BI pipelines) and the IDs that live only in issues are
+  not split yet.
 * **[D]** Group is the ID prefix in lower case (`WI-07` →
   `okf/requirements/wi/WI-07.md`). The file holds the requirement text and
   its criteria (`WI-07.1` …) from `acceptance.md`, nothing about status or
@@ -65,9 +79,12 @@ sources:
   `draft`, or `gap #`, `in arbeit`, `abgenommen`, `abgelehnt` in the text),
   or, with a GitHub token, when the issue's first paragraph does not link
   the file or the issue lacks `anforderung`.
-* **[D]** `requirement-tests` keeps the `// req: WI-07.1` markers: a
-  criterion of a requirement whose issue carries `abgenommen` must name a
-  test. Until the split is merged, `acceptance.md` keeps working as today.
+* **[D]** `requirement-tests` keeps the `// req: WI-07.1` markers. The
+  criteria are copied into the requirement files; `acceptance.md` keeps its
+  scope column and stays the input of `requirement-tests` until that check
+  reads the files and the issue labels (a criterion of a requirement whose
+  issue carries `status: abgenommen` must name a test); then the scope
+  column goes.
 * **[D]** Slice and bundle issues stay as work packages. A pull request
   names its requirement issue with "Part of #N"; a slice issue is closed by
   its thread once its last pull request merged, a requirement issue only at
@@ -132,11 +149,19 @@ sources:
 * **[D]** Changed-line mutants: the merge group runs `cargo mutants
   --in-diff` against its base with the test selection of the nightly; a
   missed mutant fails the entry. Time limit as the nightly shards.
-* **[D]** The nightly starts at 0:13 Europe/Berlin (the time of the
-  owner's first text): crons `13 22 * * *` and `13 23 * * *`, the run goes
-  on only when the Berlin hour is 0. It runs
-  the mutants (Saturday without selection, as today), CodeQL and the load
-  run. CodeQL leaves pull requests and the queue. Failover is part of the
+* **[D]** The nightly is `mutation.yml` at 23:13 UTC: 0:13 in Berlin in
+  winter, 1:13 in summer (the time of the owner's first text). One cron
+  instead of a Berlin clock check, because a skipped summer run would end
+  green and hide a red night from the queue. It runs the mutants (Saturday
+  without selection, as before) and CodeQL; a red CodeQL fails the night.
+* **[D]** CodeQL stays on pull requests and the queue for now: the code
+  scanning rule of the ruleset `main` waits for CodeQL results on every
+  pull request, so removing the runs first would block every merge. When
+  the owner drops that rule, CodeQL leaves pull requests.
+* **[U]** The load run with failover is not part of the nightly yet: it
+  needs a release build with demo data in the nightly and, for failover,
+  the HA setup; until then the smoke in the job "E2E" and the recurring task
+  `load-test` stay. Failover is part of the
   load run once the HA setup ([deployment](/ops/deployment.md)) exists;
   until then the load run checks the single server and the failover step is
   marked **[U]**.
@@ -147,14 +172,17 @@ sources:
   it; it refuses while a nightly issue is open. The mutation run of the
   release pull request is dropped: the release pull request changes only
   `VERSION`, `CHANGELOG.md` and fragments, and a check keeps it that way.
-* **[D]** Cost per request is the median server time and the median number
+* **[U]** Not built yet, waits for the nightly load run: cost per request
+  is the median server time and the median number
   of database queries per request of the nightly load run; run time is the
   wall clock of the CI Gate; runner minutes are the sum over the jobs of one
   pull request run. Each is a number in `budgets.json` that may only fall;
   raising it needs the label `owner-review`.
-* **[D]** Images: the nightly copies every external image pinned in the
+* **[U]** Images: the nightly copies every external image pinned in the
   repository to `ghcr.io/ulb-better-erp/mirror/…` (same digest);
-  `tests/image_sources.rs` then accepts only `ghcr.io`.
+  `tests/image_sources.rs` then accepts only `ghcr.io`. Not built yet;
+  until then `mirror.gcr.io` and the one `docker.io` exception of
+  [image and Compose](/ops/docker.md) stay.
 * **[D]** Renovate: patch and minor at 1.0 and above with
   `automerge: true`, `platformAutomerge: true` (through the queue), grouped
   per manager; a minor below 1.0 (laravel-rust) and every major wait for the
