@@ -1,0 +1,5 @@
+checklist_entries 3
+measure_parts 2
+measures 1
+work_item_files 1
+work_item_links 2
