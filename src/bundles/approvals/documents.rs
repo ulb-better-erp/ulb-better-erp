@@ -212,15 +212,25 @@ async fn known(user_id: u64, artifact: &str) -> laravel::Result<Known> {
     })
 }
 
-/// The roles `user_id` holds where a document of `space` lives: on the
-/// space's team, on the root for a document of no space.
-async fn roles_held(user_id: u64, space: Option<u64>) -> laravel::Result<BTreeSet<u64>> {
+/// Where a document lives for its roles: the team of its space; for a
+/// document of no space the unit that owns it (`OwnedType`, such as the
+/// team that looks after a service), else the root.
+async fn place(tree: &ulb_core::org::OrgTree, id: &RefId, space: Option<u64>) -> laravel::Result<Option<u64>> {
+    if let Some(space_id) = space {
+        return Ok(crate::spaces::Space::find(space_id).await?.map(|space| space.team_id));
+    }
+    if let Some(owned) = crate::events::log::owners::of(id.prefix())
+        && let Some(owner) = (owned.owner)(id.number()).await?
+    {
+        return Ok(Some(owner));
+    }
+    Ok(tree.root())
+}
+
+/// The roles `user_id` holds where document `id` of `space` lives ([`place`]).
+async fn roles_held(user_id: u64, id: &RefId, space: Option<u64>) -> laravel::Result<BTreeSet<u64>> {
     let tree = load_tree().await?;
-    let target = match space {
-        Some(space_id) => crate::spaces::Space::find(space_id).await?.map(|space| space.team_id),
-        None => tree.root(),
-    };
-    let Some(target) = target else {
+    let Some(target) = place(&tree, id, space).await? else {
         return Ok(BTreeSet::new());
     };
     let assignments = RoleAssignment::query()
@@ -259,20 +269,18 @@ async fn persons(viewer_id: u64, ids: &BTreeSet<u64>) -> laravel::Result<Vec<Per
         .collect())
 }
 
-/// The holders of each of `role_ids` where a document of `space` lives:
-/// whoever holds the role there by the permission rule, sorted by id. A
-/// fixed number of queries, however many hold the roles.
-async fn holders(space: Option<u64>, role_ids: &BTreeSet<u64>) -> laravel::Result<BTreeMap<u64, Vec<u64>>> {
+/// The holders of each of `role_ids` where document `id` of `space` lives
+/// ([`place`]): whoever holds the role there by the permission rule, sorted
+/// by id. A fixed number of queries, however many hold the roles.
+async fn holders(id: &RefId, space: Option<u64>, role_ids: &BTreeSet<u64>) -> laravel::Result<BTreeMap<u64, Vec<u64>>> {
     let mut by_role: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     if role_ids.is_empty() {
         return Ok(by_role);
     }
     let tree = load_tree().await?;
-    let target = match space {
-        Some(space_id) => crate::spaces::Space::find(space_id).await?.map(|space| space.team_id),
-        None => tree.root(),
+    let Some(target) = place(&tree, id, space).await? else {
+        return Ok(by_role);
     };
-    let Some(target) = target else { return Ok(by_role) };
     let wanted: Vec<u64> = role_ids.iter().copied().collect();
     let assignments = RoleAssignment::query()
         .filter(RoleAssignment::role_id.is_in(wanted.clone()))
@@ -334,11 +342,11 @@ fn holder_state(rule: &Rule, user: u64, known: &Known) -> &'static str {
 
 async fn view(user_id: u64, known: Known) -> laravel::Result<StatusView> {
     let given = known.given();
-    let held = roles_held(user_id, known.badge.space).await?;
+    let held = roles_held(user_id, &known.id, known.badge.space).await?;
     let may_approve = rules::approve(&known.rules(), &given, &held, known.writers.contains(&user_id)).is_ok();
     let method = super::methods::method_of(known.id.prefix()).await?;
     let role_ids: BTreeSet<u64> = known.involved.iter().map(|rule| rule.role_id).collect();
-    let holders = holders(known.badge.space, &role_ids).await?;
+    let holders = holders(&known.id, known.badge.space, &role_ids).await?;
     let mut named: BTreeSet<u64> = known.counting.iter().map(|approval| approval.approver_id).collect();
     named.extend(holders.values().flatten().copied());
     let seen = persons(user_id, &named).await?;
@@ -426,7 +434,7 @@ pub async fn approve(user_id: u64, artifact: &str) -> laravel::Result<StatusView
             format!("documents of type `{}` cannot be approved", known.id.prefix()),
         ));
     }
-    let held = roles_held(user_id, known.badge.space).await?;
+    let held = roles_held(user_id, &known.id, known.badge.space).await?;
     let given = known.given();
     let mine: Vec<u64> = rules::approve(&known.rules(), &given, &held, known.writers.contains(&user_id))
         .map_err(|refusal| laravel::abort_with(refusal.status(), refusal.to_string()))?
@@ -474,7 +482,26 @@ pub async fn approve(user_id: u64, artifact: &str) -> laravel::Result<StatusView
         Ok(())
     })
     .await?;
+    // The type's bundle acts once the document is approved (SVC-04), whichever
+    // door the last approval came through.
+    if let Some(hook) = super::on_approved(known.id.prefix())
+        && is_approved(&artifact_id, known.badge.space).await?
+    {
+        (hook.run)(known.id.number()).await?;
+    }
     status(user_id, artifact).await
+}
+
+/// Removes every approval of `artifact`: the document starts its next
+/// decision with none (a service draft that moved to its next phase).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn withdraw(artifact: &str) -> laravel::Result<u64> {
+    db::query!("DELETE FROM approvals WHERE artifact = {artifact}")
+        .update()
+        .await
 }
 
 /// Whether artifact `artifact` in `space` is approved: at least one rule
