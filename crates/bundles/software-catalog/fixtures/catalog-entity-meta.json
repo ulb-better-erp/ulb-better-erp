@@ -1,12 +1,13 @@
 {
     "name": "catalog-entity-meta",
     "label": "Zusatzangaben",
-    "description": "What the department records about a catalog entity beside its catalog-info.yaml (CAT-04). Fields are data: a new field here appears in the form, the API and MCP without code, a new confidentiality class (type confidentiality) too. Exactly one class governs the catalog entry, at most one the docs pages.",
+    "description": "What the department records about a catalog entity beside its catalog-info.yaml (CAT-04). Fields are data: a new field here appears in the form, the API and MCP without code, a new confidentiality class (type confidentiality) too. Exactly one class governs the catalog entry, at most one the docs pages, at most one the service's data (connections and BI).",
     "fields": [
         {
             "key": "confidentiality_data",
             "label": "Vertraulichkeitsklasse der Daten",
             "type": "confidentiality",
+            "governs": "data",
             "options": ["V1", "V2", "V3"],
             "default": "V2",
             "required": true
