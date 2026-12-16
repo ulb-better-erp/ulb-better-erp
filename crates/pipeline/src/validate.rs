@@ -59,8 +59,10 @@ fn header(spec: &Spec) -> Vec<String> {
             "key `{key}`: 3 to 41 characters of a-z, 0-9 and _, starting with a letter"
         ));
     }
-    if spec.title.trim().is_empty() || spec.title.chars().count() > 120 || spec.title.contains('\n') {
-        problems.push("title: one line of 1 to 120 characters".to_owned());
+    if spec.title.trim().is_empty() || spec.title.chars().count() > 120 || !spec.title.chars().all(narrow) {
+        problems.push(
+            "title: one line of 1 to 120 characters of Latin, Greek or Cyrillic script and punctuation".to_owned(),
+        );
     }
     if let Some(schedule) = &spec.schedule
         && !SCHEDULES.contains(&schedule.as_str())
@@ -94,10 +96,42 @@ fn doc_problems(doc: &str) -> Vec<String> {
     if doc.contains("\"\"\"") || doc.contains('\\') || doc.starts_with('"') || doc.ends_with('"') {
         problems.push("a docstring may not hold `\"\"\"` or `\\` or start or end with `\"`".to_owned());
     }
-    if doc != doc.trim() || doc.lines().any(|line| line != line.trim_end()) || doc.contains(['\t', '\r']) {
-        problems.push("a docstring has no surrounding or trailing spaces and no tabs".to_owned());
+    if doc != doc.trim() || doc.lines().any(|line| line != line.trim_end()) || !plain(doc) {
+        problems
+            .push("a docstring has no surrounding or trailing spaces, no tabs and no control characters".to_owned());
+    }
+    // Black and ruff, like Python's `inspect.cleandoc`, remove the
+    // indentation all lines after the first share: keep none (#420 review).
+    let rest: Vec<&str> = doc.lines().skip(1).filter(|line| !line.is_empty()).collect();
+    if !rest.is_empty() && rest.iter().all(|line| line.starts_with(' ')) {
+        problems.push("the lines after a docstring's first line do not all start with spaces".to_owned());
     }
     problems
+}
+
+/// No control character except the line feed, and no Unicode line or
+/// paragraph separator: each would change lines between the platform,
+/// Python and the formatter.
+fn plain(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|ch| (ch.is_control() && ch != '\n') || ch == '\u{2028}' || ch == '\u{2029}')
+}
+
+/// A character `ruff format` counts as one column, so the writer's line
+/// breaking agrees with it: Latin, Greek and Cyrillic letters without
+/// combining marks, general punctuation, currency signs (#420 review:
+/// wide East Asian characters and emoji count two columns there).
+fn narrow(ch: char) -> bool {
+    matches!(ch,
+        ' '..='~'
+        | '\u{A0}'..='\u{AC}'
+        | '\u{AE}'..='\u{2FF}'
+        | '\u{370}'..='\u{482}'
+        | '\u{48A}'..='\u{52F}'
+        | '\u{2010}'..='\u{2027}'
+        | '\u{2030}'..='\u{205E}'
+        | '\u{20A0}'..='\u{20C0}')
 }
 
 fn node_problems(node: &Node) -> Vec<String> {
@@ -174,12 +208,12 @@ fn source_problems(node: &Node, api: &str, services: &[String]) -> Vec<String> {
 
 fn sql_problems(node: &Node, sql: &str) -> Vec<String> {
     let mut problems = Vec::new();
-    let head = sql.trim_start().get(..6).unwrap_or("").to_ascii_lowercase();
-    if !(head == "select" || head.starts_with("with ") || head == "with\n") {
+    let head: String = sql.trim_start().chars().take_while(char::is_ascii_alphabetic).collect();
+    if !(head.eq_ignore_ascii_case("select") || head.eq_ignore_ascii_case("with")) {
         problems.push("the query is one `SELECT` (or `WITH … SELECT`)".to_owned());
     }
-    if sql.contains(';') || sql.contains("\"\"\"") || sql.contains(['\\', '\t', '\r']) {
-        problems.push("the query holds no `;`, `\"\"\"`, `\\` or tabs".to_owned());
+    if sql.contains(';') || sql.contains("\"\"\"") || sql.contains(['\\', '$']) || !plain(sql) {
+        problems.push("the query holds no `;`, `\"\"\"`, `\\`, `$`, tabs or other control characters".to_owned());
     }
     let dedented = sql.lines().any(|line| !line.is_empty() && !line.starts_with(' '));
     let blank_kept = sql.lines().any(|line| !line.is_empty() && line.trim().is_empty());
@@ -211,34 +245,70 @@ fn placeholders(sql: &str) -> BTreeSet<&str> {
         .collect()
 }
 
-/// A warehouse schema named before a dot, outside placeholders.
+/// A warehouse schema named before a dot, outside placeholders, strings
+/// and comments, also quoted or with spaces, line breaks or comments
+/// before the dot (#420 review). A guard against mistakes; the boundary is
+/// the pipeline's own database role (#376), since SQL can name a table in
+/// a string, for example through `query_to_xml`.
 fn schema_named(sql: &str) -> Option<String> {
-    let lower = sql.to_ascii_lowercase();
-    let chars: Vec<char> = lower.chars().collect();
+    let chars: Vec<char> = sql.chars().collect();
     let mut at = 0;
-    while at < chars.len() {
-        if !(chars[at].is_ascii_alphanumeric() || chars[at] == '_') {
+    let mut last: Option<String> = None;
+    while let Some(&ch) = chars.get(at) {
+        let rest = &chars[at..];
+        if ch.is_whitespace() {
             at += 1;
-            continue;
-        }
-        let start = at;
-        while at < chars.len() && (chars[at].is_ascii_alphanumeric() || chars[at] == '_') {
+        } else if rest.starts_with(&['-', '-']) {
+            at += rest.iter().position(|&c| c == '\n').unwrap_or(rest.len());
+        } else if rest.starts_with(&['/', '*']) {
+            at += rest
+                .windows(2)
+                .position(|pair| pair == ['*', '/'])
+                .map_or(rest.len(), |end| end + 2);
+        } else if ch == '\'' || ch == '{' {
+            let close = if ch == '{' { '}' } else { '\'' };
+            at += 1 + rest[1..]
+                .iter()
+                .position(|&c| c == close)
+                .map_or(rest.len() - 1, |end| end + 1);
+            last = None;
+        } else if ch == '"' {
+            let end = rest[1..]
+                .iter()
+                .position(|&c| c == '"')
+                .map_or(rest.len() - 1, |end| end + 1);
+            last = Some(rest[1..end].iter().collect::<String>().to_lowercase());
+            at += end + 1;
+        } else if ch.is_alphanumeric() || ch == '_' {
+            let len = rest
+                .iter()
+                .position(|&c| !(c.is_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            last = Some(rest[..len].iter().collect::<String>().to_lowercase());
+            at += len;
+        } else {
+            if ch == '.'
+                && let Some(word) = last.take().filter(|word| is_schema(word))
+            {
+                return Some(word);
+            }
+            if ch == '&' && last.as_deref() == Some("u") {
+                return Some("U&".to_owned());
+            }
+            last = None;
             at += 1;
-        }
-        let word: String = chars[start..at].iter().collect();
-        let mut next = at;
-        while next < chars.len() && chars[next] == ' ' {
-            next += 1;
-        }
-        let gold = word
-            .strip_prefix("gold_v")
-            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit()));
-        let before_brace = start > 0 && chars[start - 1] == '{';
-        if (SCHEMAS.contains(&word.as_str()) || gold) && !before_brace && chars.get(next) == Some(&'.') {
-            return Some(word);
         }
     }
     None
+}
+
+/// A schema of the warehouse: bronze, silver, `gold_v<n>` and the
+/// engine's own.
+fn is_schema(word: &str) -> bool {
+    SCHEMAS.contains(&word)
+        || word
+            .strip_prefix("gold_v")
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit()))
 }
 
 fn code_problems(code: &str) -> Vec<String> {
@@ -246,8 +316,11 @@ fn code_problems(code: &str) -> Vec<String> {
     if code.trim().is_empty() {
         problems.push("a python node needs code".to_owned());
     }
-    if code.contains(['\t', '\r']) || code != code.trim_matches('\n') || code.trim_start().starts_with("\"\"\"") {
-        problems.push("the code has no tabs, no blank lines around it and does not start with a string".to_owned());
+    if !plain(code) || code != code.trim_matches('\n') || code.trim_start().starts_with("\"\"\"") {
+        problems.push(
+            "the code has no tabs or control characters, no blank lines around it and does not start with a string"
+                .to_owned(),
+        );
     }
     if code.lines().any(|line| !line.is_empty() && line.trim().is_empty()) {
         problems.push("the code has no lines of only spaces".to_owned());

@@ -215,3 +215,7 @@ impl std::fmt::Display for Problem {
 #[cfg(test)]
 #[path = "format_tests.rs"]
 mod format_tests;
+
+#[cfg(test)]
+#[path = "rules_tests.rs"]
+mod rules_tests;

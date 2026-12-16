@@ -201,9 +201,10 @@ Grammar of the form (everything else is refused):
 | P1 | Code runs on the platform when a file is imported | The file is parsed, never run; no Python in our image | `the_pipeline_module_runs_nothing_and_reads_nothing` |
 | P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer | Open, #421 |
 | P3 | A gold table lands in a schema below its class | Schema computed from the class, never written | `a_gold_table_is_never_below_the_class_of_a_source_upstream` |
-| P4 | SQL reads a table not declared as an edge | Warehouse schema names in SQL text refused; per-pipeline role reads only its inputs | `every_rule_of_validate_refuses_with_the_node_line` (text); the role: open, #376 |
+| P4 | SQL reads a table not declared as an edge | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused: a guard against mistakes only, since SQL can name a table inside a string; the boundary is the pipeline's own role that reads only its inputs (#376) | `every_way_to_name_a_schema_in_sql_is_refused` (text); the role: open, #376 |
 | P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy` | Open, #376 |
 | P6 | A Python node reads credentials or calls out | Isolated runner without secrets and network | Open, #423 |
+| P10 | A text of the editor (title, docstring, SQL, code) breaks the file: control characters, line separators, wide characters that shift the formatter's line breaks | Refused by the rules every door shares | `no_character_in_free_text_breaks_the_round_trip`, `a_title_holds_only_characters_of_one_column` |
 | P7 | A huge or deeply nested file exhausts the parser | Size cap 256 KiB, at most 200 nodes, line parser without recursion | `files_beyond_the_limits_are_refused_without_reading_them` |
 | P8 | Two pipelines write the same table | Deploy refuses a table another deployed pipeline writes; across curated files `cargo xtask bi-pipelines` | `classes_refuse_what_cannot_be_classed`, `name_key_and_writers_are_checked_across_files` |
 | P9 | Probing pipelines by key | Hidden and missing answer the same `404` | Open, #421 |

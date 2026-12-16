@@ -12,5 +12,9 @@ its parity check, and the demo pipeline `bi/pipelines/opac_tickets.py`.
 Finding while building: the canonical form must follow Black's split
 rules exactly (lists never hug several items, a lone `def` parameter gets
 a trailing comma, an empty body is `...` on the `def` line); CI now
-checks 2000 random pipelines against `ruff format`
+checks 2000 random pipelines against `ruff format`. The review found
+five more: `WITH` on its own line, schema names hidden by quotes or
+comments, docstrings whose lines share extra indentation, control
+characters, and wide characters in titles; each has a test over its
+whole class
 ([BI pipelines](/architecture/bi-pipelines.md)).
