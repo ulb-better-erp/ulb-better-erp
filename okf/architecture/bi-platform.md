@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: Bundle bi-platform
-description: BI platform (#373) - native dashboards built by chat on a semantic layer over the gold layer, pg_ducklake medallion split per data class, Airflow pipelines from a manifest; slices and abuse checks.
+description: BI platform (#373) - native dashboards built by chat on a semantic layer over the gold layer, pg_ducklake medallion split per data class, Airflow pipelines from pipeline files; slices and abuse checks.
 tags: [architecture, bundle, bi, llm, semantic-layer, dashboards, airflow, ducklake, medallion, data-access]
 status: draft
 generated: { by: claude-code/opus-5.5, at: "2026-12-16T17:00:00Z" }
@@ -46,10 +46,11 @@ sources:
 Bundle 32 of [bundles](/architecture/bundles.md), requirements BI-02..15
 ([req]). Parent issue #373. Depends on `software-catalog` (data class of a
 service, #368) and on the core rules of [data access][dac] (#367).
-Code: crate `crates/bundles/bi-platform` (manifest, semantic model, query
+Code: crate `crates/bundles/bi-platform` (semantic model, query
 compiler, dashboard spec and its validator, class rules; framework-free),
-glue `src/bundles/bi_platform/`, pipeline files in `bi/` (manifest, SQL,
-the one DAG factory, semantic models, certified dashboards).
+glue `src/bundles/bi_platform/`, pipeline files in `bi/pipelines/` (format in
+the crate `ulb-pipeline`), the one DAG factory, semantic models and
+certified dashboards in `bi/`.
 
 Since 2026-12-16 the platform draws its own dashboards; Superset is gone
 (BI-01 replaced by BI-07, owner). The warehouse and Airflow stay.
@@ -147,7 +148,7 @@ graph LR
   silver --> g1[gold_v1]
   silver --> g2[gold_v2]
   silver -. DuckLake tables .- bronze
-  af[Airflow<br/>DAGs from manifest] -.runs.-> bronze
+  af[Airflow<br/>DAGs from pipeline files] -.runs.-> bronze
   af -.runs.-> silver
   sem[bi/semantic<br/>measures, dimensions] --> qc
   chat[Chat with LLM<br/>OpenAI-compatible] -- spec --> val[Spec validator]
@@ -158,14 +159,16 @@ graph LR
   qc --> ui[Platform page<br/>Vega-Lite]
 ```
 
-# Manifest [V]
+# Pipelines instead of a manifest [V]
 
-`bi/manifest.toml` declares every table: layer, source services (catalog
-references), the SQL file and, for gold, its semantic model. The class is
-computed (`dataset_class` of the sources), never written by hand; the CI
-refuses a gold table in the schema of another class and a table without
-sources. Airflow reads the same manifest through one DAG factory, so no
-DAG carries its own logic and the SQL is tested without Airflow.
+The planned `bi/manifest.toml` is replaced by the pipeline files of
+[BI pipelines](/architecture/bi-pipelines.md): one Python file per
+pipeline in `bi/pipelines/`, read statically by the crate `ulb-pipeline`.
+It computes the class of every node from its sources (`dataset_class`)
+and the gold schema from the class (`ulb_pipeline::gold_tables`), refuses
+a gold table in the schema of another class and a node without sources,
+and gives one JSON spec per pipeline that the one DAG factory reads. A
+semantic model names a gold table from `gold_tables`.
 
 # Semantic layer [V]
 
@@ -173,7 +176,7 @@ DAG carries its own logic and the SQL is tested without Airflow.
 
 ```toml
 model = "tickets_per_service"
-table = "gold_v1.tickets_per_service"   # class from the manifest, not here
+table = "gold_v1.tickets_per_service"   # class computed from the pipeline, not here
 description = "Tickets per service and day"
 time = { column = "day", grains = ["day", "week", "month"] }
 
@@ -187,7 +190,7 @@ description = "Number of tickets"
 synonyms = ["Anzahl Tickets", "Tickets"]
 ```
 
-The CI (`cargo xtask bi-semantic`) refuses a model without a manifest
+The CI (`cargo xtask bi-semantic`) refuses a model without a pipeline gold
 table, a measure whose SQL is not a single aggregate over the table's own
 columns, a column the table does not have, and a duplicate name. The class
 of a model is the class of its table; the LLM's catalog of models is
@@ -268,9 +271,9 @@ Budgets: tokens per person and day, and per provider, set by the admin.
 | #374 | Declare the glue module | - |
 | #375 | Warehouse and Airflow as compose services; `cargo xtask bi-compose` | #374 |
 | #377 | Superset removed from the stack, this design | #375 |
-| #376 | Medallion layers, manifest, first pipeline, demo pipeline | #375, #367 |
+| #376 | Medallion layers, DAG factory, deploy (owned by [BI pipelines](/architecture/bi-pipelines.md)) | #375, #367 |
 | #370 | Dataset registry and the data-class gate | #374, #367 |
-| #378 | Airflow processing view | #376 |
+| #378 | Airflow processing view (owned by [BI pipelines](/architecture/bi-pipelines.md)) | #376 |
 | #411 | Semantic layer files and `cargo xtask bi-semantic` | #376 |
 | #412 | Query compiler, read roles per class, `bi.query` | #411, #370 |
 | #413 | Dashboard spec, validator, storage with versions and sharing | #412 |
