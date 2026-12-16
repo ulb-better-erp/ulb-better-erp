@@ -49,7 +49,7 @@ services:
     # Writes the secrets once (docker/bi/secrets.sh); root only to hand each
     # directory to its consumer's user, without a network.
     bi-secrets:
-        image: &bi-db-image mirror.gcr.io/pgducklake/pgducklake:18-v1.0.2@sha256:4326b48e4fde4257eabee7694777087ccf408522aee3af0e3710eb9f4852d3cb
+        image: &bi-db-image docker.io/pgducklake/pgducklake:18-v1.0.2@sha256:4326b48e4fde4257eabee7694777087ccf408522aee3af0e3710eb9f4852d3cb
         labels: { ulb.zone: n, ulb.stack: bi, ulb.bi.role: secrets }
         entrypoint: [sh, /bi/secrets.sh, /run/bi-secrets]
         user: '0:0'

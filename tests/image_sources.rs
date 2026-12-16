@@ -113,6 +113,14 @@ fn from_docker_hub(reference: &str) -> bool {
     !has_host || first == "docker.io" || first.ends_with(".docker.io")
 }
 
+/// Images that only Docker Hub has: `mirror.gcr.io` serves only images it
+/// caches already and answers `429` for the rest. Each needs its reason;
+/// the reference must say `docker.io/` so it reads as the exception it is.
+const ONLY_ON_DOCKER_HUB: [(&str, &str); 1] = [(
+    "docker.io/pgducklake/pgducklake:",
+    "the BI warehouse (compose.bi.yaml); not on mirror.gcr.io (429 on 2026-12-16) nor on ghcr.io",
+)];
+
 #[test]
 fn no_image_is_pulled_from_docker_hub() {
     let mut hub = Vec::new();
@@ -120,7 +128,10 @@ fn no_image_is_pulled_from_docker_hub() {
     for file in sources() {
         for reference in references(&read(&file)) {
             seen += 1;
-            if from_docker_hub(&reference) {
+            let excepted = ONLY_ON_DOCKER_HUB
+                .iter()
+                .any(|(prefix, reason)| !reason.is_empty() && reference.starts_with(prefix));
+            if from_docker_hub(&reference) && !excepted {
                 hub.push(format!("{file}: {reference}"));
             }
         }

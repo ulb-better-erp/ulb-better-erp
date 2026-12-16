@@ -40,7 +40,10 @@ sources:
   `mirror.gcr.io/apache/airflow`; Google's mirror, same digests, no
   account), others come from their publisher's registry (`ghcr.io` for
   hadolint, gitleaks, sockudo, Trivy); BuildKit (`driver-opts` of
-  `setup-buildx-action`) and the Dockerfile frontend (`# syntax=`) too. Reason: on 2026-12-16 from about
+  `setup-buildx-action`) and the Dockerfile frontend (`# syntax=`) too.
+  Exception: `docker.io/pgducklake/pgducklake` (BI warehouse), which
+  `mirror.gcr.io` does not cache and no other registry has; it is listed
+  with its reason in the test. Reason: on 2026-12-16 from about
   20:15 UTC every CI pull from Docker Hub failed (`429 Too Many Requests`
   on `auth.docker.io`, `authentication required`) and failed every pull
   request at once. `tests/image_sources.rs` reads the workflows, the
