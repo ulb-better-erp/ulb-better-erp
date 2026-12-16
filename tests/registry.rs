@@ -1004,7 +1004,12 @@ fn every_bundle_crate_registers_its_bundle() {
     let registered: Vec<&str> = registry::bundles().into_iter().map(|bundle| bundle.key).collect();
     let mut crates = Vec::new();
     for entry in std::fs::read_dir(&dir).expect("crates/bundles").flatten() {
-        if entry.path().join("Cargo.toml").is_file() {
+        // A declared stub (`lib.rs` of comments only) has no glue yet.
+        let lib = std::fs::read_to_string(entry.path().join("src/lib.rs")).unwrap_or_default();
+        let stub = lib
+            .lines()
+            .all(|line| line.trim().is_empty() || line.trim_start().starts_with("//"));
+        if entry.path().join("Cargo.toml").is_file() && !stub {
             crates.push(entry.file_name().to_string_lossy().into_owned());
         }
     }

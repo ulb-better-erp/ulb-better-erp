@@ -4526,21 +4526,44 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "ulb-bundle-ai-agent",
  "ulb-bundle-approvals",
+ "ulb-bundle-automation",
+ "ulb-bundle-bi-platform",
  "ulb-bundle-board",
+ "ulb-bundle-cadences-calendar",
+ "ulb-bundle-capacity",
  "ulb-bundle-chat",
+ "ulb-bundle-customer-relations",
+ "ulb-bundle-doctype-engine",
+ "ulb-bundle-facilities",
  "ulb-bundle-files",
+ "ulb-bundle-flight-levels",
  "ulb-bundle-gitlab-sync",
+ "ulb-bundle-integrations",
  "ulb-bundle-mail-gateway",
  "ulb-bundle-metrics-reports",
+ "ulb-bundle-penpot-link",
+ "ulb-bundle-personnel",
+ "ulb-bundle-requirements",
  "ulb-bundle-service-catalog",
+ "ulb-bundle-skills",
+ "ulb-bundle-sla-workflows",
  "ulb-bundle-software-catalog",
+ "ulb-bundle-stakeholder-portal",
+ "ulb-bundle-strategy-okr",
+ "ulb-bundle-telephony",
  "ulb-bundle-tickets",
+ "ulb-bundle-training",
  "ulb-bundle-wiki",
  "ulb-bundle-work-items",
  "ulb-bundle-workflows",
  "ulb-core",
 ]
+
+[[package]]
+name = "ulb-bundle-ai-agent"
+version = "0.0.0"
 
 [[package]]
 name = "ulb-bundle-approvals"
@@ -4551,11 +4574,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ulb-bundle-automation"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-bi-platform"
+version = "0.0.0"
+
+[[package]]
 name = "ulb-bundle-board"
 version = "0.0.0"
-dependencies = [
- "thiserror",
-]
+
+[[package]]
+name = "ulb-bundle-cadences-calendar"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-capacity"
+version = "0.0.0"
 
 [[package]]
 name = "ulb-bundle-chat"
@@ -4568,6 +4604,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ulb-bundle-customer-relations"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-doctype-engine"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-facilities"
+version = "0.0.0"
+
+[[package]]
 name = "ulb-bundle-files"
 version = "0.0.0"
 dependencies = [
@@ -4575,6 +4623,10 @@ dependencies = [
  "infer",
  "thiserror",
 ]
+
+[[package]]
+name = "ulb-bundle-flight-levels"
+version = "0.0.0"
 
 [[package]]
 name = "ulb-bundle-gitlab-sync"
@@ -4585,6 +4637,10 @@ dependencies = [
  "tokio",
  "ulb-core",
 ]
+
+[[package]]
+name = "ulb-bundle-integrations"
+version = "0.0.0"
 
 [[package]]
 name = "ulb-bundle-mail-gateway"
@@ -4612,6 +4668,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ulb-bundle-penpot-link"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-personnel"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-requirements"
+version = "0.0.0"
+
+[[package]]
 name = "ulb-bundle-service-catalog"
 version = "0.0.0"
 dependencies = [
@@ -4619,6 +4687,14 @@ dependencies = [
  "serde_json",
  "thiserror",
 ]
+
+[[package]]
+name = "ulb-bundle-skills"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-sla-workflows"
+version = "0.0.0"
 
 [[package]]
 name = "ulb-bundle-software-catalog"
@@ -4635,6 +4711,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ulb-bundle-stakeholder-portal"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-strategy-okr"
+version = "0.0.0"
+
+[[package]]
+name = "ulb-bundle-telephony"
+version = "0.0.0"
+
+[[package]]
 name = "ulb-bundle-tickets"
 version = "0.1.0"
 dependencies = [
@@ -4643,6 +4731,10 @@ dependencies = [
  "thiserror",
  "ulb-core",
 ]
+
+[[package]]
+name = "ulb-bundle-training"
+version = "0.0.0"
 
 [[package]]
 name = "ulb-bundle-wiki"
