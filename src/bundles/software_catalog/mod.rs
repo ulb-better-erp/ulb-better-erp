@@ -15,6 +15,7 @@
 
 pub mod change;
 mod commands;
+pub mod data_class;
 mod demo;
 pub mod docs;
 pub mod meta;

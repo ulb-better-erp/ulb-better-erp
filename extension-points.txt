@@ -7,3 +7,4 @@ unused RoutingSuggester #87 ai-agent suggests where a ticket goes
 unused PostHook #82 the first post-function comes with automation or sla-workflows (#47)
 unused PersonFields fail-closed: no artifact type names persons in its state yet; append refuses a field that looks like one
 unused ScopedType fail-closed: no artifact type moves between scopes yet; append refuses a silent move
+unused DataClassListener #369 suspends connections the new data class of a service exceeds
