@@ -492,3 +492,63 @@ async fn a_stored_information_class_becomes_three_confidentiality_classes(_app: 
         "without a class nothing is added"
     );
 }
+
+/// What the listener below heard (#368): data class changes of services.
+static HEARD: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn hear(
+    changed: app::bundles::software_catalog::data_class::DataClassChanged,
+) -> app::bundles::software_catalog::data_class::ListenerFuture {
+    Box::pin(async move {
+        HEARD.lock().expect("lock").push((
+            changed.reference,
+            changed.before.label().to_owned(),
+            changed.after.label().to_owned(),
+        ));
+        Ok(())
+    })
+}
+
+inventory::submit! {
+    app::bundles::software_catalog::data_class::DataClassListener { key: "test.hear", on_change: hear }
+}
+
+// req: CAT-04.2
+#[laravel::test]
+async fn the_data_class_governs_data_and_a_change_is_announced(app: Application) {
+    use app::bundles::software_catalog::data_class::data_class;
+    use ulb_core::InformationClass;
+
+    assert_eq!(
+        data_class("component:default/unknown").await.expect("class"),
+        InformationClass::V2,
+        "a service without an entry counts as V2"
+    );
+    let org = org().await;
+    portal(&org.web).await;
+    assert_eq!(
+        data_class(PORTAL).await.expect("class"),
+        InformationClass::V2,
+        "no value: V2"
+    );
+    let heard = |reference: &str| {
+        HEARD
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|(heard, _, _)| heard == reference)
+            .map(|(_, before, after)| format!("{before}->{after}"))
+            .collect::<Vec<_>>()
+    };
+    let (status, body) = update(&app, &org.lead, classes("V1", "V2", "V2", json!({})), false).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(data_class(PORTAL).await.expect("class"), InformationClass::V1);
+    assert_eq!(heard(PORTAL), ["V2->V1"]);
+    let (status, _) = update(&app, &org.lead, classes("V1", "V3", "V2", json!({})), true).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        heard(PORTAL),
+        ["V2->V1"],
+        "a change of another class is no data class change"
+    );
+}
