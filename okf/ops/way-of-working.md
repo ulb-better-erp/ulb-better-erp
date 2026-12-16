@@ -175,6 +175,7 @@ sources:
 # Recurring runs
 
 Self-rescheduling appointments of the coordinator, not repository workflows.
+Times, inputs and outputs: [appointments](/ops/appointments.md).
 
 * **[E]** Every 2 hours a work loop with at most 4 building threads from
   `cargo xtask queue`; while the nightly is red it starts no new thread
