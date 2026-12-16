@@ -57,7 +57,7 @@ zone-v3 = []
 [workspace]
 resolver = "3"
 # A glob, so adding a bundle crate does not touch this file.
-members = [".", "crates/core", "crates/loadtest", "crates/xtask", "crates/bundles/*"]
+members = [".", "crates/core", "crates/loadtest", "crates/pipeline", "crates/xtask", "crates/bundles/*"]
 
 [workspace.package]
 edition = "2024"

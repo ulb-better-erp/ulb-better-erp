@@ -4676,6 +4676,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ulb-pipeline"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ulb-core",
+]
+
+[[package]]
 name = "ulid"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5139,6 +5148,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ulb-core",
+ "ulb-pipeline",
  "yaml-rust2",
 ]
 

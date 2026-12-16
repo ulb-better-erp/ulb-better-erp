@@ -895,6 +895,15 @@ jobs:
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
             - name: hadolint
               run: docker run --rm -i hadolint/hadolint:v2.16.1 hadolint --failure-threshold warning - < docker/bi/superset.Dockerfile
+            # Pipelines as nodes and as code (#420, okf/architecture/bi-pipelines.md):
+            # curated files canonical, the IDE's SDK reads them as the platform does,
+            # and the canonical form is a fixed point of ruff format (random samples).
+            - name: Pipeline format
+              run: |
+                  cargo xtask bi-pipelines bi/pipelines --json "$RUNNER_TEMP/pipelines-json"
+                  python3 -I -B bi/sdk/parity.py bi/pipelines "$RUNNER_TEMP/pipelines-json"
+                  cargo xtask bi-pipeline-samples 2000 "$RUNNER_TEMP/pipeline-samples"
+                  pipx run ruff==0.16.9 format --check --quiet bi/pipelines bi/sdk "$RUNNER_TEMP/pipeline-samples"
             # compose.bi.yaml (#375, okf/ops/docker.md): the zone rules on the
             # whole setup, then the BI rules (pinned images, secrets as files,
             # away from the platform's database, memory budget).

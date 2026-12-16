@@ -281,6 +281,23 @@ page that defines its ID.
 | BRF-05 | Flexible boards | gap #221 |
 | BRF-06 | Flexible boards | gap #222 |
 | BRF-07 | Flexible boards | gap #223 |
+| PIPE-01 | Developers build Airflow pipelines inside the platform (node editor page) | gap #422 |
+| PIPE-02.1 | A pipeline's nodes and edges are the functions and parameters of one Python file | test |
+| PIPE-02.2 | Nodes are built visually in the platform | gap #422 |
+| PIPE-03.1 | A file written in an IDE is read as it was written, or refused with line and reason | test |
+| PIPE-03.2 | A file is imported into the platform on every door | gap #421 |
+| PIPE-04.1 | Code and nodes are two views of one file: write then read gives the pipeline back | test |
+| PIPE-05 | Airflow runs the deployed pipelines through one DAG factory | gap #376 |
+| PIPE-06 | Nodes and code fill bronze, silver and gold in the warehouse | gap #376 |
+| PIPE-07.1 | The platform writes one canonical form a formatter leaves unchanged | test |
+| PIPE-08.1 | Reading a file runs nothing | test |
+| PIPE-09.1 | A gold table lands in the schema of its computed class | test |
+| PIPE-09.2 | Authoring needs its right and the clearance of every source | gap #421 |
+| PIPE-10 | Versions, and deploy by a second person | gap #376 |
+| PIPE-11 | Python nodes run isolated | gap #423 |
+| PIPE-12 | The editor works by keyboard and screen reader | gap #422 |
+| PIPE-13 | Pipelines in a GitLab repository | gap #424 |
+| PIPE-14 | Local runner for the IDE | gap #425 |
 | CAT-01.1 | The docs of a service show from its GitLab repository with their navigation | test |
 | CAT-01.2 | A site built elsewhere is linked out | test |
 | CAT-02.1 | Backstage's descriptor format is accepted as specified | test |

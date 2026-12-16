@@ -1,0 +1,209 @@
+---
+type: Architecture
+title: BI pipelines as nodes and as Python code
+description: Design of the pipeline format ulb-pipeline/1 (a restricted Python file, one function per node, parameter names as edges), the node editor, the one DAG factory in Airflow, rights, versions, slices and abuse potential.
+tags: [architecture, bi, airflow, pipelines, node-editor, medallion, data-access]
+status: draft
+generated: { by: claude-code/opus-5.5, at: "2026-12-16T16:45:00Z" }
+sources:
+  - id: req
+    resource: /requirements/bi-pipelines.md
+    title: Requirements PIPE-01..14 (owner, 2026-12-16 16:30 UTC)
+  - id: bi
+    resource: bi-platform.md
+    title: Bundle bi-platform (warehouse, layers, data-class gate, dashboards)
+  - id: dac
+    resource: data-access.md
+    title: Data access by confidentiality class
+  - id: hamilton
+    resource: https://hamilton.apache.org/concepts/node/
+    title: "Apache Hamilton, functions, nodes and dataflow: dependencies are parameter names that match other functions (read 2026-12-16)"
+  - id: elyra
+    resource: https://elyra.readthedocs.io/en/latest/user_guide/pipelines.html
+    title: "Elyra, visual pipeline editor: .pipeline file, export to an Airflow Python DAG, export only (read 2026-12-16)"
+  - id: dag-factory
+    resource: https://www.astronomer.io/docs/learn/airflow-3/dag-factory
+    title: Astronomer, DAG Factory for Airflow 3 (YAML to DAGs, read 2026-12-16)
+---
+
+# Scope
+
+The owner wants developers to fill the medallion layers of the
+[BI platform](bi-platform.md)[^bi] with Airflow pipelines, built in a node editor inside the
+platform and also as Python in an IDE, on the same pipeline
+(PIPE-01..06).[^req] This page decides how. It replaces the planned
+`bi/manifest.toml` of #376: the pipelines are the manifest. Agreed with
+the dashboards lane on 2026-12-16: this lane owns the format, the DAG
+factory, #376 and #378; #370 and #411..#417 stay there, and the
+semantic layer reads gold tables through `ulb_pipeline::gold_tables`.
+
+# Prior art (2026-12-16)
+
+| Tool | Source of truth | Round trip code and nodes |
+|---|---|---|
+| Elyra | A `.pipeline` file from a visual editor, exported to an Airflow Python DAG[^elyra] | One way: export only |
+| DAG Factory | YAML files, turned into DAGs by one factory in Airflow[^dag-factory] | No editor; YAML is the code |
+| Hamilton | Plain Python functions; a parameter name that matches another function is an edge[^hamilton] | The graph is derived from the code, read only |
+| Kedro-Viz, Dagster UI | Python code | Views only, read only **[U]** |
+| Node-RED, n8n, ComfyUI | JSON of the canvas with positions | Code only inside nodes; no file a developer writes by hand **[U]** |
+
+Finding: the tools that make Python the source show the graph read only;
+the tools that make the canvas the source export code one way. Nothing
+found keeps both editable. The gap closes when the code format is so
+restricted that the graph is exactly its structure and nothing else.
+
+# Decisions
+
+* **[V]** One pipeline is one Python file in a restricted form
+  (format `ulb-pipeline/1`): a docstring, one import, one `pipeline(...)`
+  call, then one decorated function per node. As in Hamilton, a
+  parameter name is an edge to the node of that name.[^hamilton] Because
+  the file holds nothing but nodes and edges, the node editor and the
+  IDE edit the same thing (PIPE-04, PIPE-07).
+* **[V]** The format lives in its own framework-free crate
+  `crates/pipeline` (`ulb-pipeline`), not in the bundle crate: the
+  bundle's crate (#370), `cargo xtask` and the editor's glue all read
+  pipelines with it, and it needs no `BundleEntry` of its own.
+* **[V]** The platform parses the file statically in Rust and never runs
+  it (PIPE-08). Anything outside the form is refused with line and reason,
+  so nothing is silently dropped when the editor writes the file back.
+* **[V]** The platform writes one canonical form: fixed order of keyword
+  arguments, double quotes, two blank lines between blocks, and the line
+  breaking a Black-style formatter (`ruff format`) produces, so an IDE's
+  formatter and the editor agree. Parse then write is the identity on a
+  canonical file; write then parse is the identity on every spec.
+* **[V]** No stored coordinates. The canvas lays nodes out in three
+  columns, bronze, silver, gold, in file order; moving a node in its
+  column moves its function in the file. Layout never shows up in a diff.
+* **[V]** The JSON form of a parsed file (`ulb-pipeline/1`) is what is
+  stored next to the text, compared and deployed; the one DAG factory in
+  `bi/dags/` reads only this JSON from our API, as DAG Factory reads YAML,[^dag-factory]
+  so no DAG carries its own logic (#376).
+* **[V]** Node kinds: `source` (bronze, loads one endpoint of our REST API
+  with the technical account), `sql` (silver or gold, one `SELECT` whose
+  inputs are named `{parameter}`), `python` (silver or gold, rows in and
+  rows out, isolated runner, PIPE-11, own slice). A node reads only
+  nodes of its own or a lower layer.
+* **[V]** A node's name starts with its layer (`bronze_`, `silver_`,
+  `gold_`); the table is the name without the prefix in the layer's
+  schema; for gold the schema is `gold_v<class>`, with the class computed
+  from the catalog services of all sources upstream
+  (`dataset_class`, [data access](data-access.md)[^dac]), never written by hand. A table has one writing
+  pipeline in the whole warehouse.
+* **[V]** A parameter that names no node of the file is an input from
+  another deployed pipeline (the table registry); deploy refuses it when
+  no deployed pipeline writes that table.
+* **[V]** SQL may name tables only through `{parameter}`; a schema name
+  of the warehouse (`bronze.`, `silver.`, `gold_`) written as text is
+  refused, so the edges are complete.
+* **[V]** Rights: `bi_platform.pipelines.view`, `.author` (create and save
+  versions; the author must be cleared for the class of every source),
+  `.deploy` (a second person who did not save that version), `.run`
+  (#378), `.python` (author Python nodes). Hidden and missing pipelines
+  answer the same `404`.
+* **[V]** Versions are append-only; a deploy pins one version; restore
+  saves an old version as a new one (PIPE-10).
+* **[V]** Import is the same command on every door: the web page (upload
+  or paste), REST, MCP and the console (`bi:pipelines:import <file>`);
+  export downloads the canonical file. Git sync with a GitLab repository
+  is a later slice (PIPE-13).
+* **[V]** Curated pipelines are reviewed files in `bi/pipelines/` of this
+  repository (the demo pipeline `opac_tickets.py` first, whose gold table
+  `gold_v2.opac_tickets_per_day` the first semantic model of #411 reads);
+  `cargo xtask bi-pipelines` keeps them canonical, named after their key,
+  and every table written by one pipeline only.
+* **[V]** A Python package `ulb_pipelines` in `bi/sdk/` gives the IDE the
+  decorators for completion and type checks; a CI test imports every
+  curated file with it and compares the result to the Rust parser's JSON,
+  so the two readings cannot drift. A local runner (PIPE-14) comes later.
+* **[V]** The canonical form is checked against the real formatter: CI
+  writes 2000 random valid pipelines (`cargo xtask bi-pipeline-samples`)
+  and `ruff format --check` must leave every one unchanged. Black's rules
+  that matter: a call's arguments stay on one line between the brackets
+  when they fit; a list with several items never does; a single `def`
+  parameter on its own line gets a trailing comma; an empty body is
+  `...` on the `def` line. Python bodies are kept as written, not
+  reformatted.
+* **[V]** The editor is our own SVG canvas (no library: the CSS budget has
+  a few bytes left, and the canvas is small), plus a list view with every
+  action of the canvas (PIPE-12), plus the code view with the text of the
+  file. All three edit one draft; saving makes a version.
+
+# Format
+
+The demo pipeline `bi/pipelines/opac_tickets.py`, as the platform writes it:
+
+```python
+"""Tickets of the OPAC per day, state and channel: the demo of the medallion layers."""
+
+from ulb_pipelines import pipeline, source, sql
+
+pipeline(key="opac_tickets", title="OPAC tickets per day", schedule="@daily")
+
+
+@source(api="/api/tickets", services=["component:default/opac"])
+def bronze_tickets():
+    """Tickets from the platform's REST API, one raw JSON document per row."""
+
+
+@sql(layer="silver")
+def silver_tickets(bronze_tickets):
+    """One row per ticket with its day, state and channel."""
+    return """
+        SELECT
+            (doc->>'id')::bigint AS id,
+            (doc->>'created_at')::date AS day,
+            doc->>'state' AS state,
+            doc->>'channel' AS channel
+        FROM {bronze_tickets}
+        """
+
+
+@sql(layer="gold")
+def gold_opac_tickets_per_day(silver_tickets):
+    """Tickets per day, state and channel (semantic model of #411)."""
+    return """
+        SELECT day, state, channel, count(*) AS ticket_count
+        FROM {silver_tickets}
+        GROUP BY day, state, channel
+        """
+```
+
+Grammar of the form (everything else is refused):
+
+| Part | Rule |
+|---|---|
+| Docstring | First statement, a string; the pipeline's description |
+| Import | `from ulb_pipelines import` the names used, sorted |
+| Header | `pipeline(key=…, title=…, schedule=…)`: key `[a-z][a-z0-9_]{2,40}`, schedule a preset (`@hourly`, `@daily`, `@weekly`) or `None` |
+| Node | Decorator `@source(…)`, `@sql(…)` or `@python(…)` with literal keyword arguments; `def <name>(<parameters>):`; optional docstring; `sql`: `return """` alone on its line, the query, `"""`; `python`: any body, kept as text; `source`: docstring only, or `...` |
+| Literals | Strings (escapes `\\ \" \' \n \t` only), lists of strings, `None`; no comments outside bodies; spaces, no tabs |
+| Bronze | A source node writes table `bronze.<name>` with one `doc jsonb` column per record of the endpoint (#376) |
+| Comments | Inside a node's body only |
+
+# Slices
+
+| Issue | Slice | After |
+|---|---|---|
+| #420 | Format: parser, writer, validator, JSON, `gold_tables`, `cargo xtask bi-pipelines`, SDK package and its parity test | - |
+| #421 | Storage, versions, rights, import and export on every door, demo set | #420, #370 |
+| #422 | Node editor page: canvas, list view, code view | #421 |
+| #376 | Medallion schemas and reader roles, DAG factory, deploy by a second person, demo pipeline running in Airflow | #421 |
+| #378 | Processing view (runs, logs, re-run) | #376 |
+| #423 | Python nodes in an isolated runner | #376 |
+| #424 | Git sync with a GitLab repository | #421 |
+| #425 | Local runner for the IDE | #420 |
+
+# Abuse potential [V]
+
+| # | Risk | Answer | Test |
+|---|---|---|---|
+| P1 | Code runs on the platform when a file is imported | The file is parsed, never run; no Python in our image | `the_pipeline_module_runs_nothing_and_reads_nothing` |
+| P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer | Open, #421 |
+| P3 | A gold table lands in a schema below its class | Schema computed from the class, never written | `a_gold_table_is_never_below_the_class_of_a_source_upstream` |
+| P4 | SQL reads a table not declared as an edge | Warehouse schema names in SQL text refused; per-pipeline role reads only its inputs | `every_rule_of_validate_refuses_with_the_node_line` (text); the role: open, #376 |
+| P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy` | Open, #376 |
+| P6 | A Python node reads credentials or calls out | Isolated runner without secrets and network | Open, #423 |
+| P7 | A huge or deeply nested file exhausts the parser | Size cap 256 KiB, at most 200 nodes, line parser without recursion | `files_beyond_the_limits_are_refused_without_reading_them` |
+| P8 | Two pipelines write the same table | Deploy refuses a table another deployed pipeline writes; across curated files `cargo xtask bi-pipelines` | `classes_refuse_what_cannot_be_classed`, `name_key_and_writers_are_checked_across_files` |
+| P9 | Probing pipelines by key | Hidden and missing answer the same `404` | Open, #421 |

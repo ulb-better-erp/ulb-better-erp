@@ -202,6 +202,20 @@ The issue numbers were read from the titles and bodies of all issues on
 | BRF-05 | [Flexible boards](/requirements/flexible-boards.md) | #221 |
 | BRF-06 | [Flexible boards](/requirements/flexible-boards.md) | #222 |
 | BRF-07 | [Flexible boards](/requirements/flexible-boards.md) | #223 |
+| PIPE-01 | [BI pipelines](/requirements/bi-pipelines.md) | #420, #422 |
+| PIPE-02 | [BI pipelines](/requirements/bi-pipelines.md) | #420, #422 |
+| PIPE-03 | [BI pipelines](/requirements/bi-pipelines.md) | #420, #421, #424 |
+| PIPE-04 | [BI pipelines](/requirements/bi-pipelines.md) | #420, #422 |
+| PIPE-05 | [BI pipelines](/requirements/bi-pipelines.md) | #376 |
+| PIPE-06 | [BI pipelines](/requirements/bi-pipelines.md) | #376, #423 |
+| PIPE-07 | [BI pipelines](/requirements/bi-pipelines.md) | #420 |
+| PIPE-08 | [BI pipelines](/requirements/bi-pipelines.md) | #420 |
+| PIPE-09 | [BI pipelines](/requirements/bi-pipelines.md) | #420, #421, #376 |
+| PIPE-10 | [BI pipelines](/requirements/bi-pipelines.md) | #421, #376 |
+| PIPE-11 | [BI pipelines](/requirements/bi-pipelines.md) | #423 |
+| PIPE-12 | [BI pipelines](/requirements/bi-pipelines.md) | #422 |
+| PIPE-13 | [BI pipelines](/requirements/bi-pipelines.md) | #424 |
+| PIPE-14 | [BI pipelines](/requirements/bi-pipelines.md) | #425 |
 | CAT-01 | [Software catalog](/requirements/software-catalog.md) | #335, #340 |
 | CAT-02 | [Software catalog](/requirements/software-catalog.md) | #335, #336, #337 |
 | CAT-03 | [Software catalog](/requirements/software-catalog.md) | #335, #339 |
