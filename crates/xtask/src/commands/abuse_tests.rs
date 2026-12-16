@@ -24,6 +24,15 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
         .collect();
     let pages = read(".md", "okf/");
     let mut problems = abuse_tests::check(&pages, &paths, &functions);
-    problems.extend(abuse_tests::bundle_pages(&paths, &pages));
+    // A declared stub crate gets its page with its first slice.
+    let crates: BTreeSet<String> = paths
+        .iter()
+        .filter(|path| {
+            let lib = path.strip_suffix("Cargo.toml").map(|dir| format!("{dir}src/lib.rs"));
+            !lib.and_then(|lib| std::fs::read_to_string(lib).ok()).is_some_and(|text| abuse_tests::is_stub(&text))
+        })
+        .cloned()
+        .collect();
+    problems.extend(abuse_tests::bundle_pages(&crates, &pages));
     problems.is_empty().then_some(()).ok_or(problems)
 }
