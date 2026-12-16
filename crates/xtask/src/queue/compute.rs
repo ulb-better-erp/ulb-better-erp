@@ -5,8 +5,8 @@ use super::clock::days_between;
 use super::context::{section_of, with_contexts};
 use super::labels::{self, FOLLOW_UP, IN_PROGRESS, QUESTION, READY};
 use super::model::{
-    BUILDER_LIMIT, Builders, Issue, OWN_PULL_LIMIT, Package, Phase, PullLine, PullSection, Question, Queue, STALE_DAYS,
-    Snapshot, Stale,
+    BUILDER_LIMIT, Builders, Issue, OWN_PULL_LIMIT, Package, PackageKind, Phase, PullLine, PullSection, Question,
+    Queue, STALE_DAYS, Snapshot, Stale,
 };
 use super::order::{inversions, is_own, issue_entries, nightly_entries, ordered, taken_by, takes_slot};
 use super::packages::{packages_of, pull_status};
@@ -138,6 +138,23 @@ fn known_issues_only(mut packages: Vec<Package>, snapshot: &Snapshot) -> Vec<Pac
     packages
 }
 
+/// New work only as far as builders are free (#612): repairs (stage 1) and
+/// pull requests that need work always go out.
+fn within_builders(packages: Vec<Package>, free: usize) -> Vec<Package> {
+    let mut left = free;
+    packages
+        .into_iter()
+        .filter(|package| {
+            if package.kind != PackageKind::New || package.stage == Some(1) {
+                return true;
+            }
+            let fits = left > 0;
+            left = left.saturating_sub(1);
+            fits
+        })
+        .collect()
+}
+
 /// The order of the work and the packages, from one snapshot.
 #[must_use]
 pub fn build_queue(snapshot: &Snapshot) -> Queue {
@@ -145,11 +162,15 @@ pub fn build_queue(snapshot: &Snapshot) -> Queue {
     let (entries, blocked) = issue_entries(snapshot);
     let recurring = recurring::lines_of(snapshot);
     let buildable = ordered([entries, nightly_entries(snapshot), recurring::entries_of(&recurring)].concat());
+    let stale = stale_section(snapshot, &taken);
+    let builders = builders_of(&snapshot.issues, &stale);
     let (packages, contexts) = with_contexts(
-        known_issues_only(packages_of(&buildable, &snapshot.pulls), snapshot),
+        within_builders(
+            known_issues_only(packages_of(&buildable, &snapshot.pulls), snapshot),
+            builders.free,
+        ),
         snapshot,
     );
-    let stale = stale_section(snapshot, &taken);
     Queue {
         phase: if packages.is_empty() { Phase::Idle } else { Phase::Build },
         next: buildable.first().cloned(),
@@ -159,7 +180,7 @@ pub fn build_queue(snapshot: &Snapshot) -> Queue {
         blocked,
         to_clarify: clarify_list(&snapshot.issues),
         pulls: pull_section(snapshot),
-        builders: builders_of(&snapshot.issues, &stale),
+        builders,
         questions: question_list(&snapshot.issues),
         stale,
         inversions: inversions(snapshot),

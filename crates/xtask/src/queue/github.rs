@@ -74,6 +74,10 @@ pub fn closes_of(body: &str) -> Vec<u64> {
     let mut found = Vec::new();
     for word in ["part of", "closes", "fixes", "resolves"] {
         for (at, _) in lower.match_indices(word) {
+            // A whole word only: "discloses #4" names no issue (#612).
+            if lower[..at].chars().next_back().is_some_and(char::is_alphanumeric) {
+                continue;
+            }
             let rest = lower[at + word.len()..].trim_start_matches([':', ' ']);
             let digits: String = rest
                 .strip_prefix('#')
@@ -438,6 +442,10 @@ mod tests {
         );
         assert_eq!(closes_of("nothing"), Vec::<u64>::new());
         assert_eq!(closes_of("Part of #7, part of: #5"), vec![5, 7]);
+        assert_eq!(
+            closes_of("discloses #4, counterpart of #6, prefixes #8"),
+            Vec::<u64>::new()
+        );
         assert_eq!(tail_number("https://api.github.com/repos/o/r/issues/12"), Some(12));
         assert_eq!(tail_number("x/0"), None);
         assert_eq!(tail_number("x/y"), None);

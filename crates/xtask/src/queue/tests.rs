@@ -331,7 +331,7 @@ fn only_red_nightly_runs_count() {
 
 #[test]
 fn pull_requests_name_issues() {
-    let mut own = pull(5, "claude/fix-board-12");
+    let mut own = pull(5, "claude/issue-12-12");
     own.title = "Fix #13 and #14x".to_owned();
     own.closes = vec![11];
     assert_eq!(named_by(&own).into_iter().collect::<Vec<_>>(), vec![11, 12, 13, 14]);
@@ -339,9 +339,9 @@ fn pull_requests_name_issues() {
     foreign.title = "#16".to_owned();
     foreign.closes = vec![17];
     assert_eq!(named_by(&foreign).into_iter().collect::<Vec<_>>(), vec![17]);
-    let mut first = pull(8, "claude/a-1");
+    let mut first = pull(8, "claude/issue-1-1");
     first.closes = vec![2];
-    let second = pull(7, "claude/b-2");
+    let second = pull(7, "claude/issue-2-2");
     assert_eq!(taken_by(&[first, second])[&2], vec![7, 8]);
 }
 
@@ -394,7 +394,7 @@ fn statuses_and_slugs() {
 fn a_time_stamp_at_the_end_of_a_branch_is_no_issue() {
     let mut stamped = pull(1, "claude/central-lists-1796761426");
     stamped.draft = true;
-    let mut numbered = pull(2, "claude/core-spaces-10");
+    let mut numbered = pull(2, "claude/issue-10-10");
     numbered.draft = true;
     let queue = build_queue(&snapshot(vec![issue(10, &["in progress"])], vec![stamped, numbered]));
     let issues: Vec<Vec<u64>> = queue.packages.iter().map(|work| work.issues.clone()).collect();
@@ -942,4 +942,35 @@ fn a_red_full_run_starts_nothing_new() {
     data.nightly.clear();
     data.issues.push(issue(4, &["blocks-ci"]));
     assert_eq!(names(&data), vec!["issue-4", "issue-2", "pr-3"]);
+}
+
+/// New packages never exceed the free builders; repairs still go out (#612).
+#[test]
+fn new_work_stays_within_the_free_builders() {
+    let mut issues: Vec<Issue> = (1..=3).map(|number| issue(number, &["ready", "in progress"])).collect();
+    issues.extend((10..=14).map(|number| issue(number, &["ready", &format!("domain:d{number}")])));
+    issues.push(issue(20, &["bug", "domain:security"]));
+    let queue = build_queue(&snapshot(issues.clone(), vec![]));
+    assert_eq!(queue.builders.free, 1);
+    let names: Vec<&str> = queue.packages.iter().map(|work| work.name.as_str()).collect();
+    assert_eq!(names, vec!["issue-20", "issue-10"]);
+    issues.push(issue(4, &["status: in arbeit"]));
+    let full = build_queue(&snapshot(issues, vec![]));
+    assert_eq!(full.builders.free, 0, "status: in arbeit counts as in progress");
+    let names: Vec<&str> = full.packages.iter().map(|work| work.name.as_str()).collect();
+    assert_eq!(names, vec!["issue-20"]);
+}
+
+/// Only the queue's own branch names `claude/issue-<n>-…` name an issue by
+/// their tail; "Part of #n" names one too (#612).
+#[test]
+fn branch_tails_name_issues_only_in_queue_branches() {
+    let mut bump = pull(1, "claude/bump-node-24");
+    assert!(named_by(&bump).is_empty());
+    bump.branch = "claude/issue-24-24".to_owned();
+    assert_eq!(named_by(&bump).into_iter().collect::<Vec<_>>(), vec![24]);
+    let mut part = pull(2, "claude/project-thread-x");
+    part.closes = vec![7];
+    let taken = taken_by(&[part]);
+    assert_eq!(taken.get(&7), Some(&vec![2]));
 }

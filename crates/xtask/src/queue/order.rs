@@ -6,14 +6,18 @@ use super::model::{Blocked, BundleInfo, Entry, EntryKind, INFRASTRUCTURE, Invers
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The issue numbers an own pull request names: "Closes #n", and for a branch
-/// `claude/…` also `#n` in its title and a trailing `-n` of the branch.
+/// The issue numbers an own pull request names: "Part of #n" or "Closes #n",
+/// and for a branch `claude/…` also `#n` in its title and, for the queue's own
+/// branch names `claude/issue-<n>-…`, the trailing `-n` (#612: a branch
+/// `claude/bump-node-24` names no issue 24).
 #[must_use]
 pub fn named_by(pull: &Pull) -> BTreeSet<u64> {
     let mut numbers: BTreeSet<u64> = pull.closes.iter().copied().collect();
     if is_own(pull) {
         numbers.extend(pull.title.split('#').skip(1).filter_map(leading_number));
-        if let Some((_, tail)) = pull.branch.rsplit_once('-') {
+        if pull.branch.starts_with("claude/issue-")
+            && let Some((_, tail)) = pull.branch.rsplit_once('-')
+        {
             numbers.extend(tail.parse::<u64>().ok());
         }
     }
