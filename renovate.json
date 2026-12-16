@@ -31,7 +31,9 @@
             "description": "gitleaks and hadolint, run by docker in the CI.",
             "customType": "regex",
             "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
-            "matchStrings": ["(?<depName>ghcr\\.io/(?:gitleaks/gitleaks|hadolint/hadolint)):(?<currentValue>v?[0-9][0-9.]*)"],
+            "matchStrings": [
+                "(?<depName>ghcr\\.io/(?:gitleaks/gitleaks|hadolint/hadolint)):(?<currentValue>v?[0-9][0-9.]*)"
+            ],
             "datasourceTemplate": "docker"
         }
     ]
