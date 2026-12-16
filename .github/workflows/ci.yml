@@ -595,7 +595,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        timeout-minutes: 40
+        timeout-minutes: 60
         env:
             # Pinned by digest; the CLI image instead of a third-party action.
             TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
