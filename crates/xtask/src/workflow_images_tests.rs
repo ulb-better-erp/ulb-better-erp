@@ -79,7 +79,10 @@ fn a_pushed_image_attested_in_a_later_job_passes() {
 fn an_attestation_two_jobs_later_passes() {
     let middle = "  scan:\n    needs: [build]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo scan\n";
     let attest = ATTEST.replace("needs: build", "needs: [scan]");
-    assert_eq!(findings(&format!("{PUSH_DOCKER}{middle}{attest}")), Vec::<String>::new());
+    assert_eq!(
+        findings(&format!("{PUSH_DOCKER}{middle}{attest}")),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -131,21 +134,33 @@ fn a_buildx_push_is_seen() {
 fn an_attestation_in_an_unrelated_job_does_not_count() {
     // The attestation must run after the push: its job needs the pushing job.
     let attest = ATTEST.replace("    needs: build\n", "");
-    assert_flags(&format!("{PUSH_DOCKER}{attest}"), "pushes an image without an attestation");
+    assert_flags(
+        &format!("{PUSH_DOCKER}{attest}"),
+        "pushes an image without an attestation",
+    );
 }
 
 #[test]
 fn an_attestation_kept_out_of_the_registry_does_not_count() {
     let attest = ATTEST.replace("          push-to-registry: true\n", "");
-    assert_flags(&format!("{PUSH_DOCKER}{attest}"), "pushes an image without an attestation");
+    assert_flags(
+        &format!("{PUSH_DOCKER}{attest}"),
+        "pushes an image without an attestation",
+    );
     let attest = ATTEST.replace("push-to-registry: true", "push-to-registry: false");
-    assert_flags(&format!("{PUSH_DOCKER}{attest}"), "pushes an image without an attestation");
+    assert_flags(
+        &format!("{PUSH_DOCKER}{attest}"),
+        "pushes an image without an attestation",
+    );
 }
 
 #[test]
 fn an_attestation_without_digest_does_not_count() {
     let attest = ATTEST.replace("          subject-digest: ${{ needs.build.outputs.digest }}\n", "");
-    assert_flags(&format!("{PUSH_DOCKER}{attest}"), "pushes an image without an attestation");
+    assert_flags(
+        &format!("{PUSH_DOCKER}{attest}"),
+        "pushes an image without an attestation",
+    );
 }
 
 #[test]
@@ -164,7 +179,10 @@ fn an_attestation_job_without_its_permissions_is_found() {
 #[test]
 fn build_code_in_a_job_with_id_token_is_found() {
     let attest = format!("{ATTEST}      - run: cargo xtask release-notes 1 > notes.md\n");
-    assert_flags(&format!("{PUSH_DOCKER}{attest}"), "runs `cargo` in a job with `id-token: write`");
+    assert_flags(
+        &format!("{PUSH_DOCKER}{attest}"),
+        "runs `cargo` in a job with `id-token: write`",
+    );
     let attest = format!("{ATTEST}      - uses: docker/build-push-action@abc\n");
     assert_flags(&format!("{PUSH_DOCKER}{attest}"), "docker/build-push-action");
 }
@@ -172,9 +190,10 @@ fn build_code_in_a_job_with_id_token_is_found() {
 #[test]
 fn attesting_in_the_building_job_is_found() {
     // Same job: the build and the OIDC token meet.
-    let job = PUSH_ACTION
-        .replace("      packages: write\n", "      packages: write\n      id-token: write\n      attestations: write\n")
-        + "      - uses: actions/attest@abc\n        with:\n          subject-name: ghcr.io/o/r\n          subject-digest: ${{ steps.image.outputs.digest }}\n          push-to-registry: true\n";
+    let job = PUSH_ACTION.replace(
+        "      packages: write\n",
+        "      packages: write\n      id-token: write\n      attestations: write\n",
+    ) + "      - uses: actions/attest@abc\n        with:\n          subject-name: ghcr.io/o/r\n          subject-digest: ${{ steps.image.outputs.digest }}\n          push-to-registry: true\n";
     assert_flags(&job, "in a job with `id-token: write`");
 }
 
@@ -185,11 +204,16 @@ fn id_token_for_every_job_counts_too() {
     );
     let problems = check("w.yml", &text);
     assert!(
-        problems.iter().any(|problem| problem.contains("runs `npm` in a job with `id-token: write`")),
+        problems
+            .iter()
+            .any(|problem| problem.contains("runs `npm` in a job with `id-token: write`")),
         "{problems:?}"
     );
     // A job that sets its own permissions does not get the workflow's.
-    let text = text.replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n");
+    let text = text.replace(
+        "    runs-on: ubuntu-latest\n",
+        "    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n",
+    );
     assert_eq!(check("w.yml", &text), Vec::<String>::new());
 }
 
@@ -220,13 +244,19 @@ const ATTEST_FILES: &str = "  attest:
 fn release_files_attested_before_the_release_pass() {
     let build = "  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo build\n";
     let release = RELEASE.replace("needs: build", "needs: [build, attest]");
-    assert_eq!(findings(&format!("{build}{ATTEST_FILES}{release}")), Vec::<String>::new());
+    assert_eq!(
+        findings(&format!("{build}{ATTEST_FILES}{release}")),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
 fn release_files_without_attestation_are_found() {
     let build = "  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo build\n";
-    assert_flags(&format!("{build}{RELEASE}"), "creates a GitHub release before its files are attested");
+    assert_flags(
+        &format!("{build}{RELEASE}"),
+        "creates a GitHub release before its files are attested",
+    );
     // The attestation exists but runs after or beside the release.
     assert_flags(
         &format!("{build}{ATTEST_FILES}{RELEASE}"),
@@ -285,7 +315,9 @@ fn the_repository_workflows_pass_and_the_detector_sees_their_pushes() {
         let text = text.replace("push-to-registry: true", "push-to-registry: false");
         let problems = check(name, &text);
         assert!(
-            problems.iter().any(|problem| problem.contains("pushes an image without an attestation")),
+            problems
+                .iter()
+                .any(|problem| problem.contains("pushes an image without an attestation")),
             "{name}: {problems:?}"
         );
     }

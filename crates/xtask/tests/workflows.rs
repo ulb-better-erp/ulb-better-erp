@@ -418,7 +418,10 @@ fn the_release_never_overwrites_a_version_tag_of_the_image() {
     assert!(probe < push, "the lookup comes before the push: {image}");
     // The lookup stops the job when the tag exists.
     let branch = &image[probe..push];
-    assert!(branch.contains("exit 1"), "an existing version tag stops the release: {branch}");
+    assert!(
+        branch.contains("exit 1"),
+        "an existing version tag stops the release: {branch}"
+    );
 }
 
 #[test]
