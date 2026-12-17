@@ -100,6 +100,7 @@ fn notes_are_trimmed_bounded_and_free_of_control_characters() {
 #[test]
 fn a_planned_quarter_lies_inside_the_objectives_period() {
     assert_eq!(quarters(period("2027")).len(), 4);
+    assert_eq!(quarters(period("2027-H1")), vec![period("2027-Q1"), period("2027-Q2")]);
     assert_eq!(quarters(period("2027-H2")), vec![period("2027-Q3"), period("2027-Q4")]);
     assert_eq!(quarters(period("2027-Q2")), vec![period("2027-Q2")]);
     assert_eq!(quarter(" ", period("2027")), Ok(None));
