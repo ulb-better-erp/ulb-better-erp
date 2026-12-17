@@ -149,7 +149,6 @@ async fn overview(app: &Application, user: &User) -> Value {
     body
 }
 
-// req: STR-01.1, STR-03.1
 #[laravel::test]
 async fn the_strategy_breaks_down_into_objectives_with_key_results_per_unit(app: Application) {
     let org = org().await;
@@ -243,7 +242,6 @@ async fn the_strategy_breaks_down_into_objectives_with_key_results_per_unit(app:
     assert!(badges.to_string().contains("Katalog als Linked Data"), "{badges}");
 }
 
-// req: STR-03.1
 #[laravel::test]
 async fn an_objective_contributes_only_upwards_and_only_its_units_head_writes_it(app: Application) {
     let org = org().await;
@@ -312,7 +310,6 @@ async fn an_objective_contributes_only_upwards_and_only_its_units_head_writes_it
     assert_eq!((status, body["contributes_to"].clone()), (200, Value::Null), "{body}");
 }
 
-// req: STR-04.1
 #[laravel::test]
 async fn the_department_head_derives_measures_below_an_objective(app: Application) {
     let org = org().await;
@@ -356,7 +353,6 @@ async fn the_department_head_derives_measures_below_an_objective(app: Applicatio
     assert_eq!((status, body["measures"].clone()), (200, json!([])), "{body}");
 }
 
-// req: STR-05.1
 #[laravel::test]
 async fn a_staff_unit_keeps_objectives_of_its_own(app: Application) {
     let org = org().await;
@@ -372,7 +368,6 @@ async fn a_staff_unit_keeps_objectives_of_its_own(app: Application) {
     assert_eq!(status, 201, "{body}");
 }
 
-// req: STR-06.1
 #[laravel::test]
 async fn the_division_releases_the_department_okr_and_a_change_takes_it_back(app: Application) {
     let org = org().await;

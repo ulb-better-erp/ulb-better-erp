@@ -197,7 +197,12 @@ page that defines its ID.
 | AUT-10 | Bei Abweichung anhalten und fragen | gap #82 |
 | AUT-11 | Umkehrbarkeit je Werkzeug | gap #82 |
 | AUT-12 | Nicht umkehrbare Schritte am Anfang bestätigen | gap #82 |
+| STR-01 | Portfolio mit Strategie- und OKR-Management | gap #98 |
 | STR-02.1 | The organisation chart is data with any levels; everyone signed in reads it | test |
+| STR-03 | Wer setzt Strategie, Maßnahmen und Initiativen | gap #98 |
+| STR-04 | OKR als Strategie-Werkzeug, Maßnahmen durch die AL | gap #98 |
+| STR-05 | Stabsreferate mit eigenen Zielen | gap #98 |
+| STR-06 | Maßnahmen von unten ableiten, Freigabe durch das Dezernat | gap #98 |
 | STR-07 | Agil statt Wasserfall: Kanban und OKR unter einem Dach | gap #62 |
 | STR-08 | Zentraler Check-in-Bericht | gap #290 |
 | STR-09 | Maßnahmen-Darstellung, Work Items nur als Zahl | gap #99 |

@@ -14,7 +14,6 @@ function ownPeriod(): string {
     return `${year}-Q${1 + Math.floor(Math.random() * 4)}`;
 }
 
-// req: STR-01.1, STR-04.1, STR-06.1
 test('the department head writes the OKR and the division releases them', async ({ browser, baseURL }) => {
     const period = ownPeriod();
     const head = newAccount('OkrLeitung');
@@ -57,7 +56,6 @@ test('the department head writes the OKR and the division releases them', async 
     await expect(below).toContainText('Freigegeben am');
 });
 
-// req: STR-03.1, STR-05.1
 test('everyone reads the strategy and how the units contribute to it', async ({ browser, baseURL }) => {
     cli(['demo:seed', '--only', 'strategy-okr']);
     const member = newAccount('OkrMitglied');
