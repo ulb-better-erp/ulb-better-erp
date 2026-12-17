@@ -122,6 +122,42 @@ pub async fn hidden(user_id: u64, prefix: &str, numbers: &[u64]) -> laravel::Res
         .collect())
 }
 
+/// `404` (the answer for an unknown number) when the artifact `prefix`-`number`
+/// is flagged or deleted for `user_id`. Every per-type door of a type calls
+/// this, so a flagged artifact is as unreachable as the central resolver
+/// makes it (#591).
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn ensure_visible(user_id: u64, prefix: &str, number: u64) -> laravel::Result<()> {
+    if hidden(user_id, prefix, &[number]).await?.is_empty() {
+        Ok(())
+    } else {
+        Err(references::not_found())
+    }
+}
+
+/// `rows` without the artifacts of type `prefix` that `user_id` may not see
+/// because of a flag; `number` reads a row's number.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn retain_visible<T>(
+    user_id: u64,
+    prefix: &str,
+    rows: Vec<T>,
+    number: impl Fn(&T) -> u64,
+) -> laravel::Result<Vec<T>> {
+    let numbers: Vec<u64> = rows.iter().map(&number).collect();
+    let hidden = hidden(user_id, prefix, &numbers).await?;
+    if hidden.is_empty() {
+        return Ok(rows);
+    }
+    Ok(rows.into_iter().filter(|row| !hidden.contains(&number(row))).collect())
+}
+
 fn state_of(row: &V4Flag) -> FlagState {
     FlagState::from_stored(&row.state, row.flagged_by)
 }
