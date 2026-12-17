@@ -28,6 +28,9 @@ pub struct Ticket {
     pub sla_due_at: Option<Timestamp>,
     /// Deadline set by hand by the team; wins over the SLA's (#50).
     pub manual_due_at: Option<Timestamp>,
+    /// The category of the central catalog (bundle sla-workflows, #47): its
+    /// SLA gives `sla_due_at`, its flow the ticket's workflow.
+    pub category_id: Option<u64>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

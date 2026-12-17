@@ -1,4 +1,7 @@
 {
     "area": "sla-workflows",
-    "reason": "Declared ahead of its first slice; the slice that adds the commands adds their load steps."
+    "steps": [
+        { "name": "page.sla_workflows.index", "weight": 2, "path": "/sla-categories" },
+        { "name": "api.sla_workflows.categories.index", "weight": 10, "path": "/api/sla-categories" }
+    ]
 }

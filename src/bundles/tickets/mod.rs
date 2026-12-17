@@ -12,6 +12,7 @@
 
 mod approvals;
 mod artifact;
+mod category;
 mod checklists;
 mod classes;
 mod commands;
@@ -249,6 +250,7 @@ fn summary(ticket: &Ticket, names: &[(u64, String)]) -> Value {
         "created_at": ticket.created_at.to_string(),
         "deadline": deadline,
         "overdue": overdue,
+        "category_id": ticket.category_id,
     })
 }
 
@@ -397,6 +399,12 @@ pub async fn detail(user_id: u64, ticket: &Ticket, role: Role) -> laravel::Resul
     });
     if role == Role::Requester {
         handling::hide_deadline(&mut view);
+        // The category steers the team's flow and deadline, not the requester's [V].
+        if let Some(object) = view.as_object_mut() {
+            object.remove("category_id");
+        }
+    } else {
+        view["category"] = category::view(ticket).await?;
     }
     view["entries"] = crate::registry::to_json(entries)?;
     Ok(view)

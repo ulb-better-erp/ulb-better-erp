@@ -4698,6 +4698,11 @@ version = "0.0.0"
 [[package]]
 name = "ulb-bundle-sla-workflows"
 version = "0.0.0"
+dependencies = [
+ "jiff 1.1.0",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "ulb-bundle-software-catalog"

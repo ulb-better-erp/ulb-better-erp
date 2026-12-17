@@ -914,6 +914,11 @@ fn every_registered_hook_has_a_unique_valid_key() {
 }
 
 #[test]
+fn every_artifact_type_has_at_most_one_workflow_chooser() {
+    assert_eq!(workflows::chooser_problems(), Vec::<String>::new());
+}
+
+#[test]
 fn the_manage_key_is_root_only() {
     let entry = app::roles::permissions().into_iter().find(|entry| entry.key == MANAGE);
     assert_eq!(entry.map(|entry| entry.root_only), Some(true));
