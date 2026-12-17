@@ -190,3 +190,44 @@ fn a_pipeline_table_matches_a_model_by_schema_and_table_both() {
     }];
     assert_eq!(layer_problems(&[model], Some(&same)), Vec::<String>::new());
 }
+
+#[test]
+fn a_description_holds_up_to_its_limit_and_no_more() {
+    let long = |count: usize| GOOD.replace("Tickets des OPAC je Tag", &"x".repeat(count));
+    assert!(parse("m.yaml", &long(MAX_DESCRIPTION)).is_ok());
+    assert!(refused(&long(MAX_DESCRIPTION + 1)).contains(&format!("at most {MAX_DESCRIPTION} characters")));
+}
+
+#[test]
+fn a_field_holds_up_to_the_synonym_limit_and_no_more() {
+    let list = |count: usize| {
+        (0..count)
+            .map(|index| format!("s{index}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let with = |count| GOOD.replace("synonyms: [Status]", &format!("synonyms: [{}]", list(count)));
+    let model = parse("m.yaml", &with(MAX_SYNONYMS)).expect("at the limit");
+    assert_eq!(model.dimensions["state"].synonyms.len(), MAX_SYNONYMS);
+    assert!(refused(&with(MAX_SYNONYMS + 1)).contains(&format!("at most {MAX_SYNONYMS}")));
+}
+
+#[test]
+fn a_layer_holds_up_to_the_model_limit_and_no_more() {
+    let model = parse("m.yaml", GOOD).expect("valid");
+    let models = |count: usize| {
+        (0..count)
+            .map(|index| {
+                let mut each = model.clone();
+                each.name = format!("m{index}");
+                each.table = format!("t{index}");
+                each
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(layer_problems(&models(MAX_MODELS), None), Vec::<String>::new());
+    assert_eq!(
+        layer_problems(&models(MAX_MODELS + 1), None),
+        [format!("at most {MAX_MODELS} models")]
+    );
+}
