@@ -322,3 +322,61 @@ fn the_repository_workflows_pass_and_the_detector_sees_their_pushes() {
         );
     }
 }
+
+// Final review (#594): easy ways around the check.
+
+#[test]
+fn a_push_by_expression_or_registry_output_is_seen() {
+    for push in [
+        "push: ${{ github.event_name != 'pull_request' }}",
+        "push: \"true\"",
+        "outputs: type=registry",
+        "outputs: type=image,name=ghcr.io/o/r,push=true",
+    ] {
+        let job = PUSH_ACTION.replace("push: true", push);
+        assert_flags(&job, "pushes an image without an attestation");
+    }
+}
+
+#[test]
+fn other_push_commands_are_seen() {
+    for command in [
+        "docker image push \"$IMAGE:1\"",
+        "docker buildx build --push=true -t \"$IMAGE:1\" .",
+        "docker buildx build --output type=registry -t \"$IMAGE:1\" .",
+        "podman push \"$IMAGE:1\"",
+        "buildah push \"$IMAGE:1\"",
+    ] {
+        let job = PUSH_DOCKER.replace("docker push \"$IMAGE:1\"", command);
+        assert_flags(&job, "pushes an image without an attestation");
+    }
+}
+
+#[test]
+fn files_uploaded_to_a_release_later_are_found() {
+    let build = "  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo build\n";
+    let upload = "  release:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          gh release create \"$V\" --notes-file notes.md\n          gh release upload \"$V\" a.json\n";
+    assert_flags(
+        &format!("{build}{upload}"),
+        "creates a GitHub release before its files are attested",
+    );
+    let action = "  release:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: softprops/action-gh-release@abc\n        with:\n          files: a.json\n";
+    assert_flags(
+        &format!("{build}{action}"),
+        "creates a GitHub release before its files are attested",
+    );
+}
+
+#[test]
+fn quoted_words_of_a_release_are_one_argument() {
+    let job = "  r:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create \"$V\" --notes-file notes.md --title \"Release $V\" --notes 'two words'\n";
+    assert_eq!(findings(job), Vec::<String>::new());
+}
+
+#[test]
+fn a_reusable_workflow_or_container_with_id_token_is_found() {
+    let call = "  call:\n    permissions:\n      id-token: write\n    uses: ./.github/workflows/build.yml\n";
+    assert_flags(call, "with `id-token: write`");
+    let container = "  c:\n    runs-on: ubuntu-latest\n    container: node:24\n    permissions:\n      id-token: write\n    steps:\n      - run: echo hi\n";
+    assert_flags(container, "with `id-token: write`");
+}
