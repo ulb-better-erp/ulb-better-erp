@@ -160,7 +160,7 @@ jobs:
               env:
                   GH_TOKEN: ${{ steps.token.outputs.token }}
                   VERSION: ${{ needs.prepare.outputs.version }}
-                  GIT_CONFIG_COUNT: "1"
+                  GIT_CONFIG_COUNT: '1'
                   GIT_CONFIG_KEY_0: http.https://github.com/.extraheader
               run: |
                   branch="release/$VERSION"
