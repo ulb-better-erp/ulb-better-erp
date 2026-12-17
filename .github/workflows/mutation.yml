@@ -91,6 +91,9 @@ jobs:
               run: rustup show active-toolchain || rustup toolchain install
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
               if: steps.mode.outputs.select == 'true'
+              with:
+                  # Shared by the nightly and the merge queue: the queue starts warm from main.
+                  shared-key: mutation-test-map
             - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
               if: steps.mode.outputs.select == 'true'
               with:
@@ -151,27 +154,21 @@ jobs:
                   persist-credentials: false
             - run: rustup show active-toolchain || rustup toolchain install
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+              with:
+                  # Shared by the nightly and the merge queue: the queue starts warm from main.
+                  shared-key: mutation-shard
             - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
               with:
                   tool: cargo-mutants
-            # cargo-mutants calls cargo through `CARGO`; the stand-in selects the
-            # test programs per mutant. cargo-mutants is started directly, since
-            # `cargo mutants` would set `CARGO` back to cargo itself.
+            # The same selection as the merge queue (ci.yml, job mutation).
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
               if: needs.test-map.outputs.select == 'true'
               with:
                   name: mutation-test-map
             - name: Test selection per mutant
               if: needs.test-map.outputs.select == 'true'
-              run: |
-                  cargo build --quiet --package xtask
-                  cp target/debug/xtask "$RUNNER_TEMP/xtask"
-                  printf '#!/bin/sh\nexec "%s" mutant-cargo "$@"\n' "$RUNNER_TEMP/xtask" > "$RUNNER_TEMP/cargo-select"
-                  chmod +x "$RUNNER_TEMP/cargo-select"
-                  echo "MUTANT_REAL_CARGO=$(command -v cargo)" >> "$GITHUB_ENV"
-                  echo "MUTANT_TEST_MAP=$PWD/test-map.tsv" >> "$GITHUB_ENV"
-                  echo "MUTANT_SOURCE_ROOT=$PWD" >> "$GITHUB_ENV"
-                  echo "CARGO=$RUNNER_TEMP/cargo-select" >> "$GITHUB_ENV"
+              # The stand-in compares each file with this checkout to find the mutated line.
+              run: MUTANT_SOURCE_ROOT="$PWD" bash .github/scripts/mutation-select.sh
             # Missed and timed-out mutants are judged by the gate job, not by the exit code (#234).
             - name: Mutate shard ${{ matrix.shard }}
               env:

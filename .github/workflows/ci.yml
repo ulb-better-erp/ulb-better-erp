@@ -617,23 +617,105 @@ jobs:
                   if $bin backup:restore "$(ls -d "$RUNNER_TEMP"/a/ulb-backup-*)"; then exit 1; fi
 
     # The merge queue tests only the changed lines (okf/ops/way-of-working.md):
-    # cargo-mutants on the diff of the merge group against its base. Pull
-    # requests run no mutants; the daily full run (mutation.yml) runs all of
-    # them, and a release needs it green. A missed mutant fails the entry; a
-    # timeout does not, since a slow runner says nothing about the test.
-    mutation:
-        name: Mutation (changed lines, shard ${{ matrix.shard }})
+    # cargo-mutants on the diff of the merge group against its base, with the
+    # test selection of the nightly (mutation.yml): one coverage run of the
+    # merge group maps which test programs execute which function, and every
+    # mutant runs only those (.github/scripts/mutation-select.sh). Without it
+    # each mutant of the app crate ran its whole suite (about 5 minutes) and
+    # larger entries ran out of time (PR 671). Pull requests run no mutants;
+    # the daily full run runs all of them, without selection on Saturday, and
+    # a release needs it green. A missed mutant fails the entry; a timeout
+    # does not, since a slow runner says nothing about the test.
+    # The test map and the number of shards: one shard per 12 mutants on the
+    # changed lines, at most 8; none without a mutant.
+    mutation-map:
+        name: Mutation (changed lines, test map)
         needs: changes
         if: github.event_name == 'merge_group' && needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        # Below the queue's check timeout of 60 minutes (.github/rulesets/main.json).
-        timeout-minutes: 50
+        # Map and shards together below the queue's check timeout of 60
+        # minutes (.github/rulesets/main.json; crates/xtask/tests/mutation_selection.rs).
+        timeout-minutes: 15
+        outputs:
+            mutants: ${{ steps.plan.outputs.mutants }}
+            shards: ${{ steps.plan.outputs.shards }}
+        env:
+            # Listing counts as a cargo-mutants call (crates/xtask/tests/mutation_workflow.rs).
+            CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=4294967296 --
+        services:
+            postgres:
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports: ['5432:5432']
+                options: >-
+                    --health-cmd "pg_isready -U postgres" --health-interval 5s
+                    --health-timeout 5s --health-retries 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - run: rustup show active-toolchain || rustup toolchain install
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+              with:
+                  # Shared by the nightly and the merge queue: the queue starts warm from main.
+                  shared-key: mutation-test-map
+            - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+              with:
+                  tool: cargo-mutants,cargo-llvm-cov
+            - name: The mutants on the changed lines and the shards
+              id: plan
+              env:
+                  BASE: ${{ needs.changes.outputs.base }}
+              run: |
+                  git diff "$BASE" HEAD -- '*.rs' ':!src/zones/' > queue.diff
+                  touch mutants.txt
+                  if [ -s queue.diff ]; then
+                    cargo mutants --list --in-diff queue.diff --workspace > mutants.txt || cargo xtask mutants-exit $?
+                  fi
+                  mutants=$(wc -l < mutants.txt)
+                  shards=$(( (mutants + 11) / 12 )); [ "$shards" -le 8 ] || shards=8
+                  echo "$mutants mutants in $shards shards"
+                  echo "mutants=$mutants" >> "$GITHUB_OUTPUT"
+                  if [ "$shards" -gt 0 ]; then
+                    echo "shards=[$(seq -s, 0 $((shards - 1)))]" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "shards=[]" >> "$GITHUB_OUTPUT"
+                  fi
+            # As in mutation.yml (job test-map), on the tree of the merge group.
+            - name: Coverage of every test program
+              if: steps.plan.outputs.mutants != '0'
+              run: bash .github/scripts/mutation-coverage.sh
+            - name: The test map
+              if: steps.plan.outputs.mutants != '0'
+              run: |
+                  cargo xtask test-map messages.json profiles "$PWD" test-map.tsv
+                  grep -c '^target' test-map.tsv
+                  grep '^target.*always$' test-map.tsv || true
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              if: steps.plan.outputs.mutants != '0'
+              with:
+                  name: mutation-test-map
+                  path: test-map.tsv
+                  if-no-files-found: error
+                  overwrite: true
+                  retention-days: 7
+
+    mutation:
+        name: Mutation (changed lines, shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+        needs: [changes, mutation-map]
+        if: github.event_name == 'merge_group' && needs.mutation-map.outputs.mutants != '0' && needs.mutation-map.result == 'success'
+        runs-on: ubuntu-latest
+        timeout-minutes: 40
         strategy:
             fail-fast: true
-            # Four runners of twenty (crates/xtask/tests/mutation_workflow.rs).
-            max-parallel: 4
+            # At most 8 runners of twenty (crates/xtask/tests/mutation_workflow.rs).
+            max-parallel: 8
             matrix:
-                shard: [0, 1, 2, 3]
+                # Set by the job mutation-map.
+                shard: ${{ fromJSON(needs.mutation-map.outputs.shards) }}
         env:
             # As in mutation.yml: a mutant that allocates in a loop aborts in seconds.
             CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=4294967296 --
@@ -653,28 +735,31 @@ jobs:
                   fetch-depth: 0
                   persist-credentials: false
             - name: The changed lines
-              id: diff
               env:
                   BASE: ${{ needs.changes.outputs.base }}
-              run: |
-                  git diff "$BASE" HEAD -- '*.rs' ':!src/zones/' > queue.diff
-                  if [ -s queue.diff ]; then echo "rust=true" >> "$GITHUB_OUTPUT"; else echo "rust=false" >> "$GITHUB_OUTPUT"; fi
-            - if: steps.diff.outputs.rust == 'true'
-              run: rustup show active-toolchain || rustup toolchain install
+              run: git diff "$BASE" HEAD -- '*.rs' ':!src/zones/' > queue.diff
+            - run: rustup show active-toolchain || rustup toolchain install
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-              if: steps.diff.outputs.rust == 'true'
+              with:
+                  # Shared by the nightly and the merge queue: the queue starts warm from main.
+                  shared-key: mutation-shard
             - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
-              if: steps.diff.outputs.rust == 'true'
               with:
                   tool: cargo-mutants
-            - name: Mutate the changed lines (shard ${{ matrix.shard }} of 4)
-              if: steps.diff.outputs.rust == 'true'
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+              with:
+                  name: mutation-test-map
+            - name: Test selection per mutant
+              # The stand-in compares each file with this checkout to find the mutated line.
+              run: MUTANT_SOURCE_ROOT="$PWD" bash .github/scripts/mutation-select.sh
+            - name: Mutate the changed lines (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
               env:
                   SHARD: ${{ matrix.shard }}
+                  TOTAL: ${{ strategy.job-total }}
                   CARGO_INCREMENTAL: 1
               # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
               run: >-
-                  cargo mutants --in-diff queue.diff --workspace --shard "$SHARD/4" --sharding round-robin --no-shuffle
+                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle
                   || cargo xtask mutants-exit $? --missed-fails
 
     image:
@@ -1028,7 +1113,7 @@ jobs:
     gate:
         name: CI Gate
         if: always()
-        needs: [changes, docs, rust, frontend, e2e, upgrade, mutation, image, bi, security, conflicts]
+        needs: [changes, docs, rust, frontend, e2e, upgrade, mutation-map, mutation, image, bi, security, conflicts]
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
@@ -1042,7 +1127,7 @@ jobs:
                     case "$result" in
                       success) ;;
                       skipped)
-                        if [ "$CODE" = "true" ] && [ "$job" != "mutation" ] && [ "$job" != "conflicts" ]; then
+                        if [ "$CODE" = "true" ] && [ "$job" != "mutation-map" ] && [ "$job" != "mutation" ] && [ "$job" != "conflicts" ]; then
                           echo "::error::$job was skipped although code changed"; exit 1
                         fi ;;
                       *) echo "::error::$job: $result"; exit 1 ;;
