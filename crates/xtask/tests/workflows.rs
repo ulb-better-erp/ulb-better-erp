@@ -236,6 +236,35 @@ fn job_steps(workflow: &str, job: &str) -> Vec<String> {
         .collect()
 }
 
+/// The header of a job: its text before `steps:`.
+fn job_header(workflow: &str, job: &str) -> String {
+    let block = job_block(workflow, job);
+    block.split("\n        steps:").next().unwrap_or("").to_owned()
+}
+
+/// The text of one job of a workflow, from its name to the next job.
+fn job_block(workflow: &str, job: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.github/workflows")
+        .join(workflow);
+    let text = fs::read_to_string(path).unwrap_or_else(|error| panic!("{workflow}: {error}"));
+    let start = text
+        .find(&format!("\n    {job}:\n"))
+        .unwrap_or_else(|| panic!("{workflow} has job {job}"));
+    let rest = &text[start + 1..];
+    let end = rest
+        .match_indices("\n    ")
+        .skip(1)
+        .find(|(index, _)| {
+            rest[index + 5..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric())
+        })
+        .map_or(rest.len(), |(index, _)| index);
+    rest[..end].to_owned()
+}
+
 /// The `if:` line of a step, trimmed; empty when it has none.
 fn step_if(step: &str) -> String {
     step.lines()
@@ -297,16 +326,51 @@ fn every_publishing_step_waits_for_the_release_gate() {
         .expect("the release-gate step has an id");
     let output = format!("steps.{id}.outputs.");
     let publishing: Vec<&String> = steps.iter().filter(|step| publishes(step)).collect();
-    assert!(
-        publishing.len() >= 2,
-        "the detector sees the image and the tag: {publishing:#?}"
-    );
+    assert!(!publishing.is_empty(), "the detector sees the image: {publishing:#?}");
     let unguarded: Vec<String> = publishing
         .iter()
         .filter(|step| !step_if(step).contains(&output))
         .map(|step| step.lines().next().unwrap_or("").to_owned())
         .collect();
     assert_eq!(unguarded, Vec::<String>::new(), "steps that publish without {output}");
+    the_release_job_waits_for_the_gate(&output);
+}
+
+/// The tag and the release run in the job `release`, after `publish`.
+fn the_release_job_waits_for_the_gate(output: &str) {
+    // it needs `publish`, runs only when the gate's version output is set,
+    // and that output is the gate step's.
+    let outputs = job_header("release.yml", "publish");
+    assert!(
+        outputs
+            .lines()
+            .map(str::trim)
+            .any(|line| line == format!("version: ${{{{ {output}version }}}}")),
+        "the publish job hands the gate's version on: {outputs}"
+    );
+    let release = job_header("release.yml", "release");
+    let header_line = |key: &str| {
+        release
+            .lines()
+            .map(str::trim)
+            .find_map(|line| line.strip_prefix(key))
+            .map(|value| value.trim().to_owned())
+    };
+    assert_eq!(
+        header_line("needs:").as_deref(),
+        Some("publish"),
+        "release needs exactly publish"
+    );
+    assert_eq!(
+        header_line("if:").as_deref(),
+        Some("needs.publish.outputs.version != ''"),
+        "release runs only for the gate's version, with no other condition"
+    );
+    let tagging: Vec<String> = job_steps("release.yml", "release")
+        .into_iter()
+        .filter(|step| publishes(step))
+        .collect();
+    assert!(!tagging.is_empty(), "the detector sees the tag: {tagging:#?}");
 }
 
 #[test]

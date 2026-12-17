@@ -26,8 +26,12 @@ env:
     TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
-    pull-request:
-        name: Release pull request
+    # Two jobs (#593): "prepare" runs cargo (build.rs and proc-macros of every
+    # dependency) and holds no app token; "pull-request" makes the token and
+    # runs no build code. Code that ran in "prepare" cannot reach the token
+    # or the private key.
+    prepare:
+        name: Prepare the release
         if: github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-latest
         timeout-minutes: 30
@@ -35,6 +39,8 @@ jobs:
         permissions:
             contents: read
             checks: read
+        outputs:
+            version: ${{ steps.prepare.outputs.version }}
         steps:
             - name: Only from main
               if: github.ref != 'refs/heads/main'
@@ -81,18 +87,11 @@ jobs:
                       echo "::error::The nightly issue \"$title\" is open; fix it before a release."; exit 1
                     fi
                   done
-            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-              if: steps.app.outputs.skip != 'true'
-              id: token
-              with:
-                  app-id: ${{ vars.RELEASE_APP_ID }}
-                  private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               if: steps.app.outputs.skip != 'true'
               with:
                   fetch-depth: 0
-                  token: ${{ steps.token.outputs.token }}
-                  persist-credentials: true
+                  persist-credentials: false
             - name: Write VERSION and CHANGELOG.md, remove the fragments
               if: steps.app.outputs.skip != 'true'
               id: prepare
@@ -100,25 +99,79 @@ jobs:
                   git tag --list > "$RUNNER_TEMP/tags.txt"
                   version=$(cargo xtask release-prepare --date "$(date -u +%F)" --tags "$RUNNER_TEMP/tags.txt")
                   cargo xtask check-changes
-                  cargo xtask release-notes "$version" > "$RUNNER_TEMP/notes.md"
-                  echo "version=$version" >> "$GITHUB_OUTPUT"
-            - name: Push release/<version> and open the pull request
-              if: steps.app.outputs.skip != 'true'
-              env:
-                  GH_TOKEN: ${{ steps.token.outputs.token }}
-                  VERSION: ${{ steps.prepare.outputs.version }}
-              run: |
-                  branch="release/$VERSION"
+                  mkdir release-out
+                  cargo xtask release-notes "$version" > release-out/notes.md
                   git config user.name "ulb-release[bot]"
                   git config user.email "ulb-release@users.noreply.github.com"
-                  git switch -c "$branch"
+                  git switch -c "release/$version"
                   git add -A VERSION CHANGELOG.md changes
-                  git commit -m "Release $VERSION"
+                  git commit -m "Release $version"
+                  git bundle create release-out/release.bundle "origin/main..release/$version"
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              if: steps.app.outputs.skip != 'true'
+              with:
+                  name: release-pull-request
+                  path: release-out
+                  if-no-files-found: error
+
+    pull-request:
+        name: Release pull request
+        needs: prepare
+        if: needs.prepare.outputs.version != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        environment: release
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+              with:
+                  name: release-pull-request
+                  path: release-in
+            - name: Fetch the release commit and check what it changes
+              env:
+                  VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  # The bundle is data from the job that ran cargo: only the
+                  # release files may differ from main, in one commit.
+                  printf '%s\n' "$VERSION" | grep -Eq '^[0-9]{2}\.[0-9]{1,2}\.[0-9]+$' || {
+                    echo "::error::'$VERSION' is not a CalVer version."; exit 1; }
+                  git fetch release-in/release.bundle "refs/heads/release/$VERSION:refs/heads/release/$VERSION"
+                  base=$(git merge-base origin/main "release/$VERSION")
+                  test "$(git rev-list --count "$base..release/$VERSION")" = 1
+                  test "$(git show "release/$VERSION:VERSION" | tr -d '[:space:]')" = "$VERSION"
+                  changed=$(git diff --no-renames --name-only "$base" "release/$VERSION")
+                  if printf '%s\n' "$changed" | grep -Eqv '^(VERSION|CHANGELOG\.md|changes/.+)$'; then
+                    echo "::error::The release commit changes more than VERSION, CHANGELOG.md and changes/."; exit 1
+                  fi
+            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              id: token
+              with:
+                  app-id: ${{ vars.RELEASE_APP_ID }}
+                  private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+                  permission-contents: write
+                  permission-pull-requests: write
+            - name: Push release/<version> and open the pull request
+              env:
+                  GH_TOKEN: ${{ steps.token.outputs.token }}
+                  VERSION: ${{ needs.prepare.outputs.version }}
+                  GIT_CONFIG_COUNT: '1'
+                  GIT_CONFIG_KEY_0: http.https://github.com/.extraheader
+              run: |
+                  branch="release/$VERSION"
+                  basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+                  echo "::add-mask::$basic"
+                  export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
                   # Started again before the release pull request merged (new
                   # fragments on main): the release app's own branch is
                   # replaced and its open pull request reused (okf/ops/release.md).
                   git push --force origin "$branch"
-                  { echo "Release $VERSION: VERSION, CHANGELOG.md and the consumed fragments only."; echo; cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/body.md"
+                  { echo "Release $VERSION: VERSION, CHANGELOG.md and the consumed fragments only."; echo; cat release-in/notes.md; } > "$RUNNER_TEMP/body.md"
                   number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].number // empty')
                   if [ -n "$number" ]; then
                     gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -F body=@"$RUNNER_TEMP/body.md" --silent
@@ -129,7 +182,7 @@ jobs:
                   gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash
 
     publish:
-        name: Tag, image and GitHub release
+        name: Image, SBOM and release notes
         if: >-
             github.event_name == 'workflow_run'
             && github.event.workflow_run.conclusion == 'success'
@@ -144,6 +197,8 @@ jobs:
             pull-requests: read
             checks: read
             actions: read
+        outputs:
+            version: ${{ steps.gate.outputs.version }}
         steps:
             - name: Release app configured
               id: app
@@ -239,20 +294,52 @@ jobs:
                     --format cyclonedx --output "/work/ulb-$VERSION.sbom.cdx.json" --no-progress --skip-version-check
                   docker run --rm -v "$PWD:/work" "$TRIVY" image --input /work/image.tar --scanners vuln,secret \
                     --format json --output "/work/ulb-$VERSION.trivy.json" --no-progress --skip-version-check
-            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+            - name: Release notes
               if: steps.gate.outputs.version != ''
+              env:
+                  VERSION: ${{ steps.gate.outputs.version }}
+              run: |
+                  { cargo xtask release-notes "$VERSION"; echo; echo "Image: \`$IMAGE:$VERSION\`"; } > notes.md
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              if: steps.gate.outputs.version != ''
+              with:
+                  name: release-files
+                  path: |
+                      notes.md
+                      ulb-*.sbom.cdx.json
+                      ulb-*.trivy.json
+                  if-no-files-found: error
+
+    # No build code here (#593): only the release app's token and gh.
+    release:
+        name: Tag and GitHub release
+        needs: publish
+        if: needs.publish.outputs.version != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        environment: release
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+              with:
+                  name: release-files
+                  path: release-files
+            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
               id: token
               with:
                   app-id: ${{ vars.RELEASE_APP_ID }}
                   private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+                  permission-contents: write
             - name: Tag and GitHub release
-              if: steps.gate.outputs.version != ''
               env:
                   GH_TOKEN: ${{ steps.token.outputs.token }}
-                  VERSION: ${{ steps.gate.outputs.version }}
+                  VERSION: ${{ needs.publish.outputs.version }}
                   SHA: ${{ github.event.workflow_run.head_sha }}
               run: |
-                  { cargo xtask release-notes "$VERSION"; echo; echo "Image: \`$IMAGE:$VERSION\`"; } > notes.md
+                  printf '%s\n' "$VERSION" | grep -Eq '^[0-9]{2}\.[0-9]{1,2}\.[0-9]+$' || {
+                    echo "::error::'$VERSION' is not a CalVer version."; exit 1; }
+                  cd release-files
                   gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$SHA" > /dev/null
                   gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" \
                     --notes-file notes.md "ulb-$VERSION.sbom.cdx.json" "ulb-$VERSION.trivy.json"
