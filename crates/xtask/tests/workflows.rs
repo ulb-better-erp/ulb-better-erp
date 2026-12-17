@@ -214,7 +214,7 @@ fn job_steps(workflow: &str, job: &str) -> Vec<String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../.github/workflows")
         .join(workflow);
-    let text = fs::read_to_string(path).unwrap();
+    let text = fs::read_to_string(path).unwrap_or_else(|error| panic!("{workflow}: {error}"));
     let start = text
         .find(&format!("\n    {job}:\n"))
         .unwrap_or_else(|| panic!("{workflow} has job {job}"));
