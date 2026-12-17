@@ -114,6 +114,25 @@ Decided by Claude under the owner's delegation; overridable.
   version 2 waiting, and "Barrierefreie Trefferliste" with a screenshot
   and three markers (`tests/fixtures/demo-promises/requirements.sql`).
 
+# Built in #74 [D]
+
+Decided by Claude under the owner's delegation; overridable.
+
+* **Intake:** `requirement_intakes` (one per space, own name, open or
+  closed), opened by `spaces.manage` like a ticket desk, so a submitter
+  never learns the space's name. `requirements.intakes.list` lists the
+  open intakes of spaces where the bundle is on.
+* **Submission:** `requirements.submit` stores a requirement with the
+  submitter's first version and a row in `requirement_submissions`. It
+  starts in the workflow's initial state like any requirement; the team
+  moves it on. The submitter wrote version 1, so `WriterSource` names
+  them and they never approve it. A submission carries no images (files
+  of a space the submitter cannot read).
+* **Reading:** the submitter reads their own submission (the intake's
+  name instead of the space's, no workflow state, no approvals) and lists
+  it in `requirements.index`; never the team's other requirements. A
+  closed intake keeps the submitter's read access.
+
 # Stakeholder portal [V]
 
 * **Slim view (STK-02, STK-05):** `/portal/requirements` lists the
@@ -151,4 +170,5 @@ Decided by Claude under the owner's delegation; overridable.
 | R4 | A marker or image smuggles script or names a file of another space | Markers are numbers and a short text, unknown fields refused, painted on a canvas; images must be files of the requirement's space | `images_are_files_of_the_space_and_carry_markers`, `unknown_fields_are_refused_not_dropped` |
 | R5 | One door offers what the other refuses | Every command runs through REST and MCP in one test | `every_command_answers_alike_through_rest_and_mcp` |
 | R6 | Mass writes | One write limit per account on both doors (#237) | `every_write_command_is_limited_per_account_on_both_doors` |
-| R7 | A stakeholder reads the team's other requirements, tickets or work items (portal) | Open, #76 |
+| R7 | A stakeholder reads the team's other requirements, tickets or work items (portal) | Submitter reads only their own submissions (#74); portal open, #76 | `whoever_is_not_in_the_team_submits_through_an_open_intake` |
+| R8 | A submitter approves their own submission, or submits to a closed or switched-off intake | The submitter is a writer of version 1; closed and unknown intakes answer `404` alike; the door checks the switch of the intake's own space (`403` only to who sees that space) | `a_submission_enters_the_approval_workflow`, `whoever_is_not_in_the_team_submits_through_an_open_intake`, `the_switch_of_the_intakes_space_refuses_a_submission_at_the_door` |
