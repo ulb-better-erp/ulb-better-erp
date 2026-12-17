@@ -358,8 +358,8 @@ fn the_release_job_waits_for_the_gate(output: &str) {
     };
     assert_eq!(
         header_line("needs:").as_deref(),
-        Some("publish"),
-        "release needs exactly publish"
+        Some("[publish, attest]"),
+        "release needs exactly publish and attest"
     );
     assert_eq!(
         header_line("if:").as_deref(),
