@@ -1,0 +1,27 @@
+{
+    "name": "palette",
+    "goal": "A member who knows where to go opens the command palette and jumps to what is assigned to them by a few letters.",
+    "requirements": ["UX-05"],
+    "persona": "staff",
+    "optimalSteps": 3,
+    "pagesNeeded": 2,
+    "steps": [
+        {
+            "press": "shell.palette"
+        },
+        {
+            "fill": {
+                "field": "palette.query",
+                "value": "mzug"
+            }
+        },
+        {
+            "press": "palette.entry:page_3a__2f_assigned"
+        },
+        {
+            "expect": {
+                "page": "Assigned"
+            }
+        }
+    ]
+}

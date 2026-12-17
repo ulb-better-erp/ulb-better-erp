@@ -26,6 +26,9 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
             issues.extend(page.map_err(|error| vec![format!("issues: {error}")])?);
         }
         problems.extend(requirements::check_issues(&good, &issues));
+        for pending in requirements::pending_issues(&good, &issues) {
+            crate::print(&format!("note: {pending}\n"))?;
+        }
     }
     problems.is_empty().then_some(()).ok_or(problems)
 }
@@ -46,7 +49,10 @@ mod tests {
         let body = "Requirement: okf/requirements/brd/BRD-01.md";
         write(
             "issues.json",
-            &format!("[{{\"number\":7,\"body\":\"{body}\",\"labels\":[{{\"name\":\"system: board\"}}]}}]\n[]\n"),
+            &format!(
+                "[{{\"number\":7,\"body\":\"{body}\",\"labels\":[{{\"name\":\"system: board\"}}]}}]\n\
+                 [{{\"number\":8,\"body\":\"okf/requirements/brd/BRD-02.md\",\"labels\":[]}}]\n[]\n"
+            ),
         );
         write("bad.json", "{");
         let root = dir.to_string_lossy().into_owned();
