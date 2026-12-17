@@ -38,7 +38,7 @@ The owner's words ([owner]):
 - **DOC-02.3** It proposes at most one collecting merge request per
   project and day on a branch `docs-agent/*`; an open one is extended,
   not duplicated; it never pushes to the default branch and never merges
-- **DOC-02.4** Class barrier: content from a source of a higher
+- **DOC-02.4** Class barrier (the rule of CLS-03): content from a source of a higher
   confidentiality class than the repository's docs class is never
   written; the page then says that a decision exists and links the ERP
 - **DOC-02.5** Pages carry no assessment of persons and no names other

@@ -30,7 +30,7 @@ The owner's words ([owner]):
 - **DOC-04.1** After a confidentiality class of an entity changes in the
   ERP (raising to V3 through the four-eyes approval), the ERP opens a
   merge request in every linked project: annotations
-  `ulb/confidentiality-data`, `-code`, `-docs` in `catalog-info.yaml`
+  `ulb/confidentiality-data`, `-code`, `-kpi`, `-docs` (groups of CLS-01) in `catalog-info.yaml`
   and a log entry in the OKF bundle
 - **DOC-04.2** The merge request carries a checklist from a rule file per
   class (what the class requires technically); rules a script can check

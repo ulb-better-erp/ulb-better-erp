@@ -40,7 +40,7 @@ it and to build a clean service lifecycle from the ideas.
 
 - **SLC-07.1** Each operated service has a review interval (default yearly) and a review appointment through cadences-calendar
 - **SLC-07.2** The review page is prepared automatically: SLA fulfilment, availability, tickets and problems, satisfaction (KNW-04), changes, contracts ending, documentation health (DOC-07), open points of the OKF bundle
-- **SLC-07.3** The review records the decision (weiter, anpassen, abkündigen) as an approval; "abkündigen" starts the retirement (SLC-08)
+- **SLC-07.3** The review records the decision (fortsetzen, anpassen, pausieren, beenden; as the handbook's decision point in operation) as an approval; "pausieren" sets the service status to paused with a reason and a date to look again, "beenden" starts the retirement (SLC-08)
 - **SLC-07.4** Improvements from reviews, problems and feedback go into one register per service with state and owner team; each can become a work item
 - **SLC-07.5** The review result is written into the service's domain bundle (DOC-06) and summarised in the check-in report of strategy (STR-08) where it touches an objective
 

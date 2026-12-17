@@ -37,9 +37,10 @@ The owner's words ([owner-wiki]), following [owner]:
   service page lists the decisions of all repositories that name it, no
   one maintains back links by hand
 - **DOC-06.4** The ERP keeps one index over wiki and bundle pages with
-  class, space and the links of DOC-06.2; MCP tools
+  class (CLS-02), space and the links of DOC-06.2; MCP tools
   `knowledge.search`, `knowledge.related` and `knowledge.page` answer
-  with footnotes and the asking person's rights
+  with footnotes, the asking person's rights and the model's clearance
+  (CLS-03)
 - **DOC-06.5** No content is copied across class borders: a repository
   links a wiki page by ID only
 - **DOC-06.6** When a technical decision has domain consequences (SLA,

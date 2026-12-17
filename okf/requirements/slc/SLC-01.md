@@ -43,6 +43,7 @@ it and to build a clean service lifecycle from the ideas.
 - **SLC-01.3** Which practices are offered follows the phase: before phase 5 only planned releases and changes of the implementation, from phase 5 all, after "Außer Betrieb" read only
 - **SLC-01.4** A lifecycle overview lists all internal services with phase, retirement status, open changes, open problems and the date of the next review
 - **SLC-01.5** The practices follow FitSM as a lightweight frame; the page names the FitSM process of each practice
+- **SLC-01.6** Roles and stakeholder tasks per phase follow SLC-09; the class of every record follows CLS-01 and CLS-02
 
 ## Decisions
 
