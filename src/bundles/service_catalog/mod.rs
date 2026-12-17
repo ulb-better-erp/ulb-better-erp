@@ -189,13 +189,14 @@ async fn summary(row: &Service) -> laravel::Result<Summary> {
 async fn readable_rows(viewer_id: u64) -> laravel::Result<Vec<Service>> {
     let tree = load_tree().await?;
     let units = units_of(viewer_id).await?;
-    let mut rows: Vec<Service> = Service::query()
+    let rows: Vec<Service> = Service::query()
         .order_by(Service::id)
         .get()
         .await?
         .into_iter()
         .filter(|row| readable(&tree, &units, row))
         .collect();
+    let mut rows = crate::v4_flags::retain_visible(viewer_id, PREFIX, rows, |row| row.id).await?;
     rows.sort_by_key(|row| (text(&row.field_values.0, "name").to_lowercase(), row.id));
     Ok(rows)
 }
@@ -224,6 +225,7 @@ pub async fn find(viewer_id: u64, id: u64) -> laravel::Result<Service> {
     let tree = load_tree().await?;
     let units = units_of(viewer_id).await?;
     if readable(&tree, &units, &row) {
+        crate::v4_flags::ensure_visible(viewer_id, PREFIX, row.id).await?;
         Ok(row)
     } else {
         Err(laravel::abort(404))

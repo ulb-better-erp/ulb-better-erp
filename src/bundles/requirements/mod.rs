@@ -109,6 +109,7 @@ fn refused(problems: &[String]) -> laravel::Error {
 /// `404`; a database error.
 pub async fn visible(user_id: u64, id: u64) -> laravel::Result<(Requirement, Space)> {
     let requirement = Requirement::find(id).await?.ok_or_else(not_found)?;
+    crate::v4_flags::ensure_visible(user_id, PREFIX, requirement.id).await?;
     let space = crate::spaces::find_visible(user_id, requirement.space_id)
         .await?
         .ok_or_else(not_found)?;
@@ -126,6 +127,7 @@ enum Reader {
 /// `404`.
 async fn readable(user_id: u64, id: u64) -> laravel::Result<(Requirement, Reader)> {
     let requirement = Requirement::find(id).await?.ok_or_else(not_found)?;
+    crate::v4_flags::ensure_visible(user_id, PREFIX, requirement.id).await?;
     if let Some(space) = crate::spaces::find_visible(user_id, requirement.space_id).await? {
         return Ok((requirement, Reader::Space(space)));
     }
@@ -587,6 +589,8 @@ pub async fn index(user_id: u64, space_id: Option<u64>) -> laravel::Result<Vec<S
         rows.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(b.id.cmp(&a.id)));
         rows.truncate(usize::try_from(LIST_LIMIT).unwrap_or(usize::MAX));
     }
+    // A flagged or deleted requirement is no row for this viewer (#591).
+    let rows = crate::v4_flags::retain_visible(user_id, PREFIX, rows, |row| row.id).await?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
