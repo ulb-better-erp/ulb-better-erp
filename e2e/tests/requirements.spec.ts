@@ -70,7 +70,6 @@ test('a lead writes a requirement and marks an image in its next version', async
 
 // Issue #74: who manages the space opens its intake; a requirement submitted through it shows where it came
 // from. The intake is a singleton of the shared space, so every run gives it the same name and state.
-// req: ANF-11.1
 test('a requirement is submitted through the open intake of a space', async ({ page }) => {
     const intake = 'Anforderungen an Team 1.1.1';
     const title = `Fernleihe ${test.info().project.name} ${Date.now().toString(36)}`;
