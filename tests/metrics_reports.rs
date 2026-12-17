@@ -7,18 +7,22 @@
 //! recorded/delivery.json`), moved to the start the first read asks for.
 
 use app::bundles::gitlab_sync::models::GitLabGroupLink;
-use app::bundles::metrics_reports::sync::{first_start, read, run, store_read};
-use app::bundles::metrics_reports::{KEY, MetricsDeployment, MetricsIncident, MetricsProject, now_ms};
+use app::bundles::metrics_reports::KEY;
+use app::bundles::metrics_reports::sync::run;
+use app::bundles::metrics_reports::sync::{first_start, read, store_read};
+use app::bundles::metrics_reports::{MetricsDeployment, MetricsIncident, MetricsProject, now_ms};
 use app::bundles::software_catalog::{meta, store_source};
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitMember};
-use app::registry::{Call, Command, CommandSpace, SpaceOf, set_switch};
+use app::registry::Command;
+use app::registry::{Call, CommandSpace, SpaceOf, set_switch};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
+use ulb_bundle_metrics_reports::KEEP_DAYS;
 use ulb_bundle_metrics_reports::dora::{Deployment, Incident};
 use ulb_bundle_metrics_reports::gitlab::{ProjectRead, ReadDeployment, ReadIncident};
-use ulb_bundle_metrics_reports::{DAY_MS, KEEP_DAYS, grafana, iso8601};
+use ulb_bundle_metrics_reports::{DAY_MS, grafana, iso8601};
 
 mod admission;
 mod doors;
@@ -717,14 +721,14 @@ async fn the_hourly_read_runs_only_cleared_configured_and_switched_on(_app: Appl
     org().await;
     // Held while GitLab is cleared below the class of the work items (V2).
     clear_gitlab("V1").await;
-    assert_eq!(run().await.expect("run"), None);
+    assert!(run().await.expect("run").is_none());
     assert!(fake_gitlab::current().seen().is_empty(), "nothing asked while held");
     clear_gitlab("V2").await;
-    let report = run().await.expect("run").expect("read");
+    let report = run().await.expect("run").expect("admitted").expect("read");
     assert_eq!((report.projects, report.deployments), (3, 3));
     set_switch(KEY, 0, false).await.expect("off");
     MetricsDeployment::query().delete().await.expect("delete");
-    assert_eq!(run().await.expect("run"), None, "the bundle is off");
+    assert!(run().await.expect("run").is_none(), "the bundle is off");
     assert_eq!(MetricsDeployment::query().count().await.expect("count"), 0);
     set_switch(KEY, 0, true).await.expect("on");
     assert!(run().await.expect("run").is_some());
@@ -735,7 +739,7 @@ async fn the_hourly_read_runs_only_cleared_configured_and_switched_on(_app: Appl
 async fn the_hourly_read_waits_for_gitlab_to_be_configured(_app: Application) {
     org().await;
     clear_gitlab("V2").await;
-    assert_eq!(run().await.expect("run"), None);
+    assert!(run().await.expect("run").is_none());
 }
 
 // req: KPI-02.1
