@@ -142,6 +142,15 @@ sources:
   fails, except a release pull request and a change of `AGENTS.md` alone.
   A code pull request still adds its `okf/log` entry in a separate `okf/`
   pull request.
+* **[D]** Exception (2026-12-17, pipeline lane): the acceptance pages
+  `okf/requirements/acceptance.md` and `acceptance-<area>.md` may change
+  together with code. Their `test` / `gap #n` column is tracking data, not
+  prose: `cargo xtask requirement-tests` fails a `gap` row that has a
+  `// req:` test and a `test` row without one, so the row and its test can
+  only land in the same pull request. Requirement files and every other
+  `okf/` page stay docs-only. The exception goes away once
+  `requirement-tests` reads the criteria from the requirement files and
+  the issue `status:` labels instead of acceptance pages.
 * **[D]** 24 hours count from the author date of the oldest commit of the
   pull request to the first green CI Gate run with auto-merge on; waiting
   in the queue does not count. The check runs on `pull_request` only;
