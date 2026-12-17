@@ -277,6 +277,8 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
     let board = ensure(space).await?;
     let columns = columns_of(&board).await?;
     let items = items_of(space).await?;
+    // A flagged or deleted work item is no card for this viewer (#591).
+    let items = crate::v4_flags::retain_visible(user.id, PREFIX, items, |item| item.id).await?;
     let places = placements(&columns, &items).await?;
     let blocked =
         crate::bundles::work_items::links::blocked_among(&items.iter().map(|item| item.id).collect::<Vec<_>>()).await?;
