@@ -168,6 +168,14 @@ jobs:
                     git show "$BASE:$file" > "base-$file" 2>/dev/null || continue
                     cargo xtask ratchet "base-$file" "$file"
                   done
+            - name: VERSION and CHANGELOG.md change only from release/<version> (issue #592)
+              if: github.event_name == 'pull_request'
+              env:
+                  BASE: ${{ needs.changes.outputs.base }}
+                  HEAD_REF: ${{ github.head_ref }}
+              run: |
+                  git diff --no-renames --name-only "$BASE" HEAD > changed-files.txt
+                  cargo xtask version-change "$HEAD_REF" VERSION changed-files.txt
             - name: A change of a central list stays alone (central-lists.txt)
               if: github.event_name == 'pull_request'
               env:
