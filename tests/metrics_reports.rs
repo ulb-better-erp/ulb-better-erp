@@ -774,3 +774,14 @@ async fn the_space_of_a_service_is_the_instance_and_an_unknown_one_is_404(_app: 
         }
     }
 }
+
+// req: KPI-01.1
+#[laravel::test(app = with_gitlab)]
+async fn the_hourly_job_stores_what_the_read_brings(_app: Application) {
+    org().await;
+    app::bundles::metrics_reports::sync::ReadDeliveries
+        .dispatch_sync()
+        .await
+        .expect("job");
+    assert_eq!(MetricsDeployment::query().count().await.expect("count"), 3);
+}
