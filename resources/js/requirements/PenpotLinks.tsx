@@ -40,15 +40,19 @@ export default function PenpotLinks({ requirementId, sections }: { requirementId
 
     useEffect(() => {
         let current = true;
-        void command('GET', path).then((loaded) => {
-            if (current) setLinks(loaded as Links);
-        });
+        void command('GET', path)
+            .then((loaded) => {
+                if (current) setLinks(loaded as Links);
+            })
+            .catch((failure: unknown) => {
+                if (current) setError(failure instanceof CommandError ? failure.message : String(failure));
+            });
         return () => {
             current = false;
         };
     }, [path]);
 
-    if (links === null) return null;
+    if (links === null) return error === null ? null : <Alert>{error}</Alert>;
 
     async function run(change: () => Promise<unknown>) {
         setBusy(true);
