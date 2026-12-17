@@ -752,6 +752,7 @@ async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
     let org = org().await;
     let open = work_item(&org.team, "Geheimer Arbeitstitel offen", "opened").await;
     let done = work_item(&org.team, "Geheimer Arbeitstitel erledigt", "closed").await;
+    let second = work_item(&org.team, "Geheimer Arbeitstitel zweiter", "opened").await;
     // The isolated institute's work is hidden from the department.
     let institute = OrgUnit::first_where(OrgUnit::name.eq("Institut"))
         .await
@@ -770,8 +771,7 @@ async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
             .0,
         201
     );
-    let items =
-        json!({ "measure_id": measure, "items": [format!("WI-{open}"), format!("WI-{done}"), format!("WI-{open}")] });
+    let items = json!({ "measure_id": measure, "items": [format!("WI-{open}"), format!("WI-{done}"), format!("WI-{second}"), format!("WI-{open}")] });
     let (status, body) = write(
         &app,
         &org.department_head,
@@ -783,7 +783,7 @@ async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
     assert_eq!(status, 200, "{body}");
     let read = overview(&app, &org.member).await;
     let shown = &unit_of(&read, org.department.id).expect("department")["objectives"][0]["measures"][0];
-    assert_eq!(shown["items"], json!({ "total": 2, "open": 1, "done": 1 }));
+    assert_eq!(shown["items"], json!({ "total": 3, "open": 2, "done": 1 }));
     assert!(
         !read.to_string().contains("Geheimer Arbeitstitel"),
         "work items only as numbers"
