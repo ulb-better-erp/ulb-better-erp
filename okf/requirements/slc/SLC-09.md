@@ -47,6 +47,8 @@ Confluence-like functions, good requirements management and issues.
 
 * **[V]** Roles as in the handbook of service engineering (product owner, expert group, decision makers); project management stays in work items and board (GRD-07).
 
-Origin: a conversation with the owner, so the issue carries `gespräch`
-and ranks after the main task. Decisions marked [V] were taken under the
+Origin: a conversation with the owner. In release 1 by the owner's
+decision of 2026-12-17 18:02 UTC (the concept is the central idea of the
+platform), so it is part of the main task and its issue carries no
+`gespräch`. Decisions marked [V] were taken under the
 owner's standing delegation and can be revised ([concept]).
