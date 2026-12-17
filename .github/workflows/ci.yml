@@ -1,11 +1,11 @@
 name: CI
 
 # The required check is the job "CI Gate" (okf/ops/ci.md).
-# Fast iteration on main (owner, 2026-12-08): pull requests, the merge queue
-# and pushes to main run no mutation tests; the line coverage gate and its
-# ratchet take their place. The complete mutation run (mutation.yml, 12
-# shards) runs every night on main and for the release pull request (head
-# release/*).
+# Fast iteration on main (owner, 2026-12-08): pull requests and pushes to
+# main run no mutation tests; the line coverage gate and its ratchet take
+# their place. The merge queue mutates only the changed lines (job mutation);
+# the complete mutation run with CodeQL (mutation.yml) runs every night on
+# main, and a release needs it green on its commit (okf/ops/way-of-working.md).
 on:
     pull_request:
     merge_group:
@@ -94,6 +94,7 @@ jobs:
         permissions:
             contents: read
             pull-requests: read
+            issues: read # the issues labelled anforderung (cargo xtask requirements)
         steps:
             - uses: actions/checkout@v7
               with:
@@ -134,6 +135,17 @@ jobs:
                   cargo xtask okf-index okf-files.txt
             - name: Every requirement ID is traced to an issue or a page (okf/requirements/trace.md)
               run: cargo xtask requirement-trace okf-files.txt
+            - name: One file per requirement, one issue per file, no status in the file (okf/ops/way-of-working.md)
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  : > anforderung.json
+                  for page in $(seq 1 20); do
+                    gh api "repos/$GITHUB_REPOSITORY/issues?labels=anforderung&state=all&per_page=100&page=$page" > page.json
+                    [ "$(jq length page.json)" = "0" ] && break
+                    cat page.json >> anforderung.json
+                  done
+                  cargo xtask requirements okf-files.txt --issues anforderung.json
             - name: Every criterion of the release names a test (okf/requirements/acceptance.md)
               run: cargo xtask requirement-tests tracked.txt
             - name: Every extension point is registered or waits with its issue (extension-points.txt)
@@ -168,6 +180,14 @@ jobs:
                     git show "$BASE:$file" > "base-$file" 2>/dev/null || continue
                     cargo xtask ratchet "base-$file" "$file"
                   done
+            - name: VERSION and CHANGELOG.md change only from release/<version> (issue #592)
+              if: github.event_name == 'pull_request'
+              env:
+                  BASE: ${{ needs.changes.outputs.base }}
+                  HEAD_REF: ${{ github.head_ref }}
+              run: |
+                  git diff --no-renames --name-only "$BASE" HEAD > changed-files.txt
+                  cargo xtask version-change "$HEAD_REF" VERSION changed-files.txt
             - name: A change of a central list stays alone (central-lists.txt)
               if: github.event_name == 'pull_request'
               env:
@@ -204,6 +224,24 @@ jobs:
                     && [[ "$LABELS" != *",kein-changelog,"* ]]; then
                     echo "::error::Add a fragment in changes/ or the label kein-changelog (changes/README.md)."; exit 1
                   fi
+            - name: Part of, docs apart from code, 24 hours, 1,500 lines, test changes approved (okf/ops/way-of-working.md)
+              if: github.event_name == 'pull_request' && needs.changes.outputs.base != ''
+              env:
+                  BASE: ${{ needs.changes.outputs.base }}
+                  BRANCH: ${{ github.head_ref }}
+                  PR: ${{ github.event.pull_request.number }}
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  # Read live: the description may change after the run started.
+                  pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+                  echo "$pr" | jq -r '.body // ""' > pr-body.txt
+                  auto=()
+                  [ "$(echo "$pr" | jq -r '.auto_merge != null')" = "true" ] && auto=(--auto-merge)
+                  # HEAD is GitHub's merge commit; its second parent is the head of the branch.
+                  git log --no-merges --format='%H%x1f%at%x1f%B%x1e' "$BASE..HEAD^2" > pr-commits.txt
+                  git diff --numstat "$BASE" HEAD > pr-numstat.txt
+                  cargo xtask pr-rules --body pr-body.txt --commits pr-commits.txt --numstat pr-numstat.txt \
+                    --now "$(date +%s)" --branch "$BRANCH" "${auto[@]}"
             - name: The branch of a recurring task adds its done record (okf/ops/recurring.md)
               if: github.event_name == 'pull_request' && needs.changes.outputs.base != ''
               env:
@@ -578,17 +616,66 @@ jobs:
                   # A restore never writes over rows.
                   if $bin backup:restore "$(ls -d "$RUNNER_TEMP"/a/ulb-backup-*)"; then exit 1; fi
 
-    # In CI only the release pull request runs the complete mutation run.
+    # The merge queue tests only the changed lines (okf/ops/way-of-working.md):
+    # cargo-mutants on the diff of the merge group against its base. Pull
+    # requests run no mutants; the daily full run (mutation.yml) runs all of
+    # them, and a release needs it green. A missed mutant fails the entry; a
+    # timeout does not, since a slow runner says nothing about the test.
     mutation:
-        name: Mutation (release pull request)
+        name: Mutation (changed lines, shard ${{ matrix.shard }})
         needs: changes
-        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
-        # The called workflow declares issues: write for its nightly issue
-        # steps, which never run here; a caller must grant at least that.
-        permissions:
-            contents: read
-            issues: write
-        uses: ./.github/workflows/mutation.yml
+        if: github.event_name == 'merge_group' && needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-latest
+        # Below the queue's check timeout of 60 minutes (.github/rulesets/main.json).
+        timeout-minutes: 50
+        strategy:
+            fail-fast: true
+            # Four runners of twenty (crates/xtask/tests/mutation_workflow.rs).
+            max-parallel: 4
+            matrix:
+                shard: [0, 1, 2, 3]
+        env:
+            # As in mutation.yml: a mutant that allocates in a loop aborts in seconds.
+            CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=4294967296 --
+        services:
+            postgres:
+                image: mirror.gcr.io/library/postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: laravel
+                ports: ['5432:5432']
+                options: >-
+                    --health-cmd "pg_isready -U postgres" --health-interval 5s
+                    --health-timeout 5s --health-retries 10
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - name: The changed lines
+              id: diff
+              env:
+                  BASE: ${{ needs.changes.outputs.base }}
+              run: |
+                  git diff "$BASE" HEAD -- '*.rs' ':!src/zones/' > queue.diff
+                  if [ -s queue.diff ]; then echo "rust=true" >> "$GITHUB_OUTPUT"; else echo "rust=false" >> "$GITHUB_OUTPUT"; fi
+            - if: steps.diff.outputs.rust == 'true'
+              run: rustup show active-toolchain || rustup toolchain install
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+              if: steps.diff.outputs.rust == 'true'
+            - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+              if: steps.diff.outputs.rust == 'true'
+              with:
+                  tool: cargo-mutants
+            - name: Mutate the changed lines (shard ${{ matrix.shard }} of 4)
+              if: steps.diff.outputs.rust == 'true'
+              env:
+                  SHARD: ${{ matrix.shard }}
+                  CARGO_INCREMENTAL: 1
+              # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
+              run: >-
+                  cargo mutants --in-diff queue.diff --workspace --shard "$SHARD/4" --sharding round-robin --no-shuffle
+                  || cargo xtask mutants-exit $? --missed-fails
 
     image:
         name: Image

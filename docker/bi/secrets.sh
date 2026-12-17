@@ -5,6 +5,7 @@
 # other way round; a container mounts only its own directory (volume subpath).
 #   bi-db/     the warehouse server (uid 999): the passwords of its logins
 #   airflow/   Airflow (uid 50000): JWT secret, Fernet key, metadata URL, users
+#   platform/  the platform (uid 65532): the URLs of the gold readers (#376, #412)
 # Run again, it writes only what is missing; a half-written login stops it.
 set -eu
 umask 077
@@ -36,11 +37,16 @@ login() {
     fi
 }
 
-mkdir -p "$dir/bi-db" "$dir/airflow"
+mkdir -p "$dir/bi-db" "$dir/airflow" "$dir/platform"
 put "$dir/bi-db/postgres_password" "$(random)"
 login airflow_meta airflow airflow postgresql+psycopg2 bi-db
 # The pipeline login owns the warehouse; Airflow's tasks use it (#376).
 login bi_pipeline warehouse airflow postgresql bi-db
+# One reader per data class (#376): bi_read_v1 reads gold_v1, bi_read_v2
+# gold_v1 and gold_v2; the platform picks the reader by the person's
+# clearance (#412).
+login bi_read_v1 warehouse platform postgres bi-db
+login bi_read_v2 warehouse platform postgres bi-db
 put "$dir/airflow/jwt_secret" "$(random)"
 put "$dir/airflow/api_secret_key" "$(random)"
 # Fernet: 32 bytes, URL-safe base64.
@@ -50,5 +56,6 @@ put "$dir/airflow/passwords.json" "{\"admin\": \"$(random)\"}"
 
 chown -R 999:999 "$dir/bi-db"
 chown -R 50000:0 "$dir/airflow"
-chmod 0500 "$dir/bi-db" "$dir/airflow"
+chown -R 65532:65532 "$dir/platform"
+chmod 0500 "$dir/bi-db" "$dir/airflow" "$dir/platform"
 find "$dir" -type f -exec chmod 0400 {} +

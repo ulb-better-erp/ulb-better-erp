@@ -1,4 +1,4 @@
 {
     "area": "bi-platform",
-    "reason": "Declared ahead of its first slice; the slice that adds the commands adds their load steps."
+    "steps": [{ "name": "api.bi.datasets.index", "weight": 5, "path": "/api/bi/datasets" }]
 }

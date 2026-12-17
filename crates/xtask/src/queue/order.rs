@@ -2,17 +2,22 @@
 //! live here and in their tests, nowhere as prose (reference #697).
 
 use super::labels::{self, FOLLOW_UP, IN_PROGRESS, IN_REVIEW, LATER, QUESTION};
-use super::model::{Blocked, BundleInfo, Entry, EntryKind, INFRASTRUCTURE, Inversion, Issue, Pull, Snapshot};
+use super::model::{Blocked, BundleInfo, Entry, EntryKind, INFRASTRUCTURE, Inversion, Issue, Pull, Rank, Snapshot};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The issue numbers an own pull request names: "Closes #n", and for a branch
-/// `claude/…` also `#n` in its title and a trailing `-n` of the branch.
+/// The issue numbers an own pull request names: "Part of #n" or "Closes #n",
+/// and for a branch `claude/…` also `#n` in its title and, for the queue's own
+/// branch names `claude/issue-<n>-…`, the trailing `-n` (#612: a branch
+/// `claude/bump-node-24` names no issue 24).
 #[must_use]
 pub fn named_by(pull: &Pull) -> BTreeSet<u64> {
     let mut numbers: BTreeSet<u64> = pull.closes.iter().copied().collect();
     if is_own(pull) {
         numbers.extend(pull.title.split('#').skip(1).filter_map(leading_number));
-        if let Some((_, tail)) = pull.branch.rsplit_once('-') {
+        if pull.branch.starts_with("claude/issue-")
+            && let Some((_, tail)) = pull.branch.rsplit_once('-')
+        {
             numbers.extend(tail.parse::<u64>().ok());
         }
     }
@@ -116,6 +121,33 @@ struct Facts<'a> {
 
 fn is_busy(issue: &Issue, taken: &BTreeMap<u64, Vec<u64>>) -> bool {
     labels::has(issue, IN_PROGRESS) || labels::has(issue, IN_REVIEW) || taken.contains_key(&issue.number)
+}
+
+/// The bundles with an issue in progress or named by an open pull request.
+fn building_bundles(issues: &[Issue], facts: &Facts) -> BTreeSet<String> {
+    issues
+        .iter()
+        .filter(|issue| is_busy(issue, &facts.taken))
+        .filter_map(|issue| facts.places.get(&issue.number).and_then(|place| place.bundle.clone()))
+        .collect()
+}
+
+/// The levels 1 to 4 of the prioritisation of `issue`.
+fn rank_of_issue(issue: &Issue, issues: &[Issue], place: &Placement, building: &BTreeSet<String>) -> Rank {
+    Rank {
+        main: !labels::has(issue, labels::CONVERSATION),
+        blocks: issues
+            .iter()
+            .filter(|other| other.blocked_by.contains(&issue.number))
+            .count(),
+        building: place.bundle.as_ref().is_some_and(|bundle| building.contains(bundle)),
+        size: issue
+            .body
+            .lines()
+            .map(str::trim_start)
+            .filter(|line| line.starts_with("- [ ]") || line.starts_with("- [x]") || line.starts_with("- [X]"))
+            .count(),
+    }
 }
 
 fn has_open_children(issue: &Issue) -> bool {
@@ -236,7 +268,13 @@ fn started_parents(issues: &[Issue], taken: &BTreeMap<u64, Vec<u64>>) -> BTreeSe
     started
 }
 
-fn entry_of(issue: &Issue, (stage, reason): (u8, &str), place: &Placement, started: &BTreeSet<u64>) -> Entry {
+fn entry_of(
+    issue: &Issue,
+    (stage, reason): (u8, &str),
+    place: &Placement,
+    started: &BTreeSet<u64>,
+    rank: Rank,
+) -> Entry {
     Entry {
         kind: EntryKind::Issue,
         number: Some(issue.number),
@@ -251,6 +289,7 @@ fn entry_of(issue: &Issue, (stage, reason): (u8, &str), place: &Placement, start
         parent: issue.parent,
         started: issue.parent.is_some_and(|parent| started.contains(&parent)),
         closing: !issue.children.is_empty(),
+        rank,
     }
 }
 
@@ -260,12 +299,15 @@ pub fn issue_entries(snapshot: &Snapshot) -> (Vec<Entry>, Vec<Blocked>) {
     let issues = with_inherited_labels(&snapshot.issues);
     let facts = Facts::new(&issues, &snapshot.pulls, &snapshot.bundles);
     let started = started_parents(&issues, &facts.taken);
+    let building = building_bundles(&issues, &facts);
     let (mut entries, mut blocked) = (Vec::new(), Vec::new());
     for issue in &issues {
         let Some(found) = labels::stage(issue) else { continue };
         let reasons = reasons_of(issue, found.0, &facts);
         if reasons.is_empty() {
-            entries.push(entry_of(issue, found, &facts.places[&issue.number], &started));
+            let place = &facts.places[&issue.number];
+            let rank = rank_of_issue(issue, &issues, place, &building);
+            entries.push(entry_of(issue, found, place, &started, rank));
         } else {
             blocked.push(Blocked {
                 number: issue.number,
@@ -337,29 +379,38 @@ pub fn nightly_entries(snapshot: &Snapshot) -> Vec<Entry> {
             parent: None,
             started: false,
             closing: false,
+            rank: Rank::default(),
         })
         .collect()
 }
 
-/// Within stage 1 red CI comes before security bugs; elsewhere started families first.
-fn rank_of(entry: &Entry) -> (u8, u8) {
-    let first = u8::from(entry.stage == 1 && entry.kind == EntryKind::Issue && entry.reason != labels::BLOCKS_CI);
-    (first, u8::from(!entry.started))
+/// The sort key: repairs (stage 1, red CI before security bugs), then a due
+/// recurring task, then new work by the owner's five levels
+/// (okf/ops/way-of-working.md): main task, blocks others, system being
+/// built, smallest, ID.
+type Key<'a> = (u8, u8, u8, bool, Reverse<usize>, bool, usize, Option<u64>, &'a str);
+
+fn key_of(entry: &Entry) -> Key<'_> {
+    let repair = u8::from(entry.stage != 1);
+    let security = u8::from(entry.stage == 1 && entry.kind == EntryKind::Issue && entry.reason != labels::BLOCKS_CI);
+    let recurring = u8::from(entry.kind != EntryKind::Recurring);
+    let rank = &entry.rank;
+    (
+        repair,
+        security,
+        recurring,
+        !rank.main,
+        Reverse(rank.blocks),
+        !rank.building,
+        rank.size,
+        entry.number,
+        &entry.key,
+    )
 }
 
-/// Stage, red CI first, wave, started families, oldest date, lowest number.
+/// Repairs, a due recurring task, then the five levels of new work.
 #[must_use]
 pub fn ordered(mut entries: Vec<Entry>) -> Vec<Entry> {
-    entries.sort_by(|left, right| {
-        let (left_rank, right_rank) = (rank_of(left), rank_of(right));
-        (left.stage, left_rank.0, left.wave, left_rank.1, &left.date, left.number).cmp(&(
-            right.stage,
-            right_rank.0,
-            right.wave,
-            right_rank.1,
-            &right.date,
-            right.number,
-        ))
-    });
+    entries.sort_by(|left, right| key_of(left).cmp(&key_of(right)));
     entries
 }

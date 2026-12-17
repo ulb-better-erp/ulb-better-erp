@@ -1,0 +1,84 @@
+//! `cargo xtask release-gate --version V --branch B --nightly <conclusion>`:
+//! whether the `publish` job of `release.yml` may release (issue #592,
+//! `release::publish_gate`). `B` is the head branch of the merged pull
+//! request, empty when unknown; `<conclusion>` is that of the complete
+//! mutation run on the commit, `success` when green.
+
+pub const USAGE: &str = "--version <V> --branch <B> --nightly <success|other>";
+
+pub fn run(args: &[String]) -> Result<(), Vec<String>> {
+    let usage = || vec![format!("usage: cargo xtask release-gate {USAGE}")];
+    let mut values: [Option<&str>; 3] = [None; 3];
+    let mut iter = args.iter();
+    while let Some(flag) = iter.next() {
+        let slot = match flag.as_str() {
+            "--version" => 0,
+            "--branch" => 1,
+            "--nightly" => 2,
+            _ => return Err(usage()),
+        };
+        values[slot] = Some(iter.next().ok_or_else(usage)?.as_str());
+    }
+    let [Some(version), Some(branch), Some(nightly)] = values else {
+        return Err(usage());
+    };
+    let branch = (!branch.is_empty()).then_some(branch);
+    crate::release::publish_gate(version, branch, nightly == "success")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(version: &str, branch: &str, nightly: &str) -> Vec<String> {
+        ["--version", version, "--branch", branch, "--nightly", nightly]
+            .iter()
+            .map(|arg| (*arg).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn release_gate_passes_a_release_branch_with_a_green_night() {
+        assert_eq!(run(&args("26.12.1", "release/26.12.1", "success")), Ok(()));
+    }
+
+    #[test]
+    fn release_gate_refuses_every_conclusion_but_success() {
+        for nightly in ["failure", "cancelled", "skipped", "timed_out", "none", "", "Success", "success ", "SUCCESS"] {
+            assert!(
+                run(&args("26.12.1", "release/26.12.1", nightly)).is_err(),
+                "{nightly:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn release_gate_refuses_an_unknown_or_foreign_branch() {
+        for branch in ["", "main", "claude/x", "release/../x", "releases/26.12.1", "release/26.12.2"] {
+            assert!(run(&args("26.12.1", branch, "success")).is_err(), "{branch:?}");
+        }
+    }
+
+    #[test]
+    fn release_gate_refuses_a_version_that_is_not_calver() {
+        for version in ["v26.12.1", "26.13.1", "26.12", "26.12.1.1", "26.12.1\n; rm", "26.12.1$(x)", ""] {
+            let branch = format!("release/{version}");
+            assert!(run(&args(version, &branch, "success")).is_err(), "{version:?}");
+        }
+    }
+
+    #[test]
+    fn release_gate_refuses_missing_or_unknown_arguments() {
+        let usage = format!("usage: cargo xtask release-gate {USAGE}");
+        let full = args("26.12.1", "release/26.12.1", "success");
+        for broken in [
+            Vec::new(),
+            full[..2].to_vec(),
+            full[..4].to_vec(),
+            full[..5].to_vec(),
+            [full.clone(), vec!["--force".to_owned()]].concat(),
+        ] {
+            assert_eq!(run(&broken), Err(vec![usage.clone()]), "{broken:?}");
+        }
+    }
+}

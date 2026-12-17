@@ -201,7 +201,7 @@ fn header(work: &Package) -> String {
     let closes = if closes.is_empty() {
         "closes no issue".to_owned()
     } else {
-        format!("Closes {}", closes.join(", "))
+        format!("Part of {}", closes.join(", "))
     };
     let branch = work.branch.as_deref().unwrap_or("");
     match (work.kind, work.pull) {

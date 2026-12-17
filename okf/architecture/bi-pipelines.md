@@ -116,6 +116,14 @@ restricted that the graph is exactly its structure and nothing else.
   decorators for completion and type checks; a CI test imports every
   curated file with it and compares the result to the Rust parser's JSON,
   so the two readings cannot drift.
+* **[V]** Warehouse layout (#376, first part): `docker/bi/initdb.sh`
+  creates the schemas `bronze`, `silver`, `gold_v1`, `gold_v2`, owned by
+  `postgres` so the pipeline login (usage and create on all four) cannot
+  grant more; the logins `bi_read_v1` (gold_v1) and `bi_read_v2` (gold_v1
+  and gold_v2) read new gold tables through default privileges, in
+  read-only sessions with a 20 s limit and 10 connections; their URLs are
+  in `bi-secrets` under `platform/` for #412. Finding: DuckLake has no
+  `jsonb`, so bronze is `doc json`, locally too.
 * **[V]** Local runner (PIPE-14, #425): `bi/sdk/local_run.py <file>
   [--fixtures <dir>]` prints one SQL script for `psql`. Each source node
   reads `<dir>/<node>.json` (a JSON array of `doc` rows) instead of the
@@ -188,7 +196,7 @@ Grammar of the form (everything else is refused):
 | Header | `pipeline(key=…, title=…, schedule=…)`: key `[a-z][a-z0-9_]{2,40}`, schedule a preset (`@hourly`, `@daily`, `@weekly`) or `None` |
 | Node | Decorator `@source(…)`, `@sql(…)` or `@python(…)` with literal keyword arguments; `def <name>(<parameters>):`; optional docstring; `sql`: `return """` alone on its line, the query, `"""`; `python`: any body, kept as text; `source`: docstring only, or `...` |
 | Literals | Strings (escapes `\\ \" \' \n \t` only), lists of strings, `None`; no comments outside bodies; spaces, no tabs |
-| Bronze | A source node writes table `bronze.<name>` with one `doc jsonb` column per record of the endpoint (#376) |
+| Bronze | A source node writes table `bronze.<name>` with one `doc json` column per record of the endpoint (#376; DuckLake has no `jsonb`, found 2026-12-17) |
 | Comments | Inside a node's body only |
 
 # Slices

@@ -14,6 +14,7 @@ use std::pin::Pin;
 use serde_json::{Map, Value};
 use ulb_bundle_software_catalog::meta::Governs;
 use ulb_core::InformationClass;
+use ulb_core::zone::data_access::Source;
 
 use super::meta;
 
@@ -25,6 +26,25 @@ use super::meta;
 /// A database error.
 pub async fn data_class(reference: &str) -> laravel::Result<InformationClass> {
     Ok(class_in(&meta::values_of(reference).await?))
+}
+
+/// The service `reference` as a source of a dataset (#370): its data class
+/// and the unit whose clearance decides, its owning team; without one the
+/// root, so only a clearance on the whole organisation reads it.
+///
+/// # Errors
+///
+/// A database error; `500` without an organisation.
+pub async fn source(reference: &str, tree: &ulb_core::org::OrgTree) -> laravel::Result<Source> {
+    let values = meta::values_of(reference).await?;
+    let owner = ulb_bundle_software_catalog::meta::owner_of(&values)
+        .filter(|unit| tree.contains(*unit))
+        .or_else(|| tree.root())
+        .ok_or_else(|| laravel::abort_with(500, "no organisation yet"))?;
+    Ok(Source {
+        class: class_in(&values),
+        owner,
+    })
 }
 
 /// The data class in stored or checked `values`.

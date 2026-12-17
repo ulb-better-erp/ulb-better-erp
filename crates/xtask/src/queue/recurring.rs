@@ -218,6 +218,7 @@ pub fn entries_of(lines: &[RecurringLine]) -> Vec<Entry> {
             parent: None,
             started: false,
             closing: false,
+            rank: super::model::Rank::default(),
         })
         .collect()
 }
