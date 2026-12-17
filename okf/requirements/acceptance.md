@@ -295,7 +295,7 @@ page that defines its ID.
 | BI-03.1 | Medallion layers bronze, silver, gold with the first pipeline | gap #376 |
 | BI-04.1 | Airflow runs as the processing service of the BI stack | test |
 | BI-05.1 | Airflow's processing view in the platform | gap #378 |
-| BI-06.1 | What a viewer sees is decided by the data class of the source services | gap #370 |
+| BI-06.1 | What a viewer sees is decided by the data class of the source services | test |
 | BI-07.1 | No Superset in the BI stack; the checks refuse it | test |
 | BI-07.2 | Dashboards render natively in the platform | gap #414 |
 | BI-08 | Dashboards built by chat on the gold layer | gap #416 |

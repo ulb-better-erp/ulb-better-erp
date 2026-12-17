@@ -4580,6 +4580,10 @@ version = "0.0.0"
 [[package]]
 name = "ulb-bundle-bi-platform"
 version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "ulb-core",
+]
 
 [[package]]
 name = "ulb-bundle-board"
