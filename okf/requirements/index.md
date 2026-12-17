@@ -9,6 +9,7 @@ Every page here has front matter with `title` and `description`. List them with 
 * [Brd](/requirements/brd/index.md) - the pages in requirements/brd/
 * [Cht](/requirements/cht/index.md) - the pages in requirements/cht/
 * [Crm](/requirements/crm/index.md) - the pages in requirements/crm/
+* [Doc](/requirements/doc/index.md) - the pages in requirements/doc/
 * [Flv](/requirements/flv/index.md) - the pages in requirements/flv/
 * [Grd](/requirements/grd/index.md) - the pages in requirements/grd/
 * [Kad](/requirements/kad/index.md) - the pages in requirements/kad/
