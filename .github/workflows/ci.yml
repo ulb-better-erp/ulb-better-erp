@@ -53,7 +53,7 @@ jobs:
                     echo "::error::main needs its fix first: $(echo "$fixes" | sed 's/^/#/' | paste -sd ' ') (label blocks-ci). Queue #$number again after it."
                     exit 1
                   fi
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   fetch-depth: 0
                   persist-credentials: false
@@ -95,7 +95,7 @@ jobs:
             contents: read
             pull-requests: read
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   fetch-depth: 0
                   persist-credentials: false
@@ -221,7 +221,7 @@ jobs:
         timeout-minutes: 30
         services:
             postgres:
-                image: mirror.gcr.io/library/postgres:18-alpine
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -230,7 +230,7 @@ jobs:
                     --health-cmd "pg_isready -U postgres" --health-interval 5s
                     --health-timeout 5s --health-retries 10
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   fetch-depth: 0
                   persist-credentials: false
@@ -282,10 +282,10 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
-            - uses: actions/setup-node@v7
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
               with:
                   node-version: 24
                   cache: npm
@@ -324,7 +324,7 @@ jobs:
         timeout-minutes: 30
         services:
             postgres:
-                image: mirror.gcr.io/library/postgres:18-alpine
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -333,12 +333,12 @@ jobs:
                     --health-cmd "pg_isready -U postgres" --health-interval 5s
                     --health-timeout 5s --health-retries 10
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
             - run: rustup show active-toolchain || rustup toolchain install
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-            - uses: actions/setup-node@v7
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
               with:
                   node-version: 24
                   cache: npm
@@ -394,7 +394,7 @@ jobs:
               # to drive the app may not drift from what a person does in a browser.
               run: node driver/scenarios.ts --host headless --parallel 4
             - if: always()
-              uses: actions/upload-artifact@v7
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: ux-report
                   path: |
@@ -469,7 +469,7 @@ jobs:
             - if: failure()
               run: cat server.log server-demo.log server-v3.log 2> /dev/null || true
             - if: failure()
-              uses: actions/upload-artifact@v7
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: playwright-report
                   path: e2e/playwright-report
@@ -486,7 +486,7 @@ jobs:
         timeout-minutes: 45
         services:
             postgres:
-                image: mirror.gcr.io/library/postgres:18-alpine
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -495,7 +495,7 @@ jobs:
                     --health-cmd "pg_isready -U postgres" --health-interval 5s
                     --health-timeout 5s --health-retries 10
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   fetch-depth: 0
                   persist-credentials: false
@@ -600,15 +600,15 @@ jobs:
             # Pinned by digest; the CLI image instead of a third-party action.
             TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
             - name: hadolint
-              run: docker run --rm -i ghcr.io/hadolint/hadolint:v2.16.1 hadolint --failure-threshold warning - < Dockerfile
+              run: docker run --rm -i ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d hadolint --failure-threshold warning - < Dockerfile
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
               with:
                   # BuildKit from the mirror, not Docker Hub (tests/image_sources.rs).
-                  driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+                  driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
             - name: Build the image
               uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
@@ -672,7 +672,7 @@ jobs:
                   if [ "$crates" -lt 100 ]; then
                     echo "::error::the SBOM lists $crates Rust crates; is the binary built with cargo auditable?"; exit 1
                   fi
-            - uses: actions/upload-artifact@v7
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: sbom
                   path: sbom.cdx.json
@@ -820,17 +820,17 @@ jobs:
                   done
                   targets="app-v3:8000 db-v3:5432 proxy-v3:8080 $app_ip:8000 $db_ip:5432 $proxy_ip:8080 172.30.230.1:8003 172.30.231.1:8003"
                   probe='for t in $0; do h=${t%:*}; p=${t##*:}; if nc -z -w 3 "$h" "$p" 2> /dev/null; then echo "reached $t"; else echo "blocked $t"; fi; done'
-                  from_n=$(docker run --rm --network ulb-zone-n mirror.gcr.io/library/postgres:18-alpine sh -c "$probe" "$targets")
+                  from_n=$(docker run --rm --network ulb-zone-n mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d sh -c "$probe" "$targets")
                   echo "$from_n"
                   if echo "$from_n" | grep -q '^reached'; then echo "::error::zone N reaches zone V3"; exit 1; fi
                   # Control: inside zone V3 the same probe reaches the services, so "blocked" above means something.
-                  from_v3=$(docker run --rm --network ulb-zone-v3 mirror.gcr.io/library/postgres:18-alpine sh -c "$probe" "app-v3:8000 db-v3:5432 $app_ip:8000 $db_ip:5432")
+                  from_v3=$(docker run --rm --network ulb-zone-v3 mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d sh -c "$probe" "app-v3:8000 db-v3:5432 $app_ip:8000 $db_ip:5432")
                   echo "$from_v3"
                   if echo "$from_v3" | grep -q '^blocked'; then echo "::error::the control probe inside zone V3 failed"; exit 1; fi
                   # A client inside the V3 network but outside the admitted addresses forges the gateway's address:
                   # through the proxy (Caddy replaces the header) and directly at the app (not a trusted proxy).
                   for url in http://proxy-v3:8080/login http://app-v3:8000/login; do
-                    status=$(docker run --rm --network ulb-zone-v3 mirror.gcr.io/library/postgres:18-alpine \
+                    status=$(docker run --rm --network ulb-zone-v3 mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d \
                       wget -S -q -O /dev/null --header 'Host: localhost:8003' --header 'X-Forwarded-For: 172.30.231.1' "$url" 2>&1 | awk '/HTTP\//{print $2; exit}')
                     echo "$url with forged X-Forwarded-For: $status"
                     if [ "$status" != 403 ]; then echo "::error::$url admitted a forged X-Forwarded-For"; exit 1; fi
@@ -845,7 +845,7 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   fetch-depth: 0
                   persist-credentials: false
@@ -854,7 +854,7 @@ jobs:
                   BASE: ${{ needs.changes.outputs.base }}
               run: |
                   range=${BASE:+--log-opts=$BASE..HEAD}
-                  docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+                  docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
                     git /repo --redact --no-banner $range
             - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
               with:
@@ -871,7 +871,7 @@ jobs:
             contents: read
             pull-requests: read
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   fetch-depth: 0
                   persist-credentials: false
@@ -891,7 +891,7 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
             - run: rustup show active-toolchain || rustup toolchain install
@@ -917,7 +917,7 @@ jobs:
             # the Actions cache by digest, so a Docker Hub outage (2026-12-16)
             # blocks the job only until one pull has succeeded.
             - name: Cache the images only Docker Hub has
-              uses: actions/cache@v4
+              uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
               with:
                   path: hub-images.tar
                   key: hub-images-${{ hashFiles('compose.bi.yaml') }}
