@@ -525,6 +525,10 @@ struct Sight {
     search: BTreeSet<String>,
     /// The seed's page and its reference page: path and status.
     pages: BTreeMap<String, u16>,
+    /// Space pages (every registered `SpaceSlot`, such as the card page of
+    /// work items) whose content names the seed: a list page must not
+    /// carry a hidden artifact either.
+    space_pages: BTreeSet<String>,
 }
 
 async fn sight(app: &Application, user: &User, seed: &Seed) -> Sight {
@@ -556,6 +560,15 @@ async fn sight(app: &Application, user: &User, seed: &Seed) -> Sight {
         let status = page(app, user, &path).await;
         sight.pages.insert(path, status);
     }
+    if let Some(space) = seed.space {
+        for slot in app::spaces::slot_claims() {
+            let path = slot.path.replace("{space_id}", &space.to_string());
+            let body = app.get(&path).acting_as(user).await.text();
+            if body.contains(&seed.badge.title) || body.contains(&seed.badge.title.replace('"', "&quot;")) {
+                sight.space_pages.insert(slot.path.clone());
+            }
+        }
+    }
     sight
 }
 
@@ -572,6 +585,9 @@ fn still_shown(before: &Sight, now: &Sight) -> Vec<String> {
     }
     for group in now.search.intersection(&before.search) {
         shown.push(format!("search group `{group}` finds it"));
+    }
+    for path in now.space_pages.intersection(&before.space_pages) {
+        shown.push(format!("space page {path} names it"));
     }
     for (path, status) in &now.pages {
         if *status != 404 && before.pages.get(path).is_some_and(|before| *before != 404) {
@@ -594,6 +610,9 @@ fn lost(before: &Sight, now: &Sight) -> Vec<String> {
     }
     for group in before.search.difference(&now.search) {
         lost.push(format!("search group `{group}` no longer finds it"));
+    }
+    for path in before.space_pages.difference(&now.space_pages) {
+        lost.push(format!("space page {path} no longer names it"));
     }
     for (path, status) in &before.pages {
         if *status != 404 && now.pages.get(path) == Some(&404) {
