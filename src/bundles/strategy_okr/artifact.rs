@@ -25,6 +25,8 @@ fn resolve(lookup: Lookup) -> ResolveFuture {
             .filter(OkrObjective::id.is_in(&lookup.numbers))
             .get()
             .await?;
+        let objectives =
+            crate::v4_flags::retain_visible(lookup.user_id, PREFIX, objectives, |objective| objective.id).await?;
         Ok(objectives
             .into_iter()
             .filter(|objective| sight.sees(objective.org_unit_id))
@@ -33,7 +35,7 @@ fn resolve(lookup: Lookup) -> ResolveFuture {
                     objective.id,
                     Badge {
                         summary: format!("Ziel für {}", objective.period),
-                        url: format!("/okr?period={}#{PREFIX}-{}", objective.period, objective.id),
+                        url: format!("/references/{PREFIX}-{}", objective.id),
                         title: objective.title,
                         class: InformationClass::V2,
                         space: None,

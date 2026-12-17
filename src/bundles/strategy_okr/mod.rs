@@ -113,6 +113,8 @@ pub fn refused(error: &OkrError) -> laravel::Error {
 
 /// The viewer's actor, the tree and the units hidden from them.
 pub struct Sight {
+    /// The viewer.
+    pub user_id: u64,
     pub actor: Actor,
     pub tree: OrgTree,
     pub hidden: BTreeSet<u64>,
@@ -126,6 +128,7 @@ impl Sight {
     /// A database error.
     pub async fn of(user_id: u64) -> laravel::Result<Self> {
         Ok(Self {
+            user_id,
             actor: crate::roles::actor(user_id).await?,
             tree: crate::org::load_tree().await?,
             hidden: crate::org::hidden_by_flag(user_id).await?,
@@ -162,10 +165,13 @@ impl Sight {
 ///
 /// `404`, or a database error.
 pub async fn visible_objective(sight: &Sight, id: u64) -> laravel::Result<OkrObjective> {
-    let objective = OkrObjective::find(id).await?;
-    objective
+    let objective = OkrObjective::find(id)
+        .await?
         .filter(|objective| sight.sees(objective.org_unit_id))
-        .ok_or_else(|| laravel::abort(404))
+        .ok_or_else(|| laravel::abort(404))?;
+    // A flagged objective is as unreachable as an unknown one (#591).
+    crate::v4_flags::ensure_visible(sight.user_id, rules::PREFIX, objective.id).await?;
+    Ok(objective)
 }
 
 /// The period of a stored objective (`422` cannot happen for stored rows).
@@ -366,6 +372,7 @@ pub async fn overview(user_id: u64, period: &str) -> laravel::Result<Overview> {
         .filter(OkrObjective::period.eq(key.as_str()))
         .get()
         .await?;
+    let all = crate::v4_flags::retain_visible(user_id, rules::PREFIX, all, |objective| objective.id).await?;
     let mut by_unit: BTreeMap<u64, Vec<OkrObjective>> = BTreeMap::new();
     for objective in all {
         by_unit.entry(objective.org_unit_id).or_default().push(objective);
