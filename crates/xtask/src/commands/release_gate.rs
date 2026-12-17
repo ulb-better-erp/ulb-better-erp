@@ -1,40 +1,65 @@
-//! `cargo xtask release-gate --version V --branch B --nightly <conclusion>`:
-//! whether the `publish` job of `release.yml` may release (issue #592,
-//! `release::publish_gate`). `B` is the head branch of the merged pull
-//! request, empty when unknown; `<conclusion>` is that of the complete
-//! mutation run on the commit, `success` when green.
+//! `cargo xtask release-gate --version V --branch B --nightly <conclusion>
+//! --author <login> --app <slug>`: whether the `publish` job of `release.yml`
+//! may release (issue #592, `release::publish_gate`, `release_author`,
+//! `release_app`). `B` is the head branch and `<login>` the opener of the
+//! merged pull request, each empty when unknown; `<conclusion>` is that of
+//! the complete mutation run on the commit, `success` when green; `<slug>` is
+//! the app that `RELEASE_APP_ID` names.
 
-pub const USAGE: &str = "--version <V> --branch <B> --nightly <success|other>";
+pub const USAGE: &str = "--version <V> --branch <B> --nightly <success|other> --author <login> --app <slug>";
 
 pub fn run(args: &[String]) -> Result<(), Vec<String>> {
     let usage = || vec![format!("usage: cargo xtask release-gate {USAGE}")];
-    let mut values: [Option<&str>; 3] = [None; 3];
+    let mut values: [Option<&str>; 5] = [None; 5];
     let mut iter = args.iter();
     while let Some(flag) = iter.next() {
         let slot = match flag.as_str() {
             "--version" => 0,
             "--branch" => 1,
             "--nightly" => 2,
+            "--author" => 3,
+            "--app" => 4,
             _ => return Err(usage()),
         };
         values[slot] = Some(iter.next().ok_or_else(usage)?.as_str());
     }
-    let [Some(version), Some(branch), Some(nightly)] = values else {
+    let [Some(version), Some(branch), Some(nightly), Some(author), Some(app)] = values else {
         return Err(usage());
     };
     let branch = (!branch.is_empty()).then_some(branch);
-    crate::release::publish_gate(version, branch, nightly == "success")
+    let author = (!author.is_empty()).then_some(author);
+    let mut errors = Vec::new();
+    for result in [
+        crate::release::publish_gate(version, branch, nightly == "success"),
+        crate::release::release_author(author),
+        crate::release::release_app(app),
+    ] {
+        errors.extend(result.err().unwrap_or_default());
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const APP: &str = crate::release::RELEASE_APP_LOGIN;
+
+    fn slug() -> &'static str {
+        APP.strip_suffix("[bot]").unwrap()
+    }
+
+    fn full(version: &str, branch: &str, nightly: &str, author: &str, app: &str) -> Vec<String> {
+        [
+            "--version", version, "--branch", branch, "--nightly", nightly, "--author", author, "--app", app,
+        ]
+        .iter()
+        .map(|arg| (*arg).to_owned())
+        .collect()
+    }
+
     fn args(version: &str, branch: &str, nightly: &str) -> Vec<String> {
-        ["--version", version, "--branch", branch, "--nightly", nightly]
-            .iter()
-            .map(|arg| (*arg).to_owned())
-            .collect()
+        full(version, branch, nightly, APP, slug())
     }
 
     #[test]
@@ -76,9 +101,29 @@ mod tests {
             full[..2].to_vec(),
             full[..4].to_vec(),
             full[..5].to_vec(),
+            full[..6].to_vec(),
+            full[..7].to_vec(),
+            full[..8].to_vec(),
+            full[..9].to_vec(),
             [full.clone(), vec!["--force".to_owned()]].concat(),
         ] {
             assert_eq!(run(&broken), Err(vec![usage.clone()]), "{broken:?}");
+        }
+    }
+
+    #[test]
+    fn release_gate_refuses_a_pull_request_not_opened_by_the_release_app() {
+        for author in ["", "Heiss", "dependabot[bot]", "github-actions[bot]", "ube-release-app"] {
+            let call = full("26.12.1", "release/26.12.1", "success", author, slug());
+            assert!(run(&call).is_err(), "{author:?}");
+        }
+    }
+
+    #[test]
+    fn release_gate_refuses_when_release_app_id_names_another_app() {
+        for app in ["", "dependabot", "other-app", APP] {
+            let call = full("26.12.1", "release/26.12.1", "success", APP, app);
+            assert!(run(&call).is_err(), "{app:?}");
         }
     }
 }

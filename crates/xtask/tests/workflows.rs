@@ -442,3 +442,233 @@ fn the_release_notes_name_the_image_by_digest() {
         .expect("the notes step gets DIGEST through env");
     assert!(digest_env.contains("outputs.digest"), "{digest_env}");
 }
+
+// Issue #592 (rest): the release pull request's author is the release app,
+// only the release app creates release/** branches, and the version check
+// also runs in the merge queue.
+
+#[test]
+fn the_release_gate_gets_the_pull_request_author_and_the_minted_app() {
+    let steps = job_steps("release.yml", "publish");
+    let gate = steps
+        .iter()
+        .find(|step| step.contains("cargo xtask release-gate"))
+        .expect("publish calls cargo xtask release-gate");
+    for flag in ["--author", "--app"] {
+        assert!(gate.contains(flag), "release-gate gets {flag}: {gate}");
+    }
+    // The app slug comes from the output of a job that publish needs (#593:
+    // a job that mints an app token runs no build code, and publish runs
+    // cargo and docker build).
+    let (job, output) = release_app_source(gate);
+    assert_release_app_job(&job, &output);
+    // The author is the merged pull request's opener from the API, never the
+    // actor of the push or of the workflow run (who merged or re-ran it).
+    assert!(gate.contains(".user.login"), "{gate}");
+    for actor in [
+        "github.actor",
+        "triggering_actor",
+        "workflow_run.actor",
+        "head_commit.author",
+    ] {
+        assert!(!gate.contains(actor), "the author is not {actor}: {gate}");
+    }
+    // The gate never sees a token output, of any step or job.
+    assert!(
+        !gate.contains("outputs.token"),
+        "the gate never sees the identity token: {gate}"
+    );
+}
+
+/// The job and output whose value the release gate passes to `--app`; the
+/// job is one that `publish` needs.
+fn release_app_source(gate: &str) -> (String, String) {
+    let header = job_header("release.yml", "publish");
+    let needs: Vec<String> = header
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("needs:"))
+        .unwrap_or_else(|| panic!("publish needs the job that mints the release app token"))
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(str::trim)
+        .filter(|job| !job.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let (job, output) = needs
+        .into_iter()
+        .find_map(|job| {
+            let prefix = format!("needs.{job}.outputs.");
+            let start = gate.find(&prefix)? + prefix.len();
+            let name: String = gate[start..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            Some((job, name))
+        })
+        .unwrap_or_else(|| panic!("the gate reads the app slug from a job that publish needs"));
+    // And that output is what --app gets.
+    let variable = gate
+        .lines()
+        .map(str::trim)
+        .find(|line| line.contains(&format!("needs.{job}.outputs.{output}")))
+        .and_then(|line| line.split_once(':'))
+        .map_or_else(
+            || panic!("the gate passes the job output in an env variable"),
+            |(name, _)| name.trim(),
+        );
+    assert!(
+        gate.contains(&format!("--app \"${variable}\"")),
+        "--app gets ${variable}: {gate}"
+    );
+    (job, output)
+}
+
+/// `output` of `job` is the app slug of a metadata-only token minted for
+/// the release app, and the job runs no build code.
+fn assert_release_app_job(job: &str, output: &str) {
+    let identity_job = job_block("release.yml", job);
+    let identity_steps = job_steps("release.yml", job);
+    let identity = identity_steps
+        .iter()
+        .find(|step| step.contains("actions/create-github-app-token"))
+        .unwrap_or_else(|| panic!("job {job} mints the release app token"));
+    let id = identity
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("id:"))
+        .map_or_else(|| panic!("the identity token step has an id"), str::trim);
+    // The output is the app slug of the token step, never the token.
+    let mapping = identity_job
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix(&format!("{output}:")))
+        .map_or_else(
+            || panic!("job {job} declares output {output}: {identity_job}"),
+            str::trim,
+        );
+    assert_eq!(
+        mapping,
+        format!("${{{{ steps.{id}.outputs.app-slug }}}}"),
+        "output {output} of job {job} is the app slug of step {id}"
+    );
+    assert!(
+        !identity_job.contains(&format!("steps.{id}.outputs.token")),
+        "job {job} never passes on the identity token: {identity_job}"
+    );
+    let permissions: Vec<&str> = identity
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("permission-"))
+        .collect();
+    assert_eq!(permissions, vec!["permission-metadata: read"], "{identity}");
+    // Minted for the release app, not for whatever app a secret happens to name.
+    assert!(identity.contains("vars.RELEASE_APP_ID"), "{identity}");
+    // The job holding the token runs no build code.
+    for build in ["cargo", "docker build", "npm", "make"] {
+        assert!(
+            !identity_job.contains(build),
+            "job {job} mints the token and runs no {build}: {identity_job}"
+        );
+    }
+}
+
+#[test]
+fn the_version_change_check_also_runs_in_the_merge_queue() {
+    let steps = job_steps("ci.yml", "docs");
+    let step = steps
+        .iter()
+        .find(|step| step.contains("cargo xtask version-change"))
+        .expect("ci.yml docs calls cargo xtask version-change");
+    let condition = step_if(step);
+    // Names both events and excludes neither; a push to main or a manual run
+    // has no pull request to read.
+    for event in ["'pull_request'", "'merge_group'"] {
+        assert!(condition.contains(event), "runs for {event}: if: {condition}");
+        assert!(
+            !condition.contains(&format!("!= {event}")),
+            "does not skip {event}: if: {condition}"
+        );
+    }
+    assert!(!condition.contains("&&"), "nothing else narrows it: if: {condition}");
+    // The merge queue's head ref is gh-readonly-queue/...: the pull request's
+    // head branch and author are read live from the API.
+    assert!(step.contains("merge_group"), "{step}");
+    assert!(step.contains(".user.login"), "{step}");
+    assert!(step.contains(".head.ref"), "{step}");
+}
+
+/// Every branch prefix that a gate trusts by name keeps a ruleset that lets
+/// only its bypass actors create such a branch; for release/** that is the
+/// release app alone.
+#[test]
+fn branches_a_gate_trusts_by_name_are_created_only_by_their_bypass_actors() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/rulesets");
+    let rulesets: Vec<serde_json::Value> = fs::read_dir(&folder)
+        .expect("ruleset folder")
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .map(|path| serde_json::from_str(&fs::read_to_string(&path).expect("ruleset")).expect("json"))
+        .collect();
+    for (pattern, only_apps) in [("refs/heads/release/**", true), ("refs/heads/hotfix/**", false)] {
+        let guarding: Vec<&serde_json::Value> = rulesets
+            .iter()
+            .filter(|ruleset| {
+                ruleset["enforcement"] == "active"
+                    && ruleset["target"] == "branch"
+                    && ruleset["conditions"]["ref_name"]["include"]
+                        .as_array()
+                        .is_some_and(|include| include.iter().any(|p| p == pattern))
+                    && ruleset["rules"]
+                        .as_array()
+                        .is_some_and(|rules| rules.iter().any(|rule| rule["type"] == "creation"))
+            })
+            .collect();
+        assert!(!guarding.is_empty(), "no active creation ruleset for {pattern}");
+        for ruleset in guarding {
+            let exclude = ruleset["conditions"]["ref_name"]["exclude"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            assert!(exclude.is_empty(), "{pattern}: no exception carved out: {exclude:?}");
+            let actors = ruleset["bypass_actors"].as_array().cloned().unwrap_or_default();
+            assert!(!actors.is_empty(), "{pattern}: nobody may create it");
+            if only_apps {
+                for actor in &actors {
+                    assert_eq!(
+                        actor["actor_type"], "Integration",
+                        "{pattern}: only the release app, not {actor}"
+                    );
+                    // The release app (app id 6120753), or the placeholder that
+                    // `cargo xtask rulesets` checks against RELEASE_APP_ID.
+                    assert!(
+                        actor["actor_id"] == 6_120_753 || actor["actor_id"] == "REPLACE_WITH_RELEASE_APP_ID",
+                        "{pattern}: only the release app, not {actor}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// In a merge group of several entries, base..HEAD also holds the earlier
+/// entries: the queue's version check must read the pull request's own
+/// files, or a release queued ahead fails every pull request behind it.
+#[test]
+fn the_queue_version_check_reads_the_pull_requests_own_files() {
+    let steps = job_steps("ci.yml", "docs");
+    let step = steps
+        .iter()
+        .find(|step| step.contains("cargo xtask version-change"))
+        .expect("ci.yml docs calls cargo xtask version-change");
+    assert!(
+        step.contains("/files?"),
+        "the merge_group branch lists pulls/<n>/files: {step}"
+    );
+    assert!(
+        step.contains("previous_filename"),
+        "a renamed VERSION still counts: {step}"
+    );
+}

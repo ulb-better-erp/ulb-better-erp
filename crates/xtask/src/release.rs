@@ -154,6 +154,49 @@ pub fn publish_gate(version: &str, source_branch: Option<&str>, green_nightly: b
     if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
 
+/// Login of the release app's bot user (app id 6120753, issue #592): the
+/// only author a release pull request may have. Keep it in step with
+/// `RELEASE_APP_ID`.
+pub const RELEASE_APP_LOGIN: &str = "ube-release-app[bot]";
+
+/// Whether `author`, the opener of a pull request, is the release app.
+/// Exact match only; `None` is an unknown author.
+///
+/// # Errors
+///
+/// When the author is unknown or anyone but the release app.
+pub fn release_author(author: Option<&str>) -> Result<(), Vec<String>> {
+    if author == Some(RELEASE_APP_LOGIN) {
+        Ok(())
+    } else {
+        Err(vec![format!(
+            "the pull request was opened by {author:?}, not by {RELEASE_APP_LOGIN}"
+        )])
+    }
+}
+
+/// Whether the app behind `RELEASE_APP_ID` (its `slug`, as the token minted
+/// for it reports) is the app whose bot login is `RELEASE_APP_LOGIN`.
+///
+/// # Errors
+///
+/// When `slug` plus `[bot]` is not `RELEASE_APP_LOGIN`.
+pub fn release_app(slug: &str) -> Result<(), Vec<String>> {
+    if format!("{slug}[bot]") == RELEASE_APP_LOGIN {
+        Ok(())
+    } else {
+        Err(vec![format!(
+            "RELEASE_APP_ID names the app {slug:?}, not {RELEASE_APP_LOGIN}; update RELEASE_APP_LOGIN or RELEASE_APP_ID"
+        )])
+    }
+}
+
+/// Whether `changed` (paths) contains `VERSION` or `CHANGELOG.md`, exactly.
+#[must_use]
+pub fn changes_release_files(changed: &[String]) -> bool {
+    changed.iter().any(|file| file == "VERSION" || file == "CHANGELOG.md")
+}
+
 /// Whether a pull request may change `VERSION` or `CHANGELOG.md` (issue
 /// #592): only from `release/<VERSION>` with a `CalVer` `VERSION`.
 ///
@@ -162,10 +205,7 @@ pub fn publish_gate(version: &str, source_branch: Option<&str>, green_nightly: b
 /// When either file changed on any other head branch, or `VERSION` is not
 /// `CalVer`.
 pub fn version_change(changed_files: &[String], head_ref: &str, version_file: &str) -> Result<(), Vec<String>> {
-    if !changed_files
-        .iter()
-        .any(|file| file == "VERSION" || file == "CHANGELOG.md")
-    {
+    if !changes_release_files(changed_files) {
         return Ok(());
     }
     let version = version_file.trim();
@@ -471,5 +511,79 @@ mod tests {
     /// Whether a trimmed bad version is in fact the good one (`" 26.12.1"`).
     fn release_calver(version: &str) -> bool {
         version == GOOD
+    }
+
+    // Issue #592 (rest): the release pull request's author is the release app.
+
+    const NOT_THE_APP: [&str; 13] = [
+        "",
+        "Heiss",
+        "ube-release-app",
+        "ube-release-app[bot] ",
+        " ube-release-app[bot]",
+        "UBE-RELEASE-APP[bot]",
+        "Ube-release-app[bot]",
+        "ube-release-app[bot]x",
+        "x-ube-release-app[bot]",
+        "ube-release-app[bot]\n",
+        "dependabot[bot]",
+        "github-actions[bot]",
+        "renovate[bot]",
+    ];
+
+    #[test]
+    fn the_release_app_login_is_a_bot_login() {
+        assert!(RELEASE_APP_LOGIN.ends_with("[bot]"), "{RELEASE_APP_LOGIN}");
+        assert!(RELEASE_APP_LOGIN.len() > "[bot]".len(), "{RELEASE_APP_LOGIN}");
+    }
+
+    #[test]
+    fn release_author_accepts_the_release_app_only() {
+        assert_eq!(release_author(Some(RELEASE_APP_LOGIN)), Ok(()));
+        for author in NOT_THE_APP {
+            assert_refused(release_author(Some(author)), author);
+        }
+        assert_refused(release_author(None), "None");
+    }
+
+    #[test]
+    fn release_app_accepts_the_slug_of_the_release_app_only() {
+        let slug = RELEASE_APP_LOGIN.strip_suffix("[bot]").unwrap();
+        assert_eq!(release_app(slug), Ok(()));
+        for other in [
+            "",
+            "dependabot",
+            "github-actions",
+            " ube-release-app",
+            "ube-release-app ",
+            "ube-release-app\n",
+            "UBE-RELEASE-APP",
+            "ube-release-app[bot]",
+            RELEASE_APP_LOGIN,
+        ] {
+            assert_refused(release_app(other), other);
+        }
+    }
+
+    #[test]
+    fn only_version_and_changelog_are_release_files() {
+        for changed in [
+            files(&["VERSION"]),
+            files(&["CHANGELOG.md"]),
+            files(&["src/a.rs", "VERSION"]),
+        ] {
+            assert!(changes_release_files(&changed), "{changed:?}");
+        }
+        for changed in [
+            files(&[]),
+            files(&[
+                "changes/VERSION.md",
+                "okf/ops/release.md",
+                "crates/VERSION",
+                "CHANGELOG.md.bak",
+            ]),
+        ] {
+            assert!(!changes_release_files(&changed), "{changed:?}");
+        }
     }
 }
