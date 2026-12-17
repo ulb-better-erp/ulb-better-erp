@@ -1,4 +1,5 @@
 use super::*;
+use std::fmt::Write as _;
 
 const GOOD: &str = "model: opac_tickets_per_day
 dataset: opac_tickets_per_day
@@ -126,4 +127,66 @@ fn a_layer_names_each_model_table_and_pipeline_table_once() {
         ]
     );
     assert_eq!(layer_problems(&[twin], None), Vec::<String>::new());
+}
+
+/// Each aggregate and grain is written back as the key it was read from,
+/// so a key reaching SQL (`date_trunc`) is always the one in the file.
+#[test]
+fn every_aggregate_and_grain_key_reads_back_as_itself() {
+    for (aggregate, key) in Aggregate::ALL {
+        assert_eq!(aggregate.key(), key);
+        assert_eq!(Aggregate::parse(key), Some(aggregate));
+    }
+    for (grain, key) in Grain::ALL {
+        assert_eq!(grain.key(), key);
+        assert_eq!(Grain::parse(key), Some(grain));
+    }
+}
+
+#[test]
+fn a_synonym_is_a_text_of_one_to_100_characters() {
+    for bad in ["''", "'   '", &format!("'{}'", "x".repeat(101))] {
+        let text = GOOD.replace("synonyms: [Status]", &format!("synonyms: [{bad}]"));
+        assert!(
+            refused(&text).contains("texts of 1 to 100"),
+            "{bad}: {}",
+            refused(&text)
+        );
+    }
+    let text = GOOD.replace("synonyms: [Status]", &format!("synonyms: ['{}']", "x".repeat(100)));
+    assert!(parse("m.yaml", &text).is_ok());
+}
+
+#[test]
+fn a_model_holds_up_to_the_field_limit_and_no_more() {
+    let dimensions = |count: usize| {
+        (0..count).fold(String::new(), |mut text, index| {
+            let _ = writeln!(text, "  d{index}: {{ column: state, description: D }}");
+            text
+        })
+    };
+    let head = GOOD.split("dimensions:").next().unwrap_or_default();
+    let tail = GOOD.split("measures:").nth(1).unwrap_or_default();
+    let model = |count| format!("{head}dimensions:\n{}measures:{tail}", dimensions(count));
+    let full = parse("m.yaml", &model(MAX_FIELDS)).expect("at the limit");
+    assert_eq!(full.dimensions.len(), MAX_FIELDS);
+    assert!(refused(&model(MAX_FIELDS + 1)).contains(&format!("at most {MAX_FIELDS}")));
+}
+
+#[test]
+fn a_pipeline_table_matches_a_model_by_schema_and_table_both() {
+    let model = parse("m.yaml", GOOD).expect("valid");
+    let other_table = [GoldTable {
+        schema: "gold_v2".to_owned(),
+        table: "other".to_owned(),
+    }];
+    assert_eq!(
+        layer_problems(std::slice::from_ref(&model), Some(&other_table)).len(),
+        1
+    );
+    let same = [GoldTable {
+        schema: "gold_v2".to_owned(),
+        table: "opac_tickets_per_day".to_owned(),
+    }];
+    assert_eq!(layer_problems(&[model], Some(&same)), Vec::<String>::new());
 }
