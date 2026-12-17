@@ -199,8 +199,8 @@ fn attesting_in_the_building_job_is_found() {
 
 #[test]
 fn id_token_for_every_job_counts_too() {
-    let text = format!(
-        "name: T\non: push\npermissions:\n  contents: read\n  id-token: write\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n"
+    let text = String::from(
+        "name: T\non: push\npermissions:\n  contents: read\n  id-token: write\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n",
     );
     let problems = check("w.yml", &text);
     assert!(

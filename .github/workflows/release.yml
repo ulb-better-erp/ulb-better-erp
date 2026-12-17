@@ -272,8 +272,12 @@ jobs:
               run: |
                   docker build --pull -t "$IMAGE:$VERSION" .
                   echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-                  if docker manifest inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+                  # Fail-closed: only "no such manifest" lets the push go on;
+                  # an existing tag or any other answer stops the release.
+                  if probe=$(docker manifest inspect "$IMAGE:$VERSION" 2>&1); then
                     echo "::error::$IMAGE:$VERSION exists already; a version names one image for good."; exit 1
+                  elif ! printf '%s\n' "$probe" | grep -qiE 'no such manifest|manifest unknown'; then
+                    echo "::error::Cannot tell whether $IMAGE:$VERSION exists: $probe"; exit 1
                   fi
                   docker push "$IMAGE:$VERSION"
                   digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION" | cut -d@ -f2)
