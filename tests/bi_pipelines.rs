@@ -250,7 +250,7 @@ async fn a_refused_file_names_each_problem_with_its_line(app: Application) {
     assert!(body.to_string().contains("line 12"), "{body}");
     let (status, _) = import(&app, &author, "import os\n").await;
     assert_eq!(status, 422);
-    assert!(listed(&app, &author).await.is_empty(), "nothing saved");
+    assert_eq!(listed(&app, &author).await, Vec::<String>::new(), "nothing saved");
 }
 
 /// Every combination of a source's class and the author's clearance: a
@@ -349,7 +349,11 @@ async fn hidden_and_missing_pipelines_answer_alike(app: Application) {
     let nobody = person(&org, &[]).await;
     assert_eq!(listed(&app, &author).await, ["closed", "dropped", "open"]);
     assert_eq!(listed(&app, &viewer).await, ["open"], "every version counts");
-    assert!(listed(&app, &nobody).await.is_empty(), "the view key is needed");
+    assert_eq!(
+        listed(&app, &nobody).await,
+        Vec::<String>::new(),
+        "the view key is needed"
+    );
     for command in [
         "bi_platform.pipelines.show",
         "bi_platform.pipelines.export",

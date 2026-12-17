@@ -95,5 +95,5 @@ fn the_sources_of_a_pipeline_are_the_services_of_its_source_nodes() {
     );
     spec.nodes
         .retain(|node| !matches!(node.kind, pipeline::Kind::Source { .. }));
-    assert!(pipeline_sources(&spec).is_empty());
+    assert_eq!(pipeline_sources(&spec), Vec::<String>::new());
 }
