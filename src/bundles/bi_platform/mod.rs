@@ -1,0 +1,66 @@
+//! Bundle `bi-platform` (#373, first slice #370; BI-06, DAC-02): the
+//! dataset registry and the one gate every BI read goes through
+//! (`okf/architecture/bi-platform.md`).
+//!
+//! * **See a dataset:** whoever [`visible`] lets through: the zone admits
+//!   the highest data class of its source services, and the person's
+//!   clearance (`data_access.read.v2`/`.v3` on the owning unit, V1 for
+//!   everyone) reaches the class of every source. Hidden and missing
+//!   datasets answer the same `404`; lists leave hidden ones out without a
+//!   count.
+//! * **Register a dataset:** [`MANAGE`] on the root. Every dataset names at
+//!   least one source service of the catalog.
+//!
+//! The rules of what a dataset is are in the crate
+//! `ulb_bundle_bi_platform`; the data class of a service comes from
+//! `crate::bundles::software_catalog::data_class` (#368).
+
+mod commands;
+mod datasets;
+mod demo;
+mod models;
+
+use ulb_core::{Classified, InformationClass};
+
+pub use datasets::{DatasetView, index, register, show, store, visible};
+pub use models::BiDataset;
+
+use crate::registry::BundleEntry;
+use crate::roles::PermissionEntry;
+
+/// The bundle's key.
+pub const KEY: &str = ulb_bundle_bi_platform::KEY;
+
+/// The key that lets an account register datasets.
+pub const MANAGE: &str = "bi_platform.manage";
+
+/// Every read command of the bundle: each answers only through [`visible`]
+/// (`every_bi_read_command_declares_its_datasets` checks the list against
+/// the registry).
+pub const GATED_READS: [&str; 2] = ["bi_platform.datasets.index", "bi_platform.datasets.show"];
+
+inventory::submit! {
+    BundleEntry {
+        key: KEY,
+        depends_on: &["software-catalog"],
+        description: "BI platform: datasets from the gold layer, shown by the data class of their source services (BI-06, DAC-02).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: MANAGE,
+        root_only: true,
+        description: "Register datasets of the BI platform and the services they come from.",
+    }
+}
+
+/// A dataset names a title and catalog services, never a person; its rows
+/// stay in the warehouse [D].
+impl Classified for BiDataset {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "datasets are found on the dashboards that use them (#413)" }
+}

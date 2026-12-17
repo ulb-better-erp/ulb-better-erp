@@ -122,13 +122,11 @@ page that defines its ID.
 | CHT-07.2 | Each file carries a badge of its origin | test |
 | CHT-07.3 | Details show on hover | test |
 | CHT-08.1 | The wiki lives with the team's space, in the team's GitLab group | test |
-| ANF-01 | Vollwertiges Anforderungsmanagement | gap #72 |
 | ANF-02 | Nachverfolgung bis in die Umgebungen | gap #289 |
 | ANF-03 | Fortschritt ohne Vollautomatisierung | gap #289 |
 | ANF-04.1 | Approvals are given by roles that are defined at run time | test |
 | ANF-05.1 | Approval rules bind to a document type, a space or both | test |
 | ANF-06.1 | RACI and DACI name the parts; only the approving part gates | test |
-| ANF-07 | Bilder mit Markierungen in Beschreibungen | gap #72 |
 | ANF-08.1 | The approvals show in a panel right of the document | test |
 | ANF-09 | Nichts nachbauen, was GitLab zeigt | gap #291 |
 | ANF-10 | Verknüpfung mit Penpot | gap #79 |
@@ -297,7 +295,7 @@ page that defines its ID.
 | BI-03.1 | Medallion layers bronze, silver, gold with the first pipeline | gap #376 |
 | BI-04.1 | Airflow runs as the processing service of the BI stack | test |
 | BI-05.1 | Airflow's processing view in the platform | gap #378 |
-| BI-06.1 | What a viewer sees is decided by the data class of the source services | gap #370 |
+| BI-06.1 | What a viewer sees is decided by the data class of the source services | test |
 | BI-07.1 | No Superset in the BI stack; the checks refuse it | test |
 | BI-07.2 | Dashboards render natively in the platform | gap #414 |
 | BI-08 | Dashboards built by chat on the gold layer | gap #416 |

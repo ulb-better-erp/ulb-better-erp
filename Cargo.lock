@@ -4580,6 +4580,10 @@ version = "0.0.0"
 [[package]]
 name = "ulb-bundle-bi-platform"
 version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "ulb-core",
+]
 
 [[package]]
 name = "ulb-bundle-board"
@@ -4681,6 +4685,11 @@ version = "0.0.0"
 [[package]]
 name = "ulb-bundle-requirements"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ulb-core",
+]
 
 [[package]]
 name = "ulb-bundle-service-catalog"
