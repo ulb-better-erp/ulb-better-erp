@@ -11,7 +11,8 @@
 //! * with the issues (labelled `anforderung`, read from GitHub by the CI):
 //!   the first paragraph of each file's issue links the file, the issue has
 //!   the label `anforderung` and one `system:` label, and every such issue
-//!   belongs to a file.
+//!   belongs to a file, or links the file still on its way in its first
+//!   paragraph (the issue comes first, its number goes into the file).
 
 use std::collections::BTreeMap;
 
@@ -146,12 +147,42 @@ pub fn check_issues(files: &[File], issues: &[Value]) -> Vec<String> {
         }
     }
     let named: Vec<u64> = files.iter().map(|file| file.issue).collect();
-    for number in by_number.keys().filter(|number| !named.contains(number)) {
-        problems.push(format!(
-            "#{number}: labelled anforderung, but no file in okf/requirements/ names it"
-        ));
+    for (number, issue) in by_number.iter().filter(|(number, _)| !named.contains(number)) {
+        if pending_file(issue).is_none() {
+            problems.push(format!(
+                "#{number}: labelled anforderung, but no file in okf/requirements/ names it \
+                 and its first paragraph links no requirement file"
+            ));
+        }
     }
     problems
+}
+
+/// The issues whose file is still on its way: the issue comes first (the
+/// file names its number in `x-ulb-issue`), so between the two pull
+/// requests an issue links a file that main does not have yet. That is no
+/// error, or every pull request in the queue would fail on an issue made
+/// outside it (#667, 2026-12-17); the file's own pull request then checks
+/// the link.
+#[must_use]
+pub fn pending_issues(files: &[File], issues: &[Value]) -> Vec<String> {
+    issues
+        .iter()
+        .filter_map(|issue| Some((issue["number"].as_u64()?, issue)))
+        .filter(|(number, _)| !files.iter().any(|file| file.issue == *number))
+        .filter_map(|(number, issue)| pending_file(issue).map(|path| format!("#{number}: waits for {path}")))
+        .collect()
+}
+
+/// The requirement file that the first paragraph of `issue` links.
+fn pending_file(issue: &Value) -> Option<String> {
+    let body = issue["body"].as_str().unwrap_or_default();
+    let first = body.trim_start().split("\n\n").next().unwrap_or_default();
+    first
+        .split(|c: char| c.is_whitespace() || "[]()`<>".contains(c))
+        .filter_map(|word| word.find("okf/requirements/").map(|start| &word[start..]))
+        .find(|path| is_requirement_path(path))
+        .map(str::to_owned)
 }
 
 fn labels(issue: &Value) -> impl Iterator<Item = &str> {
@@ -297,6 +328,30 @@ mod tests {
             &["anforderung", "system: board"],
         )];
         assert_eq!(check_issues(&[file()], &issues), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_issue_may_come_before_its_file() {
+        let issues = [
+            issue(7, &format!("Requirement: {PATH}"), &["system: board"]),
+            issue(
+                9,
+                "Requirement: [`okf/requirements/pip/PIP-01.md`](https://github.com/o/r/blob/main/okf/requirements/pip/PIP-01.md)\n\nStory.",
+                &["system: ci"],
+            ),
+            issue(10, "Story.\n\nokf/requirements/pip/PIP-02.md", &["system: ci"]),
+            issue(11, "See okf/requirements/index.md", &["system: ci"]),
+        ];
+        let problems = check_issues(&[file()], &issues);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(
+            problems[0].starts_with("#10: ") && problems[1].starts_with("#11: "),
+            "{problems:?}"
+        );
+        assert_eq!(
+            pending_issues(&[file()], &issues),
+            ["#9: waits for okf/requirements/pip/PIP-01.md"]
+        );
     }
 
     #[test]

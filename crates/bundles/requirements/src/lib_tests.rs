@@ -294,3 +294,38 @@ fn an_empty_text_may_arrive_as_null() {
         ["sections.0.images.0.alt: Die Bildbeschreibung fehlt."]
     );
 }
+
+#[test]
+fn an_intake_name_is_trimmed_and_limited() {
+    assert_eq!(
+        check_intake_name("  Anforderungen Katalog "),
+        Ok("Anforderungen Katalog".to_owned())
+    );
+    assert_eq!(check_intake_name(" "), Err("Der Name fehlt.".to_owned()));
+    let long = "a".repeat(MAX_INTAKE_NAME_CHARS + 1);
+    assert!(check_intake_name(&long).is_err());
+    assert!(check_intake_name(&"a".repeat(MAX_INTAKE_NAME_CHARS)).is_ok());
+    assert_eq!(
+        check_intake_name("a\u{7}b"),
+        Err("Der Name enthält Steuerzeichen.".to_owned())
+    );
+}
+
+#[test]
+fn a_submission_carries_no_images() {
+    let sections = check_content(&serde_json::json!([
+        section("1", "Ziel"),
+        { "key": "2", "text": "Bild", "images": [{ "file_id": 4, "alt": "Skizze" }] },
+        { "key": "3", "text": "Bild", "images": [{ "file_id": 5, "alt": "Skizze" }] },
+    ]))
+    .expect("valid");
+    assert_eq!(
+        submission_problems(&sections),
+        vec![
+            "sections.1.images: Eine Einreichung trägt keine Bilder; das Team ergänzt sie.".to_owned(),
+            "sections.2.images: Eine Einreichung trägt keine Bilder; das Team ergänzt sie.".to_owned(),
+        ]
+    );
+    let plain = check_content(&serde_json::json!([section("1", "Ziel")])).expect("valid");
+    assert_eq!(submission_problems(&plain), Vec::<String>::new());
+}

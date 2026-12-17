@@ -235,3 +235,26 @@ async fn the_catalog_page_offers_workflows_only_to_its_keepers(app: Application)
     );
     app.get("/sla-categories").await.assert_redirect();
 }
+
+// req: TKT-08.1
+#[laravel::test]
+async fn the_keeper_chooses_from_every_workflow_by_name(app: Application) {
+    let f = fixture().await.unwrap();
+    let keeper = keeper(&f).await;
+    let vpn = workflow(&keeper, "vpn", &["neu", "fertig"]).await;
+    let enrolment = workflow(&keeper, "anmeldung", &["neu", "fertig"]).await;
+    let response = app.get("/sla-categories").acting_as(&keeper).await;
+    let page = response.assert_ok().assert_inertia();
+    let offered = page
+        .prop("workflows")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let names: Vec<&str> = offered.iter().filter_map(|row| row["name"].as_str()).collect();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!((names.len(), &names), (offered.len(), &sorted), "{offered:?}");
+    for (id, name) in [(vpn, "vpn"), (enrolment, "anmeldung")] {
+        assert!(offered.contains(&json!({ "id": id, "name": name })), "{offered:?}");
+    }
+}

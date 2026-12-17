@@ -130,6 +130,57 @@ pub fn notes<'a>(changelog: &'a str, version: &str) -> Option<&'a str> {
     Some(body[..end].trim())
 }
 
+/// Whether the `publish` job of `release.yml` may release `version` (issue
+/// #592): `version` is `CalVer` `YY.M.MICRO` and nothing else, the merged
+/// pull request came from `release/<version>`, and the complete mutation run
+/// on the commit is green.
+///
+/// # Errors
+///
+/// One message per broken condition.
+pub fn publish_gate(version: &str, source_branch: Option<&str>, green_nightly: bool) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+    if parse_version(version).is_none() {
+        errors.push(format!("VERSION {version:?} is not CalVer YY.M.MICRO"));
+    }
+    if source_branch != Some(format!("release/{version}").as_str()) {
+        errors.push(format!(
+            "the merged pull request came from {source_branch:?}, not from release/{version}"
+        ));
+    }
+    if !green_nightly {
+        errors.push("no green complete mutation run (mutation.yml) covering this commit".to_owned());
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors) }
+}
+
+/// Whether a pull request may change `VERSION` or `CHANGELOG.md` (issue
+/// #592): only from `release/<VERSION>` with a `CalVer` `VERSION`.
+///
+/// # Errors
+///
+/// When either file changed on any other head branch, or `VERSION` is not
+/// `CalVer`.
+pub fn version_change(changed_files: &[String], head_ref: &str, version_file: &str) -> Result<(), Vec<String>> {
+    if !changed_files
+        .iter()
+        .any(|file| file == "VERSION" || file == "CHANGELOG.md")
+    {
+        return Ok(());
+    }
+    let version = version_file.trim();
+    let mut errors = Vec::new();
+    if parse_version(version).is_none() {
+        errors.push(format!("VERSION {version:?} is not CalVer YY.M.MICRO"));
+    }
+    if head_ref != format!("release/{version}") {
+        errors.push(format!(
+            "VERSION or CHANGELOG.md change on branch {head_ref:?}; only release/{version} (the release app) may change them"
+        ));
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,5 +290,186 @@ mod tests {
         assert_eq!(notes(changelog, "26.12.1"), Some("### Neu\n\n- a"));
         assert_eq!(notes(changelog, "26.12.3"), None);
         assert_eq!(notes(changelog, "26.12"), None);
+    }
+
+    // Issue #592: the publish gate and the pull-request check on VERSION and
+    // CHANGELOG.md. Table-driven over the whole class of bad inputs.
+
+    const GOOD: &str = "26.12.1";
+
+    /// Versions that are not exactly `YY.M.MICRO`: a prefix, a bad month,
+    /// too few or too many parts, whitespace, shell and path characters.
+    const BAD_VERSIONS: [&str; 26] = [
+        "",
+        "v26.12.1",
+        "V26.12.1",
+        "26.13.1",
+        "26.0.1",
+        "26.12",
+        "26",
+        "26.12.1.1",
+        "26..1",
+        "26.12.",
+        ".12.1",
+        "26.12.+1",
+        "26.12.-1",
+        "a.b.c",
+        "26.12.1\n",
+        " 26.12.1",
+        "26.12.1 ",
+        "26.12.1\t",
+        "26.12.1\n; rm -rf /",
+        "26.12.1; rm -rf /",
+        "26.12.1$(x)",
+        "26.12.1`x`",
+        "26.12.1/../x",
+        "../26.12.1",
+        "26.12.1\"",
+        "26.12.1'",
+    ];
+
+    /// Source branches that are not `release/26.12.1`.
+    const BAD_BRANCHES: [&str; 22] = [
+        "",
+        "main",
+        "claude/x",
+        "claude/release/26.12.1",
+        "release/",
+        "release",
+        "release/../x",
+        "release/../26.12.1",
+        "release/26.12.1/../x",
+        "release/26.12.1/x",
+        "releases/26.12.2",
+        "releases/26.12.1",
+        "Release/26.12.1",
+        "release/v26.12.1",
+        "release/26.12.2",
+        "release/26.11.1",
+        "release/26.12.1 ",
+        " release/26.12.1",
+        "release/26.12.1\n",
+        "release-26.12.1",
+        "refs/heads/release/26.12.1",
+        "x/release/26.12.1",
+    ];
+
+    fn assert_refused(result: Result<(), Vec<String>>, case: &str) {
+        match result {
+            Err(problems) => assert!(!problems.is_empty(), "{case:?}: Err without a message"),
+            Ok(()) => panic!("{case:?}: accepted"),
+        }
+    }
+
+    #[test]
+    fn publish_gate_passes_a_calver_from_its_release_branch_with_a_green_night() {
+        assert_eq!(publish_gate(GOOD, Some("release/26.12.1"), true), Ok(()));
+        assert_eq!(publish_gate("27.1.12", Some("release/27.1.12"), true), Ok(()));
+    }
+
+    #[test]
+    fn publish_gate_refuses_every_other_source_branch() {
+        for branch in BAD_BRANCHES {
+            assert_refused(publish_gate(GOOD, Some(branch), true), branch);
+        }
+    }
+
+    #[test]
+    fn publish_gate_refuses_an_unknown_source_branch() {
+        assert_refused(publish_gate(GOOD, None, true), "None");
+    }
+
+    #[test]
+    fn publish_gate_refuses_every_version_that_is_not_calver() {
+        for version in BAD_VERSIONS {
+            // Even when the branch names the same string.
+            let branch = format!("release/{version}");
+            assert_refused(publish_gate(version, Some(&branch), true), version);
+            assert_refused(publish_gate(version, Some("release/26.12.1"), true), version);
+        }
+    }
+
+    #[test]
+    fn publish_gate_refuses_without_a_green_complete_mutation_run() {
+        // `false` stands for red, cancelled, missing or not yet finished.
+        assert_refused(publish_gate(GOOD, Some("release/26.12.1"), false), "nightly not green");
+    }
+
+    #[test]
+    fn publish_gate_names_every_broken_condition() {
+        let problems = publish_gate("v26.12.1", Some("claude/x"), false).unwrap_err();
+        assert!(problems.len() >= 3, "{problems:?}");
+    }
+
+    fn files(list: &[&str]) -> Vec<String> {
+        list.iter().map(|file| (*file).to_owned()).collect()
+    }
+
+    #[test]
+    fn version_change_from_its_release_branch_passes() {
+        for changed in [
+            files(&["VERSION", "CHANGELOG.md", "changes/a.md"]),
+            files(&["VERSION"]),
+            files(&["CHANGELOG.md"]),
+        ] {
+            assert_eq!(
+                version_change(&changed, "release/26.12.1", "26.12.1\n"),
+                Ok(()),
+                "{changed:?}"
+            );
+            assert_eq!(
+                version_change(&changed, "release/26.12.1", "26.12.1"),
+                Ok(()),
+                "{changed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pull_request_that_changes_neither_file_passes_on_any_branch() {
+        let changed = files(&[
+            "crates/xtask/src/release.rs",
+            "okf/ops/release.md",
+            "changes/VERSION.md",
+        ]);
+        for branch in BAD_BRANCHES {
+            assert_eq!(version_change(&changed, branch, GOOD), Ok(()), "{branch:?}");
+        }
+        assert_eq!(version_change(&[], "claude/x", "not a version"), Ok(()));
+    }
+
+    #[test]
+    fn version_or_changelog_from_any_other_branch_fails() {
+        for changed in [
+            files(&["VERSION"]),
+            files(&["CHANGELOG.md"]),
+            files(&["src/a.rs", "VERSION"]),
+        ] {
+            for branch in BAD_BRANCHES {
+                assert_refused(version_change(&changed, branch, "26.12.1\n"), branch);
+            }
+        }
+    }
+
+    #[test]
+    fn version_change_refuses_a_version_file_that_is_not_calver() {
+        // Leading and trailing whitespace of the file is allowed (`trim`);
+        // anything else that is not `YY.M.MICRO` is not, even when the
+        // branch names the same string.
+        for version in BAD_VERSIONS {
+            let trimmed = version.trim();
+            if release_calver(trimmed) {
+                continue;
+            }
+            let branch = format!("release/{trimmed}");
+            for changed in [files(&["VERSION"]), files(&["CHANGELOG.md"])] {
+                assert_refused(version_change(&changed, &branch, version), version);
+            }
+        }
+    }
+
+    /// Whether a trimmed bad version is in fact the good one (`" 26.12.1"`).
+    fn release_calver(version: &str) -> bool {
+        version == GOOD
     }
 }
