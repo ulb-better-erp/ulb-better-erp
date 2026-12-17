@@ -40,7 +40,7 @@ services:
         deploy: { resources: { limits: { memory: 128m } } }
 
     keycloak:
-        image: mirror.gcr.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+        image: ghcr.io/ulb-better-erp/mirror/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
         labels: { ulb.zone: n }
         profiles: [demo]
         command: [start-dev, --import-realm]

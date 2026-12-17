@@ -14,6 +14,7 @@ on:
 
 permissions:
     contents: read
+    packages: read
 
 concurrency:
     group: release
@@ -207,14 +208,17 @@ jobs:
                     echo "::notice::Tag $version exists already."; exit 0
                   fi
                   echo "version=$version" >> "$GITHUB_OUTPUT"
+            - name: Log in to ghcr.io (mirror images, okf/ops/docker.md)
+              if: steps.gate.outputs.version != ''
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
             - name: Image
               if: steps.gate.outputs.version != ''
               env:
                   VERSION: ${{ steps.gate.outputs.version }}
-                  GH_TOKEN: ${{ github.token }}
               run: |
                   docker build --pull -t "$IMAGE:$VERSION" .
-                  echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
                   docker push "$IMAGE:$VERSION"
                   docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
                   docker push "$IMAGE:latest"
