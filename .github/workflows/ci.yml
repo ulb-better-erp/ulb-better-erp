@@ -181,12 +181,12 @@ jobs:
                     git show "$BASE:$file" > "base-$file" 2>/dev/null || continue
                     cargo xtask ratchet "base-$file" "$file"
                   done
-            - name: VERSION and CHANGELOG.md change only from release/<version> (issue #592)
+            - name: "VERSION and CHANGELOG.md change only from release/<version> (issue #592)"
               if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
               env:
                   BASE: ${{ needs.changes.outputs.base }}
                   EVENT: ${{ github.event_name }}
-                  PR_HEAD_REF: ${{ github.head_ref }}
+                  PR_HEAD_REF: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
                   PR_AUTHOR: ${{ github.event.pull_request.user.login }}
                   QUEUE_REF: ${{ github.event.merge_group.head_ref }}
                   GH_TOKEN: ${{ github.token }}
@@ -255,7 +255,7 @@ jobs:
               if: github.event_name == 'pull_request' && needs.changes.outputs.base != ''
               env:
                   BASE: ${{ needs.changes.outputs.base }}
-                  BRANCH: ${{ github.head_ref }}
+                  BRANCH: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
                   PR: ${{ github.event.pull_request.number }}
                   GH_TOKEN: ${{ github.token }}
               run: |
@@ -273,7 +273,7 @@ jobs:
               if: github.event_name == 'pull_request' && needs.changes.outputs.base != ''
               env:
                   BASE: ${{ needs.changes.outputs.base }}
-                  BRANCH: ${{ github.head_ref }}
+                  BRANCH: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
               run: |
                   git diff --name-only --diff-filter=A "$BASE" HEAD > added.txt
                   cargo xtask recurring-done "$BRANCH" added.txt
