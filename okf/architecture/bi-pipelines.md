@@ -116,17 +116,6 @@ restricted that the graph is exactly its structure and nothing else.
   decorators for completion and type checks; a CI test imports every
   curated file with it and compares the result to the Rust parser's JSON,
   so the two readings cannot drift.
-* **[V]** Storage (#421): tables `bi_pipelines` (key, title) and
-  `bi_pipeline_versions` (number, canonical file, spec, source services,
-  author, time), append-only by trigger and by the runtime role's rights.
-  Commands `bi_platform.pipelines.index/show/export/versions` (reads) and
-  `.import` (saves the next version of the key its header names). Keys
-  `bi_platform.pipelines.view` and `.author` on the root; a pipeline is
-  visible when the viewer's clearance reaches every source of every
-  version (an old version stays readable), and saving needs the clearance
-  for every source of the new file. A service missing from the catalog
-  counts as V2 of the root, as for datasets. Diff, restore and the console
-  commands follow with the editor (#422).
 * **[V]** Warehouse layout (#376, first part): `docker/bi/initdb.sh`
   creates the schemas `bronze`, `silver`, `gold_v1`, `gold_v2`, owned by
   `postgres` so the pipeline login (usage and create on all four) cannot
@@ -228,7 +217,7 @@ Grammar of the form (everything else is refused):
 | # | Risk | Answer | Test |
 |---|---|---|---|
 | P1 | Code runs on the platform when a file is imported | The file is parsed, never run; no Python in our image | `the_pipeline_module_runs_nothing_and_reads_nothing` |
-| P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer (#376) | `saving_needs_the_clearance_for_every_source` |
+| P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer | Open, #421 |
 | P3 | A gold table lands in a schema below its class | Schema computed from the class, never written | `a_gold_table_is_never_below_the_class_of_a_source_upstream` |
 | P4 | SQL reads a table not declared as an edge | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused: a guard against mistakes only, since SQL can name a table inside a string; the boundary is the pipeline's own role that reads only its inputs (#376) | `every_way_to_name_a_schema_in_sql_is_refused` (text); the role: open, #376 |
 | P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy` | Open, #376 |
@@ -236,4 +225,4 @@ Grammar of the form (everything else is refused):
 | P10 | A text of the editor (title, docstring, SQL, code) breaks the file: control characters, line separators, wide characters that shift the formatter's line breaks | Refused by the rules every door shares | `no_character_in_free_text_breaks_the_round_trip`, `a_title_holds_only_characters_of_one_column` |
 | P7 | A huge or deeply nested file exhausts the parser | Size cap 256 KiB, at most 200 nodes, line parser without recursion | `files_beyond_the_limits_are_refused_without_reading_them` |
 | P8 | Two pipelines write the same table | Deploy refuses a table another deployed pipeline writes; across curated files `cargo xtask bi-pipelines` | `classes_refuse_what_cannot_be_classed`, `name_key_and_writers_are_checked_across_files` |
-| P9 | Probing pipelines by key | Hidden and missing answer the same `404`, on reads and on a save over a hidden pipeline | `hidden_and_missing_pipelines_answer_alike` |
+| P9 | Probing pipelines by key | Hidden and missing answer the same `404` | Open, #421 |

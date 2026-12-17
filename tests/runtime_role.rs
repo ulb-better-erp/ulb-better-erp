@@ -11,7 +11,8 @@ use laravel::testing::prelude::*;
 /// `D`elete, `T`runcate.
 fn expected(table: &str) -> &'static str {
     match table {
-        "artifact_events" | "bi_pipeline_versions" => "SI",
+        "artifact_events" => "SI",
+        "bi_pipeline_versions" => "SI",
         "migrations" => "S",
         _ => "SIUD",
     }
