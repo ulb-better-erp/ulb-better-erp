@@ -242,7 +242,7 @@ fn scripts_and_more_tools_fail() {
 
 #[test]
 fn an_empty_permission_value_fails() {
-    for value in ["''", "\"\"", "${{ vars.UNSET }}"] {
+    for value in ["''", "\"\"", "${{ vars.UNSET }}", "~", ""] {
         let step = format!(
             "      - uses: actions/create-github-app-token@abc\n        id: app\n        with:\n          permission-contents: {value}\n"
         );
