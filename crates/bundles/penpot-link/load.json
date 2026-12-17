@@ -1,4 +1,11 @@
 {
     "area": "penpot-link",
-    "steps": [{ "name": "api.requirements.index", "weight": 1, "path": "/api/requirements" }]
+    "steps": [
+        {
+            "name": "api.penpot_link.list.unknown",
+            "weight": 1,
+            "path": "/api/requirements/0/penpot-links",
+            "expect": [404]
+        }
+    ]
 }
