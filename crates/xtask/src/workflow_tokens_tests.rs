@@ -263,3 +263,27 @@ fn the_token_in_index_syntax_is_found() {
     );
     assert_flags(&steps, "actions/checkout gets the app token");
 }
+
+#[test]
+fn persist_credentials_as_a_string_is_read() {
+    let step = |value: &str| {
+        format!("{TOKEN}      - uses: actions/checkout@v7\n        with:\n          persist-credentials: \"{value}\"\n")
+    };
+    assert_eq!(findings(&step("false")), Vec::<String>::new());
+    assert_flags(&step("true"), "persists credentials");
+}
+
+#[test]
+fn check_dir_reads_yml_and_yaml_and_nothing_else() {
+    let dir = std::env::temp_dir().join(format!("workflow-tokens-dir-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bad = workflow(TOKEN_UNSCOPED);
+    for name in ["a.yml", "b.yaml", "c.txt", "d.yml.bak"] {
+        std::fs::write(dir.join(name), &bad).unwrap();
+    }
+    let problems = check_dir(&dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(problems[0].starts_with("a.yml: "), "{problems:?}");
+    assert!(problems[1].starts_with("b.yaml: "), "{problems:?}");
+}
