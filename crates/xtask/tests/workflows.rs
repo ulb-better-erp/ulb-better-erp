@@ -205,3 +205,133 @@ fn workflow_run_jobs_do_not_check_out_a_ref_from_the_event() {
     }
     assert_eq!(offenders, Vec::<String>::new());
 }
+
+// Issue #592: a release only through `cargo xtask release-gate`.
+
+/// The steps of one job of a workflow: the text from `\n    <job>:` to the
+/// next job, split at each `- ` step marker.
+fn job_steps(workflow: &str, job: &str) -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.github/workflows")
+        .join(workflow);
+    let text = fs::read_to_string(path).unwrap_or_else(|error| panic!("{workflow}: {error}"));
+    let start = text
+        .find(&format!("\n    {job}:\n"))
+        .unwrap_or_else(|| panic!("{workflow} has job {job}"));
+    let rest = &text[start + job.len() + 7..];
+    // The next job starts at four spaces of indentation.
+    let end = rest
+        .match_indices("\n    ")
+        .find(|(index, _)| {
+            rest[index + 5..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric())
+        })
+        .map_or(rest.len(), |(index, _)| index);
+    rest[..end]
+        .split("\n            - ")
+        .skip(1)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The `if:` line of a step, trimmed; empty when it has none.
+fn step_if(step: &str) -> String {
+    step.lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("if:"))
+        .unwrap_or("")
+        .trim()
+        .to_owned()
+}
+
+/// Whether a step pushes, tags or releases something.
+fn publishes(step: &str) -> bool {
+    [
+        "docker push",
+        "docker tag",
+        "docker login",
+        "imagetools create",
+        "git push",
+        "git/refs",
+        "gh release",
+        "git tag",
+    ]
+    .iter()
+    .any(|verb| step.contains(verb))
+}
+
+#[test]
+fn the_publish_job_runs_the_release_gate_before_the_image() {
+    let steps = job_steps("release.yml", "publish");
+    let gate = steps
+        .iter()
+        .position(|step| step.contains("cargo xtask release-gate"))
+        .expect("publish calls cargo xtask release-gate");
+    let image = steps
+        .iter()
+        .position(|step| step.starts_with("name: Image"))
+        .expect("publish has the step Image");
+    assert!(gate < image, "release-gate is step {gate}, Image is step {image}");
+    let text = &steps[gate];
+    for flag in ["--version", "--branch", "--nightly"] {
+        assert!(text.contains(flag), "release-gate gets {flag}: {text}");
+    }
+    assert!(!text.contains("continue-on-error"), "{text}");
+    assert!(!text.contains("|| true"), "{text}");
+}
+
+#[test]
+fn every_publishing_step_waits_for_the_release_gate() {
+    let steps = job_steps("release.yml", "publish");
+    let gate = steps
+        .iter()
+        .find(|step| step.contains("cargo xtask release-gate"))
+        .expect("publish calls cargo xtask release-gate");
+    let id = gate
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("id:"))
+        .map(str::trim)
+        .expect("the release-gate step has an id");
+    let output = format!("steps.{id}.outputs.");
+    let publishing: Vec<&String> = steps.iter().filter(|step| publishes(step)).collect();
+    assert!(
+        publishing.len() >= 2,
+        "the detector sees the image and the tag: {publishing:#?}"
+    );
+    let unguarded: Vec<String> = publishing
+        .iter()
+        .filter(|step| !step_if(step).contains(&output))
+        .map(|step| step.lines().next().unwrap_or("").to_owned())
+        .collect();
+    assert_eq!(unguarded, Vec::<String>::new(), "steps that publish without {output}");
+}
+
+#[test]
+fn the_publish_job_no_longer_releases_on_a_version_diff_alone() {
+    // The old trigger: any commit on main whose HEAD^..HEAD touched VERSION.
+    for step in job_steps("release.yml", "publish") {
+        if step.contains("git diff --name-only HEAD^ HEAD") {
+            assert!(
+                step.contains("cargo xtask release-gate"),
+                "a VERSION diff alone decides nothing: {step}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_docs_job_refuses_version_changes_outside_a_release_branch() {
+    let steps = job_steps("ci.yml", "docs");
+    // Keeps the step reader honest: it sees the docs job's existing checks.
+    assert!(
+        steps.iter().any(|step| step.contains("cargo xtask check-changes")),
+        "{steps:#?}"
+    );
+    assert!(
+        steps.iter().any(|step| step.contains("cargo xtask version-change")),
+        "ci.yml docs calls cargo xtask version-change"
+    );
+}

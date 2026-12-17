@@ -116,10 +116,34 @@ Proposed by Claude under the owner's delegation; overridable.
   the numbers come from (tickets, monitoring, metrics-reports) is up to
   whoever records them **[V]**.
 
-# Open questions for the owner
+# Decided under the owner's delegation [V]
 
-* Which fields are mandatory at which decision point (table above).
-* The values of the service families and groups.
+The owner delegated open questions on 2026-12-16 ("decide on the basis of
+existing decisions, I may revise later"), so these are no longer open:
+
+* **Mandatory fields per decision point (#292):** the table above stands as
+  decided: name and short description from the start, the rest step by
+  step up to decision point 4, as the study's notes on the handbook say.
+  A change is one edit of `mandatory_from` in the field table; the generic
+  test `a_draft_lacking_any_field_mandatory_at_a_decision_point_names_that_field`
+  follows it.
+* **Service families and groups:** open suggestion lists (type `open_list`,
+  as the data set defines them): values typed once are offered again; no
+  fixed list until the owner names one.
+
+# Closing package (#90)
+
+How the bundle meets the acceptance criteria every bundle shares
+([bundles](/architecture/bundles.md)):
+
+| Criterion | Where it holds |
+|---|---|
+| All slices closed | #92, #91 and #93 (PR 408) merged; #292 decided above |
+| The switch blocks an action and a view | Generic over every bundle: `every_switch_blocks_every_command_and_view_of_its_bundle` |
+| Every command on REST and MCP | Generic: `every_get_command_answers_alike_on_both_doors`, `every_write_command_refuses_alike_on_both_doors`; the bundle's own tests compare both doors per command (`tests/service_catalog.rs`) |
+| Abuse potential completed | The section below, S1 to S9; `cargo xtask abuse-tests` checks every named test |
+| Playwright | `e2e/tests/services.spec.ts`: register, a draft naming what its decision point needs, ready on the board, health metrics on request |
+| Requirement criteria | SVC-01 to SVC-04, SVC-06, SVC-08 to SVC-11 `test`; SVC-02.5 stays a gap of #89 (integration tokens), SVC-05 of #105, SVC-07 of #61 |
 
 # Abuse potential [V]
 

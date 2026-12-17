@@ -91,3 +91,7 @@ fn run_show(call: Call) -> CommandFuture {
         to_json(metrics(call.user.id, &part("namespace")?, &part("name")?, now_ms()).await?)
     })
 }
+
+#[cfg(test)]
+#[path = "commands_tests.rs"]
+mod tests;

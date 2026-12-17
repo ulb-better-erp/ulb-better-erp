@@ -1,10 +1,10 @@
 name: Mutation tests (complete)
 
 # The complete cargo-mutants run of the workspace in shards, as in the
-# reference project (nova-imperium, mutation.yml). It runs every night on main
-# as the safety net, and for the release pull request; pull requests, the
-# merge queue and pushes to main run no mutation tests (owner, 2026-12-08;
-# okf/ops/ci.md). ci.yml calls it for a pull request whose head is release/*;
+# reference project (nova-imperium, mutation.yml). It is the daily full run
+# (okf/ops/way-of-working.md): every night on main, with CodeQL; a release
+# needs it green on its commit. Pull requests and pushes to main run no
+# mutation tests, the merge queue only the changed lines (ci.yml).
 # "Run workflow" runs it on any branch by hand. A red night on main opens or
 # updates one issue; that issue is fixed first, before other work.
 #
@@ -14,10 +14,12 @@ name: Mutation tests (complete)
 # without selection, as the safety net for what coverage cannot see.
 on:
     schedule:
-        # 21:23 UTC, so the run ends before the working day and leaves the
-        # runners to pull requests. Saturday is the full run without selection.
-        - cron: '23 21 * * 0-5'
-        - cron: '23 21 * * 6'
+        # The daily full run (okf/ops/way-of-working.md): 23:13 UTC is 0:13
+        # in Berlin in winter (1:13 in summer); it ends before the working day
+        # and leaves the runners to pull requests. Saturday is the full run
+        # without selection. CodeQL runs in the same night (job codeql).
+        - cron: '13 23 * * 0-5'
+        - cron: '13 23 * * 6'
     workflow_call:
         inputs:
             full:
@@ -72,7 +74,7 @@ jobs:
             - name: Selection or full run, and the shards
               id: mode
               env:
-                  FULL: ${{ inputs.full == true || github.event.schedule == '23 21 * * 6' }}
+                  FULL: ${{ inputs.full == true || github.event.schedule == '13 23 * * 6' }}
               run: |
                   if [ "$FULL" = "true" ]; then
                     echo "select=false" >> "$GITHUB_OUTPUT"
@@ -288,14 +290,25 @@ jobs:
                     gh issue edit "$number" --body-file body.md
                   fi
 
+    # CodeQL belongs to the daily full run (okf/ops/way-of-working.md); a
+    # red analysis fails the night like a red shard.
+    codeql:
+        name: CodeQL (daily full run)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        permissions:
+            contents: read
+            security-events: write
+        uses: ./.github/workflows/codeql.yml
+
     # A night that fails before the gate (a shard, the merge) opens its own
     # issue, so floors are never hidden behind a broken run (reference #844).
     failure-issue:
         name: Issue for a night that failed before the gate
-        needs: [test-map, mutation-shard, mutation-v3, mutation]
+        needs: [test-map, mutation-shard, mutation-v3, mutation, codeql]
         if: >-
             always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
             (needs.test-map.result == 'failure' || needs.mutation-shard.result == 'failure' || needs.mutation-v3.result == 'failure' ||
+            needs.codeql.result == 'failure' ||
             (needs.mutation.result == 'failure' && needs.mutation.outputs.gate != 'failure'))
         runs-on: ubuntu-latest
         timeout-minutes: 10
@@ -313,11 +326,12 @@ jobs:
                   SHARDS: ${{ needs.mutation-shard.result }}
                   V3: ${{ needs.mutation-v3.result }}
                   MERGE: ${{ needs.mutation.result }}
+                  CODEQL: ${{ needs.codeql.result }}
               run: |
                   {
                     printf 'The nightly complete mutation run of main (%s) failed before the gate, so no file was checked against its floor:\n\n' "$RUN"
                     printf -- '- Test map: %s\n' "$MAP"
-                    printf -- '- Mutation shards: %s\n- Zone V3 build: %s\n- Merge and gate job: %s\n' "$SHARDS" "$V3" "$MERGE"
+                    printf -- '- Mutation shards: %s\n- Zone V3 build: %s\n- Merge and gate job: %s\n- CodeQL: %s\n' "$SHARDS" "$V3" "$MERGE" "$CODEQL"
                     printf '\nA cancelled shard ran into its timeout-minutes: add shards (okf/ops/ci.md). Find the failing step in the log of the run. Updated every night until the run is green; close this issue when it is.\n'
                   } > body.md
                   number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1)

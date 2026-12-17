@@ -523,3 +523,41 @@ async fn demo_seed_refuses_a_short_password(app: Application) {
     std::fs::remove_file(&path).unwrap();
     assert_eq!(app::models::User::query().count().await.unwrap(), 0);
 }
+
+/// The artifact types of role Leitung's approval rules without a space.
+async fn lead_rules_of_every_space() -> Vec<String> {
+    let sql = "SELECT coalesce(string_agg(a.artifact_type, ',' ORDER BY a.artifact_type), '') FROM approval_rules a \
+               JOIN roles r ON r.id = a.role_id WHERE r.name = 'Leitung' AND a.space_id IS NULL";
+    let text = db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(sql)).scalar::<String>().await)
+        .await
+        .unwrap()
+        .unwrap_or_default();
+    text.split(',')
+        .filter(|kind| !kind.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[laravel::test]
+async fn demo_seed_brings_back_the_service_decision_rule_beside_others(app: Application) {
+    let file = password_file("decision-rule");
+    app.command_args(["demo:seed", "--password-file", &file])
+        .await
+        .assert_successful();
+    let seeded = lead_rules_of_every_space().await;
+    assert!(seeded.iter().any(|kind| kind == "SV") && seeded.len() > 1, "{seeded:?}");
+    // Someone removed the services' rule; the other rules of the same
+    // role stay. A new seed adds the missing one and nothing else.
+    db::transaction(async |tx| {
+        tx.query("DELETE FROM approval_rules WHERE artifact_type = 'SV'")
+            .statement()
+            .await
+    })
+    .await
+    .unwrap();
+    app.command_args(["demo:seed", "--password-file", &file])
+        .await
+        .assert_successful();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(lead_rules_of_every_space().await, seeded);
+}

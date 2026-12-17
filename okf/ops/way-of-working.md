@@ -18,6 +18,9 @@ sources:
   - id: owner-decide
     resource: project chat, 2026-12-16 14:29 UTC
     title: "Entscheidungen nicht beim Owner abwarten; Peter kann im Nachgang umentscheiden"
+  - id: owner-pipeline
+    resource: project thread "Measure pipeline health weekly", 2026-12-17 09:26 UTC
+    title: "So viele Prüfungen wie möglich als deterministische Skripte, die lokal laufen ... Die KI (Koordinator) entscheidet selbst über Maßnahmen"
   - id: nova-polis
     resource: https://github.com/nova-imperium-game/nova-polis/pull/174
     title: "nova-polis okf/ops/way-of-working.md (binding text after the merge of PR 174)"
@@ -95,7 +98,8 @@ sources:
 * **[E]** Everything discussed with the owner is only recorded as a
   requirement plus issue and not built at once; the main task comes first
   ([owner-update]). **[D]** The file of such a requirement carries
-  `x-ulb-origin: conversation`; the main task here is release 1, the whole
+  `x-ulb-origin: conversation` and its issue the label `gespräch`, which
+  the queue reads for level 1; the main task here is release 1, the whole
   requirements file of 2026-12-08 ([release scope](/requirements/acceptance.md)),
   whose files carry `x-ulb-origin: source-2026-12-08`.
 
@@ -141,6 +145,15 @@ sources:
   fails, except a release pull request and a change of `AGENTS.md` alone.
   A code pull request still adds its `okf/log` entry in a separate `okf/`
   pull request.
+* **[D]** Exception (2026-12-17, pipeline lane): the acceptance pages
+  `okf/requirements/acceptance.md` and `acceptance-<area>.md` may change
+  together with code. Their `test` / `gap #n` column is tracking data, not
+  prose: `cargo xtask requirement-tests` fails a `gap` row that has a
+  `// req:` test and a `test` row without one, so the row and its test can
+  only land in the same pull request. Requirement files and every other
+  `okf/` page stay docs-only. The exception goes away once
+  `requirement-tests` reads the criteria from the requirement files and
+  the issue `status:` labels instead of acceptance pages.
 * **[D]** 24 hours count from the author date of the oldest commit of the
   pull request to the first green CI Gate run with auto-merge on; waiting
   in the queue does not count. The check runs on `pull_request` only;
@@ -187,6 +200,23 @@ sources:
   `automerge: true`, `platformAutomerge: true` (through the queue), grouped
   per manager; a minor below 1.0 (laravel-rust) and every major wait for the
   owner's tick; security updates do not wait for a group.
+
+# Pipeline health
+
+* **[E]** As many checks as possible are deterministic scripts that run
+  locally; no free judgement of the AI where a script can measure
+  ([owner-pipeline]). This sharpens rule 1 of the
+  [standing rules](/ops/standing-rules.md): a review by a model is the
+  last resort, after the script that could have found the problem.
+* **[E]** Run times are checked regularly by a script; the coordinator
+  decides on its own which measures lower them, as far as possible
+  without losing quality (split hotspot files, registers by folder scan,
+  heavy jobs into the nightly), and records each decision as an OKF entry
+  ([owner-pipeline]). **[D]** The script and the weekly issue are
+  requirement [PIP-01](/requirements/pip/PIP-01.md); each measure is an
+  `okf/log` entry of kind Decision naming the issue. **[U]** Until PIP-01
+  is built, the measures follow the reports of `cargo xtask shared-files`
+  and the CI job "Merge conflicts".
 
 # Models
 

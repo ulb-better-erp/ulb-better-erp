@@ -41,4 +41,27 @@ DO $$ BEGIN IF (SELECT count(*) FROM smoke.t) <> 1 THEN RAISE EXCEPTION 'read ba
 DROP TABLE smoke.t;
 DROP SCHEMA smoke;
 SQL
+echo "Each gold reader reads only the gold schemas of its class (B4, #376)"
+sql() { $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U "$1" -d warehouse -c "$2"; }
+sql bi_pipeline "CREATE TABLE bronze.smoke (doc json) USING ducklake; CREATE TABLE silver.smoke (a int) USING ducklake;
+    CREATE TABLE gold_v1.smoke AS SELECT 1 AS a; CREATE TABLE gold_v2.smoke AS SELECT 2 AS a;" || fail "the pipeline cannot write the layers"
+allowed() { sql "$1" "SELECT count(*) FROM $2" > /dev/null 2>&1; }
+for case in "bi_read_v1 gold_v1 yes" "bi_read_v1 gold_v2 no" "bi_read_v2 gold_v1 yes" "bi_read_v2 gold_v2 yes" \
+    "bi_read_v1 bronze no" "bi_read_v1 silver no" "bi_read_v2 bronze no" "bi_read_v2 silver no"; do
+    set -- $case
+    if allowed "$1" "$2.smoke"; then got=yes; else got=no; fi
+    [ "$got" = "$3" ] || fail "$1 reading $2: expected $3, got $got"
+done
+for reader in bi_read_v1 bi_read_v2; do
+    sql "$reader" "CREATE TABLE gold_v1.mine (a int)" > /dev/null 2>&1 && fail "$reader creates tables"
+    [ "$(sql "$reader" "SHOW default_transaction_read_only")" = on ] || fail "$reader sessions are not read-only"
+done
+sql bi_pipeline "DROP TABLE bronze.smoke, silver.smoke, gold_v1.smoke, gold_v2.smoke" || fail "cleanup failed"
+
+echo "Only the pipeline login holds a file or DuckLake role"
+holders=$(sql postgres "SELECT string_agg(m.rolname, ',') FROM pg_roles m
+    WHERE m.rolcanlogin AND m.rolname NOT IN ('postgres', 'bi_pipeline') AND EXISTS (SELECT 1 FROM pg_roles g
+      WHERE (g.rolname LIKE 'ducklake%' OR g.rolname IN ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program'))
+        AND pg_has_role(m.oid, g.oid, 'MEMBER'))")
+[ -z "$holders" ] || fail "logins with a file or DuckLake role: $holders"
 echo "BI smoke passed"
