@@ -50,6 +50,8 @@ it and to build a clean service lifecycle from the ideas.
 * **[V]** No change advisory board as a role of its own; the approval of the risk level is the board. A recurring change meeting can be a cadence (KAD).
 * **[V]** A release (SLC-05) may close changes; the change stays the unit of approval.
 
-Origin: a conversation with the owner, so the issue carries `gespräch`
-and ranks after the main task. Decisions marked [V] were taken under the
+Origin: a conversation with the owner. In release 1 by the owner's
+decision of 2026-12-17 18:02 UTC (the concept is the central idea of the
+platform), so it is part of the main task and its issue carries no
+`gespräch`. Decisions marked [V] were taken under the
 owner's standing delegation and can be revised ([concept]).

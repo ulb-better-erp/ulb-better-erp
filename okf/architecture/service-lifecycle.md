@@ -24,6 +24,12 @@ as a short document with pictures[^concept]. This page holds what a builder
 needs: the principles, the lifecycle, the class rule and where each
 requirement goes. The requirement files hold the criteria.
 
+# Release
+
+**[E]** The concept is the central idea of the platform and part of
+release 1 (owner, 2026-12-17 18:02 UTC); its rows are on
+[acceptance of the service lifecycle](/requirements/acceptance-service-lifecycle.md).
+
 # Principles
 
 * **[E]** Every GitLab project keeps an OKF bundle; an agent maintains it

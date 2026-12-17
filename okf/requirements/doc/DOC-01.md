@@ -58,6 +58,8 @@ requirement: they are CAT-02 and the dependency graph (#341).
 * **[V]** The check is one binary command (`ulb okf:check` of the image or
   the xtask code as a small tool), not model judgement (standing rules).
 
-Origin: a conversation with the owner, so the issue carries `gespräch`
-and ranks after the main task. Decisions marked [V] were taken under the
+Origin: a conversation with the owner. In release 1 by the owner's
+decision of 2026-12-17 18:02 UTC (the concept is the central idea of the
+platform), so it is part of the main task and its issue carries no
+`gespräch`. Decisions marked [V] were taken under the
 owner's standing delegation and can be revised ([concept]).
