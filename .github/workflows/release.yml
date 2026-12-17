@@ -181,8 +181,43 @@ jobs:
                   fi
                   gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash
 
+    # No build code here (#593): the release app's slug only, from a token that
+    # can read nothing but metadata; the gate compares it with the login of the
+    # release pull request's author (#592). The token itself is never used.
+    release-app:
+        name: Release app identity
+        if: >-
+            github.event_name == 'workflow_run'
+            && github.event.workflow_run.conclusion == 'success'
+            && github.event.workflow_run.event == 'push'
+            && github.event.workflow_run.head_branch == 'main'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        environment: release
+        permissions: {}
+        outputs:
+            slug: ${{ steps.identity.outputs.app-slug }}
+        steps:
+            - name: Release app configured
+              id: app
+              env:
+                  APP_ID: ${{ vars.RELEASE_APP_ID }}
+              run: |
+                  if [ -z "$APP_ID" ]; then
+                    echo "::notice::RELEASE_APP_ID is empty in the environment release; nothing to do."
+                    echo "skip=true" >> "$GITHUB_OUTPUT"
+                  fi
+            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              if: steps.app.outputs.skip != 'true'
+              id: identity
+              with:
+                  app-id: ${{ vars.RELEASE_APP_ID }}
+                  private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+                  permission-metadata: read
+
     publish:
         name: Image, SBOM and release notes
+        needs: release-app
         if: >-
             github.event_name == 'workflow_run'
             && github.event.workflow_run.conclusion == 'success'
@@ -220,6 +255,7 @@ jobs:
               id: gate
               env:
                   GH_TOKEN: ${{ github.token }}
+                  APP_SLUG: ${{ needs.release-app.outputs.slug }}
                   SHA: ${{ github.event.workflow_run.head_sha }}
               run: |
                   if ! git diff --name-only HEAD^ HEAD | grep -qx VERSION; then
@@ -229,9 +265,10 @@ jobs:
                   # Only the merged pull request of this commit counts: its head
                   # branch must be release/<VERSION>, opened by the release app.
                   pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
-                    --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | first // {} | [(if .head.repo.full_name == env.GITHUB_REPOSITORY then .head.ref else "" end) // "", .head.sha // ""] | @tsv')
+                    --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | first // {} | [(if .head.repo.full_name == env.GITHUB_REPOSITORY then .head.ref else "" end) // "", .head.sha // "", .user.login // ""] | @tsv')
                   branch=$(printf '%s' "$pr" | cut -f1)
                   pr_sha=$(printf '%s' "$pr" | cut -f2)
+                  author=$(printf '%s' "$pr" | cut -f3)
                   # Green complete mutation run: the nightly (or a manual run) of
                   # mutation.yml on the parent commit, or the CI Gate of the
                   # release pull request, which includes the complete run.
@@ -257,7 +294,7 @@ jobs:
                         --jq '[.jobs[] | select(.name | startswith("Mutation (release pull request)"))] | if length > 0 and all(.[]; .conclusion == "success") then "success" else "none" end')
                     fi
                   fi
-                  cargo xtask release-gate --version "$version" --branch "$branch" --nightly "$nightly"
+                  cargo xtask release-gate --version "$version" --branch "$branch" --nightly "$nightly" --author "$author" --app "$APP_SLUG"
                   if git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null; then
                     echo "::notice::Tag $version exists already."; exit 0
                   fi
