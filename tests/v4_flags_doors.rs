@@ -41,6 +41,7 @@ mod doors;
 /// Path parameters that address one artifact of a type, by the type's
 /// prefix. A door with such a parameter must hide a flagged artifact.
 const TYPE_DOORS: &[(&str, &[&str])] = &[
+    ("OKR", &["objective_id"]),
     ("ORG", &["org_unit", "org_unit_id"]),
     ("REQ", &["requirement_id"]),
     ("SV", &["service"]),
@@ -75,10 +76,18 @@ const NOT_AN_ARTIFACT: &[(&str, &str)] = &[
         "a requirements intake form that becomes an artifact only when submitted",
     ),
     ("key", "a BI dataset key, no artifact type"),
+    (
+        "key_result_id",
+        "a key result inside an objective; its commands open the objective through the flag check",
+    ),
     ("kind", "a software catalog kind, no artifact type"),
     (
         "link_id",
         "a link inside a work item addressed by `{item_id}` in the same path",
+    ),
+    (
+        "measure_id",
+        "a measure inside an objective; its commands open the objective through the flag check",
     ),
     ("mention_id", "a chat mention of the caller, no artifact type"),
     ("name", "a software catalog or metrics name, no artifact type"),
