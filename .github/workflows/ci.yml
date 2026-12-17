@@ -201,8 +201,18 @@ jobs:
                       --jq '[(if .head.repo.full_name == env.GITHUB_REPOSITORY then .head.ref else "" end), .user.login] | @tsv')
                     head_ref=$(printf '%s' "$pr" | cut -f1)
                     author=$(printf '%s' "$pr" | cut -f2)
+                    # Only this pull request's own files: with a group of several
+                    # entries, base..HEAD also holds the earlier ones (a release
+                    # queued ahead would fail every pull request behind it).
+                    : > changed-files.txt
+                    for page in $(seq 1 30); do
+                      gh api "repos/$GITHUB_REPOSITORY/pulls/$number/files?per_page=100&page=$page" --jq '.[] | .filename, (.previous_filename // empty)' > page.txt
+                      [ -s page.txt ] || break
+                      cat page.txt >> changed-files.txt
+                    done
+                  else
+                    git diff --no-renames --name-only "$BASE" HEAD > changed-files.txt
                   fi
-                  git diff --no-renames --name-only "$BASE" HEAD > changed-files.txt
                   cargo xtask version-change "$head_ref" "$author" VERSION changed-files.txt
             - name: A change of a central list stays alone (central-lists.txt)
               if: github.event_name == 'pull_request'
