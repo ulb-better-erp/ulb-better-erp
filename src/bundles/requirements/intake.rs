@@ -56,16 +56,6 @@ fn not_found() -> laravel::Error {
     laravel::abort_with(404, "no open intake")
 }
 
-async fn is_on_in(space_id: u64) -> laravel::Result<bool> {
-    let switches = crate::registry::all_switches().await?;
-    Ok(ulb_core::registry::is_on(
-        KEY,
-        Some(space_id),
-        &switches,
-        &crate::registry::depends_on,
-    ))
-}
-
 /// The intake of `space`, open or closed, if it has one.
 ///
 /// # Errors
@@ -127,20 +117,17 @@ pub async fn open_intakes() -> laravel::Result<Vec<IntakeView>> {
     Ok(intakes)
 }
 
-/// The open intake `id` in a space where the bundle is on, else `404`.
+/// The open intake `id`, else `404`. Whether the bundle is on in its space
+/// is checked by the door through [`space_of_intake`].
 ///
 /// # Errors
 ///
 /// `404`; a database error.
 pub async fn open_intake(id: u64) -> laravel::Result<RequirementIntake> {
-    let intake = RequirementIntake::find(id)
+    RequirementIntake::find(id)
         .await?
         .filter(|intake| intake.open)
-        .ok_or_else(not_found)?;
-    if !is_on_in(intake.space_id).await? {
-        return Err(not_found());
-    }
-    Ok(intake)
+        .ok_or_else(not_found)
 }
 
 /// The space of intake `id`, for the switch check of the doors; `404` for
@@ -158,7 +145,8 @@ pub async fn space_of_intake(id: u64) -> laravel::Result<u64> {
 ///
 /// # Errors
 ///
-/// `404` for a closed, switched-off or unknown intake, `422` with every
+/// `404` for a closed or unknown intake (a switched-off space is refused
+/// at the door, [`space_of_intake`]), `422` with every
 /// problem of title and sections (images included); a database error.
 pub async fn submit(user_id: u64, intake_id: u64, title: &str, sections: &Value) -> laravel::Result<Detail> {
     let intake = open_intake(intake_id).await?;
