@@ -163,7 +163,9 @@ function IntakeForm({ space, limits }: { space: ManagedSpace; limits: Limits }) 
         setBusy(true);
         setError(null);
         try {
-            await command('PUT', intakePath(space.id), { name: text(data, 'name'), open });
+            // The name wraps in a text area so a long one stays readable on a phone; it is one line.
+            const name = text(data, 'name').replace(/\s+/g, ' ');
+            await command('PUT', intakePath(space.id), { name, open });
             router.reload();
         } catch (failure) {
             setError(failure instanceof CommandError ? failure.message : String(failure));
@@ -177,11 +179,12 @@ function IntakeForm({ space, limits }: { space: ManagedSpace; limits: Limits }) 
             <form onSubmit={(event) => void save(event)} className="flex max-w-md flex-col gap-3">
                 <label className="block text-sm">
                     {t('requirements.intakeName', { space: space.name })}
-                    <Field
+                    <TextArea
                         uiId={`requirements.intake-name:${key}`}
                         label={t('requirements.intakeName', { space: space.name })}
                         labelled
                         name="name"
+                        rows={2}
                         defaultValue={space.intake?.name ?? space.name}
                         maxLength={limits.intake_name}
                         required
