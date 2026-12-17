@@ -191,23 +191,34 @@ inventory::submit! {
     crate::outbox::connections::ScheduledFlow { job: "metrics_reports.read", connection: crate::outbox::connections::GITLAB }
 }
 
+/// The hourly read when it may run: `None` while the GitLab connection is
+/// not cleared for the data, GitLab is not configured or the bundle is off.
+///
+/// # Errors
+///
+/// As [`read`].
+pub async fn run() -> laravel::Result<Option<Report>> {
+    if !crate::outbox::connections::admit("metrics_reports.read").await {
+        return Ok(None);
+    }
+    let switches = crate::registry::all_switches().await?;
+    if connect().is_err() || !ulb_core::registry::is_on(KEY, None, &switches, &crate::registry::depends_on) {
+        return Ok(None);
+    }
+    read().await.map(Some)
+}
+
 #[job(name = "metrics_reports.read", timeout = 10.minutes())]
 impl ReadDeliveries {
     async fn handle(self) -> laravel::Result<()> {
-        if !crate::outbox::connections::admit("metrics_reports.read").await {
-            return Ok(());
-        }
-        let switches = crate::registry::all_switches().await?;
-        if connect().is_err() || !ulb_core::registry::is_on(KEY, None, &switches, &crate::registry::depends_on) {
-            return Ok(());
-        }
-        match read().await {
-            Ok(report) => tracing::info!(
+        match run().await {
+            Ok(Some(report)) => tracing::info!(
                 projects = report.projects,
                 deployments = report.deployments,
                 failed = report.failed.len(),
                 "metrics read"
             ),
+            Ok(None) => {}
             Err(error) => tracing::warn!(%error, "metrics read failed"),
         }
         Ok(())

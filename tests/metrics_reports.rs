@@ -7,18 +7,18 @@
 //! recorded/delivery.json`), moved to the start the first read asks for.
 
 use app::bundles::gitlab_sync::models::GitLabGroupLink;
-use app::bundles::metrics_reports::sync::{first_start, read, store_read};
-use app::bundles::metrics_reports::{MetricsDeployment, MetricsIncident, MetricsProject, now_ms};
+use app::bundles::metrics_reports::sync::{first_start, read, run, store_read};
+use app::bundles::metrics_reports::{KEY, MetricsDeployment, MetricsIncident, MetricsProject, now_ms};
 use app::bundles::software_catalog::{meta, store_source};
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitMember};
-use app::registry::Command;
+use app::registry::{Call, Command, CommandSpace, SpaceOf, set_switch};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 use ulb_bundle_metrics_reports::dora::{Deployment, Incident};
 use ulb_bundle_metrics_reports::gitlab::{ProjectRead, ReadDeployment, ReadIncident};
-use ulb_bundle_metrics_reports::{DAY_MS, grafana, iso8601};
+use ulb_bundle_metrics_reports::{DAY_MS, KEEP_DAYS, grafana, iso8601};
 
 mod admission;
 mod doors;
@@ -630,4 +630,143 @@ async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token(app
             .all(|failure| failure.contains("redirect (302) not followed")),
         "{report:?}"
     );
+}
+
+#[test]
+fn the_first_read_starts_at_midnight_utc_keep_days_back() {
+    let midnight = 20_000 * DAY_MS;
+    assert_eq!(KEEP_DAYS, 400);
+    assert_eq!(first_start(midnight), 19_600 * DAY_MS);
+    assert_eq!(first_start(midnight + 13 * HOUR), 19_600 * DAY_MS);
+    assert_eq!(first_start(midnight - 1), 19_599 * DAY_MS);
+}
+
+/// Deployments and incidents of a project no service names, around the
+/// edge of what a read keeps.
+async fn old_and_new_rows(now: i64) {
+    let edge = now - KEEP_DAYS * DAY_MS;
+    let deployment = |id: u64, finished_at: i64| ReadDeployment {
+        id,
+        environment: "production".to_owned(),
+        deployment: Deployment {
+            finished_at,
+            merged_at: Vec::new(),
+        },
+    };
+    let incident = |id: u64, opened_at: i64, closed_at: Option<i64>| ReadIncident {
+        id,
+        incident: Incident { opened_at, closed_at },
+    };
+    let read = ProjectRead {
+        deployments: vec![deployment(71, edge - DAY_MS), deployment(72, edge + DAY_MS)],
+        incidents: vec![
+            incident(81, edge - 2 * DAY_MS, Some(edge - DAY_MS)),
+            incident(82, edge - 2 * DAY_MS, None),
+            incident(83, edge - 2 * DAY_MS, Some(edge + DAY_MS)),
+            incident(84, edge + DAY_MS, Some(edge + 2 * DAY_MS)),
+        ],
+        more: false,
+    };
+    store_read(999, "elsewhere/kept", &read, now, now).await.expect("store");
+}
+
+// req: KPI-01.1
+#[laravel::test(app = with_gitlab)]
+async fn a_read_forgets_what_finished_before_the_kept_days(_app: Application) {
+    org().await;
+    old_and_new_rows(now_ms()).await;
+    read().await.expect("read");
+    let deployments: Vec<u64> = MetricsDeployment::query()
+        .filter(MetricsDeployment::gitlab_project_id.eq(999_u64))
+        .order_by(MetricsDeployment::deployment_id)
+        .get()
+        .await
+        .expect("rows")
+        .into_iter()
+        .map(|row| row.deployment_id)
+        .collect();
+    assert_eq!(deployments, [72]);
+    // An incident goes once it was opened and closed before the edge; one
+    // still open, or closed after it, still counts for time to restore.
+    let incidents: Vec<u64> = MetricsIncident::query()
+        .filter(MetricsIncident::gitlab_project_id.eq(999_u64))
+        .order_by(MetricsIncident::incident_id)
+        .get()
+        .await
+        .expect("rows")
+        .into_iter()
+        .map(|row| row.incident_id)
+        .collect();
+    assert_eq!(incidents, [82, 83, 84]);
+}
+
+async fn clear_gitlab(up_to: &str) {
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) VALUES ('gitlab', {up_to}, {now}, {now})
+         ON CONFLICT (kind) DO UPDATE SET cleared_up_to = EXCLUDED.cleared_up_to"
+    )
+    .statement()
+    .await
+    .expect("clear");
+}
+
+// req: KPI-01.1
+#[laravel::test(app = with_gitlab)]
+async fn the_hourly_read_runs_only_cleared_configured_and_switched_on(_app: Application) {
+    org().await;
+    // Held while GitLab is cleared below the class of the work items (V2).
+    clear_gitlab("V1").await;
+    assert_eq!(run().await.expect("run"), None);
+    assert!(fake_gitlab::current().seen().is_empty(), "nothing asked while held");
+    clear_gitlab("V2").await;
+    let report = run().await.expect("run").expect("read");
+    assert_eq!((report.projects, report.deployments), (3, 3));
+    set_switch(KEY, 0, false).await.expect("off");
+    MetricsDeployment::query().delete().await.expect("delete");
+    assert_eq!(run().await.expect("run"), None, "the bundle is off");
+    assert_eq!(MetricsDeployment::query().count().await.expect("count"), 0);
+    set_switch(KEY, 0, true).await.expect("on");
+    assert!(run().await.expect("run").is_some());
+}
+
+// req: KPI-01.1
+#[laravel::test]
+async fn the_hourly_read_waits_for_gitlab_to_be_configured(_app: Application) {
+    org().await;
+    clear_gitlab("V2").await;
+    assert_eq!(run().await.expect("run"), None);
+}
+
+// req: KPI-02.1
+#[laravel::test(app = with_gitlab)]
+async fn the_space_of_a_service_is_the_instance_and_an_unknown_one_is_404(_app: Application) {
+    let org = org().await;
+    let space = inventory::iter::<CommandSpace>
+        .into_iter()
+        .find(|entry| entry.command == "metrics_reports.show")
+        .map(|entry| entry.space);
+    let Some(SpaceOf::Object(space_of)) = space else {
+        panic!("metrics_reports.show finds its space from the service");
+    };
+    for (namespace, name, expected) in [
+        ("default", "portal", None),
+        ("default", "nothing", Some(404)),
+        ("other", "portal", Some(404)),
+        ("default", "", Some(404)),
+    ] {
+        let call = Call {
+            user: org.head.clone(),
+            input: json!({ "namespace": namespace, "name": name })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        };
+        let answer = space_of(&call).await;
+        let status = answer.as_ref().err().map(|error| error.status().as_u16());
+        assert_eq!(status, expected, "{namespace}/{name}");
+        if expected.is_none() {
+            assert_eq!(answer.ok().flatten(), None, "services lie in no space");
+        }
+    }
 }

@@ -519,3 +519,49 @@ async fn managers_set_up_columns_and_cards_of_kept_columns_stay(app: Application
     assert_eq!(layout(&board(&app, &org.lead, &org.space).await).len(), 2);
     Ok(())
 }
+
+// req: BRD-05.3, BRD-03.1
+#[laravel::test]
+async fn a_card_shows_where_gitlab_puts_it_and_counts_only_its_own_checklist(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let shown = board(&app, &org.lead, &org.space).await;
+    let start = shown["version"].as_i64().expect("version");
+    let progress = column_id(&shown, "In Arbeit");
+    let (status, moved) = move_card(&app, &org.lead, &org.open, progress, "doing").await;
+    assert_eq!(status, 200, "{moved}");
+    // A card that is not done stands in the first part of a split column.
+    let shown = board(&app, &org.lead, &org.space).await;
+    assert_eq!(layout(&shown)[1].1, vec![vec![org.open.id], vec![]]);
+    // Every write locks the board and raises its version, so two writers
+    // run one after the other.
+    assert_eq!(shown["version"].as_i64(), Some(start + 1));
+    move_card(&app, &org.lead, &org.second, progress, "done").await;
+    assert_eq!(
+        board(&app, &org.lead, &org.space).await["version"].as_i64(),
+        Some(start + 2)
+    );
+    // GitLab closes the issue (the item is synced): the card follows
+    // GitLab into the done column, whatever the board stored before.
+    let id = org.open.id;
+    laravel::db::query!("UPDATE work_items SET state = 'closed' WHERE id = {id}")
+        .statement()
+        .await?;
+    let shown = board(&app, &org.lead, &org.space).await;
+    assert!(layout(&shown)[2].1[0].contains(&org.open.id), "{:?}", layout(&shown));
+    assert_eq!(layout(&shown)[1].1, vec![vec![], vec![org.second.id]]);
+    // A checklist entry of another artifact type with the same number is
+    // not the card's.
+    for (prefix, position, done) in [("WI", 0, true), ("REQ", 0, true), ("REQ", 1, false)] {
+        create!(app::bundles::work_items::ChecklistEntry {
+            artifact_prefix: prefix,
+            artifact_number: org.second.id,
+            position: position,
+            text: "Schritt",
+            done: done
+        })
+        .await?;
+    }
+    let shown = board(&app, &org.lead, &org.space).await;
+    assert_eq!(shown["columns"][1]["parts"][1]["cards"][0]["checklist"], json!([1, 1]));
+    Ok(())
+}
