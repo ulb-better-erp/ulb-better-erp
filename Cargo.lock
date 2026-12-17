@@ -4583,6 +4583,7 @@ version = "0.0.0"
 dependencies = [
  "thiserror",
  "ulb-core",
+ "ulb-pipeline",
 ]
 
 [[package]]

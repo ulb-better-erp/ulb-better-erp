@@ -1,0 +1,307 @@
+//! Pipelines of the warehouse and their versions (#421, PIPE-03, PIPE-09,
+//! PIPE-10, `okf/architecture/bi-pipelines.md`).
+//!
+//! * **See a pipeline:** [`VIEW`] (or [`AUTHOR`]) on the root, and
+//!   [`visible`](super::visible) over the source services of every version:
+//!   an old version can name a service a newer one dropped, and its file is
+//!   still readable. Hidden and missing pipelines answer the same `404`;
+//!   lists leave hidden ones out without a count.
+//! * **Save a version:** [`AUTHOR`] on the root and the clearance for the
+//!   class of every source service of the new file (P2), and the pipeline
+//!   must be visible to the author already. The file is parsed and
+//!   validated by `ulb_pipeline`, never run (PIPE-08), and stored in its
+//!   canonical form.
+//! * Versions are never changed or deleted (PIPE-10): the table refuses it.
+
+use serde::Serialize;
+use serde_json::Value;
+use ulb_bundle_bi_platform::pipeline::{self, Spec};
+use ulb_bundle_bi_platform::{MAX_PIPELINES, MAX_VERSIONS, pipeline_sources};
+use ulb_core::org::OrgTree;
+use ulb_core::org::roles::Actor;
+use ulb_core::zone::data_access as access;
+
+use super::{BiPipeline, BiPipelineVersion, visible};
+use crate::bundles::software_catalog::data_class;
+use crate::org::load_tree;
+
+/// The key that lets an account see pipelines (on the root).
+pub const VIEW: &str = "bi_platform.pipelines.view";
+
+/// The key that lets an account save versions of pipelines (on the root).
+pub const AUTHOR: &str = "bi_platform.pipelines.author";
+
+/// A pipeline as a viewer sees it in a list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PipelineView {
+    pub key: String,
+    pub title: String,
+    /// The number of the latest version.
+    pub version: i64,
+    pub schedule: Option<String>,
+    /// The catalog services of the latest version's source nodes.
+    pub sources: Vec<String>,
+    /// The highest data class of those services, such as `V2`.
+    pub class: String,
+}
+
+/// The file of one version.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PipelineFile {
+    pub key: String,
+    pub version: i64,
+    /// The canonical Python file.
+    pub file: String,
+    /// The spec `ulb-pipeline/1` the platform reads.
+    pub spec: Value,
+}
+
+/// One entry of the history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VersionView {
+    pub number: i64,
+    pub title: String,
+    pub created_by: u64,
+    /// Unix seconds.
+    pub saved_at: i64,
+}
+
+/// The actor and the tree, with `key` required on the root.
+async fn actor_holding(user_id: u64, keys: &[&str]) -> laravel::Result<(Actor, OrgTree, bool)> {
+    let tree = load_tree().await?;
+    let actor = crate::roles::actor(user_id).await?;
+    let holds = tree
+        .root()
+        .is_some_and(|root| keys.iter().any(|key| actor.holds(&tree, key, root)));
+    Ok((actor, tree, holds))
+}
+
+async fn versions_of(pipeline: &BiPipeline) -> laravel::Result<Vec<BiPipelineVersion>> {
+    BiPipelineVersion::query()
+        .filter(BiPipelineVersion::pipeline_id.eq(pipeline.id))
+        .order_by(BiPipelineVersion::number)
+        .get()
+        .await
+}
+
+/// Whether every version's sources are visible to `actor`.
+async fn sees_all(actor: &Actor, tree: &OrgTree, versions: &[BiPipelineVersion]) -> laravel::Result<bool> {
+    let mut all: Vec<String> = versions
+        .iter()
+        .flat_map(|version| version.sources.0.iter().cloned())
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    visible(actor, tree, &all).await
+}
+
+/// The pipeline `key` with its versions, oldest first; `404` when it is
+/// missing, or hidden from `user_id`.
+async fn readable(user_id: u64, key: &str) -> laravel::Result<(BiPipeline, Vec<BiPipelineVersion>, OrgTree)> {
+    let (actor, tree, holds) = actor_holding(user_id, &[VIEW, AUTHOR]).await?;
+    if !holds {
+        return Err(laravel::abort(404));
+    }
+    let Some(pipeline) = BiPipeline::first_where(BiPipeline::key.eq(key)).await? else {
+        return Err(laravel::abort(404));
+    };
+    let versions = versions_of(&pipeline).await?;
+    if versions.is_empty() || !sees_all(&actor, &tree, &versions).await? {
+        return Err(laravel::abort(404));
+    }
+    Ok((pipeline, versions, tree))
+}
+
+async fn class_of(sources: &[String], tree: &OrgTree) -> laravel::Result<String> {
+    let mut classed = Vec::with_capacity(sources.len());
+    for reference in sources {
+        classed.push(data_class::source(reference, tree).await?);
+    }
+    Ok(access::dataset_class(&classed)
+        .map_or("V4", |class| class.label())
+        .to_owned())
+}
+
+async fn view(pipeline: &BiPipeline, latest: &BiPipelineVersion, tree: &OrgTree) -> laravel::Result<PipelineView> {
+    let schedule = latest.spec.0.get("schedule").and_then(Value::as_str).map(str::to_owned);
+    Ok(PipelineView {
+        key: pipeline.key.clone(),
+        title: pipeline.title.clone(),
+        version: latest.number,
+        schedule,
+        sources: latest.sources.0.clone(),
+        class: class_of(&latest.sources.0, tree).await?,
+    })
+}
+
+/// The pipelines `user_id` may see, by key.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn index(user_id: u64) -> laravel::Result<Vec<PipelineView>> {
+    let (actor, tree, holds) = actor_holding(user_id, &[VIEW, AUTHOR]).await?;
+    let mut shown = Vec::new();
+    if !holds {
+        return Ok(shown);
+    }
+    for pipeline in BiPipeline::query().order_by(BiPipeline::key).get().await? {
+        let versions = versions_of(&pipeline).await?;
+        if let Some(latest) = versions.last()
+            && sees_all(&actor, &tree, &versions).await?
+        {
+            shown.push(view(&pipeline, latest, &tree).await?);
+        }
+    }
+    Ok(shown)
+}
+
+/// The pipeline `key` as in a list; `404` when missing or hidden.
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn show(user_id: u64, key: &str) -> laravel::Result<PipelineView> {
+    let (pipeline, versions, tree) = readable(user_id, key).await?;
+    let latest = versions.last().ok_or_else(|| laravel::abort(404))?;
+    view(&pipeline, latest, &tree).await
+}
+
+/// The file of version `number` (the latest when `None`); `404` when the
+/// pipeline or the version is missing or hidden.
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn export(user_id: u64, key: &str, number: Option<i64>) -> laravel::Result<PipelineFile> {
+    let (pipeline, versions, _) = readable(user_id, key).await?;
+    let version = match number {
+        Some(number) => versions.iter().find(|version| version.number == number),
+        None => versions.last(),
+    }
+    .ok_or_else(|| laravel::abort(404))?;
+    Ok(PipelineFile {
+        key: pipeline.key,
+        version: version.number,
+        file: version.text.clone(),
+        spec: version.spec.0.clone(),
+    })
+}
+
+/// The history of `key`, newest first; `404` when missing or hidden.
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn versions(user_id: u64, key: &str) -> laravel::Result<Vec<VersionView>> {
+    let (_, versions, _) = readable(user_id, key).await?;
+    Ok(versions
+        .iter()
+        .rev()
+        .map(|version| VersionView {
+            number: version.number,
+            title: version
+                .spec
+                .0
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            created_by: version.created_by,
+            saved_at: version.saved_at.as_second(),
+        })
+        .collect())
+}
+
+/// The problems of a refused file, as one `422` message: `line N: reason`.
+fn refused(problems: &[pipeline::Problem]) -> laravel::Error {
+    let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
+    laravel::abort_with(422, lines.join("\n"))
+}
+
+/// Reads, checks and saves `text` as the next version of the pipeline its
+/// header names. Needs [`AUTHOR`] on the root and the clearance for every
+/// source service (P2); an existing pipeline must be visible to the
+/// author. `404` hides a pipeline the author may not see; `422` lists the
+/// file's problems with their lines; `409` when the limits are reached.
+///
+/// # Errors
+///
+/// `403`, `404`, `409`, `422`; a database error.
+pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
+    let (actor, tree, holds) = actor_holding(user_id, &[AUTHOR]).await?;
+    if !holds {
+        return Err(laravel::abort_with(
+            403,
+            format!("saving a pipeline needs {AUTHOR} on the root"),
+        ));
+    }
+    let spec = pipeline::parse(text).map_err(|problems| refused(&problems))?;
+    let sources = pipeline_sources(&spec);
+    if !visible(&actor, &tree, &sources).await? {
+        return Err(laravel::abort_with(
+            403,
+            "a source service of this pipeline is above your clearance, or not in the catalog",
+        ));
+    }
+    if let Some(existing) = BiPipeline::first_where(BiPipeline::key.eq(spec.key.as_str())).await? {
+        let versions = versions_of(&existing).await?;
+        if !sees_all(&actor, &tree, &versions).await? {
+            return Err(laravel::abort(404));
+        }
+    }
+    save(user_id, &spec, &sources).await
+}
+
+/// Stores `spec` as the next version, in one statement each for the
+/// pipeline and the version, so two saves at once get two numbers or one
+/// refusal, never the same number twice.
+///
+/// # Errors
+///
+/// `409`; a database error.
+pub async fn save(user_id: u64, spec: &Spec, sources: &[String]) -> laravel::Result<PipelineFile> {
+    let file = pipeline::write(spec);
+    let json = serde_json::to_string(spec).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    let sources_json = serde_json::to_string(sources).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    let now = laravel::now().timestamp();
+    let (key, title) = (&spec.key, &spec.title);
+    let pipelines = i64::try_from(MAX_PIPELINES).unwrap_or(i64::MAX);
+    let versions = i64::try_from(MAX_VERSIONS).unwrap_or(i64::MAX);
+    let pipeline_id: Option<i64> = laravel::db::query!(
+        "INSERT INTO bi_pipelines (key, title, created_by, created_at, updated_at)
+         SELECT {key}, {title}, {user_id}, {now}, {now}
+         WHERE EXISTS (SELECT 1 FROM bi_pipelines WHERE key = {key})
+            OR (SELECT count(*) FROM bi_pipelines) < {pipelines}
+         ON CONFLICT (key) DO UPDATE SET title = EXCLUDED.title, updated_at = EXCLUDED.updated_at
+         RETURNING id"
+    )
+    .scalar()
+    .await?;
+    let pipeline_id = pipeline_id
+        .ok_or_else(|| laravel::abort_with(409, format!("the warehouse holds {MAX_PIPELINES} pipelines")))?;
+    let number: Option<i64> = laravel::db::query!(
+        "INSERT INTO bi_pipeline_versions (pipeline_id, number, text, spec, sources, created_by, saved_at)
+         SELECT {pipeline_id}, coalesce(max(number), 0) + 1, {file}, CAST({json} AS jsonb),
+                CAST({sources_json} AS jsonb), {user_id}, {now}
+         FROM bi_pipeline_versions WHERE pipeline_id = {pipeline_id}
+         HAVING count(*) < {versions}
+         ON CONFLICT (pipeline_id, number) DO NOTHING
+         RETURNING number"
+    )
+    .scalar()
+    .await?;
+    let number = number.ok_or_else(|| {
+        laravel::abort_with(
+            409,
+            format!("pipeline `{key}` was saved at the same moment, or holds {MAX_VERSIONS} versions"),
+        )
+    })?;
+    let spec = serde_json::from_str(&json).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    Ok(PipelineFile {
+        key: key.clone(),
+        version: number,
+        file,
+        spec,
+    })
+}

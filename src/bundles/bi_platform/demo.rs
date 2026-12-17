@@ -6,7 +6,7 @@
 
 use ulb_bundle_bi_platform::{self as rules, DatasetInput};
 
-use super::{BiDataset, KEY, register};
+use super::{BiDataset, BiPipeline, KEY, register};
 use crate::identity::demo::{ADMIN, account};
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
 
@@ -30,7 +30,7 @@ inventory::submit! {
     DemoSet {
         key: KEY,
         depends_on: &["core-identity", "core-org", "software-catalog"],
-        description: "Two BI datasets: OPAC tickets per day (V2 data of Team 1.1.1) and harvested records per month",
+        description: "Two BI datasets (OPAC tickets per day, V2 data of Team 1.1.1; harvested records per month) and the demo pipeline opac_tickets in two versions",
         seed: seed_datasets,
     }
 }
@@ -51,6 +51,27 @@ fn seed_datasets(_: &DemoContext) -> DemoFuture<'_> {
             .map_err(|error| laravel::abort_with(500, format!("demo dataset {key}: {error}")))?;
             register(admin.id, &dataset).await?;
         }
-        Ok(())
+        seed_pipeline(admin.id).await
     })
+}
+
+/// The demo pipeline, as in the repository.
+const PIPELINE: &str = include_str!("../../../bi/pipelines/opac_tickets.py");
+
+async fn seed_pipeline(admin: u64) -> laravel::Result<()> {
+    use ulb_bundle_bi_platform::{pipeline, pipeline_sources};
+    if BiPipeline::first_where(BiPipeline::key.eq("opac_tickets"))
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let latest = pipeline::parse(PIPELINE)
+        .map_err(|problems| laravel::abort_with(500, format!("demo pipeline: {problems:?}")))?;
+    let mut first = latest.clone();
+    first.schedule = None;
+    for spec in [first, latest] {
+        super::pipelines::save(admin, &spec, &pipeline_sources(&spec)).await?;
+    }
+    Ok(())
 }
