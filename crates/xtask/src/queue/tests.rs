@@ -253,7 +253,7 @@ fn a_child_takes_priority_bundle_and_wave_of_its_parent() {
 }
 
 #[test]
-fn order_is_stage_red_ci_wave_started_date_number() {
+fn order_is_repairs_then_the_five_levels() {
     let mut started_parent = issue(50, &["bundle:wiki"]);
     started_parent.children = vec![
         Child {
@@ -293,9 +293,12 @@ fn order_is_stage_red_ci_wave_started_date_number() {
         conclusion: Conclusion::Failure,
         url: "u".to_owned(),
     }];
+    // Repairs first (red CI before the security bug); the rest are all main
+    // task, block nothing, have no system being built and no checkboxes, so
+    // the ID decides (okf/ops/way-of-working.md).
     assert_eq!(
         order_of(&data),
-        vec!["48", "47", "46", "44", "52", "43", "40", "41", "45"]
+        vec!["48", "47", "40", "41", "43", "44", "45", "46", "52"]
     );
     data.issues.remove(7);
     assert_eq!(order_of(&data)[..2], ["mutation".to_owned(), "47".to_owned()]);
@@ -328,7 +331,7 @@ fn only_red_nightly_runs_count() {
 
 #[test]
 fn pull_requests_name_issues() {
-    let mut own = pull(5, "claude/fix-board-12");
+    let mut own = pull(5, "claude/issue-12-12");
     own.title = "Fix #13 and #14x".to_owned();
     own.closes = vec![11];
     assert_eq!(named_by(&own).into_iter().collect::<Vec<_>>(), vec![11, 12, 13, 14]);
@@ -336,9 +339,9 @@ fn pull_requests_name_issues() {
     foreign.title = "#16".to_owned();
     foreign.closes = vec![17];
     assert_eq!(named_by(&foreign).into_iter().collect::<Vec<_>>(), vec![17]);
-    let mut first = pull(8, "claude/a-1");
+    let mut first = pull(8, "claude/issue-1-1");
     first.closes = vec![2];
-    let second = pull(7, "claude/b-2");
+    let second = pull(7, "claude/issue-2-2");
     assert_eq!(taken_by(&[first, second])[&2], vec![7, 8]);
 }
 
@@ -391,7 +394,7 @@ fn statuses_and_slugs() {
 fn a_time_stamp_at_the_end_of_a_branch_is_no_issue() {
     let mut stamped = pull(1, "claude/central-lists-1796761426");
     stamped.draft = true;
-    let mut numbered = pull(2, "claude/core-spaces-10");
+    let mut numbered = pull(2, "claude/issue-10-10");
     numbered.draft = true;
     let queue = build_queue(&snapshot(vec![issue(10, &["in progress"])], vec![stamped, numbered]));
     let issues: Vec<Vec<u64>> = queue.packages.iter().map(|work| work.issues.clone()).collect();
@@ -438,7 +441,7 @@ fn own_pull_requests_need_room_and_come_before_new_work() {
     let issues = vec![
         issue(10, &["ready", "bundle:chat"]),
         issue(11, &["ready", "bundle:wiki"]),
-        issue(12, &["blocks-ci"]),
+        issue(12, &["bug", "domain:security"]),
     ];
     let queue = build_queue(&snapshot(issues.clone(), pulls.clone()));
     let names: Vec<&str> = queue.packages.iter().map(|work| work.name.as_str()).collect();
@@ -462,7 +465,7 @@ fn own_pull_requests_need_room_and_come_before_new_work() {
     assert_eq!(names, vec!["issue-12", "pr-2", "pr-5", "pr-6", "pr-7", "pr-8", "pr-9"]);
     assert!(!full.pulls.room);
     let mut second_red = issues;
-    second_red.push(issue(13, &["blocks-ci"]));
+    second_red.push(issue(13, &["bug", "domain:security"]));
     let over = build_queue(&snapshot(second_red, pulls));
     assert_eq!(
         over.packages
@@ -516,7 +519,9 @@ fn bundle_slices_stay_alone_domains_bundle_family_first() {
     assert_eq!(queue.packages[0].issues, vec![1, 6, 2, 3]);
     assert_eq!(queue.packages[0].note, "bundled by a shared domain label");
     assert_eq!(queue.packages[1].issues, vec![4, 5, 12]);
-    assert_eq!(queue.packages[2].issues, vec![9]);
+    // The low priority label no longer orders new work: 7 (domain:ui, alone
+    // after the full ui package) comes by its ID before 9.
+    assert_eq!(queue.packages[2].issues, vec![7]);
     assert_eq!(queue.buildable.iter().filter(|entry| entry.bundle.is_some()).count(), 2);
 }
 
@@ -549,7 +554,7 @@ fn the_context_pack_holds_decisions_acceptance_ids_pages_bundle_files_gates() {
     }];
     let queue = build_queue(&data);
     let text = &queue.contexts["issue-7"];
-    let expected = "# Context pack issue-7\n\nNew pull request, proposed branch claude/issue-7-7; Closes #7.\n\n## Decisions (Geklärt)\n\n### #7\n\nGeklärt: keep it small, okf/architecture/bundles.md\n\n## Acceptance criteria\n\n### #7\n\n- [ ] page renders\n\n#### detail\n\nmore\n\n## Requirement IDs (okf/requirements/)\n\n- CHT-06\n- WI-03\n\n## OKF pages (paths only)\n\n- okf/architecture/bundles.md\n- okf/ops/testing.md\n\n## Bundle\n\n- `wiki`: `crates/bundles/wiki`\n- depends on `gitlab-sync`: public API only, declared in `Bundle::depends_on`\n\n## Files\n\n- `crates/bundles/wiki/src/lib.rs`\n\n## Gate lines\n\n- mutation-floors.txt: crates/bundles/wiki/src/lib.rs 90\n";
+    let expected = "# Context pack issue-7\n\nNew pull request, proposed branch claude/issue-7-7; Part of #7.\n\n## Decisions (Geklärt)\n\n### #7\n\nGeklärt: keep it small, okf/architecture/bundles.md\n\n## Acceptance criteria\n\n### #7\n\n- [ ] page renders\n\n#### detail\n\nmore\n\n## Requirement IDs (okf/requirements/)\n\n- CHT-06\n- WI-03\n\n## OKF pages (paths only)\n\n- okf/architecture/bundles.md\n- okf/ops/testing.md\n\n## Bundle\n\n- `wiki`: `crates/bundles/wiki`\n- depends on `gitlab-sync`: public API only, declared in `Bundle::depends_on`\n\n## Files\n\n- `crates/bundles/wiki/src/lib.rs`\n\n## Gate lines\n\n- mutation-floors.txt: crates/bundles/wiki/src/lib.rs 90\n";
     assert_eq!(text, expected);
     assert_eq!(queue.packages[0].tokens, text.chars().count().div_ceil(4));
     assert_eq!(queue.packages[0].warning, None);
@@ -834,7 +839,7 @@ fn a_recurring_task_ranks_with_high_priority_after_stage_one() {
         .iter()
         .map(|entry| entry.key.clone())
         .collect();
-    assert_eq!(order, vec!["1", "3", "audit", "2"]);
+    assert_eq!(order, vec!["1", "audit", "2", "3"]);
 }
 
 #[test]
@@ -845,7 +850,7 @@ fn a_due_recurring_task_comes_before_the_repairs_of_own_pull_requests() {
     for item in &mut pulls {
         item.ci_gate = CiGate::Failure;
     }
-    let mut data = snapshot(vec![issue(1, &["blocks-ci"])], pulls);
+    let mut data = snapshot(vec![issue(1, &["bug", "domain:security"])], pulls);
     data.recurring = vec![recurring("audit", "2026-12-09"), recurring("deps", "2026-12-09")];
     let names: Vec<String> = build_queue(&data)
         .packages
@@ -865,4 +870,110 @@ fn the_pull_request_of_a_recurring_task_takes_no_build_slot() {
     pulls[1].ci_gate = CiGate::Failure;
     let queue = build_queue(&snapshot(vec![], pulls));
     assert_eq!(queue.pulls.owned, 1);
+}
+
+/// The owner's five levels for new work (okf/ops/way-of-working.md), each
+/// deciding only on a tie of the one before.
+#[test]
+fn new_work_goes_by_main_task_blocks_building_size_id() {
+    let with_boxes = |number: u64, boxes: usize, labels: &[&str]| {
+        let mut item = issue(number, labels);
+        item.body = "- [ ] a\n".repeat(boxes);
+        item
+    };
+    let mut blocked = issue(9, &["ready", "bundle:chat"]);
+    blocked.blocked_by = vec![5];
+    let mut busy = issue(8, &["ready", "bundle:wiki", "status: in arbeit"]);
+    busy.title = "being built".to_owned();
+    let data = snapshot(
+        vec![
+            with_boxes(1, 0, &["ready", "gespräch"]),
+            {
+                let mut checked = issue(2, &["ready"]);
+                checked.body = "- [x] done\n  - [X] done\n- [ ] open\n- not a box\n".to_owned();
+                checked
+            },
+            with_boxes(3, 1, &["ready"]),
+            with_boxes(4, 5, &["ready", "bundle:wiki"]),
+            with_boxes(5, 9, &["ready"]),
+            with_boxes(6, 1, &["ready", "prio:niedrig"]),
+            blocked,
+            busy,
+        ],
+        vec![],
+    );
+    // 5 blocks 9; 4 is of the system being built (8 is in work); then the
+    // smallest (3 and 6 with one box: the ID), then 2; the conversation last.
+    assert_eq!(order_of(&data), vec!["5", "4", "3", "6", "2", "1"]);
+    let entries = build_queue(&data).buildable;
+    let two = entries.iter().find(|entry| entry.number == Some(2)).expect("issue 2");
+    assert_eq!(two.rank.size, 3, "open and checked boxes count, in any case of x");
+    let in_work = issue(30, &["status: in arbeit"]);
+    assert!(super::labels::has(&in_work, "in progress"));
+    assert!(!super::labels::has(&in_work, "ready"));
+    assert!(!super::labels::has(&issue(31, &["ready"]), "in progress"));
+}
+
+/// While the full run is red, the loop starts nothing new: only stage 1 and
+/// the repairs of own pull requests (okf/ops/way-of-working.md).
+#[test]
+fn a_red_full_run_starts_nothing_new() {
+    let mut failing = pull(3, "claude/z3");
+    failing.ci_gate = CiGate::Failure;
+    let mut data = snapshot(
+        vec![issue(1, &["ready"]), issue(2, &["bug", "domain:security"])],
+        vec![failing],
+    );
+    data.recurring = vec![recurring("audit", "2026-12-09")];
+    let names = |data: &Snapshot| -> Vec<String> {
+        build_queue(data)
+            .packages
+            .iter()
+            .map(|work| work.name.clone())
+            .collect()
+    };
+    assert_eq!(names(&data), vec!["issue-2", "recurring-audit", "pr-3", "issue-1"]);
+    data.nightly = vec![Nightly {
+        workflow: "mutation.yml".to_owned(),
+        conclusion: Conclusion::Failure,
+        url: "u".to_owned(),
+    }];
+    assert_eq!(names(&data), vec!["nightly-mutation", "issue-2", "pr-3"]);
+    data.nightly.clear();
+    data.issues.push(issue(4, &["blocks-ci"]));
+    assert_eq!(names(&data), vec!["issue-4", "issue-2", "pr-3"]);
+    // Someone builds the fix: main is still red, so still nothing new.
+    data.issues[2].labels.push("status: in arbeit".to_owned());
+    assert_eq!(names(&data), vec!["issue-2", "pr-3"]);
+}
+
+/// New packages never exceed the free builders; repairs still go out (#612).
+#[test]
+fn new_work_stays_within_the_free_builders() {
+    let mut issues: Vec<Issue> = (1..=3).map(|number| issue(number, &["ready", "in progress"])).collect();
+    issues.extend((10..=14).map(|number| issue(number, &["ready", &format!("domain:d{number}")])));
+    issues.push(issue(20, &["bug", "domain:security"]));
+    let queue = build_queue(&snapshot(issues.clone(), vec![]));
+    assert_eq!(queue.builders.free, 1);
+    let names: Vec<&str> = queue.packages.iter().map(|work| work.name.as_str()).collect();
+    assert_eq!(names, vec!["issue-20", "issue-10"]);
+    issues.push(issue(4, &["status: in arbeit"]));
+    let full = build_queue(&snapshot(issues, vec![]));
+    assert_eq!(full.builders.free, 0, "status: in arbeit counts as in progress");
+    let names: Vec<&str> = full.packages.iter().map(|work| work.name.as_str()).collect();
+    assert_eq!(names, vec!["issue-20"]);
+}
+
+/// Only the queue's own branch names `claude/issue-<n>-…` name an issue by
+/// their tail; "Part of #n" names one too (#612).
+#[test]
+fn branch_tails_name_issues_only_in_queue_branches() {
+    let mut bump = pull(1, "claude/bump-node-24");
+    assert!(named_by(&bump).is_empty());
+    bump.branch = "claude/issue-24-24".to_owned();
+    assert_eq!(named_by(&bump).into_iter().collect::<Vec<_>>(), vec![24]);
+    let mut part = pull(2, "claude/project-thread-x");
+    part.closes = vec![7];
+    let taken = taken_by(&[part]);
+    assert_eq!(taken.get(&7), Some(&vec![2]));
 }

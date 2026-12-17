@@ -12,6 +12,10 @@ pub const FOLLOW_UP: &str = "follow-up";
 pub const READY: &str = "ready";
 pub const QUESTION: &str = "frage-owner";
 pub const IN_PROGRESS: &str = "in progress";
+/// The status label that replaces `in progress` (okf/ops/way-of-working.md).
+pub const IN_WORK: &str = "status: in arbeit";
+/// A requirement from a conversation with the owner, not the main task.
+pub const CONVERSATION: &str = "gespräch";
 pub const IN_REVIEW: &str = "in review";
 /// Labels of work for later: such an issue does not hold back other bundles.
 pub const LATER: [&str; 2] = ["idea", "in discussion"];
@@ -22,9 +26,14 @@ const DOMAIN_PREFIX: &str = "domain:";
 /// The label families a child takes from its parent when it has none of its own.
 const INHERITED: [&str; 3] = ["prio:", BUNDLE_PREFIX, WAVE_PREFIX];
 
+/// Whether `issue` carries `label`; `status: in arbeit` counts as
+/// `in progress`, which it replaces (okf/ops/way-of-working.md).
 #[must_use]
 pub fn has(issue: &Issue, label: &str) -> bool {
-    issue.labels.iter().any(|own| own == label)
+    issue
+        .labels
+        .iter()
+        .any(|own| own == label || (label == IN_PROGRESS && own == IN_WORK))
 }
 
 fn values<'a>(issue: &'a Issue, prefix: &str) -> Vec<&'a str> {

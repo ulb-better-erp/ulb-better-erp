@@ -5,8 +5,9 @@ on:
     merge_group:
     push:
         branches: [main]
-    schedule:
-        - cron: '17 3 * * 1'
+    # Called by the daily full run (mutation.yml, okf/ops/way-of-working.md).
+    workflow_call:
+    workflow_dispatch:
 
 permissions:
     contents: read

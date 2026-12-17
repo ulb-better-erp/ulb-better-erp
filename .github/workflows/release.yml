@@ -65,6 +65,28 @@ jobs:
                   if [ "$conclusion" != "success" ]; then
                     echo "::error::CI Gate on $GITHUB_SHA is '$conclusion', not success."; exit 1
                   fi
+            # okf/ops/way-of-working.md: a release only after a green daily full run
+            # (mutation.yml: every mutant and CodeQL) on this very commit, and never
+            # while a nightly issue is open. Start the full run by hand on main when
+            # main moved since the night.
+            - name: Daily full run green on this commit, no nightly issue open
+              if: steps.app.outputs.skip != 'true'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mutation.yml/runs?branch=main&head_sha=$GITHUB_SHA&status=completed&per_page=100" \
+                    --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")]')
+                  latest=$(echo "$runs" | jq -r 'sort_by(.created_at) | last | .conclusion // "none"')
+                  if [ "$latest" != "success" ]; then
+                    echo "::error::The newest daily full run on $GITHUB_SHA is '$latest', not success. Run mutation.yml by hand on main and release after it is green."; exit 1
+                  fi
+                  for title in "Nightly mutation run failed before the gate" "Mutation floor missed on main"; do
+                    open=$(gh api -X GET search/issues -f q="repo:$GITHUB_REPOSITORY is:issue is:open in:title \"$title\"" \
+                      --jq "[.items[] | select(.title == \"$title\")] | length")
+                    if [ "$open" != "0" ]; then
+                      echo "::error::The nightly issue \"$title\" is open; fix it before a release."; exit 1
+                    fi
+                  done
             - uses: actions/checkout@v7
               if: steps.app.outputs.skip != 'true'
               with:
@@ -172,8 +194,11 @@ jobs:
         permissions:
             contents: read
             packages: write
+            pull-requests: read
+            checks: read
+            actions: read
         outputs:
-            version: ${{ steps.version.outputs.version }}
+            version: ${{ steps.gate.outputs.version }}
         steps:
             - name: Release app configured
               id: app
@@ -190,22 +215,57 @@ jobs:
                   ref: ${{ github.event.workflow_run.head_sha }}
                   fetch-depth: 2
                   persist-credentials: false
-            - name: Is this the merge of a release pull request?
+            - name: Release gate (issue #592; release::publish_gate)
               if: steps.app.outputs.skip != 'true'
-              id: version
+              id: gate
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SHA: ${{ github.event.workflow_run.head_sha }}
               run: |
                   if ! git diff --name-only HEAD^ HEAD | grep -qx VERSION; then
                     echo "No release: VERSION did not change."; exit 0
                   fi
                   version=$(tr -d '[:space:]' < VERSION)
+                  # Only the merged pull request of this commit counts: its head
+                  # branch must be release/<VERSION>, opened by the release app.
+                  pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+                    --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | first // {} | [(if .head.repo.full_name == env.GITHUB_REPOSITORY then .head.ref else "" end) // "", .head.sha // ""] | @tsv')
+                  branch=$(printf '%s' "$pr" | cut -f1)
+                  pr_sha=$(printf '%s' "$pr" | cut -f2)
+                  # Green complete mutation run: the nightly (or a manual run) of
+                  # mutation.yml on the parent commit, or the CI Gate of the
+                  # release pull request, which includes the complete run.
+                  parent=$(git rev-parse HEAD^)
+                  # The parent only stands for this commit when the release commit
+                  # adds nothing but VERSION, CHANGELOG.md and the fragments.
+                  if git diff --no-renames --name-only HEAD^ HEAD | grep -qvE '^(VERSION|CHANGELOG\.md|changes/.*)$'; then
+                    echo "::error::The release commit changes more than VERSION, CHANGELOG.md and changes/."; exit 1
+                  fi
+                  nightly=none
+                  runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mutation.yml/runs?status=success&head_sha=$parent&per_page=100" \
+                    --jq '[.workflow_runs[] | select(.head_branch == "main")] | length')
+                  if [ "$runs" != "0" ]; then
+                    nightly=success
+                  elif [ -n "$pr_sha" ]; then
+                    # Newest pull request run of ci.yml on the release head; its
+                    # "Mutation (release pull request)" jobs must have succeeded
+                    # (a skipped job is no proof).
+                    run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$pr_sha&event=pull_request&per_page=100" \
+                      --jq '[.workflow_runs[]] | sort_by(.created_at) | last | .id // empty')
+                    if [ -n "$run_id" ]; then
+                      nightly=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" \
+                        --jq '[.jobs[] | select(.name | startswith("Mutation (release pull request)"))] | if length > 0 and all(.[]; .conclusion == "success") then "success" else "none" end')
+                    fi
+                  fi
+                  cargo xtask release-gate --version "$version" --branch "$branch" --nightly "$nightly"
                   if git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null; then
                     echo "::notice::Tag $version exists already."; exit 0
                   fi
                   echo "version=$version" >> "$GITHUB_OUTPUT"
             - name: Image
-              if: steps.version.outputs.version != ''
+              if: steps.gate.outputs.version != ''
               env:
-                  VERSION: ${{ steps.version.outputs.version }}
+                  VERSION: ${{ steps.gate.outputs.version }}
                   GH_TOKEN: ${{ github.token }}
               run: |
                   docker build --pull -t "$IMAGE:$VERSION" .
@@ -214,9 +274,9 @@ jobs:
                   docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
                   docker push "$IMAGE:latest"
             - name: SBOM and Trivy report
-              if: steps.version.outputs.version != ''
+              if: steps.gate.outputs.version != ''
               env:
-                  VERSION: ${{ steps.version.outputs.version }}
+                  VERSION: ${{ steps.gate.outputs.version }}
               run: |
                   docker save "$IMAGE:$VERSION" -o image.tar
                   docker run --rm -v "$PWD:/work" "$TRIVY" image --input /work/image.tar \
@@ -224,13 +284,13 @@ jobs:
                   docker run --rm -v "$PWD:/work" "$TRIVY" image --input /work/image.tar --scanners vuln,secret \
                     --format json --output "/work/ulb-$VERSION.trivy.json" --no-progress --skip-version-check
             - name: Release notes
-              if: steps.version.outputs.version != ''
+              if: steps.gate.outputs.version != ''
               env:
-                  VERSION: ${{ steps.version.outputs.version }}
+                  VERSION: ${{ steps.gate.outputs.version }}
               run: |
                   { cargo xtask release-notes "$VERSION"; echo; echo "Image: \`$IMAGE:$VERSION\`"; } > notes.md
             - uses: actions/upload-artifact@v7
-              if: steps.version.outputs.version != ''
+              if: steps.gate.outputs.version != ''
               with:
                   name: release-files
                   path: |
