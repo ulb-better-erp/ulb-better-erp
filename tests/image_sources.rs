@@ -282,12 +282,16 @@ fn workflows_that_pull_from_the_mirror_may_read_packages() {
 /// `docker build` (the Dockerfile's images), `docker compose ... up|pull`
 /// (the Compose files' images) or a `docker run` of a mirror image?
 fn pulls(line: &str) -> bool {
-    let compose = line.contains("docker compose ") && (line.contains(" up") || line.contains(" pull"));
+    let compose = line.contains("docker compose ")
+        && [" up", " pull", " run ", " create"]
+            .iter()
+            .any(|verb| line.contains(verb));
     line.contains("uses: docker/setup-buildx-action@")
         || line.contains("docker build ")
         || line.contains("docker buildx build ")
+        || line.contains("docker pull ")
         || compose
-        || (line.contains("docker run ") && line.contains(MIRROR))
+        || ((line.contains("docker run ") || line.contains("docker create ")) && line.contains(MIRROR))
 }
 
 /// The mirror packages may be private: a job logs in to ghcr.io before its
@@ -309,7 +313,7 @@ fn steps_that_pull_log_in_first() {
                 .unwrap_or(0);
             let logged_in = lines[job_start..at]
                 .iter()
-                .any(|earlier| earlier.contains("docker login ghcr.io"));
+                .any(|earlier| !earlier.trim_start().starts_with('#') && earlier.contains("docker login ghcr.io"));
             assert!(
                 logged_in,
                 "{file}:{}: pulls images before `docker login ghcr.io` in its job: {}",
@@ -414,6 +418,9 @@ fn the_scan_finds_every_kind_of_reference() {
         "run: docker build --pull -t x .",
         "docker compose $args up -d --no-build",
         "docker compose pull",
+        "docker compose $args run --rm app list",
+        "docker pull ghcr.io/x/y:1",
+        "docker create ghcr.io/ulb-better-erp/mirror/library/redis:8",
         "x=$(docker run --rm ghcr.io/ulb-better-erp/mirror/library/postgres:18 sh)",
     ] {
         assert!(pulls(pulling), "{pulling}");

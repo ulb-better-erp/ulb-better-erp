@@ -102,6 +102,18 @@ fn unwritten(service: &Value) -> Vec<String> {
 /// `ulb-better-erp`) without a mount for a writable directory it does not
 /// declare as unwritten.
 #[must_use]
+/// Is `image` one of the app's own images (`ulb-better-erp:local`,
+/// `ulb-better-erp-v3:ci`, `ghcr.io/ulb-better-erp/ulb-better-erp:sha-...`)?
+/// Only the repository name counts: the mirror's images
+/// (`ghcr.io/ulb-better-erp/mirror/library/redis:...`) live under the same
+/// owner but are not the app.
+fn is_app_image(image: &str) -> bool {
+    let without_digest = image.split('@').next().unwrap_or_default();
+    let last = without_digest.rsplit('/').next().unwrap_or_default();
+    let name = last.split(':').next().unwrap_or_default();
+    name == "ulb-better-erp" || name.starts_with("ulb-better-erp-")
+}
+
 pub fn check(config: &Value, dockerfile: &str) -> Vec<String> {
     let dirs = writable_dirs(dockerfile);
     if dirs.is_empty() {
@@ -115,10 +127,7 @@ pub fn check(config: &Value, dockerfile: &str) -> Vec<String> {
     let mut problems = Vec::new();
     for name in names {
         let service = &services[name];
-        let app = service
-            .get("image")
-            .and_then(Value::as_str)
-            .is_some_and(|image| image.contains("ulb-better-erp"));
+        let app = service.get("image").and_then(Value::as_str).is_some_and(is_app_image);
         if !app || service.get("read_only") != Some(&Value::Bool(true)) {
             continue;
         }
@@ -203,6 +212,32 @@ mod tests {
         assert_eq!(check(&writable, DOCKERFILE), Vec::<String>::new());
         let db = json!({ "services": { "db": { "image": "postgres:18", "read_only": true } } });
         assert_eq!(check(&db, DOCKERFILE), Vec::<String>::new());
+    }
+
+    /// The mirror's images share the app's owner on ghcr.io (#595): only the
+    /// repository name makes an image the app's.
+    #[test]
+    fn only_the_apps_own_repository_counts_as_the_app() {
+        for app in [
+            "ulb-better-erp:local",
+            "ulb-better-erp-v3:ci",
+            "ghcr.io/ulb-better-erp/ulb-better-erp:sha-abc",
+            "ghcr.io/ulb-better-erp/ulb-better-erp@sha256:0",
+        ] {
+            assert!(is_app_image(app), "{app}");
+        }
+        for other in [
+            "ghcr.io/ulb-better-erp/mirror/library/redis:8-alpine@sha256:0",
+            "ghcr.io/ulb-better-erp/mirror/library/caddy:2.11-alpine",
+            "postgres:18",
+            "ulb-better-erpx:local",
+        ] {
+            assert!(!is_app_image(other), "{other}");
+        }
+        let mirror = json!({ "services": { "cache": {
+            "image": "ghcr.io/ulb-better-erp/mirror/library/redis:8-alpine@sha256:0", "read_only": true
+        } } });
+        assert_eq!(check(&mirror, DOCKERFILE), Vec::<String>::new());
     }
 
     #[test]

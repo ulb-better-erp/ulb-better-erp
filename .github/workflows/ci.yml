@@ -91,8 +91,9 @@ jobs:
                   fi
             # Every container image comes from ghcr.io (okf/ops/docker.md, "Image
             # sources"): the upstream references in .github/mirror-images.txt are
-            # copied, digest for digest, to ghcr.io/ulb-better-erp/mirror. Docker Hub
-            # answered 429 to every pull on 2026-12-16; no job pulls from it now.
+            # copied, digest for digest, to ghcr.io/ulb-better-erp/mirror. Only a
+            # digest the mirror does not have yet is fetched upstream (once per new
+            # or bumped image); every other run only checks the mirror.
             - name: Mirror external images to ghcr.io
               if: steps.scope.outputs.code == 'true'
               env:
@@ -100,23 +101,39 @@ jobs:
                   MIRROR: ghcr.io/ulb-better-erp/mirror
               run: |
                   set -euo pipefail
+                  command -v skopeo > /dev/null || { sudo apt-get update -q && sudo apt-get install -y -q skopeo; }
                   echo "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-                  while read -r line; do
-                    source="$line"
+                  # Same parsing as tests/image_sources.rs: "#" starts a comment, blank lines and CR are dropped.
+                  sed -e 's/#.*//' -e 's/\r//' -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' .github/mirror-images.txt | grep -v '^$' > mirror-list.txt || true
+                  while read -r source; do
                     name_tag="${source%@*}"
                     digest="${source#*@}"
-                    # The tag is what follows the last colon after the last slash.
+                    host="${name_tag%%/*}"
+                    case "$host" in
+                      mirror.gcr.io|docker.io|quay.io|registry.k8s.io|ghcr.io) ;;
+                      *) echo "::error::.github/mirror-images.txt: $source: source host $host is not allowed"; exit 1 ;;
+                    esac
+                    # skopeo takes no reference with tag and digest together.
                     last="${name_tag##*/}"
                     name="${name_tag%/*}/${last%%:*}"
                     path="${name_tag#*/}"
                     target="$MIRROR/$path"
-                    # skopeo takes no reference with tag and digest together.
-                    if skopeo inspect --raw "docker://$MIRROR/${path%:*}@$digest" > /dev/null 2>&1; then
-                      echo "present: $target"
+                    if out=$(skopeo inspect --raw "docker://$MIRROR/${path%:*}@$digest" 2>&1); then
+                      echo "present: $target@$digest"
                       continue
                     fi
-                    skopeo copy --all --preserve-digests --retry-times 3 "docker://$name@$digest" "docker://$target"
-                  done < <(grep -vE '^[[:space:]]*(#|$)' .github/mirror-images.txt)
+                    # Only a missing image is fetched upstream; any other answer (auth, outage) fails here.
+                    if ! echo "$out" | grep -qiE 'manifest unknown|not found|name unknown|denied: requested access'; then
+                      echo "::error::cannot check $target@$digest on ghcr.io: $out"; exit 1
+                    fi
+                    for attempt in 1 2 3 4 5; do
+                      if skopeo copy --all --preserve-digests --retry-times 3 "docker://$name@$digest" "docker://$target"; then
+                        break
+                      fi
+                      [ "$attempt" = 5 ] && { echo "::error::copy of $source failed"; exit 1; }
+                      sleep $((attempt * 30))
+                    done
+                  done < mirror-list.txt
 
     docs:
         name: Fragments and OKF log
