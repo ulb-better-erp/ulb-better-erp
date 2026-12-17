@@ -29,12 +29,50 @@ sources:
    request is still open (fragments landed on `main` meanwhile, or a fix
    for the release pull request's checks), it replaces `release/<version>`
    with a fresh prepare from `main` and reuses the open pull request.
+   Two jobs ([token jobs](#token-jobs-d)): `prepare` runs cargo and hands
+   the release commit over as a git bundle; `pull-request` checks the
+   bundle (one commit, only `VERSION`, `CHANGELOG.md` and `changes/`,
+   `VERSION` equal to the version), then makes the token and pushes.
 2. **Publish.** The green CI push run of a commit on `main` that changed
    `VERSION` starts the second job: image `ghcr.io/ulb-better-erp/ulb-better-erp:<version>`
    and `:latest`, CycloneDX SBOM and Trivy report (JSON) of that image,
    then as the release app the tag `<version>` on exactly that commit and
    the GitHub release with the changelog section as notes, the image
    reference and both reports attached. An existing tag is never moved.
+   Two jobs: `publish` builds the image, SBOM, report and notes (and decides
+   the version in the release gate); `release` makes the token and only tags
+   and creates the release.
+
+# Token jobs [D]
+
+Issue #593: the release app token is never made in a job that runs build
+code. A `build.rs` or proc-macro of a dependency (patch and minor updates
+merge automatically) runs as the runner user and could keep hooks,
+`$GITHUB_ENV` entries or processes that read the token or the private key
+later. So:
+
+* the token is made in a job of its own (`pull-request`, `release`) that
+  runs only `git`, `gh` and shell; cargo, npm and docker build run in
+  `prepare` and `publish`, which hold no token;
+* the token has only the permissions of its job: `contents` and
+  `pull-requests` write for the release pull request, `contents` write for
+  tag and release (`permission-*` inputs);
+* nothing is persisted in `.git/config`; the push passes the credential
+  through `GIT_CONFIG_*` of that one step;
+* the release commit comes from the build job as data and is checked before
+  the token exists (`git diff --no-renames`, so a rename cannot hide a
+  change).
+
+`cargo xtask workflow-tokens` (CI job "Fragments and OKF log") enforces
+this for every workflow, not only this one: each
+`actions/create-github-app-token` step sets a non-empty `permission-*`
+input; no step of that job runs a build tool or build action (cargo, npm,
+make, docker build, scripts, `./` actions, and so on); checkout neither gets
+the token nor persists credentials; the token goes into a script only
+through `env:`; no job output carries it. Tests:
+`crates/xtask/src/workflow_tokens_tests.rs`, and
+`every_publishing_step_waits_for_the_release_gate` in
+`crates/xtask/tests/workflows.rs` for the job split.
 
 # Version [D]
 
