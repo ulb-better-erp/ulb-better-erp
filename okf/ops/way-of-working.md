@@ -161,7 +161,9 @@ sources:
   lines, which is only a warning.
 * **[D]** Changed-line mutants: the merge group runs `cargo mutants
   --in-diff` against its base with the test selection of the nightly; a
-  missed mutant fails the entry. Time limit as the nightly shards.
+  missed mutant fails the entry. Time limit: test map and shards together
+  below the queue's check timeout of 60 minutes (15 + 40, PR 712; the
+  nightly's 180 minutes would drop the entry).
 * **[D]** The nightly is `mutation.yml` at 23:13 UTC: 0:13 in Berlin in
   winter, 1:13 in summer (the time of the owner's first text). One cron
   instead of a Berlin clock check, because a skipped summer run would end
