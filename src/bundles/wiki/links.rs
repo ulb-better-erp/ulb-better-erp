@@ -159,16 +159,19 @@ pub async fn page_links(user: &User, space_id: u64, page_id: u64) -> laravel::Re
 /// # Errors
 ///
 /// A database error.
-pub async fn candidates(space: &Space, linked: &PageLinks) -> laravel::Result<Vec<(u64, String)>> {
+pub async fn candidates(user_id: u64, space: &Space, linked: &PageLinks) -> laravel::Result<Vec<(u64, String)>> {
     if !linked.work_items {
         return Ok(Vec::new());
     }
-    Ok(WorkItem::query()
+    let rows = WorkItem::query()
         .filter(WorkItem::org_unit_id.eq(space.team_id))
         .order_by(WorkItem::id.desc())
         .limit(ulb_bundle_work_items::CARDS)
         .get()
-        .await?
+        .await?;
+    // A flagged or deleted work item is not offered (#591).
+    let rows = crate::v4_flags::retain_visible(user_id, "WI", rows, |item| item.id).await?;
+    Ok(rows
         .into_iter()
         .filter(|item| linked.items.iter().all(|linked| linked.number != item.id))
         .map(|item| (item.id, item.title))

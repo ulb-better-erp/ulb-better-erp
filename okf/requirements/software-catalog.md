@@ -35,7 +35,7 @@ das dann darstellt."
 | CAT-01 | Documentation from GitLab repositories as documentation pages, like Backstage TechDocs: "webseiten via gitlab integrieren können als dokumentationsseiten" | [E] | Prebuilt sites (GitLab Pages): [V] linked out, #340 |
 | CAT-02 | The same YAML specification as Backstage ([descriptor]) describes services and dependencies: "dieselbe yaml spezifikation nutzen, um dienste und abhängigkeiten zu dokumentieren" | [E] | - |
 | CAT-03 | A service is described in the platform's UI and the specification arises "genau so als MR im gitlab in dem entsprechenden, hinterlegten repo vom dienst" | [E] | Commits in the user's own name [U], #339 |
-| CAT-04 | Extra information via DocType, "wie vertrauensklasse, betreuendes team, stakeholder etc." | [E] | [E] Peter 2026-12-13: Vertraulichkeitsklasse (V1..V4), given separately for data, software code and documentation of each service, #338 |
+| CAT-04 | Extra information via DocType, "wie vertrauensklasse, betreuendes team, stakeholder etc." | [E] | [E] Peter 2026-12-13: Vertraulichkeitsklasse (V1..V4), given separately for data, software code and documentation of each service, #338; extended 2026-12-17 by a fourth group, KPIs (Kennzahlen), [CLS-01](/requirements/cls/CLS-01.md) |
 | CAT-05 | Catalog and dependencies are shown: "Auch das man das dann darstellt." | [E] | - |
 
 # Relation to the service catalog (SVC)

@@ -30,3 +30,15 @@ the work: that is only the `status:` label of issue #491.
 - **SVC-01.2** A draft lacking any field mandatory at a decision point is refused with that field named
 - **SVC-01.3** An edit never empties a field a decision point the draft passed needed
 - **SVC-01.4** A draft moves through the phases on the platform
+
+## Related (concept of 2026-12-17)
+
+The service lifecycle concept builds on these five phases without changing
+them: roles and stakeholder tasks per phase in
+[SLC-09](/requirements/slc/SLC-09.md), the operating practices after phase 5
+in [SLC-01](/requirements/slc/SLC-01.md), the decision point in operation in
+[SLC-07](/requirements/slc/SLC-07.md) and retirement in
+[SLC-08](/requirements/slc/SLC-08.md). They belong to release 1 by the owner's
+decision of 2026-12-17 18:02 UTC
+([acceptance](/requirements/acceptance-service-lifecycle.md)); SVC-01 itself
+keeps its criteria.

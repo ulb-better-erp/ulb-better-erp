@@ -66,6 +66,8 @@ async fn cards(
         .limit(rules::CARDS)
         .get()
         .await?;
+    // A flagged or deleted work item is no card for this viewer (#591).
+    let rows = crate::v4_flags::retain_visible(user.id, "WI", rows, |item| item.id).await?;
     let blocked = super::links::blocked_among(&rows.iter().map(|item| item.id).collect::<Vec<_>>()).await?;
     let items: Vec<Value> = rows
         .into_iter()

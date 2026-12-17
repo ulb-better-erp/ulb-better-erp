@@ -199,6 +199,7 @@ async fn sees_space(user_id: u64, space_id: u64) -> laravel::Result<bool> {
 pub async fn visible_ticket(user_id: u64, id: u64) -> laravel::Result<(Ticket, Role)> {
     let ticket = Ticket::find(id).await?.ok_or_else(not_found)?;
     let role = role_of(user_id, &ticket).await?.ok_or_else(not_found)?;
+    crate::v4_flags::ensure_visible(user_id, ulb_bundle_tickets::rules::PREFIX, ticket.id).await?;
     Ok((ticket, role))
 }
 
@@ -256,7 +257,12 @@ fn summary(ticket: &Ticket, names: &[(u64, String)]) -> Value {
 
 /// The newest `limit` tickets matching `filter` below id `before`, newest
 /// first, and whether older ones exist.
-async fn page_of(filter: laravel::db::Condition, limit: usize, before: Option<u64>) -> laravel::Result<Value> {
+async fn page_of(
+    user_id: u64,
+    filter: laravel::db::Condition,
+    limit: usize,
+    before: Option<u64>,
+) -> laravel::Result<Value> {
     let below = before.unwrap_or(MAX_ID).min(MAX_ID);
     let mut rows = Ticket::query()
         .filter(filter & Ticket::id.lt(below))
@@ -266,6 +272,7 @@ async fn page_of(filter: laravel::db::Condition, limit: usize, before: Option<u6
         .await?;
     let more = rows.len() > limit;
     rows.truncate(limit);
+    let rows = crate::v4_flags::retain_visible(user_id, ulb_bundle_tickets::rules::PREFIX, rows, |row| row.id).await?;
     Ok(json!({ "tickets": summaries(rows).await?, "more": more }))
 }
 
@@ -277,8 +284,8 @@ const MAX_ID: u64 = i64::MAX.unsigned_abs();
 /// # Errors
 ///
 /// A database error.
-pub async fn space_page(space: &Space, limit: usize, before: Option<u64>) -> laravel::Result<Value> {
-    page_of(Ticket::space_id.eq(space.id), limit, before).await
+pub async fn space_page(user_id: u64, space: &Space, limit: usize, before: Option<u64>) -> laravel::Result<Value> {
+    page_of(user_id, Ticket::space_id.eq(space.id), limit, before).await
 }
 
 /// The spaces where the bundle is off, by its own switch or one of a
@@ -329,7 +336,7 @@ pub async fn own_page(user_id: u64, limit: usize, before: Option<u64>) -> larave
     if !off.is_empty() {
         filter &= Ticket::space_id.is_not_in(off);
     }
-    let mut page = page_of(filter, limit, before).await?;
+    let mut page = page_of(user_id, filter, limit, before).await?;
     let spaces: Vec<u64> = page["tickets"]
         .as_array()
         .into_iter()
