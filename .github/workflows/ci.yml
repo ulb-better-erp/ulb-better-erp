@@ -181,7 +181,7 @@ jobs:
                     git show "$BASE:$file" > "base-$file" 2>/dev/null || continue
                     cargo xtask ratchet "base-$file" "$file"
                   done
-            - name: "VERSION and CHANGELOG.md change only from release/<version> (issue #592)"
+            - name: 'VERSION and CHANGELOG.md change only from release/<version> (issue #592)'
               if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
               env:
                   BASE: ${{ needs.changes.outputs.base }}
