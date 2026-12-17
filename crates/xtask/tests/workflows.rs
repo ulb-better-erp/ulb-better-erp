@@ -333,7 +333,11 @@ fn every_publishing_step_waits_for_the_release_gate() {
         .map(|step| step.lines().next().unwrap_or("").to_owned())
         .collect();
     assert_eq!(unguarded, Vec::<String>::new(), "steps that publish without {output}");
-    // The tag and the release run in the job `release` (no build code, #593):
+    the_release_job_waits_for_the_gate(&output);
+}
+
+/// The tag and the release run in the job `release`, after `publish`.
+fn the_release_job_waits_for_the_gate(output: &str) {
     // it needs `publish`, runs only when the gate's version output is set,
     // and that output is the gate step's.
     let outputs = job_header("release.yml", "publish");
