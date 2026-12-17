@@ -1,0 +1,279 @@
+//! The bundle's commands over REST and MCP: read a space's board, set up
+//! its columns, move a card. The page reads with the same functions
+//! (`view.rs`).
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use ulb_bundle_board::{self as rules, BoardError, Column, Part};
+use ulb_bundle_gitlab_sync::items::{Change, State};
+use ulb_core::events::{Actor, NewEvent, PLATFORM};
+
+use super::KEY;
+use super::view::{self, columns_of, ensure, lock, placements, rule_column};
+use crate::bundles::gitlab_sync::items::{append, queue_change, ref_id, visible_item};
+use crate::bundles::work_items::{item_space, visible_space};
+use crate::models::User;
+use crate::registry::{Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceOf, to_json};
+use crate::spaces::{SPACES_MANAGE, Space, require_visible};
+
+fn refused(error: &BoardError) -> laravel::Error {
+    laravel::abort_with(error.status(), error.to_string())
+}
+
+fn space_schema(extra: Value, required: &[&str]) -> Value {
+    let mut properties = json!({ "space_id": { "type": "integer", "minimum": 1 } });
+    if let (Some(target), Some(extra)) = (properties.as_object_mut(), extra.as_object()) {
+        target.extend(extra.clone());
+    }
+    let mut needed = vec!["space_id"];
+    needed.extend_from_slice(required);
+    json!({ "type": "object", "properties": properties, "required": needed, "additionalProperties": false })
+}
+
+fn columns_schema() -> Value {
+    space_schema(
+        json!({
+            "columns": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": rules::MAX_COLUMNS,
+                "description": "The columns in board order; give `id` to keep a column and its cards.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "integer", "minimum": 1 },
+                        "name": { "type": "string", "minLength": 1, "maxLength": rules::MAX_NAME_CHARS },
+                        "wip_limit": { "type": ["integer", "null"], "minimum": 1, "maximum": rules::MAX_WIP },
+                        "split": { "type": "boolean", "description": "Sub-columns \"in Arbeit\" and \"fertig\"" },
+                        "done": { "type": "boolean", "description": "A card here is done: its GitLab issue is closed" },
+                    },
+                    "required": ["name"],
+                    "additionalProperties": false,
+                },
+            },
+        }),
+        &["columns"],
+    )
+}
+
+fn move_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "item_id": { "type": "integer", "minimum": 1 },
+            "column_id": { "type": "integer", "minimum": 1 },
+            "part": { "type": "string", "enum": ["doing", "done"], "description": "Sub-column, default doing" },
+        },
+        "required": ["item_id", "column_id"],
+        "additionalProperties": false,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "board.show", method: Method::Get, path: "/api/board/spaces/{space_id}", status: 200,
+        description: "The Kanban board of a space: its columns in order with WIP limit, count and whether the \
+            column is over its limit, the sub-columns \"in Arbeit\" and \"fertig\" of split columns, and the \
+            cards (the work items of the space's team, newest 500) in them. 404 if the caller may not see the \
+            space.",
+        input_schema: || space_schema(json!({}), &[]), run: show,
+    }
+}
+inventory::submit! { CommandSpace { command: "board.show", space: SpaceOf::Path } }
+inventory::submit! {
+    ShowsNoPersons { command: "board.show", reason: "columns and cards: titles, states, blocked marks (#26)" }
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "board.columns.update", method: Method::Put, path: "/api/board/spaces/{space_id}/columns",
+        status: 200,
+        description: "Sets up the columns of a space's board: name, WIP limit, sub-columns, done. 1 to 100 \
+            columns, unique names, at least one open and one done column. A column given with its `id` keeps \
+            its cards; a column left out is removed and its cards stand where their state puts them. Needs \
+            spaces.manage on the space's team (403).",
+        input_schema: columns_schema, run: update_columns,
+    }
+}
+inventory::submit! { CommandSpace { command: "board.columns.update", space: SpaceOf::Path } }
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "board.cards.move", method: Method::Post, path: "/api/board/cards/{item_id}/move",
+        status: 200,
+        description: "Moves a work item's card on its space's board to a column and sub-column. Into a done \
+            column it closes the GitLab issue, out of one it reopens it (the work item is pending until GitLab \
+            took it). 409 when the column is at its WIP limit or the work item is not in GitLab yet and the \
+            move would change its state. Needs gitlab_sync.items.write on the work item's team (403).",
+        input_schema: move_schema, run: move_card,
+    }
+}
+inventory::submit! { CommandSpace { command: "board.cards.move", space: SpaceOf::Object(item_space) } }
+
+fn show(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let space = require_visible(call.user.id, call.id("space_id")?).await?;
+        to_json(view::view(&call.user, &space).await?)
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ColumnInput {
+    id: Option<u64>,
+    name: String,
+    #[serde(default)]
+    wip_limit: Option<u32>,
+    #[serde(default)]
+    split: bool,
+    #[serde(default)]
+    done: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct ColumnsInput {
+    columns: Vec<ColumnInput>,
+}
+
+async fn require_manager(user: &User, space: &Space) -> laravel::Result<()> {
+    let tree = crate::org::load_tree().await?;
+    crate::roles::actor(user.id)
+        .await?
+        .require(&tree, SPACES_MANAGE, space.team_id)
+        .map_err(|error| crate::roles::refused(&error))
+}
+
+fn update_columns(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let space = require_visible(call.user.id, call.id("space_id")?).await?;
+        require_manager(&call.user, &space).await?;
+        let input: ColumnsInput = call.input()?;
+        let ids: Vec<Option<u64>> = input.columns.iter().map(|column| column.id).collect();
+        let wanted = rules::check_columns(
+            input
+                .columns
+                .into_iter()
+                .map(|column| Column {
+                    name: column.name,
+                    wip_limit: column.wip_limit,
+                    split: column.split,
+                    done: column.done,
+                })
+                .collect(),
+        )
+        .map_err(|error| refused(&error))?;
+        let board = ensure(&space).await?;
+        laravel::db::transaction(async |_| {
+            lock(&board).await?;
+            let stored = columns_of(&board).await?;
+            // An id must name a column of this board, once.
+            let mut seen = Vec::new();
+            for id in ids.iter().flatten() {
+                laravel::abort_unless(stored.iter().any(|column| column.id == *id) && !seen.contains(id), 422)?;
+                seen.push(*id);
+            }
+            view::store_columns(&board, &stored, &wanted, &ids).await
+        })
+        .await?;
+        to_json(view::view(&call.user, &space).await?)
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct MoveInput {
+    column_id: u64,
+    part: Option<String>,
+}
+
+fn move_card(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let item = visible_item(&call.user, call.id("item_id")?).await?;
+        laravel::abort_unless(
+            crate::bundles::work_items::links::may_write(&call.user, &item).await?,
+            403,
+        )?;
+        let space = visible_space(call.user.id, &item).await?.ok_or_else(|| {
+            laravel::abort_with(409, "Das Team dieses Arbeitspakets hat keinen Raum, also kein Board.")
+        })?;
+        let input: MoveInput = call.input()?;
+        let part = match input.part.as_deref() {
+            None => Part::Doing,
+            Some(key) => {
+                Part::parse(key).ok_or_else(|| laravel::abort_with(422, "Diese Unterspalte gibt es nicht."))?
+            }
+        };
+        let board = ensure(&space).await?;
+        let user = call.user.id;
+        let moved = laravel::db::transaction(async |_| {
+            lock(&board).await?;
+            let columns = columns_of(&board).await?;
+            let index = columns
+                .iter()
+                .position(|column| column.id == input.column_id)
+                .ok_or_else(|| laravel::abort_with(422, "Diese Spalte gibt es auf dem Board nicht."))?;
+            let target = rule_column(&columns[index]);
+            let items = view::items_of(&space).await?;
+            let places = placements(&columns, &items).await?;
+            let before = places.get(&item.id).copied();
+            let others = places
+                .iter()
+                .filter(|(id, (at, _))| **id != item.id && *at == index)
+                .count();
+            rules::check_drop(&target, part, others).map_err(|error| refused(&error))?;
+            let mut item = item;
+            let mut state = item.state.clone();
+            if let Some(next) = rules::state_after(&item.state, &target) {
+                let next_state = if next == "closed" { State::Closed } else { State::Opened };
+                let change = Change {
+                    title: None,
+                    state: Some(next_state),
+                };
+                item = queue_change(item, user, &change).await?;
+                next.clone_into(&mut state);
+            }
+            let (item_id, column_id, now) = (
+                item.id.cast_signed(),
+                columns[index].id.cast_signed(),
+                laravel::now().timestamp(),
+            );
+            let part_key = part.key();
+            laravel::db::query!(
+                "INSERT INTO board_cards (work_item_id, column_id, part, state, created_at, updated_at)
+                 VALUES ({item_id}, {column_id}, {part_key}, {state}, {now}, {now})
+                 ON CONFLICT (work_item_id) DO UPDATE SET column_id = EXCLUDED.column_id, part = EXCLUDED.part,
+                     state = EXCLUDED.state, updated_at = EXCLUDED.updated_at"
+            )
+            .statement()
+            .await?;
+            // The history keeps the column, so the flow counts the time in it (WI-07).
+            let step = |at: Option<(usize, Part)>| {
+                at.and_then(|(index, part)| columns.get(index).map(|column| rule_column(column).step_name(part)))
+            };
+            let from = step(before);
+            let to = target.step_name(part);
+            if from.as_deref() != Some(to.as_str()) {
+                append(NewEvent {
+                    artifact: ref_id(item.id)?,
+                    actor: Actor::Account(user),
+                    action: "moved".to_owned(),
+                    source: PLATFORM.to_owned(),
+                    occurred_at_ms: None,
+                    external_id: None,
+                    before: from.map(|column| json!({ "title": item.title, "state": item.state, "column": column })),
+                    after: Some(json!({ "title": item.title, "state": state, "column": to })),
+                    scope: None,
+                })
+                .await?;
+            }
+            Ok::<_, laravel::Error>(json!({
+                "item_id": item.id,
+                "column_id": columns[index].id,
+                "part": part.key(),
+                "state": state,
+                "sync_state": item.sync_state,
+            }))
+        })
+        .await?;
+        Ok(moved)
+    })
+}

@@ -1,0 +1,97 @@
+import AxeBuilder from '@axe-core/playwright';
+import { type Page } from '@playwright/test';
+
+import { account } from './account';
+import { cli } from './cli';
+import { OWN_SPACE } from './desks';
+import { expect, test } from './fixtures';
+
+// Acceptance criteria of issue #26 a user can see (BRD-03, BRD-04, BRD-05): the space's board with its
+// columns, the sub-columns "in Arbeit" and "fertig", the WIP limit in the header, and cards moved by
+// keyboard and by drag and drop. Rights, the refused drop over a limit, the GitLab state and REST/MCP
+// parity are tested in tests/board.rs.
+
+// A demo work item of Team 1.1.1 (demo set gitlab-sync); the e2e account leads the team. It stays in
+// open columns, so the specs that read it as "offen" keep doing so.
+const TITLE = 'Katalogexport beschleunigen';
+
+test.beforeAll(() => {
+    cli(['org:join', account().email, 'Team 1.1.1', '--manages']);
+    cli(['demo:seed', '--only', 'gitlab-sync']);
+});
+
+async function openBoard(page: Page) {
+    const spaces = (await (await page.request.get('/api/spaces')).json()) as { id: number; name: string }[];
+    const space = spaces.find((entry) => entry.name === OWN_SPACE);
+    expect(space, 'the e2e account sees its team space').toBeDefined();
+    await page.goto(`/spaces/${space?.id}`);
+    await page.getByRole('link', { name: 'Board' }).first().click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Board – ${OWN_SPACE}`);
+}
+
+function part(page: Page, name: string) {
+    return page.getByRole('region', { name, exact: true });
+}
+
+// req: BRD-05.3, BRD-03.1, BRD-04.1
+test('the space has a board with sub-columns, WIP limits and cards moved by keyboard and drag', async ({
+    page,
+}, testInfo) => {
+    // The card's place is one per space: one browser moves it, so two projects never race on it.
+    test.skip(testInfo.project.name !== 'desktop', 'the shared demo card is moved by one project only');
+    await openBoard(page);
+    const columns = page.getByRole('list', { name: 'Spalten des Boards' });
+    await expect(columns.getByRole('heading', { level: 2 })).toHaveText([/^Bereit/, /^In Arbeit/, /^Erledigt/]);
+    await expect(columns.getByRole('heading', { level: 2, name: /In Arbeit/ })).toContainText(/\d+ von 3 Karten/);
+    await expect(columns.getByRole('heading', { level: 3 })).toHaveText(['in Arbeit', 'fertig']);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    // Without a mouse: the card's button lists the targets.
+    const card = page.getByRole('link', { name: new RegExp(`${TITLE} öffnen`) });
+    const id = ((await card.getAttribute('href')) ?? '').split('/').pop() ?? '';
+    await page.getByRole('button', { name: `WI-${id} verschieben` }).click();
+    await page
+        .getByRole('group', { name: `Ziele für WI-${id}` })
+        .getByRole('button', { name: `WI-${id} nach In Arbeit · fertig` })
+        .click();
+    await expect(
+        part(page, 'In Arbeit: In Arbeit · fertig').getByRole('link', { name: new RegExp(TITLE) }),
+    ).toBeVisible();
+
+    // With a mouse: drag it back to "Bereit".
+    await part(page, 'In Arbeit: In Arbeit · fertig')
+        .getByRole('listitem')
+        .filter({ hasText: TITLE })
+        .dragTo(part(page, 'Bereit: Bereit'));
+    await expect(part(page, 'Bereit: Bereit').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
+});
+
+test('the board passes axe on every device', async ({ page }) => {
+    await openBoard(page);
+    await expect(page.getByRole('list', { name: 'Spalten des Boards' })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+// req: BRD-04.3
+test('the compact density shows ID and title only and is remembered', async ({ page }) => {
+    await openBoard(page);
+    // A checklist entry on the demo card, so the normal density has progress to show.
+    const href = (await page.getByRole('link', { name: new RegExp(`${TITLE} öffnen`) }).getAttribute('href')) ?? '';
+    const token = (await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN');
+    const added = await page.request.post(`/api/checklists/WI-${href.split('/').pop()}`, {
+        data: { text: `Dichte ${test.info().project.name}` },
+        headers: token ? { 'x-xsrf-token': decodeURIComponent(token.value) } : {},
+    });
+    expect(added.ok(), await added.text()).toBe(true);
+    await page.reload();
+    const density = page.getByRole('switch', { name: 'Kompakte Karten' });
+    if ((await density.getAttribute('aria-checked')) === 'true') await density.click();
+    await expect(density).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByText(/^Checkliste \d+\/\d+$/).first()).toBeVisible();
+    await density.click();
+    await expect(density).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText(/^Checkliste \d+\/\d+$/)).toHaveCount(0);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.reload();
+    await expect(page.getByRole('switch', { name: 'Kompakte Karten' })).toHaveAttribute('aria-checked', 'true');
+});

@@ -1,4 +1,7 @@
 {
     "area": "board",
-    "reason": "Declared ahead of its first slice; the slice that adds the commands adds their load steps."
+    "setup": [
+        { "name": "setup.board.spaces", "path": "/api/spaces", "capture": { "space_id": "/[name=Lasttest]/id" } }
+    ],
+    "steps": [{ "name": "page.board.show", "weight": 5, "path": "/board/spaces/{space_id}" }]
 }

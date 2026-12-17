@@ -2,36 +2,18 @@
 //! sections, slots that bundles fill, the spaces in the left navigation.
 //! The pure rules are tested in `crates/core/src/space_tests.rs`; these
 //! tests check that the commands (REST and MCP), the page and the shared
-//! navigation prop apply them on the server. The fixture bundle
-//! `demo-board` exists only in this test binary.
+//! navigation prop apply them on the server.
 
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
-use app::registry::{BundleEntry, Views, set_switch};
-use app::spaces::{Space, SpaceSlot};
+use app::registry::set_switch;
+use app::spaces::Space;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
-use ulb_core::space::Slot;
 
-const BOARD: &str = "demo-board";
-
-inventory::submit! {
-    BundleEntry { key: BOARD, depends_on: &[], description: "Fixture of tests/spaces.rs" }
-}
-inventory::submit! {
-    Views {
-        bundle: BOARD,
-        prefix: "/demo-board",
-        routes: |route| {
-            route.get("/spaces/{space_id}", async || "board");
-        },
-        params: &[],
-    }
-}
-inventory::submit! {
-    SpaceSlot { slot: Slot::Board, bundle: BOARD, path: "/demo-board/spaces/{space_id}" }
-}
+/// The real board bundle (#26) fills the first slot.
+const BOARD: &str = app::bundles::board::KEY;
 
 /// A central team, a department above it, and a team in an institute; a
 /// manager and a plain member of the central team, a manager of the
@@ -326,11 +308,11 @@ async fn the_space_page_shows_sections_and_slots(app: Application) -> laravel::R
         .equals("space.name", "Discovery")
         .equals("space.class", "V2")
         .equals("space.sections.0.name", "Katalog")
-        // Slot order puts the board first; real bundles add their slots after it.
+        // Slot order puts the board first (#26).
         .equals(
             "space.slots",
             json!([
-                { "slot": "board", "href": format!("/demo-board/spaces/{}", central.id) },
+                { "slot": "board", "href": format!("/board/spaces/{}", central.id) },
                 // The work item cards and the ticket desk (found by tests/navigation.rs).
                 { "slot": "items", "href": format!("/work-items/spaces/{}", central.id) },
                 { "slot": "desk", "href": format!("/tickets/spaces/{}", central.id) },
@@ -357,7 +339,7 @@ async fn a_slot_of_a_switched_off_bundle_is_hidden(app: Application) -> laravel:
     let org = org().await?;
     let central = space(&org.team, "Discovery", "V2").await?;
     let other = space(&org.institute_team, "Institutsraum", "V2").await?;
-    // Only the fixture's slot; the real chat bundle fills its own (#30).
+    // Only the board's slot.
     let slots = |space: &Space, user: &User| {
         let request = app.get(format!("/api/spaces/{}", space.id)).acting_as(user);
         async move {
@@ -376,7 +358,7 @@ async fn a_slot_of_a_switched_off_bundle_is_hidden(app: Application) -> laravel:
 
     set_switch(BOARD, central.id, false).await?;
     assert_eq!(slots(&central, &org.member).await, json!([]));
-    app.get(format!("/demo-board/spaces/{}", central.id))
+    app.get(format!("/board/spaces/{}", central.id))
         .acting_as(&org.member)
         .await
         .assert_not_found();

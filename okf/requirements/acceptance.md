@@ -87,13 +87,8 @@ page that defines its ID.
 | GRD-14.2 | An AI client drives the web client over MCP and sees the effect | test |
 | GRD-14.3 | uniGPT is connected for MCP and AI in the user interface | gap #85 |
 | GRD-15.1 | A platform user's change goes to GitLab with the platform's account; the history names the person | test |
-| BRD-01 | Kanban mit Swimlanes und verbundenen Zellen | gap #284 |
-| BRD-02 | Prioritäten-Queue als Lane | gap #28 |
-| BRD-03 | Unterspalten „in Arbeit“ und „fertig“ | gap #26 |
-| BRD-04 | Dichtes Board mit WIP-Grenzen im Spaltenkopf | gap #284 |
 | BRD-05.1 | Each team has one space, its services are sections in it | test |
 | BRD-05.2 | Wiki, files and chat belong to the space | test |
-| BRD-05.3 | A board per space | gap #26 |
 | BRD-06.1 | Several work items are made from one ticket, for several spaces or one | gap #51 |
 | WI-01.1 | A click on a card shows the short info, "Groß öffnen" the full page | test |
 | WI-02.1 | The chat column is never covered by a work item | test |
@@ -291,13 +286,6 @@ page that defines its ID.
 | ORG-01.2 | Data is edited centrally and decentrally | test |
 | GEN-01.1 | A load test with many users passes its thresholds | test |
 | GEN-01.2 | Levels of the organisation are data, any names work | test |
-| BRF-01 | Flexible boards | gap #224 |
-| BRF-02 | Flexible boards | gap #220 |
-| BRF-03 | Flexible boards | gap #220 |
-| BRF-04 | Flexible boards | gap #219 |
-| BRF-05 | Flexible boards | gap #221 |
-| BRF-06 | Flexible boards | gap #222 |
-| BRF-07 | Flexible boards | gap #223 |
 | CAT-01.1 | The docs of a service show from its GitLab repository with their navigation | test |
 | CAT-01.2 | A site built elsewhere is linked out | test |
 | CAT-02.1 | Backstage's descriptor format is accepted as specified | test |
