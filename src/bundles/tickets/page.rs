@@ -70,7 +70,7 @@ async fn queue(
     Params(params): Params<BTreeMap<String, String>>,
 ) -> laravel::Result<Page> {
     let space = require_visible(user.id, id_param(&params, "space_id")?).await?;
-    let page = space_page(&space, DEFAULT_PAGE, None).await?;
+    let page = space_page(user.id, &space, DEFAULT_PAGE, None).await?;
     let desk = TicketDesk::query()
         .filter(TicketDesk::space_id.eq(space.id))
         .first()

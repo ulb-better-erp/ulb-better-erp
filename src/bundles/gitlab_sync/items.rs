@@ -221,6 +221,7 @@ pub(super) fn item_space(call: &Call) -> SpaceFuture<'_> {
 pub async fn visible_item(user: &User, number: u64) -> laravel::Result<WorkItem> {
     let item = WorkItem::find(number).await?.or_abort(404)?;
     laravel::abort_if(visible_units(user.id, &[item.org_unit_id]).await?.is_empty(), 404)?;
+    crate::v4_flags::ensure_visible(user.id, PREFIX, item.id).await?;
     Ok(item)
 }
 
@@ -280,6 +281,7 @@ fn items_index(call: Call) -> CommandFuture {
             .limit(PAGE)
             .get()
             .await?;
+        let items = crate::v4_flags::retain_visible(call.user.id, PREFIX, items, |item| item.id).await?;
         let views: Vec<ItemView> = items.into_iter().map(ItemView::from).collect();
         Ok(json!({ "items": views }))
     })

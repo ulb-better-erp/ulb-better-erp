@@ -372,6 +372,7 @@ fn pull(call: Call) -> CommandFuture {
              WHERE t.space_id = {space_id} AND t.status = 'new'
                AND t.requester_id IS DISTINCT FROM {user}
                AND NOT EXISTS (SELECT 1 FROM ticket_assignments a WHERE a.ticket_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM v4_flags f WHERE f.artifact_prefix = 'TK' AND f.artifact_number = t.id)
              ORDER BY t.id LIMIT 1 FOR UPDATE SKIP LOCKED
              ON CONFLICT (ticket_id) DO NOTHING RETURNING id"
         )
