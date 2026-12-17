@@ -55,7 +55,8 @@ Nothing else from issues or comments goes into a pack.
 | `blocks-ci`, `bug` + `domain:security` | Stage 1: starts without "Geklärt" (as reference). |
 | `ready` | Stage 3: needs "Geklärt". |
 | `follow-up` | Stage 4, without "Geklärt" (as reference). |
-| `frage-owner`, `in progress`, `in review` | Not buildable. |
+| `frage-owner`, `in progress`, `status: in arbeit`, `in review` | Not buildable; `status: in arbeit` counts as `in progress`, which it replaces. |
+| `gespräch` | **[D]** A requirement from a conversation with the owner: level 1 puts it after the main task. |
 | `idea`, `in discussion` | Work for later: does not hold back other bundles. |
 
 A sub-issue without its own priority, bundle or wave label takes its
@@ -64,6 +65,24 @@ parent's. "Geklärt" is a comment of the owner's account that starts with
 2026-12-08 Claude writes it with that account **[D]**.
 
 # Order (explained; the code decides)
+
+**[E]** Since 2026-12-17 new work follows the owner's five levels
+([way of working](/ops/way-of-working.md)), each deciding only on a tie of
+the one before: 1 main task before `gespräch`, 2 how many open issues it
+blocks, 3 its bundle is being built (an issue of it in progress or named by
+an open pull request), 4 smallest first (checkboxes of the description), 5
+the issue number. Repairs (stage 1) and one due recurring task stay first.
+While a nightly is red or any `blocks-ci` issue is open, nothing new is
+offered, only stage 1 and repairs of own pull requests; new packages never
+exceed the free builders. Tests `new_work_goes_by_main_task_blocks_building_size_id`,
+`a_red_full_run_starts_nothing_new`, `new_work_stays_within_the_free_builders`
+in `crates/xtask/src/queue/tests.rs`. A pull request names an issue with
+"Part of #n" (or the older "Closes #n"), whole words only; a branch tail
+`-n` counts only for `claude/issue-<n>-…`. The stages below still decide
+what is buildable (`ready` needs "Geklärt"); `wave:`, `prio:` and the
+"Geklärt" date no longer order new work.
+
+Before 2026-12-17:
 
 1. Stage: 1 red nightly run, `blocks-ci`, security bug; 2 `prio:hoch`,
    due [recurring task](/ops/recurring.md) (wave 1);

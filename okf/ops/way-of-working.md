@@ -95,7 +95,8 @@ sources:
 * **[E]** Everything discussed with the owner is only recorded as a
   requirement plus issue and not built at once; the main task comes first
   ([owner-update]). **[D]** The file of such a requirement carries
-  `x-ulb-origin: conversation`; the main task here is release 1, the whole
+  `x-ulb-origin: conversation` and its issue the label `gespräch`, which
+  the queue reads for level 1; the main task here is release 1, the whole
   requirements file of 2026-12-08 ([release scope](/requirements/acceptance.md)),
   whose files carry `x-ulb-origin: source-2026-12-08`.
 
