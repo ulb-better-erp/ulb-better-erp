@@ -932,7 +932,6 @@ async fn links(app: &Application, user: &User, id: &Value) -> (u16, Value) {
     call(app, user, "penpot_link.list", &json!({ "requirement_id": id })).await
 }
 
-// req: ANF-10.1
 #[laravel::test]
 async fn a_requirement_links_penpot_designs_with_title_and_preview(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -993,7 +992,6 @@ async fn a_requirement_links_penpot_designs_with_title_and_preview(app: Applicat
     Ok(())
 }
 
-// req: ANF-10.1
 #[laravel::test]
 async fn a_submitter_reads_the_links_without_the_space_s_files(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
