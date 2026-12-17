@@ -38,5 +38,7 @@ them: roles and stakeholder tasks per phase in
 [SLC-09](/requirements/slc/SLC-09.md), the operating practices after phase 5
 in [SLC-01](/requirements/slc/SLC-01.md), the decision point in operation in
 [SLC-07](/requirements/slc/SLC-07.md) and retirement in
-[SLC-08](/requirements/slc/SLC-08.md). They are conversation requirements and
-do not widen release 1.
+[SLC-08](/requirements/slc/SLC-08.md). They belong to release 1 by the owner's
+decision of 2026-12-17 18:02 UTC
+([acceptance](/requirements/acceptance-service-lifecycle.md)); SVC-01 itself
+keeps its criteria.

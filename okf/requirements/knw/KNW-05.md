@@ -43,6 +43,8 @@ it and to build a clean service lifecycle from the ideas.
 - **KNW-05.3** The knowledge index (DOC-06.4) includes the glossary; AI answers use and link its definitions
 - **KNW-05.4** The glossary is one OKF page per term in a department-wide domain bundle
 
-Origin: a conversation with the owner, so the issue carries `gespräch`
-and ranks after the main task. Decisions marked [V] were taken under the
+Origin: a conversation with the owner. In release 1 by the owner's
+decision of 2026-12-17 18:02 UTC (the concept is the central idea of the
+platform), so it is part of the main task and its issue carries no
+`gespräch`. Decisions marked [V] were taken under the
 owner's standing delegation and can be revised ([concept]).

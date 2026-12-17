@@ -44,6 +44,8 @@ The owner's words ([owner]):
 * **[E]** No asset management (GRD-13): the SBOM lists software components
   of a service, it is no inventory of licences or devices.
 
-Origin: a conversation with the owner, so the issue carries `gespräch`
-and ranks after the main task. Decisions marked [V] were taken under the
+Origin: a conversation with the owner. In release 1 by the owner's
+decision of 2026-12-17 18:02 UTC (the concept is the central idea of the
+platform), so it is part of the main task and its issue carries no
+`gespräch`. Decisions marked [V] were taken under the
 owner's standing delegation and can be revised ([concept]).

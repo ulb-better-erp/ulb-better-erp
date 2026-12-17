@@ -43,6 +43,8 @@ Confluence-like functions, good requirements management and issues.
 
 * **[E]** Owner 2026-12-17 12:57 UTC: code may be V1 while data mentioned in requirements is V3; separating this decides whether an AI agent may help.
 
-Origin: a conversation with the owner, so the issue carries `gespräch`
-and ranks after the main task. Decisions marked [V] were taken under the
+Origin: a conversation with the owner. In release 1 by the owner's
+decision of 2026-12-17 18:02 UTC (the concept is the central idea of the
+platform), so it is part of the main task and its issue carries no
+`gespräch`. Decisions marked [V] were taken under the
 owner's standing delegation and can be revised ([concept]).
