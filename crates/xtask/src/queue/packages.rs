@@ -1,7 +1,6 @@
 //! Cuts the ordered entries into at most `PACKAGE_LIMIT` packages; one
 //! package is one pull request.
 
-use super::labels;
 use super::model::{
     BUNDLE_LIMIT, CiGate, Entry, EntryKind, MergeState, OWN_PULL_LIMIT, PACK_FOLDER, PACKAGE_LIMIT, Package,
     PackageKind, Pull, RECURRING_PACKAGE_LIMIT,
@@ -211,7 +210,7 @@ fn package_at(index: usize, entries: &[Entry], cutting: &mut Cutting) -> Option<
 /// may go into several packages; the merge-conflict check of the CI catches
 /// overlap (owner, 2026-12-08).
 #[must_use]
-pub fn packages_of(entries: &[Entry], pulls: &[Pull]) -> Vec<Package> {
+pub fn packages_of(entries: &[Entry], pulls: &[Pull], red: bool) -> Vec<Package> {
     let owned = pulls.iter().filter(|pull| takes_slot(pull)).count();
     let room = i64::try_from(OWN_PULL_LIMIT).unwrap_or(0) - i64::try_from(owned).unwrap_or(i64::MAX);
     let mut cutting = Cutting {
@@ -228,9 +227,7 @@ pub fn packages_of(entries: &[Entry], pulls: &[Pull]) -> Vec<Package> {
         }
     };
     take(|entry| entry.stage == 1, &mut new_work);
-    let red = entries
-        .iter()
-        .any(|entry| entry.kind == EntryKind::Nightly || (entry.stage == 1 && entry.reason == labels::BLOCKS_CI));
+
     if !red {
         take(|entry| entry.kind == EntryKind::Recurring, &mut new_work);
     }

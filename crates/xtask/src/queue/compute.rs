@@ -138,6 +138,19 @@ fn known_issues_only(mut packages: Vec<Package>, snapshot: &Snapshot) -> Vec<Pac
     packages
 }
 
+/// The full run is red: a red nightly or any open `blocks-ci` issue, also one
+/// in progress or named by a pull request (okf/ops/way-of-working.md).
+fn is_red(snapshot: &Snapshot) -> bool {
+    snapshot
+        .issues
+        .iter()
+        .any(|issue| labels::has(issue, labels::BLOCKS_CI))
+        || snapshot
+            .nightly
+            .iter()
+            .any(|night| night.conclusion == super::model::Conclusion::Failure)
+}
+
 /// New work only as far as builders are free (#612): repairs (stage 1) and
 /// pull requests that need work always go out.
 fn within_builders(packages: Vec<Package>, free: usize) -> Vec<Package> {
@@ -166,7 +179,7 @@ pub fn build_queue(snapshot: &Snapshot) -> Queue {
     let builders = builders_of(&snapshot.issues, &stale);
     let (packages, contexts) = with_contexts(
         within_builders(
-            known_issues_only(packages_of(&buildable, &snapshot.pulls), snapshot),
+            known_issues_only(packages_of(&buildable, &snapshot.pulls, is_red(snapshot)), snapshot),
             builders.free,
         ),
         snapshot,

@@ -942,6 +942,9 @@ fn a_red_full_run_starts_nothing_new() {
     data.nightly.clear();
     data.issues.push(issue(4, &["blocks-ci"]));
     assert_eq!(names(&data), vec!["issue-4", "issue-2", "pr-3"]);
+    // Someone builds the fix: main is still red, so still nothing new.
+    data.issues[2].labels.push("status: in arbeit".to_owned());
+    assert_eq!(names(&data), vec!["issue-2", "pr-3"]);
 }
 
 /// New packages never exceed the free builders; repairs still go out (#612).

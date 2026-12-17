@@ -125,6 +125,11 @@ pub fn closing_reference(text: &str) -> Option<String> {
 }
 
 fn issue_reference(word: &str) -> bool {
+    // GitHub closes on an issue URL too: https://github.com/<owner>/<repo>/issues/<n>.
+    if let Some(path) = word.strip_prefix("https://github.com/") {
+        let parts: Vec<&str> = path.split('/').collect();
+        return matches!(parts.as_slice(), [_, _, "issues", number] if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()));
+    }
     // `word` ends with a digit (the caller trims), so the number is never empty.
     let Some((repo, number)) = word.rsplit_once('#') else {
         return false;
@@ -201,7 +206,9 @@ pub fn is_test_file(path: &str) -> bool {
     !path.starts_with("tests/fixtures/")
         && (path.starts_with("tests/")
             || path.contains("/tests/")
+            || name == "tests.rs"
             || name.ends_with("_tests.rs")
+            || name.ends_with("_test.rs")
             || name.ends_with(".test.ts")
             || name.ends_with(".test.tsx")
             || name.ends_with(".spec.ts"))
@@ -277,6 +284,7 @@ mod tests {
                 format!("{keyword}: #4"),
                 format!("text ({keyword} #4)."),
                 format!("{keyword} acme/app#4"),
+                format!("{keyword} https://github.com/acme/app/issues/4"),
             ] {
                 assert!(closing_reference(&text).is_some(), "{text}");
             }
@@ -295,6 +303,9 @@ mod tests {
             "Refs #4 (#431)",
             "closes foo#4",
             "closes #ab4",
+            "closes https://github.com/acme/app/pull/4",
+            "closes https://github.com/acme/issues/4",
+            "closes https://example.org/acme/app/issues/4",
         ] {
             assert_eq!(closing_reference(text), None, "{text}");
         }
@@ -405,6 +416,8 @@ mod tests {
             "tests/image_sources.rs",
             "crates/xtask/tests/workflows.rs",
             "crates/xtask/src/okf_format_tests.rs",
+            "crates/xtask/src/queue/tests.rs",
+            "src/a_test.rs",
             "e2e/tests/board.spec.ts",
             "resources/js/a.test.ts",
             "resources/js/a.test.tsx",
