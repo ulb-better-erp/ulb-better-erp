@@ -106,8 +106,8 @@ fn references(text: &str) -> Vec<String> {
 }
 
 /// Where the mirror keeps its copies: `<MIRROR><path of the source without
-/// its host>:<tag>`, with the source's digest (`skopeo copy
-/// --preserve-digests`).
+/// its host>:<tag>`, with the source's digest (`crane copy` keeps the
+/// manifest bytes; the CI step checks the digest after the copy).
 const MIRROR: &str = "ghcr.io/ulb-better-erp/mirror/";
 
 /// The list of upstream images the mirror copies (one reference with tag and
@@ -340,8 +340,8 @@ fn ci_copies_the_mirror_list_before_the_jobs() {
         "the job `changes` copies to {MIRROR}"
     );
     assert!(
-        changes.contains("--preserve-digests"),
-        "the copy keeps the upstream digests"
+        changes.contains("\"$crane\" digest") && changes.contains("not the upstream"),
+        "the copy checks that the mirror kept the upstream digest"
     );
     assert!(
         changes.contains("packages: write"),
