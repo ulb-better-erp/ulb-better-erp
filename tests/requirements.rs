@@ -844,6 +844,23 @@ async fn whoever_is_not_in_the_team_submits_through_an_open_intake(app: Applicat
 
 // req: ANF-11.1
 #[laravel::test]
+async fn the_switch_of_the_intakes_space_refuses_a_submission_at_the_door(app: Application) -> laravel::Result<()> {
+    // The intake's own space, not the first space: who sees a switched-off
+    // space hears `403` from the door, everyone else the `404` of the intake.
+    let org = org(&app).await?;
+    let input = json!({ "space_id": org.other_space.id, "name": "Anforderungen an Katalog", "open": true });
+    let (status, intake) = call(&app, &org.head, "requirements.intake.update", &input).await;
+    assert_eq!(status, 200, "{intake}");
+    set_switch("requirements", org.other_space.id, false).await?;
+    let (status, refused) = submit(&app, &org.head, &intake["id"], sections()).await;
+    assert_eq!(status, 403, "{refused}");
+    assert_eq!(submit(&app, &org.stranger, &intake["id"], sections()).await.0, 404);
+    assert_eq!(submit(&app, &org.head, &json!(u32::MAX), sections()).await.0, 404);
+    Ok(())
+}
+
+// req: ANF-11.1
+#[laravel::test]
 async fn a_submission_enters_the_approval_workflow(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
     let intake = open_intake(&app, &org, true).await;
