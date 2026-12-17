@@ -39,8 +39,14 @@ mod tests {
         )
     }
 
+    const APP: &str = crate::release::RELEASE_APP_LOGIN;
+
+    fn call_by(head_ref: &str, author: &str, version: &str, list: &str) -> Result<(), Vec<String>> {
+        run(&[head_ref.to_owned(), author.to_owned(), version.to_owned(), list.to_owned()])
+    }
+
     fn call(head_ref: &str, version: &str, list: &str) -> Result<(), Vec<String>> {
-        run(&[head_ref.to_owned(), version.to_owned(), list.to_owned()])
+        call_by(head_ref, APP, version, list)
     }
 
     #[test]
@@ -73,6 +79,29 @@ mod tests {
         assert!(call("release/26.12.1", &version, &absent).is_err());
         let usage = format!("usage: cargo xtask version-change {USAGE}");
         assert_eq!(run(&[]), Err(vec![usage.clone()]));
-        assert_eq!(run(&["release/26.12.1".to_owned(), version]), Err(vec![usage]));
+        assert_eq!(run(&["release/26.12.1".to_owned(), version.clone()]), Err(vec![usage.clone()]));
+        assert_eq!(
+            run(&["release/26.12.1".to_owned(), version, list]),
+            Err(vec![usage]),
+            "the author is a required argument"
+        );
+    }
+
+    #[test]
+    fn version_change_fails_when_someone_else_opened_the_release_branch() {
+        // A branch named release/<VERSION> is not enough: a person or another
+        // bot can push one (also from a fork, whose head_ref looks the same).
+        let (version, list) = fixture("author", "26.12.1\n", "VERSION\nCHANGELOG.md\n");
+        for author in ["", "Heiss", "dependabot[bot]", "github-actions[bot]", "ube-release-app"] {
+            assert!(call_by("release/26.12.1", author, &version, &list).is_err(), "{author:?}");
+        }
+    }
+
+    #[test]
+    fn version_change_ignores_the_author_when_neither_file_changes() {
+        let (version, list) = fixture("author-other", "26.12.1\n", "crates/a.rs\n");
+        for author in ["", "Heiss", "dependabot[bot]"] {
+            assert_eq!(call_by("claude/x", author, &version, &list), Ok(()), "{author:?}");
+        }
     }
 }

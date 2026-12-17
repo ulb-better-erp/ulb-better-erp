@@ -30,11 +30,23 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
 mod tests {
     use super::*;
 
+    const APP: &str = crate::release::RELEASE_APP_LOGIN;
+
+    fn slug() -> &'static str {
+        APP.strip_suffix("[bot]").unwrap()
+    }
+
+    fn full(version: &str, branch: &str, nightly: &str, author: &str, app: &str) -> Vec<String> {
+        [
+            "--version", version, "--branch", branch, "--nightly", nightly, "--author", author, "--app", app,
+        ]
+        .iter()
+        .map(|arg| (*arg).to_owned())
+        .collect()
+    }
+
     fn args(version: &str, branch: &str, nightly: &str) -> Vec<String> {
-        ["--version", version, "--branch", branch, "--nightly", nightly]
-            .iter()
-            .map(|arg| (*arg).to_owned())
-            .collect()
+        full(version, branch, nightly, APP, slug())
     }
 
     #[test]
@@ -76,9 +88,29 @@ mod tests {
             full[..2].to_vec(),
             full[..4].to_vec(),
             full[..5].to_vec(),
+            full[..6].to_vec(),
+            full[..7].to_vec(),
+            full[..8].to_vec(),
+            full[..9].to_vec(),
             [full.clone(), vec!["--force".to_owned()]].concat(),
         ] {
             assert_eq!(run(&broken), Err(vec![usage.clone()]), "{broken:?}");
+        }
+    }
+
+    #[test]
+    fn release_gate_refuses_a_pull_request_not_opened_by_the_release_app() {
+        for author in ["", "Heiss", "dependabot[bot]", "github-actions[bot]", "ube-release-app"] {
+            let call = full("26.12.1", "release/26.12.1", "success", author, slug());
+            assert!(run(&call).is_err(), "{author:?}");
+        }
+    }
+
+    #[test]
+    fn release_gate_refuses_when_release_app_id_names_another_app() {
+        for app in ["", "dependabot", "other-app", APP] {
+            let call = full("26.12.1", "release/26.12.1", "success", APP, app);
+            assert!(run(&call).is_err(), "{app:?}");
         }
     }
 }

@@ -335,3 +335,142 @@ fn the_docs_job_refuses_version_changes_outside_a_release_branch() {
         "ci.yml docs calls cargo xtask version-change"
     );
 }
+
+// Issue #592 (rest): the release pull request's author is the release app,
+// only the release app creates release/** branches, and the version check
+// also runs in the merge queue.
+
+#[test]
+fn the_release_gate_gets_the_pull_request_author_and_the_minted_app() {
+    let steps = job_steps("release.yml", "publish");
+    let gate = steps
+        .iter()
+        .position(|step| step.contains("cargo xtask release-gate"))
+        .expect("publish calls cargo xtask release-gate");
+    for flag in ["--author", "--app"] {
+        assert!(steps[gate].contains(flag), "release-gate gets {flag}: {}", steps[gate]);
+    }
+    // The app slug comes from a token minted for RELEASE_APP_ID before the
+    // gate, with nothing but read access to metadata.
+    let identity = steps[..gate]
+        .iter()
+        .find(|step| step.contains("actions/create-github-app-token"))
+        .expect("a release app token is minted before the gate");
+    let id = identity
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("id:"))
+        .map(str::trim)
+        .expect("the identity token step has an id");
+    assert!(
+        steps[gate].contains(&format!("steps.{id}.outputs.app-slug")),
+        "the gate reads the app slug of step {id}: {}",
+        steps[gate]
+    );
+    let permissions: Vec<&str> = identity
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("permission-"))
+        .collect();
+    assert_eq!(permissions, vec!["permission-metadata: read"], "{identity}");
+    // Minted for the release app, not for whatever app a secret happens to name.
+    assert!(identity.contains("vars.RELEASE_APP_ID"), "{identity}");
+    // The author is the merged pull request's opener from the API, never the
+    // actor of the push or of the workflow run (who merged or re-ran it).
+    assert!(steps[gate].contains(".user.login"), "{}", steps[gate]);
+    for actor in [
+        "github.actor",
+        "triggering_actor",
+        "workflow_run.actor",
+        "head_commit.author",
+    ] {
+        assert!(
+            !steps[gate].contains(actor),
+            "the author is not {actor}: {}",
+            steps[gate]
+        );
+    }
+    assert!(
+        !steps[gate].contains(&format!("steps.{id}.outputs.token")),
+        "the gate never sees the identity token: {}",
+        steps[gate]
+    );
+}
+
+#[test]
+fn the_version_change_check_also_runs_in_the_merge_queue() {
+    let steps = job_steps("ci.yml", "docs");
+    let step = steps
+        .iter()
+        .find(|step| step.contains("cargo xtask version-change"))
+        .expect("ci.yml docs calls cargo xtask version-change");
+    let condition = step_if(step);
+    // Names both events and excludes neither; a push to main or a manual run
+    // has no pull request to read.
+    for event in ["'pull_request'", "'merge_group'"] {
+        assert!(condition.contains(event), "runs for {event}: if: {condition}");
+        assert!(
+            !condition.contains(&format!("!= {event}")),
+            "does not skip {event}: if: {condition}"
+        );
+    }
+    assert!(!condition.contains("&&"), "nothing else narrows it: if: {condition}");
+    // The merge queue's head ref is gh-readonly-queue/...: the pull request's
+    // head branch and author are read live from the API.
+    assert!(step.contains("merge_group"), "{step}");
+    assert!(step.contains(".user.login"), "{step}");
+    assert!(step.contains(".head.ref"), "{step}");
+}
+
+/// Every branch prefix that a gate trusts by name keeps a ruleset that lets
+/// only its bypass actors create such a branch; for release/** that is the
+/// release app alone.
+#[test]
+fn branches_a_gate_trusts_by_name_are_created_only_by_their_bypass_actors() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/rulesets");
+    let rulesets: Vec<serde_json::Value> = fs::read_dir(&folder)
+        .expect("ruleset folder")
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .map(|path| serde_json::from_str(&fs::read_to_string(&path).expect("ruleset")).expect("json"))
+        .collect();
+    for (pattern, only_apps) in [("refs/heads/release/**", true), ("refs/heads/hotfix/**", false)] {
+        let guarding: Vec<&serde_json::Value> = rulesets
+            .iter()
+            .filter(|ruleset| {
+                ruleset["enforcement"] == "active"
+                    && ruleset["target"] == "branch"
+                    && ruleset["conditions"]["ref_name"]["include"]
+                        .as_array()
+                        .is_some_and(|include| include.iter().any(|p| p == pattern))
+                    && ruleset["rules"]
+                        .as_array()
+                        .is_some_and(|rules| rules.iter().any(|rule| rule["type"] == "creation"))
+            })
+            .collect();
+        assert!(!guarding.is_empty(), "no active creation ruleset for {pattern}");
+        for ruleset in guarding {
+            let exclude = ruleset["conditions"]["ref_name"]["exclude"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            assert!(exclude.is_empty(), "{pattern}: no exception carved out: {exclude:?}");
+            let actors = ruleset["bypass_actors"].as_array().cloned().unwrap_or_default();
+            assert!(!actors.is_empty(), "{pattern}: nobody may create it");
+            if only_apps {
+                for actor in &actors {
+                    assert_eq!(
+                        actor["actor_type"], "Integration",
+                        "{pattern}: only the release app, not {actor}"
+                    );
+                    // The release app (app id 6120753), or the placeholder that
+                    // `cargo xtask rulesets` checks against RELEASE_APP_ID.
+                    assert!(
+                        actor["actor_id"] == 6_120_753 || actor["actor_id"] == "REPLACE_WITH_RELEASE_APP_ID",
+                        "{pattern}: only the release app, not {actor}"
+                    );
+                }
+            }
+        }
+    }
+}
