@@ -74,6 +74,18 @@ const texts = {
     intakeNone: 'Noch keine Anlaufstelle.',
     intakeIsOpen: 'Die Anlaufstelle „{name}“ nimmt Einreichungen an.',
     intakeClosed: 'Die Anlaufstelle „{name}“ nimmt keine Einreichungen an.',
+    penpot: {
+        title: 'Designs in Penpot',
+        none: 'Noch kein Design verknüpft.',
+        open: 'Design „{title}“ in Penpot öffnen',
+        preview: 'Vorschau von „{title}“',
+        remove: 'Verknüpfung „{title}“ entfernen',
+        url: 'Adresse des Designs ({host})',
+        linkTitle: 'Titel des Designs',
+        previewField: 'Vorschaubild',
+        noPreview: 'Ohne Vorschau',
+        add: 'Design verknüpfen',
+    },
 } as const;
 
 export default texts;

@@ -106,6 +106,28 @@ export function requirementPath(id: number): string {
     return `/api/requirements/${id}`;
 }
 
+/** A link to a Penpot design (issue 79, ANF-10). */
+export interface PenpotLink {
+    id: number;
+    url: string;
+    title: string;
+    /** The preview image's download; `null` without one or for a reader outside the space. */
+    preview_url: string | null;
+}
+
+/** The Penpot links of a requirement. */
+export interface PenpotLinks {
+    links: PenpotLink[];
+    may_write: boolean;
+    /** The Penpot host new links must point to. */
+    host: string;
+}
+
+/** The REST path of a requirement's Penpot links. */
+export function penpotLinksPath(requirementId: number): string {
+    return `/api/requirements/${requirementId}/penpot-links`;
+}
+
 /** The REST path that submits a requirement through an intake. */
 export function submitPath(intakeId: number | string): string {
     return `/api/requirement-intakes/${intakeId}/requirements`;
