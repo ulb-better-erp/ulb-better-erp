@@ -307,7 +307,9 @@ jobs:
                     echo
                     echo "Image: \`$IMAGE:$VERSION@$DIGEST\`"
                     echo
-                    echo "Verify the image: \`gh attestation verify oci://$IMAGE:$VERSION --repo $GITHUB_REPOSITORY\`"
+                    # By digest and signer workflow: the preview images of
+                    # this repository are attested too.
+                    echo "Verify the image: \`gh attestation verify oci://$IMAGE@$DIGEST --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml\`"
                   } > notes.md
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               if: steps.gate.outputs.version != ''

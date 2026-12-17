@@ -1,7 +1,9 @@
 //! Checks of container images and release files in the workflows (issue #594).
 //!
-//! 1. A job that pushes an image (`docker push`, `docker buildx build
-//!    --push`, `docker/build-push-action` with `push: true`) is covered by an
+//! 1. A job that pushes an image (`docker push`, `docker image push`,
+//!    `podman push`, `docker buildx build --push` or `--output type=registry`,
+//!    `docker/build-push-action` with a `push` that is not `false` or a
+//!    registry output) is covered by an
 //!    attestation step (`actions/attest`) in the job itself or in a job that
 //!    needs it, with a subject name, a subject digest and `push-to-registry`.
 //!    A retag (`imagetools create`) pushes no new image.
@@ -9,9 +11,11 @@
 //!    `attestations: write`.
 //! 3. A job with `id-token: write` runs no build tool and no build action: the
 //!    OIDC token signs the attestation and stays out of reach of build code
-//!    (as the app token of `workflow_tokens`, issue #593).
-//! 4. A job that creates a GitHub release with files needs a job that attests
-//!    files (`subject-path`) first.
+//!    (as the app token of `workflow_tokens`, issue #593). Neither does it
+//!    call a reusable workflow or run its steps in a `container`.
+//! 4. A job that adds files to a GitHub release (`gh release create` with
+//!    files, `gh release upload`, a release action with files) needs a job
+//!    that attests files (`subject-path`) first.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -28,7 +32,19 @@ const ATTEST_ACTIONS: &[&str] = &[
     "actions/attest-sbom",
 ];
 
-/// Options of `gh release create` that take a value.
+/// Actions that build and push an image when `push` is set.
+const PUSH_ACTIONS: &[&str] = &["docker/build-push-action", "docker/bake-action"];
+
+/// Command line tools that push images with a `push` subcommand or flag.
+const IMAGE_TOOLS: &[&str] = &["docker", "podman", "buildah", "nerdctl"];
+
+/// Release actions and their input that lists files.
+const RELEASE_ACTIONS: &[(&str, &str)] = &[
+    ("softprops/action-gh-release", "files"),
+    ("ncipollo/release-action", "artifacts"),
+];
+
+/// Options of `gh release create` and `gh release upload` that take a value.
 const VALUE_FLAGS: &[&str] = &[
     "--notes-file",
     "-F",
@@ -95,8 +111,18 @@ impl Workflow<'_> {
         }
         if self.gives(job, "id-token") {
             problems.extend(build_steps(job));
+            if let Some(workflow) = job["uses"].as_str() {
+                problems.push(format!(
+                    "calls the reusable workflow `{workflow}` with `id-token: write`; attest in a job of its own"
+                ));
+            }
+            if !job["container"].is_badvalue() {
+                problems.push(
+                    "runs its steps in a `container` with `id-token: write`; attest in a job without one".to_owned(),
+                );
+            }
         }
-        if creates_release_with_files(job) && !self.files_attested_before(name) {
+        if adds_release_files(job) && !self.files_attested_before(name) {
             problems.push("creates a GitHub release before its files are attested; attest them with `actions/attest` and `subject-path` in a job it needs".to_owned());
         }
         problems
@@ -223,9 +249,21 @@ fn input(step: &Yaml, key: &str) -> String {
 fn pushes_image(job: &Yaml) -> bool {
     steps(job).iter().any(|step| {
         step["run"].as_str().is_some_and(script_pushes)
-            || (action_key(step).as_deref() == Some("docker/build-push-action")
-                && input(step, "push").eq_ignore_ascii_case("true"))
+            || (action_key(step).is_some_and(|action| PUSH_ACTIONS.contains(&action.as_str())) && action_pushes(step))
     })
+}
+
+/// A push action pushes unless `push` is missing or `false` (an expression
+/// may be true), or when an output goes to a registry.
+fn action_pushes(step: &Yaml) -> bool {
+    let push = input(step, "push");
+    (!push.is_empty() && !push.eq_ignore_ascii_case("false")) || registry_output(&input(step, "outputs"))
+}
+
+/// Whether a buildx output names a registry (`type=registry`, `push=true`).
+fn registry_output(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    text.contains("type=registry") || text.contains("push=true")
 }
 
 /// The lines of a script without comments, continuation lines joined.
@@ -238,38 +276,84 @@ fn script_lines(script: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a line runs an image tool together with `push` (subcommand, flag
+/// or registry output); a retag with `imagetools create` pushes no new image.
 fn script_pushes(script: &str) -> bool {
     script_lines(script).iter().any(|line| {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        words.windows(2).any(|pair| pair == ["docker", "push"])
-            || (words.contains(&"docker")
-                && words.iter().any(|word| *word == "build" || *word == "buildx")
-                && words.contains(&"--push"))
+        let words = shell_words(line);
+        words.iter().any(|word| IMAGE_TOOLS.contains(&word.as_str()))
+            && words.iter().any(|word| {
+                word == "push"
+                    || word == "--push"
+                    || (word.starts_with("--push=") && !word.eq_ignore_ascii_case("--push=false"))
+                    || registry_output(word)
+            })
     })
 }
 
-/// Whether a job runs `gh release create` with files after the tag.
-fn creates_release_with_files(job: &Yaml) -> bool {
-    steps(job)
-        .iter()
-        .filter_map(|step| step["run"].as_str())
-        .flat_map(script_lines)
-        .any(|line| release_files(&line) > 0)
+/// The words of a shell line; quoted text is one word, without its quotes.
+fn shell_words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote = None;
+    let mut open = false;
+    for c in line.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => word.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                open = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if open {
+                    words.push(std::mem::take(&mut word));
+                    open = false;
+                }
+            }
+            (None, c) => {
+                word.push(c);
+                open = true;
+            }
+        }
+    }
+    if open {
+        words.push(word);
+    }
+    words
 }
 
-/// The number of file arguments of a `gh release create` in `line`.
+/// Whether a job adds files to a GitHub release.
+fn adds_release_files(job: &Yaml) -> bool {
+    steps(job).iter().any(|step| {
+        step["run"]
+            .as_str()
+            .is_some_and(|script| script_lines(script).iter().any(|line| release_files(line) > 0))
+            || action_key(step).is_some_and(|action| {
+                RELEASE_ACTIONS
+                    .iter()
+                    .any(|(name, files)| action == *name && !input(step, files).is_empty())
+            })
+    })
+}
+
+/// The number of file arguments of a `gh release create` or `gh release
+/// upload` in `line` (the first argument is the tag).
 fn release_files(line: &str) -> usize {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    let Some(start) = words.windows(3).position(|w| w == ["gh", "release", "create"]) else {
+    let words = shell_words(line);
+    let Some(start) = words
+        .windows(3)
+        .position(|w| w[0] == "gh" && w[1] == "release" && (w[2] == "create" || w[2] == "upload"))
+    else {
         return 0;
     };
     let mut positional: usize = 0;
     let mut rest = words.iter().skip(start + 3);
     while let Some(word) = rest.next() {
-        if ["&&", "||", "|", ";"].contains(word) {
+        if ["&&", "||", "|", ";"].contains(&word.as_str()) {
             break;
         }
-        if VALUE_FLAGS.contains(word) {
+        if VALUE_FLAGS.contains(&word.as_str()) {
             rest.next();
         } else if !word.starts_with('-') {
             positional += 1;
