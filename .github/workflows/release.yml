@@ -59,18 +59,13 @@ jobs:
                   if [ "$conclusion" != "success" ]; then
                     echo "::error::CI Gate on $GITHUB_SHA is '$conclusion', not success."; exit 1
                   fi
-            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-              if: steps.app.outputs.skip != 'true'
-              id: token
-              with:
-                  app-id: ${{ vars.RELEASE_APP_ID }}
-                  private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+            # No app token before and while build code runs (okf/ops/release.md,
+            # #593): the checkout carries only the job's read-only token.
             - uses: actions/checkout@v7
               if: steps.app.outputs.skip != 'true'
               with:
                   fetch-depth: 0
-                  token: ${{ steps.token.outputs.token }}
-                  persist-credentials: true
+                  persist-credentials: false
             - name: Write VERSION and CHANGELOG.md, remove the fragments
               if: steps.app.outputs.skip != 'true'
               id: prepare
@@ -80,6 +75,16 @@ jobs:
                   cargo xtask check-changes
                   cargo xtask release-notes "$version" > "$RUNNER_TEMP/notes.md"
                   echo "version=$version" >> "$GITHUB_OUTPUT"
+            # Last, after all cargo steps, and only what push, pull request and
+            # auto-merge need.
+            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              if: steps.app.outputs.skip != 'true'
+              id: token
+              with:
+                  app-id: ${{ vars.RELEASE_APP_ID }}
+                  private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+                  permission-contents: write
+                  permission-pull-requests: write
             - name: Push release/<version> and open the pull request
               if: steps.app.outputs.skip != 'true'
               env:
@@ -95,7 +100,9 @@ jobs:
                   # Started again before the release pull request merged (new
                   # fragments on main): the release app's own branch is
                   # replaced and its open pull request reused (okf/ops/release.md).
-                  git push --force origin "$branch"
+                  basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+                  echo "::add-mask::$basic"
+                  git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" push --force origin "$branch"
                   { echo "Release $VERSION: VERSION, CHANGELOG.md and the consumed fragments only."; echo; cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/body.md"
                   number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].number // empty')
                   if [ -n "$number" ]; then
@@ -168,12 +175,20 @@ jobs:
                     --format cyclonedx --output "/work/ulb-$VERSION.sbom.cdx.json" --no-progress --skip-version-check
                   docker run --rm -v "$PWD:/work" "$TRIVY" image --input /work/image.tar --scanners vuln,secret \
                     --format json --output "/work/ulb-$VERSION.trivy.json" --no-progress --skip-version-check
+            - name: Release notes
+              if: steps.version.outputs.version != ''
+              env:
+                  VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  { cargo xtask release-notes "$VERSION"; echo; echo "Image: \`$IMAGE:$VERSION\`"; } > notes.md
+            # After all build code; only the tag and the release need it.
             - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
               if: steps.version.outputs.version != ''
               id: token
               with:
                   app-id: ${{ vars.RELEASE_APP_ID }}
                   private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+                  permission-contents: write
             - name: Tag and GitHub release
               if: steps.version.outputs.version != ''
               env:
@@ -181,7 +196,6 @@ jobs:
                   VERSION: ${{ steps.version.outputs.version }}
                   SHA: ${{ github.event.workflow_run.head_sha }}
               run: |
-                  { cargo xtask release-notes "$VERSION"; echo; echo "Image: \`$IMAGE:$VERSION\`"; } > notes.md
                   gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$SHA" > /dev/null
                   gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" \
                     --notes-file notes.md "ulb-$VERSION.sbom.cdx.json" "ulb-$VERSION.trivy.json"
