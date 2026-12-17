@@ -5,10 +5,12 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use ulb_bundle_requirements::{
-    MAX_HEADING_CHARS, MAX_IMAGES, MAX_LABEL_CHARS, MAX_MARKERS, MAX_SECTIONS, MAX_TEXT_CHARS, MAX_TITLE_CHARS,
+    MAX_HEADING_CHARS, MAX_IMAGES, MAX_INTAKE_NAME_CHARS, MAX_LABEL_CHARS, MAX_MARKERS, MAX_SECTIONS, MAX_TEXT_CHARS,
+    MAX_TITLE_CHARS,
 };
 
-use super::{KEY, create, index, show, update, visible};
+use super::intake::{open_intakes, space_of_intake, submit, update_intake};
+use super::{KEY, create, index, readable_space, show, update, visible};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -96,14 +98,48 @@ fn requirement_space(call: &Call) -> SpaceFuture<'_> {
     })
 }
 
+/// The space of the requirement for whoever sees it or submitted it (#74).
+fn readable_requirement_space(call: &Call) -> SpaceFuture<'_> {
+    Box::pin(async move { Ok(Some(readable_space(call.user.id, call.id("requirement_id")?).await?)) })
+}
+
+/// The space of the intake in the input; `404` for an unknown one.
+fn intake_space(call: &Call) -> SpaceFuture<'_> {
+    Box::pin(async move { Ok(Some(space_of_intake(call.id("intake_id")?).await?)) })
+}
+
+fn intake_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "space_id": id_property(),
+            "name": { "type": "string", "minLength": 1, "maxLength": MAX_INTAKE_NAME_CHARS,
+                      "description": "The name submitters see instead of the space's" },
+            "open": { "type": "boolean", "description": "Whether the intake takes new submissions" },
+        },
+        "required": ["space_id", "name", "open"],
+        "additionalProperties": false,
+    })
+}
+
+fn submit_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": { "intake_id": id_property(), "title": title_property(), "sections": sections_property() },
+        "required": ["intake_id", "title", "sections"],
+        "additionalProperties": false,
+    })
+}
+
 const NO_PERSONS: &str = "requirements name spaces, titles, sections and version numbers, never an account; \
     approvers are shown by approvals.show under its rules";
 
 inventory::submit! {
     Command {
         bundle: KEY, name: "requirements.index", method: Method::Get, path: "/api/requirements", status: 200,
-        description: "Lists the requirements (REQ-…) of every space the caller sees, newest change first (at most \
-            200): title, space, newest and released version.",
+        description: "Lists the requirements (REQ-…) of every space the caller sees and the caller's own \
+            submissions, newest change first (at most 200): title, space (for a submission to a space the caller \
+            does not see: the intake's name), newest and released version.",
         input_schema: all_schema, run: run_index,
     }
 }
@@ -144,7 +180,7 @@ inventory::submit! {
     }
 }
 inventory::submit! {
-    CommandSpace { command: "requirements.show", space: SpaceOf::Object(requirement_space) }
+    CommandSpace { command: "requirements.show", space: SpaceOf::Object(readable_requirement_space) }
 }
 inventory::submit! { ShowsNoPersons { command: "requirements.show", reason: NO_PERSONS } }
 
@@ -161,6 +197,83 @@ inventory::submit! {
 }
 inventory::submit! {
     CommandSpace { command: "requirements.update", space: SpaceOf::Object(requirement_space) }
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "requirements.intakes.list", method: Method::Get, path: "/api/requirement-intakes",
+        status: 200,
+        description: "The open intakes every signed-in account may submit a requirement to: id and name, sorted by \
+            name.",
+        input_schema: all_schema, run: run_intakes,
+    }
+}
+inventory::submit! { CommandSpace { command: "requirements.intakes.list", space: SpaceOf::Instance } }
+inventory::submit! { ShowsNoPersons { command: "requirements.intakes.list", reason: NO_PERSONS } }
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "requirements.intake.update", method: Method::Put,
+        path: "/api/spaces/{space_id}/requirements/intake", status: 200,
+        description: "Names the space's intake and opens or closes it for submissions from accounts outside the \
+            team (ANF-11). Needs spaces.manage on the space's team (403); 404 if the caller may not see the space.",
+        input_schema: intake_schema, run: run_intake_update,
+    }
+}
+inventory::submit! { CommandSpace { command: "requirements.intake.update", space: SpaceOf::Path } }
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "requirements.submit", method: Method::Post,
+        path: "/api/requirement-intakes/{intake_id}/requirements", status: 201,
+        description: "Submits a requirement through an open intake (requirements.intakes.list): a new requirement \
+            with the caller's first version, in the workflow like any other. Every signed-in account may submit \
+            and then reads its own submission; sections carry no images. 404 for a closed or unknown intake, 422 \
+            names every problem.",
+        input_schema: submit_schema, run: run_submit,
+    }
+}
+inventory::submit! { CommandSpace { command: "requirements.submit", space: SpaceOf::Object(intake_space) } }
+
+fn run_intakes(_call: Call) -> CommandFuture {
+    Box::pin(async move { Ok(json!({ "intakes": open_intakes().await? })) })
+}
+
+#[derive(Debug, Deserialize)]
+struct IntakeInput {
+    #[serde(default)]
+    name: Option<String>,
+    open: bool,
+}
+
+fn run_intake_update(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: IntakeInput = call.input()?;
+        to_json(
+            update_intake(
+                call.user.id,
+                call.id("space_id")?,
+                input.name.as_deref().unwrap_or_default(),
+                input.open,
+            )
+            .await?,
+        )
+    })
+}
+
+fn run_submit(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: StoreInput = call.input()?;
+        to_json(
+            submit(
+                call.user.id,
+                call.id("intake_id")?,
+                input.title.as_deref().unwrap_or_default(),
+                &input.sections,
+            )
+            .await?,
+        )
+    })
 }
 
 fn run_index(call: Call) -> CommandFuture {

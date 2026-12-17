@@ -57,7 +57,23 @@ export interface Detail {
     version: { number: number; title: string; sections: Section[]; created_at: string };
     versions: VersionEntry[];
     state: string | null;
+    /** The intake it came through, when submitted from outside the team (issue 74). */
+    submitted: { intake: string; mine: boolean } | null;
+    /** Whether the viewer sees the space; else only its own submission, without workflow and approvals. */
+    sees_space: boolean;
     may_write: boolean;
+}
+
+/** A space's door for submissions from outside its team (issue 74, ANF-11). */
+export interface Intake {
+    id: number;
+    name: string;
+    open: boolean;
+}
+
+/** A space the viewer manages, with its intake. */
+export interface ManagedSpace extends SpaceRef {
+    intake: Intake | null;
 }
 
 export interface Summary {
@@ -80,6 +96,7 @@ export interface Limits {
     markers: number;
     label: number;
     scale: number;
+    intake_name: number;
 }
 
 export const SHAPES: Shape[] = ['arrow', 'circle', 'rect'];
@@ -87,6 +104,16 @@ export const SHAPES: Shape[] = ['arrow', 'circle', 'rect'];
 /** The REST path of a requirement. */
 export function requirementPath(id: number): string {
     return `/api/requirements/${id}`;
+}
+
+/** The REST path that submits a requirement through an intake. */
+export function submitPath(intakeId: number | string): string {
+    return `/api/requirement-intakes/${intakeId}/requirements`;
+}
+
+/** The REST path of a space's intake. */
+export function intakePath(spaceId: number): string {
+    return `/api/spaces/${spaceId}/requirements/intake`;
 }
 
 /** The download of a file of a space, which the image shows. */

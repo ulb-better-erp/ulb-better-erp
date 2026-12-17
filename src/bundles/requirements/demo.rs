@@ -2,14 +2,15 @@
 //! the team's lead, a workflow for requirements whose release needs the
 //! approvals (role Leitung approves, RACI), one requirement released in
 //! version 1 by the department's lead and changed since (version 2 waits),
-//! and one with a screenshot and markers (ANF-07). Everything goes through
-//! the same functions as the commands.
+//! and one with a screenshot and markers (ANF-07); an open intake of
+//! Katalogdienste with one submission from outside the team (ANF-11).
+//! Everything goes through the same functions as the commands.
 
 use serde_json::{Value, json};
 use ulb_bundle_approvals::{Method, Part};
 use ulb_bundle_files::Origin;
 
-use super::{KEY, PREFIX, Requirement, artifact, create, update};
+use super::{KEY, PREFIX, Requirement, artifact, create, submit, update, update_intake};
 use crate::bundles::approvals::{self, ApprovalRule};
 use crate::bundles::files::{SpaceFile, upload};
 use crate::bundles::workflows::{self, Workflow};
@@ -22,7 +23,8 @@ inventory::submit! {
         key: KEY,
         depends_on: &["core-identity", "core-org", "core-roles", "core-spaces", "files", "approvals", "workflows"],
         description: "Two requirements in Katalogdienste: one released in version 1 with version 2 waiting for \
-            approval, one with a screenshot and markers; a requirement workflow gated by approvals",
+            approval, one with a screenshot and markers; an open intake with one submission from another \
+            institute; a requirement workflow gated by approvals",
         seed: seed_requirements,
     }
 }
@@ -31,6 +33,10 @@ inventory::submit! {
 const SPACE: &str = "Katalogdienste";
 const WRITER: &str = "ben.schulz@example.org";
 const APPROVER: &str = "anna.weber@example.org";
+/// Who submits from outside the team (#74).
+const SUBMITTER: &str = "eva.lindner@example.org";
+/// The intake's name.
+const INTAKE: &str = "Anforderungen an die Katalogdienste";
 
 /// Key of the demo workflow for requirements.
 pub const WORKFLOW: &str = "anforderung";
@@ -168,6 +174,24 @@ async fn marked_one(space: u64) -> laravel::Result<()> {
     Ok(())
 }
 
+/// The open intake of the space and "Fernleihe im Konto anzeigen",
+/// submitted through it.
+async fn submitted_one(space: u64) -> laravel::Result<()> {
+    const TITLE: &str = "Fernleihe im Konto anzeigen";
+    let writer = account(WRITER).await?;
+    let intake = update_intake(writer.id, space, INTAKE, true).await?;
+    if existing(TITLE).await?.is_some() {
+        return Ok(());
+    }
+    let submitter = account(SUBMITTER).await?;
+    let sections = json!([
+        { "key": "1", "heading": "Ziel", "text": "Leserinnen sehen ihre Fernleihbestellungen im Bibliothekskonto." },
+        { "key": "2", "heading": "Warum", "text": "Heute fragen viele per Mail nach dem Stand." }
+    ]);
+    submit(submitter.id, intake.id, TITLE, &sections).await?;
+    Ok(())
+}
+
 fn seed_requirements(_: &DemoContext) -> DemoFuture<'_> {
     Box::pin(async {
         let admin = account(ADMIN).await?;
@@ -176,6 +200,7 @@ fn seed_requirements(_: &DemoContext) -> DemoFuture<'_> {
         let space = crate::spaces::demo_space(SPACE).await?.id;
         released_one(space).await?;
         marked_one(space).await?;
+        submitted_one(space).await?;
         Ok(())
     })
 }

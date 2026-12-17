@@ -36,3 +36,26 @@ pub struct RequirementVersion {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A space's door for submissions from accounts outside its team (#74).
+#[model(table = "requirement_intakes")]
+pub struct RequirementIntake {
+    pub id: u64,
+    pub space_id: u64,
+    /// The name submitters see instead of the space's.
+    pub name: String,
+    pub open: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// Who submitted a requirement through which intake (#74).
+#[model(table = "requirement_submissions")]
+pub struct RequirementSubmission {
+    pub id: u64,
+    pub requirement_id: u64,
+    pub intake_id: u64,
+    pub submitted_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
