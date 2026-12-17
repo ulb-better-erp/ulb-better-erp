@@ -48,7 +48,7 @@ fn assert_flags(steps: &str, part: &str) {
 
 #[test]
 fn a_scoped_token_used_through_env_passes() {
-    let steps = format!("{CHECKOUT_SAFE}      - run: cargo build\n{TOKEN}{GH_WITH_ENV}");
+    let steps = format!("{CHECKOUT_SAFE}{TOKEN}{GH_WITH_ENV}");
     assert_eq!(findings(&steps), Vec::<String>::new());
 }
 
@@ -70,9 +70,9 @@ fn workflows_without_an_app_token_are_not_checked() {
 }
 
 #[test]
-fn build_tools_before_the_token_and_in_other_jobs_pass() {
+fn build_tools_in_other_jobs_pass() {
     let text = format!(
-        "on: push\njobs:\n  build:\n    steps:\n      - run: make && npm ci\n  release:\n    steps:\n      - run: cargo xtask release-notes v1 > notes.md\n{TOKEN}{GH_WITH_ENV}"
+        "on: push\njobs:\n  build:\n    steps:\n      - run: make && npm ci\n  release:\n    steps:\n      - run: echo notes > notes.md\n{TOKEN}{GH_WITH_ENV}"
     );
     assert_eq!(check("w.yml", &text), Vec::<String>::new());
 }
@@ -123,7 +123,7 @@ fn build_tools_after_the_token_fail() {
         "~/.cargo/bin/cargo build",
     ] {
         let steps = format!("{TOKEN}      - run: {script}\n");
-        assert_flags(&steps, "after the app token was created");
+        assert_flags(&steps, "in a job that makes an app token");
     }
 }
 
@@ -134,7 +134,10 @@ fn build_tools_inside_multi_line_scripts_fail() {
     );
     assert_eq!(
         findings(&steps),
-        vec!["w.yml: job `j`: step `Notes`: runs `cargo` after the app token was created".to_owned()]
+        vec![
+            "w.yml: job `j`: step `Notes`: runs `cargo` in a job that makes an app token; build in another job"
+                .to_owned()
+        ]
     );
     let later = format!("{TOKEN}      - run: |\n          echo hi\n          if true; then npm run build; fi\n");
     assert_flags(&later, "runs `npm`");
@@ -213,4 +216,50 @@ fn a_missing_directory_fails() {
 fn the_workflows_of_the_repository_pass() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
     assert_eq!(check_dir(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn build_tools_before_the_token_in_the_same_job_fail() {
+    let steps = format!("      - run: cargo xtask release-notes v1\n{TOKEN}{GH_WITH_ENV}");
+    assert_flags(
+        &steps,
+        "runs `cargo` in a job that makes an app token; build in another job",
+    );
+}
+
+#[test]
+fn scripts_and_more_tools_fail() {
+    for script in [
+        "./scripts/build.sh",
+        "bash x.sh",
+        "node a.js",
+        "just ci",
+        "./target/debug/xtask x",
+    ] {
+        assert!(build_tool(script).is_some(), "{script}");
+    }
+}
+
+#[test]
+fn an_empty_permission_value_fails() {
+    for value in ["''", "\"\"", "${{ vars.UNSET }}"] {
+        let step = format!(
+            "      - uses: actions/create-github-app-token@abc\n        id: app\n        with:\n          permission-contents: {value}\n"
+        );
+        assert_flags(&step, "sets no `permission-*` input");
+    }
+}
+
+#[test]
+fn the_case_of_the_action_name_does_not_matter() {
+    let steps = "      - uses: Actions/Create-GitHub-App-Token@abc\n        id: app\n";
+    assert_flags(steps, "sets no `permission-*` input");
+}
+
+#[test]
+fn the_token_in_index_syntax_is_found() {
+    let steps = format!(
+        "{CHECKOUT_SAFE}{TOKEN}      - uses: actions/checkout@v7\n        with:\n          token: ${{{{ steps['app'].outputs['token'] }}}}\n          persist-credentials: false\n"
+    );
+    assert_flags(&steps, "actions/checkout gets the app token");
 }

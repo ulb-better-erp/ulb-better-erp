@@ -3,9 +3,13 @@
 //! inputs and never reachable by build-time code (`build.rs`, proc-macros,
 //! npm install scripts) that a dependency update can bring in.
 //!
-//! Per job, from the first app-token step on:
-//! 1. every app-token step sets at least one `permission-*` input;
-//! 2. no later step runs a build tool or a build action;
+//! Per job with an app token:
+//! 1. every app-token step sets at least one non-empty `permission-*` input;
+//! 2. no step of the job, before or after the token, runs a build tool or a
+//!    build action: code of a dependency that ran earlier can still leave
+//!    hooks, `$GITHUB_ENV` entries or background processes that read the
+//!    token or the private key later. Build in one job, hand the result over
+//!    as an artifact, and make the token in a job of its own;
 //! 3. no checkout gets the app token or persists credentials, and no
 //!    checkout of the job persists credentials at all;
 //! 4. the token reaches a `run` step only through `env:`, and no job output
@@ -21,9 +25,9 @@ const TOKEN_ACTION: &str = "actions/create-github-app-token";
 
 /// Commands that build or install code and so run code of dependencies.
 const BUILD_TOOLS: &[&str] = &[
-    "bazel", "bun", "bunx", "bundle", "cargo", "cmake", "composer", "deno", "gmake", "gradle", "gradlew", "make",
-    "mvn", "mvnw", "ninja", "npm", "npx", "pip", "pip3", "pipx", "pnpm", "poetry", "rake", "rustc", "tox", "uv",
-    "yarn",
+    "bazel", "bun", "bunx", "bundle", "cargo", "cmake", "composer", "deno", "dotnet", "gmake", "gradle", "gradlew",
+    "java", "just", "make", "mvn", "mvnw", "ninja", "node", "npm", "npx", "pip", "pip3", "pipx", "pnpm", "poetry",
+    "rake", "rustc", "tox", "uv", "xtask", "yarn",
 ];
 
 /// Commands that build only with one of the following sub-commands.
@@ -64,9 +68,9 @@ pub fn check(name: &str, text: &str) -> Vec<String> {
 /// Findings of one job, without the file and job name.
 fn check_job(job: &Yaml) -> Vec<String> {
     let steps = job["steps"].as_vec().map_or(&[][..], Vec::as_slice);
-    let Some(first) = steps.iter().position(is_token_step) else {
+    if !steps.iter().any(is_token_step) {
         return vec![];
-    };
+    }
     let refs: Vec<String> = steps
         .iter()
         .filter(|step| is_token_step(step))
@@ -79,12 +83,10 @@ fn check_job(job: &Yaml) -> Vec<String> {
         if is_token_step(step) && !has_permissions(step) {
             problems.push(format!("{label}: {TOKEN_ACTION} sets no `permission-*` input"));
         }
-        if uses(step) == Some("actions/checkout") {
+        if action_key(step).as_deref() == Some("actions/checkout") {
             problems.extend(check_checkout(step, &refs).into_iter().map(|p| format!("{label}: {p}")));
         }
-        if index > first {
-            problems.extend(check_after(step, &refs).into_iter().map(|p| format!("{label}: {p}")));
-        }
+        problems.extend(check_build(step, &refs).into_iter().map(|p| format!("{label}: {p}")));
     }
     if let Yaml::Hash(outputs) = &job["outputs"] {
         for (key, value) in outputs {
@@ -115,20 +117,22 @@ fn check_checkout(step: &Yaml, refs: &[String]) -> Vec<String> {
     problems
 }
 
-/// Findings of a step after the first app-token step.
-fn check_after(step: &Yaml, refs: &[String]) -> Vec<String> {
+/// Findings of a step of a job that makes an app token.
+fn check_build(step: &Yaml, refs: &[String]) -> Vec<String> {
     let mut problems = Vec::new();
     if let Some(script) = step["run"].as_str() {
         if let Some(tool) = build_tool(script) {
-            problems.push(format!("runs `{tool}` after the app token was created"));
+            problems.push(format!(
+                "runs `{tool}` in a job that makes an app token; build in another job"
+            ));
         }
         if mentions(script, refs) {
             problems.push("puts the app token into the script; pass it through `env:`".to_owned());
         }
     }
-    if let Some(action) = uses(step).filter(|action| is_build_action(action)) {
+    if let Some(action) = uses(step).filter(|action| is_build_action(&action.to_ascii_lowercase())) {
         problems.push(format!(
-            "uses the build action `{action}` after the app token was created"
+            "uses the build action `{action}` in a job that makes an app token; build in another job"
         ));
     }
     problems
@@ -150,15 +154,25 @@ fn uses(step: &Yaml) -> Option<&str> {
     Some(action.split('@').next().unwrap_or(action).trim())
 }
 
+/// `uses:` of a step in lower case: GitHub ignores the case of owner and repository.
+fn action_key(step: &Yaml) -> Option<String> {
+    uses(step).map(str::to_ascii_lowercase)
+}
+
 fn is_token_step(step: &Yaml) -> bool {
-    uses(step) == Some(TOKEN_ACTION)
+    action_key(step).as_deref() == Some(TOKEN_ACTION)
 }
 
 fn has_permissions(step: &Yaml) -> bool {
     step["with"].as_hash().is_some_and(|with| {
-        with.keys()
-            .filter_map(Yaml::as_str)
-            .any(|key| key.starts_with("permission-"))
+        with.iter().any(|(key, value)| {
+            key.as_str().is_some_and(|key| key.starts_with("permission-"))
+                && match value {
+                    Yaml::String(text) => !text.trim().is_empty() && !text.contains("${{"),
+                    Yaml::Null | Yaml::BadValue => false,
+                    _ => true,
+                }
+        })
     })
 }
 
@@ -171,6 +185,11 @@ fn is_build_action(action: &str) -> bool {
 /// Whether `text` names one of the token outputs `refs`.
 fn mentions(text: &str, refs: &[String]) -> bool {
     let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let compact = compact
+        .replace("['", ".")
+        .replace("[\"", ".")
+        .replace("']", "")
+        .replace("\"]", "");
     refs.iter().any(|reference| compact.contains(reference.as_str()))
 }
 
@@ -184,7 +203,7 @@ fn build_tool(script: &str) -> Option<String> {
         .map(|word| word.rsplit('/').next().unwrap_or(word))
         .collect();
     words.iter().enumerate().find_map(|(index, word)| {
-        if BUILD_TOOLS.contains(word) {
+        if BUILD_TOOLS.contains(word) || word.to_ascii_lowercase().ends_with(".sh") {
             return Some((*word).to_owned());
         }
         let (_, subs) = BUILD_SUBCOMMANDS.iter().find(|(command, _)| command == word)?;

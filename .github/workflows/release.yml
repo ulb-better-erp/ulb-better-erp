@@ -26,8 +26,12 @@ env:
     TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
-    pull-request:
-        name: Release pull request
+    # Two jobs (#593): "prepare" runs cargo (build.rs and proc-macros of every
+    # dependency) and holds no app token; "pull-request" makes the token and
+    # runs no build code. Code that ran in "prepare" cannot reach the token
+    # or the private key.
+    prepare:
+        name: Prepare the release
         if: github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-latest
         timeout-minutes: 30
@@ -35,6 +39,8 @@ jobs:
         permissions:
             contents: read
             checks: read
+        outputs:
+            version: ${{ steps.prepare.outputs.version }}
         steps:
             - name: Only from main
               if: github.ref != 'refs/heads/main'
@@ -59,8 +65,6 @@ jobs:
                   if [ "$conclusion" != "success" ]; then
                     echo "::error::CI Gate on $GITHUB_SHA is '$conclusion', not success."; exit 1
                   fi
-            # No app token before and while build code runs (okf/ops/release.md,
-            # #593): the checkout carries only the job's read-only token.
             - uses: actions/checkout@v7
               if: steps.app.outputs.skip != 'true'
               with:
@@ -73,12 +77,52 @@ jobs:
                   git tag --list > "$RUNNER_TEMP/tags.txt"
                   version=$(cargo xtask release-prepare --date "$(date -u +%F)" --tags "$RUNNER_TEMP/tags.txt")
                   cargo xtask check-changes
-                  cargo xtask release-notes "$version" > "$RUNNER_TEMP/notes.md"
+                  mkdir release-out
+                  cargo xtask release-notes "$version" > release-out/notes.md
+                  git config user.name "ulb-release[bot]"
+                  git config user.email "ulb-release@users.noreply.github.com"
+                  git switch -c "release/$version"
+                  git add -A VERSION CHANGELOG.md changes
+                  git commit -m "Release $version"
+                  git bundle create release-out/release.bundle "origin/main..release/$version"
                   echo "version=$version" >> "$GITHUB_OUTPUT"
-            # Last, after all cargo steps, and only what push, pull request and
-            # auto-merge need.
-            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+            - uses: actions/upload-artifact@v7
               if: steps.app.outputs.skip != 'true'
+              with:
+                  name: release-pull-request
+                  path: release-out
+                  if-no-files-found: error
+
+    pull-request:
+        name: Release pull request
+        needs: prepare
+        if: needs.prepare.outputs.version != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        environment: release
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/download-artifact@v7
+              with:
+                  name: release-pull-request
+                  path: release-in
+            - name: Fetch the release commit and check what it changes
+              env:
+                  VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  # The bundle is data from the job that ran cargo: only the
+                  # release files may differ from main, in one commit.
+                  git fetch release-in/release.bundle "refs/heads/release/$VERSION:refs/heads/release/$VERSION"
+                  base=$(git merge-base origin/main "release/$VERSION")
+                  test "$(git rev-list --count "$base..release/$VERSION")" = 1
+                  git diff --name-only "$base" "release/$VERSION" | grep -Ev '^(VERSION|CHANGELOG\.md|changes/.+)$' && {
+                    echo "::error::The release commit changes more than VERSION, CHANGELOG.md and changes/."; exit 1; } || true
+            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
               id: token
               with:
                   app-id: ${{ vars.RELEASE_APP_ID }}
@@ -86,24 +130,21 @@ jobs:
                   permission-contents: write
                   permission-pull-requests: write
             - name: Push release/<version> and open the pull request
-              if: steps.app.outputs.skip != 'true'
               env:
                   GH_TOKEN: ${{ steps.token.outputs.token }}
-                  VERSION: ${{ steps.prepare.outputs.version }}
+                  VERSION: ${{ needs.prepare.outputs.version }}
+                  GIT_CONFIG_COUNT: "1"
+                  GIT_CONFIG_KEY_0: http.https://github.com/.extraheader
               run: |
                   branch="release/$VERSION"
-                  git config user.name "ulb-release[bot]"
-                  git config user.email "ulb-release@users.noreply.github.com"
-                  git switch -c "$branch"
-                  git add -A VERSION CHANGELOG.md changes
-                  git commit -m "Release $VERSION"
+                  basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+                  echo "::add-mask::$basic"
+                  export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
                   # Started again before the release pull request merged (new
                   # fragments on main): the release app's own branch is
                   # replaced and its open pull request reused (okf/ops/release.md).
-                  basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
-                  echo "::add-mask::$basic"
-                  git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" push --force origin "$branch"
-                  { echo "Release $VERSION: VERSION, CHANGELOG.md and the consumed fragments only."; echo; cat "$RUNNER_TEMP/notes.md"; } > "$RUNNER_TEMP/body.md"
+                  git push --force origin "$branch"
+                  { echo "Release $VERSION: VERSION, CHANGELOG.md and the consumed fragments only."; echo; cat release-in/notes.md; } > "$RUNNER_TEMP/body.md"
                   number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq '.[0].number // empty')
                   if [ -n "$number" ]; then
                     gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -F body=@"$RUNNER_TEMP/body.md" --silent
@@ -114,7 +155,7 @@ jobs:
                   gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash
 
     publish:
-        name: Tag, image and GitHub release
+        name: Image, SBOM and release notes
         if: >-
             github.event_name == 'workflow_run'
             && github.event.workflow_run.conclusion == 'success'
@@ -126,6 +167,8 @@ jobs:
         permissions:
             contents: read
             packages: write
+        outputs:
+            version: ${{ steps.version.outputs.version }}
         steps:
             - name: Release app configured
               id: app
@@ -181,21 +224,44 @@ jobs:
                   VERSION: ${{ steps.version.outputs.version }}
               run: |
                   { cargo xtask release-notes "$VERSION"; echo; echo "Image: \`$IMAGE:$VERSION\`"; } > notes.md
-            # After all build code; only the tag and the release need it.
-            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+            - uses: actions/upload-artifact@v7
               if: steps.version.outputs.version != ''
+              with:
+                  name: release-files
+                  path: |
+                      notes.md
+                      ulb-*.sbom.cdx.json
+                      ulb-*.trivy.json
+                  if-no-files-found: error
+
+    # No build code here (#593): only the release app's token and gh.
+    release:
+        name: Tag and GitHub release
+        needs: publish
+        if: needs.publish.outputs.version != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        environment: release
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/download-artifact@v7
+              with:
+                  name: release-files
+                  path: release-files
+            - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
               id: token
               with:
                   app-id: ${{ vars.RELEASE_APP_ID }}
                   private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
                   permission-contents: write
             - name: Tag and GitHub release
-              if: steps.version.outputs.version != ''
               env:
                   GH_TOKEN: ${{ steps.token.outputs.token }}
-                  VERSION: ${{ steps.version.outputs.version }}
+                  VERSION: ${{ needs.publish.outputs.version }}
                   SHA: ${{ github.event.workflow_run.head_sha }}
               run: |
+                  cd release-files
                   gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$SHA" > /dev/null
                   gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" \
                     --notes-file notes.md "ulb-$VERSION.sbom.cdx.json" "ulb-$VERSION.trivy.json"
