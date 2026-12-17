@@ -363,6 +363,31 @@ async fn the_switch_of_a_space_stops_its_requirements(app: Application) -> larav
     Ok(())
 }
 
+/// The forms take their limits from the page; a missing limit would let the
+/// browser send what the server refuses (found by the changed-line mutants).
+#[laravel::test]
+async fn both_pages_carry_the_limits_the_server_checks(app: Application) -> laravel::Result<()> {
+    use ulb_bundle_requirements as rules;
+    let org = org(&app).await?;
+    let limits = json!({
+        "title": rules::MAX_TITLE_CHARS, "sections": rules::MAX_SECTIONS, "heading": rules::MAX_HEADING_CHARS,
+        "text": rules::MAX_TEXT_CHARS, "images": rules::MAX_IMAGES, "markers": rules::MAX_MARKERS,
+        "label": rules::MAX_LABEL_CHARS, "scale": rules::SCALE, "intake_name": rules::MAX_INTAKE_NAME_CHARS,
+    });
+    app.get("/requirements")
+        .acting_as(&org.lead)
+        .await
+        .assert_inertia()
+        .equals("limits", limits.clone());
+    let (_, created) = store(&app, &org.lead, org.space.id, "Grenzen zeigen", sections()).await;
+    app.get(format!("/requirements/{}", created["id"]))
+        .acting_as(&org.lead)
+        .await
+        .assert_inertia()
+        .equals("limits", limits);
+    Ok(())
+}
+
 // Approvals ------------------------------------------------------------------
 
 async fn transition(app: &Application, user: &User, artifact: &str, key: &str) -> (u16, Value) {
