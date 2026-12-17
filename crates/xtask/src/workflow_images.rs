@@ -240,7 +240,6 @@ fn input(step: &Yaml, key: &str) -> String {
     match &step["with"][key] {
         Yaml::String(text) => text.trim().to_owned(),
         Yaml::Boolean(flag) => flag.to_string(),
-        Yaml::Integer(number) => number.to_string(),
         _ => String::new(),
     }
 }

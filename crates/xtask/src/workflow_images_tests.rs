@@ -380,3 +380,43 @@ fn a_reusable_workflow_or_container_with_id_token_is_found() {
     let container = "  c:\n    runs-on: ubuntu-latest\n    container: node:24\n    permissions:\n      id-token: write\n    steps:\n      - run: echo hi\n";
     assert_flags(container, "with `id-token: write`");
 }
+
+// Edges found by the changed-line mutants.
+
+#[test]
+fn an_image_attestation_does_not_cover_release_files() {
+    let build = "  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo build\n";
+    let attest = "  attest:\n    needs: build\n    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n      attestations: write\n    steps:\n      - uses: actions/attest@abc\n        with:\n          subject-name: ghcr.io/o/r\n          subject-digest: sha256:1\n";
+    let files = "      - uses: actions/upload-artifact@abc\n        with:\n          subject-path: a.json\n";
+    let release = RELEASE.replace("needs: build", "needs: [build, attest]");
+    assert_flags(
+        &format!("{build}{attest}{files}{release}"),
+        "creates a GitHub release before its files are attested",
+    );
+}
+
+#[test]
+fn write_all_gives_the_signing_permissions_and_read_all_does_not() {
+    let jobs = ATTEST.replace(
+        "    permissions:\n      contents: read\n      packages: write\n      id-token: write\n      attestations: write\n      artifact-metadata: write\n",
+        "    permissions: write-all\n",
+    );
+    assert_eq!(findings(&format!("{PUSH_DOCKER}{jobs}")), Vec::<String>::new());
+    let jobs = jobs.replace("write-all", "read-all");
+    assert_flags(&format!("{PUSH_DOCKER}{jobs}"), "id-token: write");
+}
+
+#[test]
+fn push_false_pushes_nothing() {
+    let job = PUSH_DOCKER.replace(
+        "docker build -t \"$IMAGE:1\" .\n          docker push \"$IMAGE:1\"",
+        "docker buildx build --push=false -t \"$IMAGE:1\" .",
+    );
+    assert_eq!(findings(&job), Vec::<String>::new());
+}
+
+#[test]
+fn a_release_action_without_files_needs_no_file_attestation() {
+    let job = "  r:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: softprops/action-gh-release@abc\n        with:\n          tag_name: v1\n";
+    assert_eq!(findings(job), Vec::<String>::new());
+}
