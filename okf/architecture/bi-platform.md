@@ -289,7 +289,7 @@ Budgets: tokens per person and day, and per provider, set by the admin.
 | B1 | A dashboard shows a tile above the viewer's clearance | Every model of every tile through `visible` before any query; else `404` | Open, #413 |
 | B2 | The chat used as a free query tool around the rights | The model has only the four tools; each is a command with the person's rights and the same gate | Open, #416 |
 | B3 | SQL injection through a spec | Identifiers only from the semantic layer, values only as bound parameters; a property test feeds hostile names and values | Open, #412 |
-| B4 | A query role reads above its class | One role per class on plain gold tables (DuckLake ignores grants); an attempted read per role and table in CI | Open, #376 |
+| B4 | A query role reads above its class | One login per class on plain gold tables (DuckLake ignores grants), read-only sessions with a time limit, no file or DuckLake role for any login but the pipeline; the CI tries every reader on every layer | `tests/bi/smoke.sh` |
 | B5 | V3 or V4 data in the zone N warehouse | Loader refuses a source whose class the zone does not admit; V4 never | Open, #376 |
 | B6 | The pipeline account sees more than it may | Read-only technical account, cleared by four eyes (#369) | Open, #376 |
 | B7 | A widened CSP or a public BI port | No `frame-src`, no `unsafe-eval` (Vega's interpreter); only `proxy-bi` publishes ports (`compose-zones`) | `crates/xtask/src/compose_zones.rs`, `tests/bi/smoke.sh` |

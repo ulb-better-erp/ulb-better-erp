@@ -204,11 +204,13 @@ fn package_at(index: usize, entries: &[Entry], cutting: &mut Cutting) -> Option<
 /// packages besides the repairs. A pull request that needs work has its own
 /// thread already, so it never holds back new work (owner, 2026-12-09); a
 /// due recurring task comes before the repairs so they never hide it
-/// (okf/ops/recurring.md). Slices of one bundle
+/// (okf/ops/recurring.md). While the full run is red (a red nightly or an
+/// open `blocks-ci` issue) nothing new starts: only stage 1 and the repairs
+/// of own pull requests (okf/ops/way-of-working.md). Slices of one bundle
 /// may go into several packages; the merge-conflict check of the CI catches
 /// overlap (owner, 2026-12-08).
 #[must_use]
-pub fn packages_of(entries: &[Entry], pulls: &[Pull]) -> Vec<Package> {
+pub fn packages_of(entries: &[Entry], pulls: &[Pull], red: bool) -> Vec<Package> {
     let owned = pulls.iter().filter(|pull| takes_slot(pull)).count();
     let room = i64::try_from(OWN_PULL_LIMIT).unwrap_or(0) - i64::try_from(owned).unwrap_or(i64::MAX);
     let mut cutting = Cutting {
@@ -225,9 +227,14 @@ pub fn packages_of(entries: &[Entry], pulls: &[Pull]) -> Vec<Package> {
         }
     };
     take(|entry| entry.stage == 1, &mut new_work);
-    take(|entry| entry.kind == EntryKind::Recurring, &mut new_work);
+
+    if !red {
+        take(|entry| entry.kind == EntryKind::Recurring, &mut new_work);
+    }
     let first = new_work.len();
-    take(|entry| entry.stage != 1, &mut new_work);
+    if !red {
+        take(|entry| entry.stage != 1, &mut new_work);
+    }
     let mut packages: Vec<Package> = new_work.drain(..first).collect();
     packages.extend(own_packages(pulls));
     packages.extend(new_work);

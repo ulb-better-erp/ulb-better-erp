@@ -61,11 +61,11 @@ def statements(spec, fixtures):
         target = table(node["name"])
         yield f"DROP TABLE IF EXISTS {target};"
         if node["kind"] == "source":
-            yield f"CREATE TABLE {target} (doc jsonb NOT NULL);"
+            yield f"CREATE TABLE {target} (doc json NOT NULL);"
             path = pathlib.Path(fixtures or ".") / f"{node['name']}.json"
             if fixtures and path.is_file():
                 rows = json.dumps(json.loads(path.read_text()))
-                yield f"INSERT INTO {target} (doc) SELECT jsonb_array_elements({literal(rows)}::jsonb);"
+                yield f"INSERT INTO {target} (doc) SELECT json_array_elements({literal(rows)}::json);"
         elif node["kind"] == "sql":
             query = node["sql"]
             for name in node["inputs"]:
