@@ -1,0 +1,10 @@
+approval_methods 1
+approval_rules 1
+requirement_versions 3
+requirements 2
+space_files 1
+workflow_bindings 1
+workflow_documents 1
+workflow_transitions 2
+workflow_versions 1
+workflows 1

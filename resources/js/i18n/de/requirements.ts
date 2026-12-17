@@ -1,0 +1,70 @@
+// German UI texts of `requirements` (#72); `resources/js/i18n/de.ts` joins every file of this folder.
+const texts = {
+    title: 'Anforderungen',
+    intro: 'Anforderungen mit nummerierten Abschnitten, Versionen und Freigaben. Eine Änderung wird eine neue Version; freigegeben wird eine Version über ihren Ablauf.',
+    empty: 'Noch keine Anforderungen in Ihren Räumen.',
+    list: 'Anforderungen Ihrer Räume',
+    open: '{ref} {title} öffnen',
+    inSpace: 'Raum {space}',
+    version: 'Version {version}',
+    released: 'freigegeben: Version {version}',
+    notReleased: 'noch nicht freigegeben',
+    create: 'Neue Anforderung',
+    space: 'Raum',
+    titleField: 'Titel',
+    goal: 'Ziel (Abschnitt 1)',
+    createSubmit: 'Anlegen',
+    failed: 'Das hat nicht geklappt: {message}',
+    state: 'Stand im Ablauf: {state}',
+    noState: 'Für Anforderungen ist kein Ablauf eingerichtet.',
+    workflow: 'Ablauf öffnen ({ref})',
+    workflowShort: 'Ablauf öffnen',
+    versions: 'Versionen',
+    showVersion: 'Version {version} ansehen',
+    newest: 'neueste',
+    releasedMark: 'freigegeben',
+    oldVersion: 'Sie sehen Version {version}; die neueste ist {latest}.',
+    added: 'neu: {keys}',
+    changed: 'geändert: {keys}',
+    removed: 'entfernt: {keys}',
+    sections: 'Abschnitte',
+    markers: 'Markierungen im Bild',
+    shape: {
+        arrow: 'Pfeil',
+        circle: 'Kreis',
+        rect: 'Rahmen',
+    },
+    markerText: '{shape}: {label}',
+    edit: 'Neue Version bearbeiten',
+    cancel: 'Abbrechen',
+    save: 'Als Version {version} speichern',
+    sectionKey: 'Nummer von Abschnitt {index}',
+    sectionHeading: 'Überschrift von Abschnitt {key}',
+    sectionText: 'Text von Abschnitt {key}',
+    removeSection: 'Abschnitt {key} entfernen',
+    addSection: 'Abschnitt hinzufügen',
+    addImage: 'Bild zu Abschnitt {key} hochladen',
+    imageAlt: 'Bildbeschreibung von Bild {index} in Abschnitt {key}',
+    removeImage: 'Bild {index} aus Abschnitt {key} entfernen',
+    newMarker: 'Neue Markierung',
+    drawHint: 'Anfang und Ende in Promille des Bildes (0 bis {scale}) eingeben oder nacheinander ins Bild klicken.',
+    shapeField: 'Form',
+    point: {
+        from: { x: 'Anfang waagerecht', y: 'Anfang senkrecht' },
+        to: { x: 'Ende waagerecht', y: 'Ende senkrecht' },
+    },
+    markerLabel: 'Beschriftung',
+    addMarker: 'Markierung hinzufügen',
+    needPoints: 'Erst Anfang und Ende angeben.',
+    removeMarker: 'Markierung {index} entfernen',
+    chooseImage: 'Bitte zuerst ein Bild auswählen.',
+    limitReached: 'Die Höchstzahl ist erreicht.',
+} as const;
+
+export default texts;
+
+declare module '../texts' {
+    interface Texts {
+        requirements: typeof texts;
+    }
+}
