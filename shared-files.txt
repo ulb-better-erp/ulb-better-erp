@@ -23,3 +23,4 @@ shared tests/registry.rs               # registry rules of the core
 shared resources/js/i18n/de.ts         # one translation file until texts are split per bundle
 shared resources/js/shell/Shell.tsx    # the application shell
 shared okf/ops/docker.md               # one page for the container setup
+shared .github/workflows/release.yml   # one release pipeline; each supply-chain fix (#592-#595) hardens the same jobs
