@@ -1,4 +1,5 @@
-// What the page `/okr` and the command `strategy_okr.index` read (bundle strategy-okr, issue 98).
+// What the pages `/okr`, `/okr/check-ins`, `/okr/roadmap` and the command `strategy_okr.index` read
+// (bundle strategy-okr, issues 98 and 99).
 import { t } from '../i18n';
 
 export interface KeyResult {
@@ -9,12 +10,25 @@ export interface KeyResult {
     target: number;
     current: number | null;
     progress: number;
+    last_on: string | null;
+    change: number | null;
+    stale: boolean;
+    note: string;
+    check_ins: number;
+}
+
+export interface ItemCounts {
+    total: number;
+    open: number;
+    done: number;
 }
 
 export interface Measure {
     id: number;
     title: string;
     description: string;
+    quarter: string | null;
+    items: ItemCounts;
 }
 
 export interface Objective {
@@ -40,13 +54,20 @@ export interface UnitOkr {
     kind: string;
     depth: number;
     may_write: boolean;
+    may_check_in: boolean;
     release: Release;
     objectives: Objective[];
+}
+
+export interface Quarter {
+    key: string;
+    label: string;
 }
 
 export interface Overview {
     period: string;
     label: string;
+    quarters: Quarter[];
     units: UnitOkr[];
 }
 
@@ -96,4 +117,34 @@ export function contributionChoices(units: UnitOkr[], unit: UnitOkr): Objective[
         depth = candidate.depth;
     }
     return above;
+}
+
+/** The work items of a measure as numbers only (STR-09). */
+export function itemsText(items: ItemCounts): string {
+    if (items.total === 0) return t('okr.items.none');
+    return t('okr.items.counts', { total: String(items.total), open: String(items.open), done: String(items.done) });
+}
+
+/** The latest check-in in words (STR-08): its day and the change since the one before. */
+export function checkInText(result: KeyResult): string {
+    if (result.last_on === null) return t('okr.report.never');
+    const unit = result.unit === '' ? '' : ` ${result.unit}`;
+    if (result.change === null) return t('okr.report.first', { date: result.last_on });
+    const sign = result.change > 0 ? '+' : '';
+    return t('okr.report.changed', { date: result.last_on, change: `${sign}${numberText(result.change)}${unit}` });
+}
+
+/** The measures of a unit for one roadmap column; `null` collects the unplanned ones. */
+export function measuresIn(unit: UnitOkr, quarter: string | null): { objective: Objective; measure: Measure }[] {
+    return unit.objectives.flatMap((objective) =>
+        objective.measures.filter((measure) => measure.quarter === quarter).map((measure) => ({ objective, measure })),
+    );
+}
+
+/** The work item IDs typed into a field, such as `WI-12, WI-13`. */
+export function itemIds(text: string): string[] {
+    return text
+        .split(/[\s,;]+/)
+        .map((id) => id.trim().toUpperCase())
+        .filter((id) => id !== '');
 }

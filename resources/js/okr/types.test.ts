@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
-import { contributionChoices, keyResultText, numberText, periodChoices, releaseText, type UnitOkr } from './types';
+import {
+    checkInText,
+    contributionChoices,
+    itemIds,
+    itemsText,
+    keyResultText,
+    measuresIn,
+    numberText,
+    periodChoices,
+    releaseText,
+    type KeyResult,
+    type UnitOkr,
+} from './types';
 
 const unit = (id: number, depth: number, objectives: number[]): UnitOkr => ({
     id,
@@ -8,6 +20,7 @@ const unit = (id: number, depth: number, objectives: number[]): UnitOkr => ({
     kind: 'Abteilung',
     depth,
     may_write: true,
+    may_check_in: false,
     release: { state: 'pending', released_on: null, may_release: false },
     objectives: objectives.map((objective) => ({
         id: objective,
@@ -19,6 +32,21 @@ const unit = (id: number, depth: number, objectives: number[]): UnitOkr => ({
         measures: [],
         progress: 0,
     })),
+});
+
+const keyResult = (): KeyResult => ({
+    id: 1,
+    title: 'RDF',
+    unit: '%',
+    baseline: 0,
+    target: 80,
+    current: null,
+    progress: 0,
+    last_on: null,
+    change: null,
+    stale: true,
+    note: '',
+    check_ins: 0,
 });
 
 describe('okr texts', () => {
@@ -33,7 +61,7 @@ describe('okr texts', () => {
     });
 
     it('writes key results in words', () => {
-        const result = { id: 1, title: 'RDF', unit: '%', baseline: 0, target: 80, current: null, progress: 0 };
+        const result = keyResult();
         expect(keyResultText(result)).toBe('0 → 80 %, noch kein Stand');
         expect(keyResultText({ ...result, current: 20.5 })).toBe('0 → 80 %, erreicht 20,5 %');
         expect(keyResultText({ ...result, unit: '', current: 3 })).toBe('0 → 80, erreicht 3');
@@ -50,5 +78,42 @@ describe('okr texts', () => {
         expect(contributionChoices(units, units[3] as UnitOkr).map((objective) => objective.id)).toEqual([20, 10]);
         expect(contributionChoices(units, units[4] as UnitOkr).map((objective) => objective.id)).toEqual([10]);
         expect(contributionChoices(units, units[0] as UnitOkr)).toEqual([]);
+    });
+
+    // req: STR-08.1
+    it('tells the latest check-in and its change', () => {
+        expect(checkInText(keyResult())).toBe('Noch kein Check-in');
+        const once = { ...keyResult(), last_on: '2027-03-01', current: 20 };
+        expect(checkInText(once)).toBe('Erster Check-in am 2027-03-01');
+        expect(checkInText({ ...once, change: 5.5 })).toBe('Check-in am 2027-03-01, Änderung +5,5 %');
+        expect(checkInText({ ...once, unit: '', change: -2 })).toBe('Check-in am 2027-03-01, Änderung -2');
+    });
+
+    // req: STR-09.1
+    it('shows work items only as numbers and reads typed IDs', () => {
+        expect(itemsText({ total: 0, open: 0, done: 0 })).toBe('Keine Work Items');
+        expect(itemsText({ total: 3, open: 2, done: 1 })).toBe('3 Work Items: 2 offen, 1 erledigt');
+        expect(itemIds(' wi-12, WI-13;WI-14\nWI-15 ')).toEqual(['WI-12', 'WI-13', 'WI-14', 'WI-15']);
+        expect(itemIds('  ')).toEqual([]);
+    });
+
+    // req: STR-10.1
+    it('sorts measures into the quarters of the roadmap', () => {
+        const planned = unit(1, 0, [10, 11]);
+        const measure = (id: number, quarter: string | null) => ({
+            id,
+            title: `M${id}`,
+            description: '',
+            quarter,
+            items: { total: 0, open: 0, done: 0 },
+        });
+        planned.objectives[0]!.measures = [measure(1, '2027-Q1'), measure(2, null)];
+        planned.objectives[1]!.measures = [measure(3, '2027-Q1')];
+        expect(measuresIn(planned, '2027-Q1').map((entry) => [entry.objective.id, entry.measure.id])).toEqual([
+            [10, 1],
+            [11, 3],
+        ]);
+        expect(measuresIn(planned, null).map((entry) => entry.measure.id)).toEqual([2]);
+        expect(measuresIn(planned, '2027-Q2')).toEqual([]);
     });
 });
