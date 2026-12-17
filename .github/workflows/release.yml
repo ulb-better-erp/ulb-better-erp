@@ -107,7 +107,7 @@ jobs:
               with:
                   fetch-depth: 0
                   persist-credentials: false
-            - uses: actions/download-artifact@v7
+            - uses: actions/download-artifact@v8
               with:
                   name: release-pull-request
                   path: release-in
@@ -117,11 +117,16 @@ jobs:
               run: |
                   # The bundle is data from the job that ran cargo: only the
                   # release files may differ from main, in one commit.
+                  printf '%s\n' "$VERSION" | grep -Eq '^[0-9]{2}\.[0-9]{1,2}\.[0-9]+$' || {
+                    echo "::error::'$VERSION' is not a CalVer version."; exit 1; }
                   git fetch release-in/release.bundle "refs/heads/release/$VERSION:refs/heads/release/$VERSION"
                   base=$(git merge-base origin/main "release/$VERSION")
                   test "$(git rev-list --count "$base..release/$VERSION")" = 1
-                  git diff --name-only "$base" "release/$VERSION" | grep -Ev '^(VERSION|CHANGELOG\.md|changes/.+)$' && {
-                    echo "::error::The release commit changes more than VERSION, CHANGELOG.md and changes/."; exit 1; } || true
+                  test "$(git show "release/$VERSION:VERSION" | tr -d '[:space:]')" = "$VERSION"
+                  changed=$(git diff --no-renames --name-only "$base" "release/$VERSION")
+                  if printf '%s\n' "$changed" | grep -Eqv '^(VERSION|CHANGELOG\.md|changes/.+)$'; then
+                    echo "::error::The release commit changes more than VERSION, CHANGELOG.md and changes/."; exit 1
+                  fi
             - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
               id: token
               with:
@@ -245,7 +250,7 @@ jobs:
         permissions:
             contents: read
         steps:
-            - uses: actions/download-artifact@v7
+            - uses: actions/download-artifact@v8
               with:
                   name: release-files
                   path: release-files
@@ -261,6 +266,8 @@ jobs:
                   VERSION: ${{ needs.publish.outputs.version }}
                   SHA: ${{ github.event.workflow_run.head_sha }}
               run: |
+                  printf '%s\n' "$VERSION" | grep -Eq '^[0-9]{2}\.[0-9]{1,2}\.[0-9]+$' || {
+                    echo "::error::'$VERSION' is not a CalVer version."; exit 1; }
                   cd release-files
                   gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$SHA" > /dev/null
                   gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" \
