@@ -4,9 +4,25 @@
     "minimumReleaseAge": "3 days",
     "timezone": "UTC",
     "automerge": false,
-    "platformAutomerge": false,
+    "platformAutomerge": true,
     "rebaseWhen": "conflicted",
     "packageRules": [
+        {
+            "description": "Patch and minor updates merge automatically, grouped per manager, through the merge queue (okf/ops/way-of-working.md).",
+            "matchUpdateTypes": ["patch", "minor"],
+            "matchCurrentVersion": ">=1.0.0",
+            "groupName": "all non-major dependencies",
+            "automerge": true,
+            "automergeType": "pr"
+        },
+        {
+            "description": "Patch updates below 1.0 too; a minor below 1.0 counts as a major (rule below).",
+            "matchUpdateTypes": ["patch"],
+            "matchCurrentVersion": "<1.0.0",
+            "groupName": "all non-major dependencies",
+            "automerge": true,
+            "automergeType": "pr"
+        },
         {
             "description": "A major update waits for the owner's tick in the Dependency Dashboard (okf/ops/workflow.md).",
             "matchUpdateTypes": ["major"],

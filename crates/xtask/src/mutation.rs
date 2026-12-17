@@ -195,10 +195,29 @@ pub fn shard_exit(code: i32) -> Result<(), String> {
     }
 }
 
+/// The exit code of a merge queue run on the changed lines
+/// (okf/ops/way-of-working.md): a missed mutant (2) fails it, a timeout (3)
+/// does not, since a slow runner says nothing about the test.
+pub fn queue_exit(code: i32) -> Result<(), String> {
+    match code {
+        2 => Err("a mutant on a changed line was missed (MISSED lines above, mutants.out/missed.txt)".to_owned()),
+        other => shard_exit(other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_queue_fails_on_a_missed_mutant_only() {
+        for code in [0, 3] {
+            assert_eq!(queue_exit(code), Ok(()), "{code}");
+        }
+        assert!(queue_exit(2).unwrap_err().contains("missed"));
+        assert!(queue_exit(4).unwrap_err().contains("unmutated"));
+    }
 
     #[test]
     fn missed_and_timeouts_pass_a_shard_other_exits_fail_it() {
