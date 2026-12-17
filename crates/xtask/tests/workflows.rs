@@ -474,3 +474,23 @@ fn branches_a_gate_trusts_by_name_are_created_only_by_their_bypass_actors() {
         }
     }
 }
+
+/// In a merge group of several entries, base..HEAD also holds the earlier
+/// entries: the queue's version check must read the pull request's own
+/// files, or a release queued ahead fails every pull request behind it.
+#[test]
+fn the_queue_version_check_reads_the_pull_requests_own_files() {
+    let steps = job_steps("ci.yml", "docs");
+    let step = steps
+        .iter()
+        .find(|step| step.contains("cargo xtask version-change"))
+        .expect("ci.yml docs calls cargo xtask version-change");
+    assert!(
+        step.contains("/files?"),
+        "the merge_group branch lists pulls/<n>/files: {step}"
+    );
+    assert!(
+        step.contains("previous_filename"),
+        "a renamed VERSION still counts: {step}"
+    );
+}
