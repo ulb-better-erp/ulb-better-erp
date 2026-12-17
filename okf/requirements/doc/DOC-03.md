@@ -39,6 +39,11 @@ The owner's words ([owner]):
 - **DOC-03.4** The same facts are available as MCP and REST answers with
   the asking person's rights
 
+## Decisions
+
+* **[E]** No asset management (GRD-13): the SBOM lists software components
+  of a service, it is no inventory of licences or devices.
+
 Origin: a conversation with the owner, so the issue carries `gespräch`
 and ranks after the main task. Decisions marked [V] were taken under the
 owner's standing delegation and can be revised ([concept]).

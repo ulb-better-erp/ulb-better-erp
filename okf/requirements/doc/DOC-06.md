@@ -42,8 +42,8 @@ The owner's words ([owner-wiki]), following [owner]:
   with footnotes and the asking person's rights
 - **DOC-06.5** No content is copied across class borders: a repository
   links a wiki page by ID only
-- **DOC-06.6** When a technical decision has domain consequences (cost,
-  SLA, class, dependency on another service), the agent of DOC-02 proposes
+- **DOC-06.6** When a technical decision has domain consequences (SLA,
+  class, dependency on another service), the agent of DOC-02 proposes
   a change to the service or requirement page as a draft that goes through
   the normal approval
 
