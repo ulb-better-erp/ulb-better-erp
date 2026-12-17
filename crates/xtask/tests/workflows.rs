@@ -409,27 +409,111 @@ fn the_release_gate_gets_the_pull_request_author_and_the_minted_app() {
     let steps = job_steps("release.yml", "publish");
     let gate = steps
         .iter()
-        .position(|step| step.contains("cargo xtask release-gate"))
+        .find(|step| step.contains("cargo xtask release-gate"))
         .expect("publish calls cargo xtask release-gate");
     for flag in ["--author", "--app"] {
-        assert!(steps[gate].contains(flag), "release-gate gets {flag}: {}", steps[gate]);
+        assert!(gate.contains(flag), "release-gate gets {flag}: {gate}");
     }
-    // The app slug comes from a token minted for RELEASE_APP_ID before the
-    // gate, with nothing but read access to metadata.
-    let identity = steps[..gate]
+    // The app slug comes from the output of a job that publish needs (#593:
+    // a job that mints an app token runs no build code, and publish runs
+    // cargo and docker build).
+    let (job, output) = release_app_source(gate);
+    assert_release_app_job(&job, &output);
+    // The author is the merged pull request's opener from the API, never the
+    // actor of the push or of the workflow run (who merged or re-ran it).
+    assert!(gate.contains(".user.login"), "{gate}");
+    for actor in [
+        "github.actor",
+        "triggering_actor",
+        "workflow_run.actor",
+        "head_commit.author",
+    ] {
+        assert!(!gate.contains(actor), "the author is not {actor}: {gate}");
+    }
+    // The gate never sees a token output, of any step or job.
+    assert!(
+        !gate.contains("outputs.token"),
+        "the gate never sees the identity token: {gate}"
+    );
+}
+
+/// The job and output whose value the release gate passes to `--app`; the
+/// job is one that `publish` needs.
+fn release_app_source(gate: &str) -> (String, String) {
+    let header = job_header("release.yml", "publish");
+    let needs: Vec<String> = header
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("needs:"))
+        .unwrap_or_else(|| panic!("publish needs the job that mints the release app token"))
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(str::trim)
+        .filter(|job| !job.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let (job, output) = needs
+        .into_iter()
+        .find_map(|job| {
+            let prefix = format!("needs.{job}.outputs.");
+            let start = gate.find(&prefix)? + prefix.len();
+            let name: String = gate[start..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            Some((job, name))
+        })
+        .unwrap_or_else(|| panic!("the gate reads the app slug from a job that publish needs"));
+    // And that output is what --app gets.
+    let variable = gate
+        .lines()
+        .map(str::trim)
+        .find(|line| line.contains(&format!("needs.{job}.outputs.{output}")))
+        .and_then(|line| line.split_once(':'))
+        .map_or_else(
+            || panic!("the gate passes the job output in an env variable"),
+            |(name, _)| name.trim(),
+        );
+    assert!(
+        gate.contains(&format!("--app \"${variable}\"")),
+        "--app gets ${variable}: {gate}"
+    );
+    (job, output)
+}
+
+/// `output` of `job` is the app slug of a metadata-only token minted for
+/// the release app, and the job runs no build code.
+fn assert_release_app_job(job: &str, output: &str) {
+    let identity_job = job_block("release.yml", job);
+    let identity_steps = job_steps("release.yml", job);
+    let identity = identity_steps
         .iter()
         .find(|step| step.contains("actions/create-github-app-token"))
-        .expect("a release app token is minted before the gate");
+        .unwrap_or_else(|| panic!("job {job} mints the release app token"));
     let id = identity
         .lines()
         .map(str::trim)
         .find_map(|line| line.strip_prefix("id:"))
+        .map_or_else(|| panic!("the identity token step has an id"), str::trim);
+    // The output is the app slug of the token step, never the token.
+    let mapping = identity_job
+        .lines()
         .map(str::trim)
-        .expect("the identity token step has an id");
+        .find_map(|line| line.strip_prefix(&format!("{output}:")))
+        .map_or_else(
+            || panic!("job {job} declares output {output}: {identity_job}"),
+            str::trim,
+        );
+    assert_eq!(
+        mapping,
+        format!("${{{{ steps.{id}.outputs.app-slug }}}}"),
+        "output {output} of job {job} is the app slug of step {id}"
+    );
     assert!(
-        steps[gate].contains(&format!("steps.{id}.outputs.app-slug")),
-        "the gate reads the app slug of step {id}: {}",
-        steps[gate]
+        !identity_job.contains(&format!("steps.{id}.outputs.token")),
+        "job {job} never passes on the identity token: {identity_job}"
     );
     let permissions: Vec<&str> = identity
         .lines()
@@ -439,26 +523,13 @@ fn the_release_gate_gets_the_pull_request_author_and_the_minted_app() {
     assert_eq!(permissions, vec!["permission-metadata: read"], "{identity}");
     // Minted for the release app, not for whatever app a secret happens to name.
     assert!(identity.contains("vars.RELEASE_APP_ID"), "{identity}");
-    // The author is the merged pull request's opener from the API, never the
-    // actor of the push or of the workflow run (who merged or re-ran it).
-    assert!(steps[gate].contains(".user.login"), "{}", steps[gate]);
-    for actor in [
-        "github.actor",
-        "triggering_actor",
-        "workflow_run.actor",
-        "head_commit.author",
-    ] {
+    // The job holding the token runs no build code.
+    for build in ["cargo", "docker build", "npm", "make"] {
         assert!(
-            !steps[gate].contains(actor),
-            "the author is not {actor}: {}",
-            steps[gate]
+            !identity_job.contains(build),
+            "job {job} mints the token and runs no {build}: {identity_job}"
         );
     }
-    assert!(
-        !steps[gate].contains(&format!("steps.{id}.outputs.token")),
-        "the gate never sees the identity token: {}",
-        steps[gate]
-    );
 }
 
 #[test]
