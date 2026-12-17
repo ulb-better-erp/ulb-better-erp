@@ -181,13 +181,29 @@ jobs:
                     cargo xtask ratchet "base-$file" "$file"
                   done
             - name: VERSION and CHANGELOG.md change only from release/<version> (issue #592)
-              if: github.event_name == 'pull_request'
+              if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
               env:
                   BASE: ${{ needs.changes.outputs.base }}
-                  HEAD_REF: ${{ github.head_ref }}
+                  EVENT: ${{ github.event_name }}
+                  PR_HEAD_REF: ${{ github.head_ref }}
+                  PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+                  QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+                  GH_TOKEN: ${{ github.token }}
               run: |
+                  head_ref="$PR_HEAD_REF"
+                  author="$PR_AUTHOR"
+                  if [ "$EVENT" = merge_group ]; then
+                    # The queue branch names the pull request (gh-readonly-queue/main/pr-<n>-<sha>);
+                    # its head branch and opener are read live. A fork's head ref counts as unknown.
+                    number=$(echo "$QUEUE_REF" | sed -nE 's#.*/pr-([0-9]+)-[0-9a-f]+$#\1#p')
+                    [ -n "$number" ] || { echo "::error::No pull request number (queue ref: $QUEUE_REF)"; exit 1; }
+                    pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" \
+                      --jq '[(if .head.repo.full_name == env.GITHUB_REPOSITORY then .head.ref else "" end), .user.login] | @tsv')
+                    head_ref=$(printf '%s' "$pr" | cut -f1)
+                    author=$(printf '%s' "$pr" | cut -f2)
+                  fi
                   git diff --no-renames --name-only "$BASE" HEAD > changed-files.txt
-                  cargo xtask version-change "$HEAD_REF" VERSION changed-files.txt
+                  cargo xtask version-change "$head_ref" "$author" VERSION changed-files.txt
             - name: A change of a central list stays alone (central-lists.txt)
               if: github.event_name == 'pull_request'
               env:

@@ -1,12 +1,14 @@
-//! `cargo xtask version-change <head-ref> <version-file> <changed-files>`:
+//! `cargo xtask version-change <head-ref> <author> <version-file> <changed-files>`:
 //! a pull request may change `VERSION` or `CHANGELOG.md` only from
-//! `release/<VERSION>` (issue #592, `release::version_change`).
+//! `release/<VERSION>`, opened by the release app (issue #592,
+//! `release::version_change`, `release::release_author`). `<author>` is the
+//! login of the pull request's opener, empty when unknown;
 //! `<changed-files>` lists one changed path per line.
 
-pub const USAGE: &str = "<head-ref> <version-file> <changed-files-list-file>";
+pub const USAGE: &str = "<head-ref> <author> <version-file> <changed-files-list-file>";
 
 pub fn run(args: &[String]) -> Result<(), Vec<String>> {
-    let [head_ref, version_path, list_path] = args else {
+    let [head_ref, author, version_path, list_path] = args else {
         return Err(vec![format!("usage: cargo xtask version-change {USAGE}")]);
     };
     let version = crate::read_file(version_path)?;
@@ -17,7 +19,17 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect();
-    crate::release::version_change(&changed, head_ref, &version)
+    let mut errors = crate::release::version_change(&changed, head_ref, &version)
+        .err()
+        .unwrap_or_default();
+    if crate::release::changes_release_files(&changed) {
+        errors.extend(
+            crate::release::release_author((!author.is_empty()).then_some(author.as_str()))
+                .err()
+                .unwrap_or_default(),
+        );
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
 
 #[cfg(test)]

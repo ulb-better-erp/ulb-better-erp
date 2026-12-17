@@ -154,6 +154,49 @@ pub fn publish_gate(version: &str, source_branch: Option<&str>, green_nightly: b
     if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
 
+/// Login of the release app's bot user (app id 6120753, issue #592): the
+/// only author a release pull request may have. Keep it in step with
+/// `RELEASE_APP_ID`.
+pub const RELEASE_APP_LOGIN: &str = "ube-release-app[bot]";
+
+/// Whether `author`, the opener of a pull request, is the release app.
+/// Exact match only; `None` is an unknown author.
+///
+/// # Errors
+///
+/// When the author is unknown or anyone but the release app.
+pub fn release_author(author: Option<&str>) -> Result<(), Vec<String>> {
+    if author == Some(RELEASE_APP_LOGIN) {
+        Ok(())
+    } else {
+        Err(vec![format!(
+            "the pull request was opened by {author:?}, not by {RELEASE_APP_LOGIN}"
+        )])
+    }
+}
+
+/// Whether the app behind `RELEASE_APP_ID` (its `slug`, as the token minted
+/// for it reports) is the app whose bot login is `RELEASE_APP_LOGIN`.
+///
+/// # Errors
+///
+/// When `slug` plus `[bot]` is not `RELEASE_APP_LOGIN`.
+pub fn release_app(slug: &str) -> Result<(), Vec<String>> {
+    if format!("{slug}[bot]") == RELEASE_APP_LOGIN {
+        Ok(())
+    } else {
+        Err(vec![format!(
+            "RELEASE_APP_ID names the app {slug:?}, not {RELEASE_APP_LOGIN}; update RELEASE_APP_LOGIN or RELEASE_APP_ID"
+        )])
+    }
+}
+
+/// Whether `changed` (paths) contains `VERSION` or `CHANGELOG.md`, exactly.
+#[must_use]
+pub fn changes_release_files(changed: &[String]) -> bool {
+    changed.iter().any(|file| file == "VERSION" || file == "CHANGELOG.md")
+}
+
 /// Whether a pull request may change `VERSION` or `CHANGELOG.md` (issue
 /// #592): only from `release/<VERSION>` with a `CalVer` `VERSION`.
 ///
@@ -162,10 +205,7 @@ pub fn publish_gate(version: &str, source_branch: Option<&str>, green_nightly: b
 /// When either file changed on any other head branch, or `VERSION` is not
 /// `CalVer`.
 pub fn version_change(changed_files: &[String], head_ref: &str, version_file: &str) -> Result<(), Vec<String>> {
-    if !changed_files
-        .iter()
-        .any(|file| file == "VERSION" || file == "CHANGELOG.md")
-    {
+    if !changes_release_files(changed_files) {
         return Ok(());
     }
     let version = version_file.trim();
