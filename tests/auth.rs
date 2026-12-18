@@ -267,6 +267,28 @@ async fn successes_do_not_use_up_the_limits(app: Application) -> laravel::Result
     Ok(())
 }
 
+/// The `429` says when the window ends: 37 seconds into a minute, 23 are
+/// left (#599, `app::http::limits`).
+#[laravel::test(app = local_accounts)]
+async fn the_refusal_names_the_seconds_left_in_the_window(app: Application) -> laravel::Result<()> {
+    let user = account(AccountKind::Staff).await?;
+    app.travel_to(laravel::time::Timestamp::from_second(1_700_000_017).expect("a valid time"));
+
+    for _ in 0..5 {
+        app.post("/login")
+            .from("/login")
+            .form(credentials(&user, wrong()))
+            .await;
+    }
+    app.post("/login")
+        .form(credentials(&user, password()))
+        .await
+        .assert_status(429)
+        .assert_header("retry-after", "23");
+
+    Ok(())
+}
+
 #[laravel::test(app = local_accounts)]
 async fn a_success_clears_only_the_counter_of_its_own_address(app: Application) -> laravel::Result<()> {
     let victim = account(AccountKind::Staff).await?;

@@ -58,3 +58,16 @@ async fn a_late_give_back_never_counts_below_zero(_app: Application) {
         "the limit allows two, however often a count was given back"
     );
 }
+
+/// A count given back to zero stays at zero: the full limit is free again.
+#[laravel::test]
+async fn a_count_given_back_frees_the_whole_limit(_app: Application) {
+    let key = limit("returned", 2);
+    reserve(std::slice::from_ref(&key))
+        .await
+        .expect("first")
+        .give_back()
+        .await
+        .expect("give back");
+    assert_eq!(passing(&[key]).await, 2);
+}
