@@ -266,3 +266,6 @@ The issue numbers were read from the titles and bodies of all issues on
 | SLC-07 | [Service lifecycle](/requirements/service-lifecycle.md) | #685, #711 |
 | SLC-08 | [Service lifecycle](/requirements/service-lifecycle.md) | #686, #711 |
 | SLC-09 | [Service lifecycle](/requirements/service-lifecycle.md) | #709, #711 |
+| CHT-09 | [Chat agent and chat app](/requirements/chat-agent.md) | #760 |
+| CHT-10 | [Chat agent and chat app](/requirements/chat-agent.md) | #761 |
+| CHT-11 | [Chat agent and chat app](/requirements/chat-agent.md) | #762 |

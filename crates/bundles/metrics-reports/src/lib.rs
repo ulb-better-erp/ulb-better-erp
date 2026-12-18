@@ -17,6 +17,7 @@
 pub mod dora;
 pub mod gitlab;
 pub mod grafana;
+pub mod reports;
 
 /// Replays recorded GitLab answers in the tests.
 #[cfg(test)]

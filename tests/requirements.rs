@@ -793,6 +793,7 @@ async fn intakes(app: &Application, user: &User) -> Value {
     call(app, user, "requirements.intakes.list", &json!({})).await.1["intakes"].clone()
 }
 
+// req: ANF-11.1
 #[laravel::test]
 async fn whoever_is_not_in_the_team_submits_through_an_open_intake(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
@@ -866,6 +867,7 @@ async fn whoever_is_not_in_the_team_submits_through_an_open_intake(app: Applicat
     Ok(())
 }
 
+// req: ANF-11.1
 #[laravel::test]
 async fn the_switch_of_the_intakes_space_refuses_a_submission_at_the_door(app: Application) -> laravel::Result<()> {
     // The intake's own space, not the first space: who sees a switched-off
@@ -882,6 +884,7 @@ async fn the_switch_of_the_intakes_space_refuses_a_submission_at_the_door(app: A
     Ok(())
 }
 
+// req: ANF-11.1
 #[laravel::test]
 async fn a_submission_enters_the_approval_workflow(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;

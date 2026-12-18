@@ -40,8 +40,18 @@ A test names the criteria it checks in a comment line directly above it:
 not. `cargo xtask requirement-tests tracked.txt` (CI job "Fragments and OKF
 log") fails when a defined requirement has no row, a `test` row has no
 test, a `gap` or `later` row has one (the row moves to `test`, so the gaps
-only shrink), or a marker names no criterion or stands above no test. On
-success it prints the counts of tested criteria, gaps and deferred rows.
+only shrink), or a marker names no criterion or stands above no test.
+With `--closed closed-issues.txt` it also fails a `gap` or `later` row
+whose issue is closed: an issue closes at acceptance, so its criteria are
+tested or name the open issue that builds them. With `--log
+main-subjects.txt` (`git log --format=%s`) it warns about `gap` rows of an
+issue that already has a squash-merged pull request (`title (#n) (#pr)`):
+built, but no test names the criterion yet (found 2026-12-18: the OKR code
+of #98 and #99 had merged while STR-01 to STR-10 stayed gaps). On success
+it prints the coverage, the metric of this page: per requirement group
+and in total, the tested criteria with their share and the requirement IDs
+tested fully, partly or not at all; `--gaps` adds the open gaps per issue.
+`crate::requirement_coverage` holds these rules and their tests.
 `extension-points.txt` and `cargo xtask extension-points` catch the class
 of gap that was found first: a hook one bundle offers that no other bundle
 ever fills (the mail intake of tickets, #389).
@@ -130,7 +140,6 @@ page that defines its ID.
 | ANF-08.1 | The approvals show in a panel right of the document | test |
 | ANF-09 | Nichts nachbauen, was GitLab zeigt | gap #291 |
 | ANF-10 | Verknüpfung mit Penpot | gap #79 |
-| ANF-11 | Stakeholder reichen Anforderungen ein | gap #74 |
 | STK-01 | Rückmeldung zum Stand und zur Umgebung | gap #289 |
 | STK-02 | Schlanke, eigene Sicht | gap #76 |
 | STK-03 | Funktionsumfang der Stakeholder-Sicht | gap #322 |
@@ -197,16 +206,8 @@ page that defines its ID.
 | AUT-10 | Bei Abweichung anhalten und fragen | gap #82 |
 | AUT-11 | Umkehrbarkeit je Werkzeug | gap #82 |
 | AUT-12 | Nicht umkehrbare Schritte am Anfang bestätigen | gap #82 |
-| STR-01 | Portfolio mit Strategie- und OKR-Management | gap #98 |
 | STR-02.1 | The organisation chart is data with any levels; everyone signed in reads it | test |
-| STR-03 | Wer setzt Strategie, Maßnahmen und Initiativen | gap #98 |
-| STR-04 | OKR als Strategie-Werkzeug, Maßnahmen durch die AL | gap #98 |
-| STR-05 | Stabsreferate mit eigenen Zielen | gap #98 |
-| STR-06 | Maßnahmen von unten ableiten, Freigabe durch das Dezernat | gap #98 |
 | STR-07 | Agil statt Wasserfall: Kanban und OKR unter einem Dach | gap #62 |
-| STR-08 | Zentraler Check-in-Bericht | gap #290 |
-| STR-09 | Maßnahmen-Darstellung, Work Items nur als Zahl | gap #99 |
-| STR-10 | Kanban-Boards und Roadmap für Teams | gap #99 |
 | FLV-01 | Prozess nach Flight Levels | gap #101 |
 | FLV-02 | Flow Items als Kategorien | gap #101 |
 | FLV-03 | Ebenen grafisch zusammen darstellen | gap #101 |
@@ -242,8 +243,8 @@ page that defines its ID.
 | KPI-02.1 | A service's metrics show only to holders of the view key on its owning team (the department head by default) who are cleared for its data class; others get 404 alike for hidden and missing | test |
 | KPI-02.2 | GitLab's own analytics cannot show the numbers past the release: exposing GitLab roles are listed to the department head | gap #288 |
 | KPI-03.1 | Availability and response time of a service come from Grafana's API through the operator's queries, with only the service's plain name put in; a failed read keeps the last values and says why | test |
-| KPI-04 | Berichtsrhythmus und Sichtbarkeit | gap #370 |
-| KPI-05 | Freigabe nur durch die AL, nicht erzwingbar | gap #370 |
+| KPI-04 | Berichtsrhythmus und Sichtbarkeit | gap #108 |
+| KPI-05 | Freigabe nur durch die AL, nicht erzwingbar | gap #108 |
 | CRM-01 | Organisationen als Stakeholder der Services | gap #95 |
 | CRM-02 | Mit dem Servicekatalog verbunden | gap #96 |
 | CRM-03 | Schnell zu Tickets und Dokumenten | gap #96 |

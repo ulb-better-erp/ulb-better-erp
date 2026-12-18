@@ -5,7 +5,7 @@ use super::model::{
     BUNDLE_LIMIT, CiGate, Entry, EntryKind, MergeState, OWN_PULL_LIMIT, PACK_FOLDER, PACKAGE_LIMIT, Package,
     PackageKind, Pull, RECURRING_PACKAGE_LIMIT,
 };
-use super::order::{is_own, named_by, takes_slot};
+use super::order::{is_ci_repair, is_focus, is_own, named_by, takes_slot};
 use std::collections::BTreeSet;
 
 /// The status of a pull request, in the order the checks are made.
@@ -226,6 +226,8 @@ pub fn packages_of(entries: &[Entry], pulls: &[Pull], red: bool) -> Vec<Package>
             }
         }
     };
+    take(is_ci_repair, &mut new_work);
+    take(is_focus, &mut new_work);
     take(|entry| entry.stage == 1, &mut new_work);
 
     if !red {
