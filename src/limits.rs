@@ -7,11 +7,17 @@
 //!
 //! The windows are fixed: a window is `now / span`, so an attacker can use
 //! up the limit at the end of one window and again at the start of the next,
-//! up to twice the maximum across the boundary. This is accepted (#599).
+//! up to twice the maximum across the boundary. [V] accepted (#599): the
+//! long-run rate stays at the maximum per span. The framework's smooth
+//! bucket (`rate_limit::Bucket`) can give a try back but is not exported.
+//!
+//! Counters are keyed by a hash of the key: keys hold addresses, which must
+//! not stand in the cache in plain text nor overflow its key column.
 
 use laravel::cache;
 use laravel::rate_limit::Limit;
 use laravel::time::ToSpan;
+use sha2::{Digest, Sha256};
 
 /// The cache key of the counter of `key` in the window `now` falls in, and
 /// the milliseconds until that window ends.
@@ -19,7 +25,15 @@ fn counter(key: &str, limit: Limit) -> (String, u64) {
     let millis = limit.millis();
     let now = u64::try_from(laravel::now().timestamp().as_millisecond()).unwrap_or(0);
     let window = now / millis;
-    (format!("limits:{key}:{window}"), millis - now % millis)
+    (format!("limits:{}:{window}", hashed(key)), millis - now % millis)
+}
+
+/// The first 16 bytes of the key's SHA-256, in hex.
+fn hashed(key: &str) -> String {
+    Sha256::digest(key.as_bytes())[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The counters taken by one [`reserve`].
@@ -107,4 +121,18 @@ pub async fn reserve(limits: &[(String, Limit)]) -> laravel::Result<Reservation>
 pub async fn clear(key: &str, limit: Limit) -> laravel::Result<()> {
     cache::forget(&counter(key, limit).0).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counters_are_short_and_hide_the_key() {
+        let address = format!("{}@example.test", "a".repeat(400));
+        let hashed = hashed(&address);
+        assert_eq!(hashed.len(), 32, "{hashed}");
+        assert!(hashed.chars().all(|c| c.is_ascii_hexdigit()), "{hashed}");
+        assert_ne!(hashed, super::hashed("b@example.test"));
+    }
 }

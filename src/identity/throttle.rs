@@ -167,8 +167,8 @@ mod tests {
 
     /// No limit in the workspace is read first and counted after (#599,
     /// the class of #659): N parallel requests all pass a read-only check
-    /// before any of them counts. Count with `attempt` before the work and
-    /// give back or clear on success.
+    /// before any of them counts. Count with `limits::reserve` (or
+    /// `rate_limit::attempt`) before the work and give back or clear on success.
     #[test]
     fn no_limit_is_checked_and_counted_apart() {
         let found: Vec<String> = workspace_sources()
@@ -182,7 +182,7 @@ mod tests {
             .collect();
         assert!(
             found.is_empty(),
-            "use rate_limit::attempt instead of:\n{}",
+            "count before the work with crate::limits::reserve or rate_limit::attempt instead of:\n{}",
             found.join("\n")
         );
     }
