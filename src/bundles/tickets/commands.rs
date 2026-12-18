@@ -241,7 +241,7 @@ fn list(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: SpacePageInput = call.input()?;
         let space = require_visible(call.user.id, input.space_id).await?;
-        let mut page = space_page(&space, rules::page_size(input.limit), input.before).await?;
+        let mut page = space_page(call.user.id, &space, rules::page_size(input.limit), input.before).await?;
         let desk = TicketDesk::query()
             .filter(TicketDesk::space_id.eq(space.id))
             .first()

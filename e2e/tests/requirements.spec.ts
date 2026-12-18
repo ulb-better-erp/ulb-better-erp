@@ -26,10 +26,12 @@ test('a lead writes a requirement and marks an image in its next version', async
     // Unique per run and project: the projects share one database.
     const title = `Merkliste ${test.info().project.name} ${Date.now().toString(36)}`;
     await page.goto('/requirements');
-    await page.getByRole('combobox', { name: 'Raum', exact: true }).selectOption({ label: own });
-    await page.getByRole('textbox', { name: 'Titel', exact: true }).fill(title);
-    await page.getByLabel('Ziel (Abschnitt 1)').fill('Gemerkte Titel lassen sich exportieren.');
-    await page.getByRole('button', { name: 'Anlegen' }).click();
+    // Scoped: the form to submit through an intake has the same fields.
+    const form = page.locator('form', { has: page.getByRole('heading', { name: 'Neue Anforderung' }) });
+    await form.getByRole('combobox', { name: 'Raum', exact: true }).selectOption({ label: own });
+    await form.getByRole('textbox', { name: 'Titel', exact: true }).fill(title);
+    await form.getByLabel('Ziel (Abschnitt 1)').fill('Gemerkte Titel lassen sich exportieren.');
+    await form.getByRole('button', { name: 'Anlegen' }).click();
     await expect(page).toHaveURL(/\/requirements\/\d+$/);
     await expect(page.getByRole('heading', { level: 1 })).toContainText(title);
     const sections = page.getByRole('list', { name: 'Abschnitte' });
@@ -63,5 +65,29 @@ test('a lead writes a requirement and marks an image in its next version', async
     await page.getByRole('link', { name: 'Version 1 ansehen' }).click();
     await expect(page.getByText('Sie sehen Version 1; die neueste ist 2.')).toBeVisible();
     await expect(page.getByRole('img', { name: 'Trefferliste mit Suchfeld' })).toHaveCount(0);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+// Issue #74: who manages the space opens its intake; a requirement submitted through it shows where it came
+// from. The intake is a singleton of the shared space, so every run gives it the same name and state.
+test('a requirement is submitted through the open intake of a space', async ({ page }) => {
+    const intake = 'Anforderungen an Team 1.1.1';
+    const title = `Fernleihe ${test.info().project.name} ${Date.now().toString(36)}`;
+    await page.goto('/requirements');
+    const settings = page.getByRole('region', { name: 'Anlaufstellen für Einreichungen' });
+    await settings.getByRole('textbox', { name: `Name der Anlaufstelle von ${own}` }).fill(intake);
+    const open = settings.getByRole('switch', { name: `Nimmt Einreichungen an (${own})` });
+    if ((await open.getAttribute('aria-checked')) !== 'true') await open.click();
+    await settings.getByRole('button', { name: `Anlaufstelle von ${own} speichern` }).click();
+    await expect(settings).toContainText(`Die Anlaufstelle „${intake}“ nimmt Einreichungen an.`);
+
+    const form = page.locator('form', { has: page.getByRole('heading', { name: 'Anforderung einreichen' }) });
+    await form.getByRole('combobox', { name: 'Anlaufstelle', exact: true }).selectOption({ label: intake });
+    await form.getByRole('textbox', { name: 'Titel', exact: true }).fill(title);
+    await form.getByRole('textbox', { name: 'Ziel (Abschnitt 1)' }).fill('Fernleihen im Konto sehen.');
+    await form.getByRole('button', { name: 'Einreichen' }).click();
+    await expect(page).toHaveURL(/\/requirements\/\d+$/);
+    await expect(page.getByText(`Von Ihnen eingereicht über ${intake}`)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(title);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

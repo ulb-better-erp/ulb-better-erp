@@ -55,7 +55,7 @@ async fn index(
         None => None,
     };
     let candidates: Vec<serde_json::Value> = match &links {
-        Some(links) if wiki.can_edit => candidates(&space, links)
+        Some(links) if wiki.can_edit => candidates(user.id, &space, links)
             .await?
             .into_iter()
             .map(|(number, title)| serde_json::json!({ "number": number, "title": title }))

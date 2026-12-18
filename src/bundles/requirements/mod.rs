@@ -23,6 +23,7 @@
 mod artifact;
 mod commands;
 mod demo;
+mod intake;
 mod models;
 mod page;
 mod search;
@@ -35,7 +36,8 @@ use serde_json::Value;
 use ulb_bundle_requirements::{self as rules, Changes, Section};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{Requirement, RequirementVersion};
+pub use intake::{IntakeView, intake_of, open_intakes, submit, update_intake};
+pub use models::{Requirement, RequirementIntake, RequirementSubmission, RequirementVersion};
 
 use crate::bundles::approvals::Approval;
 use crate::bundles::files::SpaceFile;
@@ -107,10 +109,55 @@ fn refused(problems: &[String]) -> laravel::Error {
 /// `404`; a database error.
 pub async fn visible(user_id: u64, id: u64) -> laravel::Result<(Requirement, Space)> {
     let requirement = Requirement::find(id).await?.ok_or_else(not_found)?;
+    crate::v4_flags::ensure_visible(user_id, PREFIX, requirement.id).await?;
     let space = crate::spaces::find_visible(user_id, requirement.space_id)
         .await?
         .ok_or_else(not_found)?;
     Ok((requirement, space))
+}
+
+/// How a reader sees a requirement: as one who sees its space, or only as
+/// its submitter (#74), who sees the intake's name instead of the space's.
+enum Reader {
+    Space(Space),
+    Submitter { space_id: u64, intake: String },
+}
+
+/// Requirement `id` for whoever sees its space or submitted it, else
+/// `404`.
+async fn readable(user_id: u64, id: u64) -> laravel::Result<(Requirement, Reader)> {
+    let requirement = Requirement::find(id).await?.ok_or_else(not_found)?;
+    crate::v4_flags::ensure_visible(user_id, PREFIX, requirement.id).await?;
+    if let Some(space) = crate::spaces::find_visible(user_id, requirement.space_id).await? {
+        return Ok((requirement, Reader::Space(space)));
+    }
+    let submission = RequirementSubmission::query()
+        .filter(RequirementSubmission::requirement_id.eq(id) & RequirementSubmission::submitted_by.eq(user_id))
+        .first()
+        .await?
+        .ok_or_else(not_found)?;
+    let intake = RequirementIntake::find(submission.intake_id)
+        .await?
+        .ok_or_else(not_found)?;
+    let space_id = requirement.space_id;
+    Ok((
+        requirement,
+        Reader::Submitter {
+            space_id,
+            intake: intake.name,
+        },
+    ))
+}
+
+/// The space of requirement `id` for whoever sees the space or submitted
+/// the requirement, else `404`.
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn readable_space(user_id: u64, id: u64) -> laravel::Result<u64> {
+    let (requirement, _) = readable(user_id, id).await?;
+    Ok(requirement.space_id)
 }
 
 /// Whether `user_id` may write requirements of `space`.
@@ -177,7 +224,20 @@ pub async fn create(user_id: u64, space_id: u64, title: &str, sections: &Value) 
     let space = crate::spaces::require_visible(user_id, space_id).await?;
     require_write(user_id, &space).await?;
     let (title, sections) = checked(&space, title, sections).await?;
-    let json = json_of(&sections)?;
+    let id = insert(space.id, &title, &sections, user_id, None).await?;
+    show(user_id, id, None).await
+}
+
+/// Stores a new requirement with its first version by `user_id`; with
+/// `intake`, also the submission through it (#74).
+async fn insert(
+    space_id: u64,
+    title: &str,
+    sections: &[Section],
+    user_id: u64,
+    intake: Option<u64>,
+) -> laravel::Result<u64> {
+    let json = json_of(sections)?;
     let id = db::transaction(async |_tx| {
         let now = laravel::now().timestamp();
         let id: Option<i64> = db::query!(
@@ -193,10 +253,18 @@ pub async fn create(user_id: u64, space_id: u64, title: &str, sections: &Value) 
         )
         .statement()
         .await?;
+        if let Some(intake) = intake {
+            db::query!(
+                "INSERT INTO requirement_submissions (requirement_id, intake_id, submitted_by, created_at, updated_at)
+                 VALUES ({id}, {intake}, {user_id}, {now}, {now})"
+            )
+            .statement()
+            .await?;
+        }
         Ok(id)
     })
     .await?;
-    show(user_id, id.cast_unsigned(), None).await
+    Ok(id.cast_unsigned())
 }
 
 /// Saves the next version of requirement `id` on top of version `base`.
@@ -340,10 +408,25 @@ pub struct Detail {
     pub version: Shown,
     /// Every version, newest first.
     pub versions: Vec<VersionEntry>,
-    /// The workflow state's German label, while its type runs on one.
+    /// The workflow state's German label, while its type runs on one and
+    /// the viewer sees the space.
     pub state: Option<String>,
+    /// The intake it came through, when submitted from outside the team.
+    pub submitted: Option<Submitted>,
+    /// Whether the viewer sees the space (else only its own submission:
+    /// no workflow, no approvals).
+    pub sees_space: bool,
     /// Whether the viewer may save the next version.
     pub may_write: bool,
+}
+
+/// A requirement submitted through an intake (#74).
+#[derive(Debug, Clone, Serialize)]
+pub struct Submitted {
+    /// The intake's name.
+    pub intake: String,
+    /// Whether the viewer submitted it.
+    pub mine: bool,
 }
 
 /// The content of one version.
@@ -363,7 +446,7 @@ pub struct Shown {
 ///
 /// `404` for a hidden requirement or an unknown version; a database error.
 pub async fn show(user_id: u64, id: u64, number: Option<i32>) -> laravel::Result<Detail> {
-    let (requirement, space) = visible(user_id, id).await?;
+    let (requirement, reader) = readable(user_id, id).await?;
     let rows = RequirementVersion::query()
         .filter(RequirementVersion::requirement_id.eq(id))
         .order_by(RequirementVersion::number)
@@ -392,13 +475,45 @@ pub async fn show(user_id: u64, id: u64, number: Option<i32>) -> laravel::Result
         .await
         .ok()
         .map(|document| document.state.label);
+    let submission = RequirementSubmission::query()
+        .filter(RequirementSubmission::requirement_id.eq(id))
+        .first()
+        .await?;
+    let submitted = match &submission {
+        Some(submission) => RequirementIntake::find(submission.intake_id)
+            .await?
+            .map(|intake| Submitted {
+                intake: intake.name,
+                mine: submission.submitted_by == user_id,
+            }),
+        None => None,
+    };
+    let (space, sees_space, may_write) = match reader {
+        Reader::Space(space) => {
+            let may = may_write(user_id, &space).await?;
+            (
+                SpaceRef {
+                    id: space.id,
+                    name: space.name,
+                },
+                true,
+                may,
+            )
+        }
+        Reader::Submitter { space_id, intake } => (
+            SpaceRef {
+                id: space_id,
+                name: intake,
+            },
+            false,
+            false,
+        ),
+    };
     Ok(Detail {
         id,
         r#ref: artifact(id),
-        space: SpaceRef {
-            id: space.id,
-            name: space.name.clone(),
-        },
+        space,
+        submitted,
         current_version: requirement.current_version,
         released_version: requirement.released_version,
         release_note: rules::release_note(
@@ -413,7 +528,8 @@ pub async fn show(user_id: u64, id: u64, number: Option<i32>) -> laravel::Result
         },
         versions,
         state,
-        may_write: may_write(user_id, &space).await?,
+        sees_space,
+        may_write,
     })
 }
 
@@ -434,24 +550,59 @@ pub async fn index(user_id: u64, space_id: Option<u64>) -> laravel::Result<Vec<S
         .filter(|space| ulb_core::registry::is_on(KEY, Some(space.id), &switches, &crate::registry::depends_on))
         .collect();
     let ids: Vec<u64> = spaces.iter().map(|space| space.id).collect();
-    let rows = Requirement::query()
+    let mut rows = Requirement::query()
         .filter(Requirement::space_id.is_in(&ids))
         .order_by(Requirement::updated_at.desc())
         .limit(LIST_LIMIT)
         .get()
         .await?;
+    let mut names: Vec<(u64, String)> = spaces.into_iter().map(|space| (space.id, space.name)).collect();
+    if space_id.is_none() {
+        // The caller's own submissions to spaces it does not see (#74),
+        // named by their intake.
+        let mine = RequirementSubmission::query()
+            .filter(RequirementSubmission::submitted_by.eq(user_id))
+            .get()
+            .await?;
+        let wanted: Vec<u64> = mine.iter().map(|submission| submission.requirement_id).collect();
+        let intakes = RequirementIntake::query()
+            .filter(RequirementIntake::id.is_in(mine.iter().map(|submission| submission.intake_id).collect::<Vec<_>>()))
+            .get()
+            .await?;
+        let extra: Vec<Requirement> = Requirement::query()
+            .filter(Requirement::id.is_in(&wanted))
+            .get()
+            .await?
+            .into_iter()
+            .filter(|row| !ids.contains(&row.space_id))
+            .collect();
+        for row in &extra {
+            let intake = mine
+                .iter()
+                .find(|submission| submission.requirement_id == row.id)
+                .and_then(|submission| intakes.iter().find(|intake| intake.id == submission.intake_id));
+            if let Some(intake) = intake {
+                names.push((row.space_id, intake.name.clone()));
+            }
+        }
+        rows.extend(extra);
+        rows.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(b.id.cmp(&a.id)));
+        rows.truncate(usize::try_from(LIST_LIMIT).unwrap_or(usize::MAX));
+    }
+    // A flagged or deleted requirement is no row for this viewer (#591).
+    let rows = crate::v4_flags::retain_visible(user_id, PREFIX, rows, |row| row.id).await?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
-            let space = spaces.iter().find(|space| space.id == row.space_id)?;
+            let (space_id, name) = names.iter().find(|(id, _)| *id == row.space_id)?;
             Some(Summary {
                 r#ref: artifact(row.id),
                 url: format!("/requirements/{}", row.id),
                 id: row.id,
                 title: row.title,
                 space: SpaceRef {
-                    id: space.id,
-                    name: space.name.clone(),
+                    id: *space_id,
+                    name: name.clone(),
                 },
                 current_version: row.current_version,
                 released_version: row.released_version,

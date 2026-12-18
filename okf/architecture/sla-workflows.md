@@ -52,6 +52,20 @@ Proposed by Claude under the owner's delegation; overridable.
 * **Dependencies**: tickets uses sla-workflows, never the other way round
   ([bundles](/architecture/bundles.md)); the catalog knows no ticket.
 
+# Closing package (#46)
+
+How the bundle meets the acceptance criteria every bundle shares
+([bundles](/architecture/bundles.md)):
+
+| Criterion | Where it holds |
+|---|---|
+| All slices closed | #47 (PR 429) merged |
+| The switch blocks an action and a view | Generic over every bundle: `every_switch_blocks_every_command_and_view_of_its_bundle` |
+| Every command on REST and MCP | Generic: `every_get_command_answers_alike_on_both_doors`, `every_write_command_refuses_alike_on_both_doors`; `tests/sla_workflows.rs` compares both doors per command |
+| Abuse potential completed | The section below, L1 to L6; `cargo xtask abuse-tests` checks every named test |
+| Playwright | `e2e/tests/sla.spec.ts`: the catalog keeps categories and a ticket takes its deadline from its category |
+| Requirement criteria | TKT-05.4, TKT-07.1 to 07.3, TKT-08.1 to 08.3 `test` ([acceptance](/requirements/acceptance-sla-workflows.md)) |
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |

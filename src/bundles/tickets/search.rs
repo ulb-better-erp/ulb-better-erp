@@ -31,6 +31,11 @@ fn find<'a>(user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> 
             .limit(CANDIDATES)
             .get()
             .await?;
+        let candidates =
+            crate::v4_flags::retain_visible(user.id, ulb_bundle_tickets::rules::PREFIX, candidates, |ticket| {
+                ticket.id
+            })
+            .await?;
         Ok(candidates
             .into_iter()
             .map(|ticket| Hit {

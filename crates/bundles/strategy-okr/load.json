@@ -1,4 +1,7 @@
 {
     "area": "strategy-okr",
-    "reason": "Declared ahead of its first slice; the slice that adds the commands adds their load steps."
+    "steps": [
+        { "name": "page.strategy_okr.index", "weight": 2, "path": "/okr" },
+        { "name": "api.strategy_okr.index", "weight": 5, "path": "/api/okr" }
+    ]
 }

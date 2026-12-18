@@ -54,6 +54,9 @@ sources:
   are filled from the packages in the order the queue prints them, never by
   choice. A package already claimed (`status: in arbeit`, `in progress`, an
   open pull request of a thread) is skipped.
+* **[D]** A claim whose "Part of #N" pull request merged, with no pull
+  request open any more, holds no slot; the loop removes its label (#715
+  makes the queue check it).
 * **[E]** While the nightly is red only repair packages start
   ([owner-update]); the queue puts the red nightly into stage 1.
 * **[D]** Each start names the model roles: Sonnet implements; an Opus

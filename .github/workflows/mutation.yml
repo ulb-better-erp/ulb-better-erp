@@ -1,10 +1,10 @@
 name: Mutation tests (complete)
 
 # The complete cargo-mutants run of the workspace in shards, as in the
-# reference project (nova-imperium, mutation.yml). It runs every night on main
-# as the safety net, and for the release pull request; pull requests, the
-# merge queue and pushes to main run no mutation tests (owner, 2026-12-08;
-# okf/ops/ci.md). ci.yml calls it for a pull request whose head is release/*;
+# reference project (nova-imperium, mutation.yml). It is the daily full run
+# (okf/ops/way-of-working.md): every night on main, with CodeQL; a release
+# needs it green on its commit. Pull requests and pushes to main run no
+# mutation tests, the merge queue only the changed lines (ci.yml).
 # "Run workflow" runs it on any branch by hand. A red night on main opens or
 # updates one issue; that issue is fixed first, before other work.
 #
@@ -14,10 +14,12 @@ name: Mutation tests (complete)
 # without selection, as the safety net for what coverage cannot see.
 on:
     schedule:
-        # 21:23 UTC, so the run ends before the working day and leaves the
-        # runners to pull requests. Saturday is the full run without selection.
-        - cron: '23 21 * * 0-5'
-        - cron: '23 21 * * 6'
+        # The daily full run (okf/ops/way-of-working.md): 23:13 UTC is 0:13
+        # in Berlin in winter (1:13 in summer); it ends before the working day
+        # and leaves the runners to pull requests. Saturday is the full run
+        # without selection. CodeQL runs in the same night (job codeql).
+        - cron: '13 23 * * 0-5'
+        - cron: '13 23 * * 6'
     workflow_call:
         inputs:
             full:
@@ -33,6 +35,7 @@ on:
 
 permissions:
     contents: read
+    packages: read
 
 env:
     CARGO_TERM_COLOR: always
@@ -60,7 +63,10 @@ jobs:
             shards: ${{ steps.mode.outputs.shards }}
         services:
             postgres:
-                image: mirror.gcr.io/library/postgres:18-alpine
+                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ github.token }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -72,7 +78,7 @@ jobs:
             - name: Selection or full run, and the shards
               id: mode
               env:
-                  FULL: ${{ inputs.full == true || github.event.schedule == '23 21 * * 6' }}
+                  FULL: ${{ inputs.full == true || github.event.schedule == '13 23 * * 6' }}
               run: |
                   if [ "$FULL" = "true" ]; then
                     echo "select=false" >> "$GITHUB_OUTPUT"
@@ -81,7 +87,7 @@ jobs:
                     echo "select=true" >> "$GITHUB_OUTPUT"
                     echo "shards=[$(seq -s, 0 23)]" >> "$GITHUB_OUTPUT"
                   fi
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               if: steps.mode.outputs.select == 'true'
               with:
                   persist-credentials: false
@@ -89,6 +95,9 @@ jobs:
               run: rustup show active-toolchain || rustup toolchain install
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
               if: steps.mode.outputs.select == 'true'
+              with:
+                  # Shared by the nightly and the merge queue: the queue starts warm from main.
+                  shared-key: mutation-test-map
             - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
               if: steps.mode.outputs.select == 'true'
               with:
@@ -107,7 +116,7 @@ jobs:
                   cargo xtask test-map messages.json profiles "$PWD" test-map.tsv
                   grep -c '^target' test-map.tsv
                   grep '^target.*always$' test-map.tsv || true
-            - uses: actions/upload-artifact@v7
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               if: steps.mode.outputs.select == 'true'
               with:
                   name: mutation-test-map
@@ -135,7 +144,10 @@ jobs:
                 shard: ${{ fromJSON(needs.test-map.outputs.shards) }}
         services:
             postgres:
-                image: mirror.gcr.io/library/postgres:18-alpine
+                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ github.token }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -144,32 +156,26 @@ jobs:
                     --health-cmd "pg_isready -U postgres" --health-interval 5s
                     --health-timeout 5s --health-retries 10
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
             - run: rustup show active-toolchain || rustup toolchain install
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+              with:
+                  # Shared by the nightly and the merge queue: the queue starts warm from main.
+                  shared-key: mutation-shard
             - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
               with:
                   tool: cargo-mutants
-            # cargo-mutants calls cargo through `CARGO`; the stand-in selects the
-            # test programs per mutant. cargo-mutants is started directly, since
-            # `cargo mutants` would set `CARGO` back to cargo itself.
-            - uses: actions/download-artifact@v8
+            # The same selection as the merge queue (ci.yml, job mutation).
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
               if: needs.test-map.outputs.select == 'true'
               with:
                   name: mutation-test-map
             - name: Test selection per mutant
               if: needs.test-map.outputs.select == 'true'
-              run: |
-                  cargo build --quiet --package xtask
-                  cp target/debug/xtask "$RUNNER_TEMP/xtask"
-                  printf '#!/bin/sh\nexec "%s" mutant-cargo "$@"\n' "$RUNNER_TEMP/xtask" > "$RUNNER_TEMP/cargo-select"
-                  chmod +x "$RUNNER_TEMP/cargo-select"
-                  echo "MUTANT_REAL_CARGO=$(command -v cargo)" >> "$GITHUB_ENV"
-                  echo "MUTANT_TEST_MAP=$PWD/test-map.tsv" >> "$GITHUB_ENV"
-                  echo "MUTANT_SOURCE_ROOT=$PWD" >> "$GITHUB_ENV"
-                  echo "CARGO=$RUNNER_TEMP/cargo-select" >> "$GITHUB_ENV"
+              # The stand-in compares each file with this checkout to find the mutated line.
+              run: MUTANT_SOURCE_ROOT="$PWD" bash .github/scripts/mutation-select.sh
             # Missed and timed-out mutants are judged by the gate job, not by the exit code (#234).
             - name: Mutate shard ${{ matrix.shard }}
               env:
@@ -183,7 +189,7 @@ jobs:
               run: >-
                   cargo-mutants mutants --workspace --exclude 'src/zones/*.rs' --shard "$SHARD/$TOTAL"
                   --sharding round-robin --no-shuffle || cargo xtask mutants-exit $?
-            - uses: actions/upload-artifact@v7
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: mutation-shard-${{ matrix.shard }}
                   path: mutants.out/outcomes.json
@@ -202,7 +208,10 @@ jobs:
         timeout-minutes: 180
         services:
             postgres:
-                image: mirror.gcr.io/library/postgres:18-alpine
+                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+                credentials:
+                    username: ${{ github.actor }}
+                    password: ${{ github.token }}
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -211,7 +220,7 @@ jobs:
                     --health-cmd "pg_isready -U postgres" --health-interval 5s
                     --health-timeout 5s --health-retries 10
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
             - run: rustup show active-toolchain || rustup toolchain install
@@ -225,7 +234,7 @@ jobs:
               run: >-
                   cargo mutants --package ulb-better-erp --features zone-v3 --file 'src/zones/*.rs' --no-shuffle
                   -- --lib --test zones_v3 --test proxies_v3 || cargo xtask mutants-exit $?
-            - uses: actions/upload-artifact@v7
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: mutation-shard-v3
                   path: mutants.out/outcomes.json
@@ -244,19 +253,19 @@ jobs:
             contents: read
             issues: write # the issue for a file below its floor (last step)
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
             - run: rustup show active-toolchain || rustup toolchain install
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-            - uses: actions/download-artifact@v8
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
               with:
                   pattern: mutation-shard-*
                   path: reports
             - name: Total score and no file below its floor (mutation-floors.txt)
               id: gate
               run: cargo xtask mutation-gate reports/*/outcomes.json --shard-timeout-minutes 180
-            - uses: actions/upload-artifact@v7
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               if: always()
               with:
                   name: mutation-report
@@ -288,14 +297,25 @@ jobs:
                     gh issue edit "$number" --body-file body.md
                   fi
 
+    # CodeQL belongs to the daily full run (okf/ops/way-of-working.md); a
+    # red analysis fails the night like a red shard.
+    codeql:
+        name: CodeQL (daily full run)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        permissions:
+            contents: read
+            security-events: write
+        uses: ./.github/workflows/codeql.yml
+
     # A night that fails before the gate (a shard, the merge) opens its own
     # issue, so floors are never hidden behind a broken run (reference #844).
     failure-issue:
         name: Issue for a night that failed before the gate
-        needs: [test-map, mutation-shard, mutation-v3, mutation]
+        needs: [test-map, mutation-shard, mutation-v3, mutation, codeql]
         if: >-
             always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
             (needs.test-map.result == 'failure' || needs.mutation-shard.result == 'failure' || needs.mutation-v3.result == 'failure' ||
+            needs.codeql.result == 'failure' ||
             (needs.mutation.result == 'failure' && needs.mutation.outputs.gate != 'failure'))
         runs-on: ubuntu-latest
         timeout-minutes: 10
@@ -313,11 +333,12 @@ jobs:
                   SHARDS: ${{ needs.mutation-shard.result }}
                   V3: ${{ needs.mutation-v3.result }}
                   MERGE: ${{ needs.mutation.result }}
+                  CODEQL: ${{ needs.codeql.result }}
               run: |
                   {
                     printf 'The nightly complete mutation run of main (%s) failed before the gate, so no file was checked against its floor:\n\n' "$RUN"
                     printf -- '- Test map: %s\n' "$MAP"
-                    printf -- '- Mutation shards: %s\n- Zone V3 build: %s\n- Merge and gate job: %s\n' "$SHARDS" "$V3" "$MERGE"
+                    printf -- '- Mutation shards: %s\n- Zone V3 build: %s\n- Merge and gate job: %s\n- CodeQL: %s\n' "$SHARDS" "$V3" "$MERGE" "$CODEQL"
                     printf '\nA cancelled shard ran into its timeout-minutes: add shards (okf/ops/ci.md). Find the failing step in the log of the run. Updated every night until the run is green; close this issue when it is.\n'
                   } > body.md
                   number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1)

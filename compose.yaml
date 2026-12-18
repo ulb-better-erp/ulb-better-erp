@@ -72,7 +72,7 @@ x-app: &app
         - /app/storage/logs:uid=65532,gid=65532
 
 x-proxy: &proxy
-    image: mirror.gcr.io/library/caddy:2.11-alpine
+    image: ghcr.io/ulb-better-erp/mirror/library/caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     read_only: true
     user: '65532:65532'
     cap_drop: [ALL]
@@ -139,7 +139,7 @@ services:
         deploy: { resources: { limits: { memory: 64m } } }
 
     db:
-        image: mirror.gcr.io/library/postgres:18-alpine
+        image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
         environment:
             POSTGRES_USER: ulb
             POSTGRES_DB: ulb
@@ -204,7 +204,7 @@ services:
     # Redis for the live server, which scales over it (Q14): several `live`
     # replicas share channels and presence through it. Nothing is stored.
     redis:
-        image: mirror.gcr.io/library/redis:8-alpine
+        image: ghcr.io/ulb-better-erp/mirror/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         labels: { ulb.zone: n }
         user: '999:1000'
         read_only: true
@@ -233,7 +233,7 @@ services:
     # at http://live:6001, browsers subscribe through the proxy. Private
     # channels are granted by the app (`/broadcasting/auth`).
     live:
-        image: ghcr.io/sockudo/sockudo:5.3.0
+        image: ghcr.io/sockudo/sockudo:5.3.0@sha256:e8b49d8390c834a5522cc81245ff3970c8aec62b864c097e9f5cdf0aae221d3c
         labels: { ulb.zone: n }
         read_only: true
         cap_drop: [ALL]
@@ -311,7 +311,7 @@ services:
         deploy: { resources: { limits: { memory: 64m } } }
 
     db-v3:
-        image: mirror.gcr.io/library/postgres:18-alpine
+        image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
         profiles: [v3]
         labels: { ulb.zone: v3 }
         environment:

@@ -194,6 +194,25 @@ pub struct Entry {
     pub started: bool,
     /// A parent whose children are all closed: its own last package.
     pub closing: bool,
+    /// The prioritisation of new work (okf/ops/way-of-working.md).
+    pub rank: Rank,
+}
+
+/// The five levels of the owner's prioritisation of new work
+/// (okf/ops/way-of-working.md), each deciding only on a tie of the one
+/// before; the fifth, the ID, is the entry's number.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Rank {
+    /// Level 1: the main task (release 1, the requirements file), not a
+    /// requirement from a conversation (label `gespräch`).
+    pub main: bool,
+    /// Level 2: how many open issues it blocks (native "blocked by").
+    pub blocks: usize,
+    /// Level 3: its system (bundle) is being built, an issue of it is in
+    /// progress or named by an open pull request.
+    pub building: bool,
+    /// Level 4: its size, the checkboxes of its description.
+    pub size: usize,
 }
 
 /// The state of a recurring task in the answer.
