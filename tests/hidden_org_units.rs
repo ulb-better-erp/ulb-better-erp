@@ -848,11 +848,22 @@ const ORG_OUTPUT_KEYS: &[&str] = &[
     "org_unit_id",
     "owner_unit_id",
     "owning_unit",
-    "parent_id",
     "team_id",
     "to_unit_id",
     "unit_id",
 ];
+
+/// Output keys that hold the id of the parent of the object they sit in, of
+/// the object's own kind: a unit id only in an org unit (a GitLab group's
+/// `parent_id` is a GitLab id, which may equal a unit id by chance).
+const ORG_PARENT_KEYS: &[&str] = &["parent_id"];
+
+/// Whether `map`, found under `parent`, is an org unit: a stored unit
+/// carries its level (`kind_id`), and a unit nested in another object sits
+/// under one of [`ORG_OUTPUT_OBJECTS`].
+fn is_org_unit(map: &Map<String, Value>, parent: Option<&str>) -> bool {
+    map.contains_key("kind_id") || parent.is_some_and(|parent| ORG_OUTPUT_OBJECTS.contains(&parent))
+}
 
 /// Output keys whose object's `id` is a unit id.
 const ORG_OUTPUT_OBJECTS: &[&str] = &["org_unit", "team", "unit"];
@@ -917,6 +928,7 @@ fn shows(value: &Value, hidden: &Hidden, path: &str, parent: Option<&str>, found
                     found.push(format!("{here} (a unit id as key)"));
                 }
                 let unit_key = ORG_OUTPUT_KEYS.contains(&key.as_str())
+                    || (ORG_PARENT_KEYS.contains(&key.as_str()) && is_org_unit(map, parent))
                     || (key == "id" && parent.is_some_and(|parent| ORG_OUTPUT_OBJECTS.contains(&parent)));
                 if unit_key && child.as_u64().is_some_and(|id| hidden.units.contains(&id)) {
                     found.push(format!("{here} = {child}"));
@@ -934,6 +946,28 @@ fn shows(value: &Value, hidden: &Hidden, path: &str, parent: Option<&str>, found
         }
         _ => {}
     }
+}
+
+/// A `parent_id` is a unit id only in an org unit: the GitLab group linked
+/// to a unit carries GitLab's own parent id, which may equal a hidden unit's
+/// id by chance (a fresh database hands out small ids to both).
+#[test]
+fn a_parent_id_counts_as_a_unit_only_in_an_org_unit() {
+    let hidden = Hidden {
+        units: BTreeSet::from([5]),
+        names: BTreeSet::new(),
+    };
+    let found = |value: Value| {
+        let mut found = Vec::new();
+        shows(&value, &hidden, "$", None, &mut found);
+        found
+    };
+    let group = json!({ "department": { "unit_id": 7, "group": { "id": 9, "parent_id": 5, "name": "IT" } } });
+    assert_eq!(found(group), Vec::<String>::new());
+    let stored = json!([{ "id": 8, "parent_id": 5, "kind_id": 2, "name": "Team" }]);
+    assert_eq!(found(stored), vec!["$[0].parent_id = 5"]);
+    let nested = json!({ "unit": { "id": 8, "parent_id": 5 } });
+    assert_eq!(found(nested), vec!["$.unit.parent_id = 5"]);
 }
 
 /// The inputs a read command is scanned with: none, or the visible space,
@@ -1141,6 +1175,8 @@ const MUST_SHOW: &[(&str, &str)] = &[
     ("page:/catalog/{kind}/{namespace}/{name}", "stakeholders"),
     ("gitlab_sync.structure", "unit_id"),
     ("page:/services", "owners"),
+    // The team below the flagged unit names it as its parent.
+    ("org.units.index", "parent_id"),
 ];
 
 fn shown_by(seen: &BTreeMap<String, Vec<String>>, command: &str, part: &str) -> bool {
