@@ -118,6 +118,7 @@ describe('mentions', () => {
     });
 });
 
+// req: CHT-04.1
 describe('prefill of the shown artifact', () => {
     it('is on unless switched off, and the choice is kept', () => {
         const store = memoryStore();
