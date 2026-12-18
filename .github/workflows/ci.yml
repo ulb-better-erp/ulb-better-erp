@@ -205,8 +205,10 @@ jobs:
                     cat page.json >> anforderung.json
                   done
                   cargo xtask requirements okf-files.txt --issues anforderung.json
-            - name: Every criterion of the release names a test (okf/requirements/acceptance.md)
-              run: cargo xtask requirement-tests tracked.txt
+            - name: Every criterion of the release names a test, coverage (okf/requirements/acceptance.md)
+              run: |
+                  git log --format=%s HEAD > main-subjects.txt
+                  cargo xtask requirement-tests tracked.txt --log main-subjects.txt
             - name: Every extension point is registered or waits with its issue (extension-points.txt)
               run: cargo xtask extension-points tracked.txt
             - name: Every npm dependency and override is used
