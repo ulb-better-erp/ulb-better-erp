@@ -36,9 +36,9 @@ has only a `later` row here.
 | CHT-09.5 | The admin configures name, provider, model, instructions and tool allow-list; switched off it does not answer | gap #760 |
 | CHT-09.6 | Other bundles hand the agent a request in an artifact's thread | gap #760 |
 | CHT-09.7 | Turns, tool calls, proposals and decisions in the event log; tokens per person and day limited | gap #760 |
-| CHT-11.1 | Installable PWA with manifest, icons and own start address, own window | gap #762 |
-| CHT-11.2 | The app shows only spaces, chat, threads and the agent conversation | gap #762 |
-| CHT-11.3 | The app signs in like the platform and has exactly the person's rights | gap #762 |
-| CHT-11.4 | Live messages; desktop notification for mentions and proposals if allowed | gap #762 |
-| CHT-11.5 | Design, keyboard and accessibility checks and an own size budget | gap #762 |
+| CHT-11.1 | Installable PWA with manifest, icons and own start address, own window | test |
+| CHT-11.2 | The app shows only spaces, chat, threads and the agent conversation | test |
+| CHT-11.3 | The app signs in like the platform and has exactly the person's rights | test |
+| CHT-11.4 | Live messages; desktop notification for mentions and proposals if allowed | test |
+| CHT-11.5 | Design, keyboard and accessibility checks and an own size budget | test |
 | CHT-10 | Open chat API for native clients (whole requirement, kept open by the owner, not built) | later #761 |

@@ -9,6 +9,7 @@
 //! (`spaces::require_visible`, else `404`); read-only accounts only read
 //! (registry). A thread needs an artifact the writer sees (references).
 
+mod app;
 mod classes;
 mod commands;
 mod demo;
