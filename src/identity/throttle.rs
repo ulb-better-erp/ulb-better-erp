@@ -102,4 +102,88 @@ mod tests {
         assert_eq!(pair.limit(), Limit::per_minute(5));
         assert_eq!(email.limit(), Limit::per_hour(20));
     }
+
+    /// Rust files of the workspace's own code: `src/` and `crates/`.
+    fn workspace_sources() -> Vec<std::path::PathBuf> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut pending = vec![root.join("src"), root.join("crates")];
+        let mut files = Vec::new();
+        while let Some(dir) = pending.pop() {
+            for entry in std::fs::read_dir(&dir).expect("readable source directory").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if path.file_name().is_none_or(|name| name != "target") {
+                        pending.push(path);
+                    }
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        files
+    }
+
+    /// The places in `code` that use the rate limiter's read-only check or
+    /// its unconditional count, by path or by import.
+    fn split_limit_uses(code: &str) -> Vec<String> {
+        let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        let module = concat!("rate", "_limit::");
+        let mut found = Vec::new();
+        for (at, _) in code.match_indices(module) {
+            let rest = &code[at + module.len()..];
+            for name in ["check", "hit"] {
+                if rest
+                    .strip_prefix(name)
+                    .is_some_and(|after| after.starts_with(['(', ';', ',', '}', ':']))
+                {
+                    found.push(format!("{module}{name}"));
+                }
+            }
+            if let Some(group) = rest.strip_prefix('{').and_then(|group| group.split('}').next()) {
+                for name in group.split(',') {
+                    if matches!(name, "check" | "hit") || name.starts_with("checkas") || name.starts_with("hitas") {
+                        found.push(format!("{module}{{{name}}}"));
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_class_check_finds_every_spelling() {
+        let calls = concat!("rate", "_limit::check(&k, l); rate", "_limit :: hit (&k, l);");
+        assert_eq!(split_limit_uses(calls).len(), 2);
+        let import = concat!("use laravel::rate", "_limit::{self, Limit, check as c, hit};");
+        assert_eq!(split_limit_uses(import).len(), 2);
+        let atomic = concat!(
+            "rate",
+            "_limit::attempt(&k, l); rate",
+            "_limit::clear(&k); rate",
+            "_limit::checked_key"
+        );
+        assert!(split_limit_uses(atomic).is_empty());
+    }
+
+    /// No limit in the workspace is read first and counted after (#599,
+    /// the class of #659): N parallel requests all pass a read-only check
+    /// before any of them counts. Count with `attempt` before the work and
+    /// give back or clear on success.
+    #[test]
+    fn no_limit_is_checked_and_counted_apart() {
+        let found: Vec<String> = workspace_sources()
+            .into_iter()
+            .flat_map(|path| {
+                let code = std::fs::read_to_string(&path).expect("readable source file");
+                split_limit_uses(&code)
+                    .into_iter()
+                    .map(move |hit| format!("{}: {hit}", path.display()))
+            })
+            .collect();
+        assert!(
+            found.is_empty(),
+            "use rate_limit::attempt instead of:\n{}",
+            found.join("\n")
+        );
+    }
 }

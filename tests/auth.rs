@@ -219,6 +219,54 @@ async fn five_failures_a_minute_lock_the_address_on_this_client(app: Application
     Ok(())
 }
 
+/// Parallel wrong passwords for one address get no more tries than five
+/// in a row would (#599): the limit is counted before the password is
+/// looked at, not read first and counted after the failure.
+#[laravel::test(app = local_accounts)]
+async fn parallel_failures_get_no_more_tries_than_the_limit(app: Application) -> laravel::Result<()> {
+    let user = account(AccountKind::Staff).await?;
+
+    let requests = (0..20).map(|_| {
+        app.post("/login")
+            .from("/login")
+            .form(credentials(&user, wrong()))
+            .into_future()
+    });
+    let answered = app::testing::at_once(requests)
+        .await
+        .iter()
+        .filter(|response| response.status() != 429)
+        .count();
+    assert!(
+        answered <= 5,
+        "{answered} of 20 parallel wrong passwords were tried, at most 5 may be"
+    );
+
+    app.post("/login")
+        .form(credentials(&user, password()))
+        .await
+        .assert_status(429)
+        .assert_guest();
+
+    Ok(())
+}
+
+/// Counting before the check must not turn sign-ins that succeed into
+/// failures: more successes than any limit allows failures all pass.
+#[laravel::test(app = local_accounts)]
+async fn successes_do_not_use_up_the_limits(app: Application) -> laravel::Result<()> {
+    let user = account(AccountKind::Staff).await?;
+
+    for _ in 0..55 {
+        app.post("/login")
+            .form(credentials(&user, password()))
+            .await
+            .assert_authenticated_as(&user);
+    }
+
+    Ok(())
+}
+
 #[laravel::test(app = local_accounts)]
 async fn a_success_clears_only_the_counter_of_its_own_address(app: Application) -> laravel::Result<()> {
     let victim = account(AccountKind::Staff).await?;
