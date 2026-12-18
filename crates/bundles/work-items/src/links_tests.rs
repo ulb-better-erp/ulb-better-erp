@@ -1,6 +1,5 @@
 use super::{LinkError, LinkKind, MAX_LINKS, Row, Stored, check_new, is_blocked, row, seen_from};
 
-// req: WI-05.1
 #[test]
 fn kinds_have_the_keys_of_both_doors() {
     let keys: Vec<&str> = LinkKind::ALL.iter().map(|kind| kind.key()).collect();

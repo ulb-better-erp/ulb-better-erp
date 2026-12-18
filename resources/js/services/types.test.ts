@@ -78,7 +78,6 @@ describe('service form', () => {
         expect(entriesOf(' a, b\nc ,, ')).toEqual(['a', 'b', 'c']);
     });
 
-    // req: SVC-02.4
     it('sends every fillable field and clears empty ones', () => {
         const values = valuesOf([auto, text, open, groups], { name: ' ', keywords: ['x'], targetGroups: [] });
         expect(values).toEqual({ name: null, keywords: ['x'], targetGroups: null });
@@ -117,7 +116,6 @@ function summary(id: number, phase: Summary['phase'], step: Summary['step']): Su
     };
 }
 
-// req: SVC-03.1
 describe('board', () => {
     it('shows every phase in order with both sub-columns and the decision point ahead', () => {
         const columns = board([
@@ -144,7 +142,6 @@ describe('board', () => {
     });
 });
 
-// req: SVC-11.4
 describe('health metrics', () => {
     const availability: Indicator = {
         key: 'availability',

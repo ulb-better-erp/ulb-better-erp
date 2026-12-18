@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { EMPTY, apiPath, formOf, parseHolidays, parseTime, payloadOf, type Category } from './form';
 
-// req: TKT-08.2
 describe('category form', () => {
     it('reads times and holidays the way people type them', () => {
         expect([parseTime('8:00'), parseTime('08:30'), parseTime('24:00')]).toEqual([480, 510, 1440]);

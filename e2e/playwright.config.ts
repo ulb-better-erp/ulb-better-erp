@@ -1,4 +1,4 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices, type ReporterDescription } from '@playwright/test';
 
 // The app is started by the CI job (or by hand: `cargo run` at the root)
 // before the tests run; BASE_URL points at it.
@@ -13,7 +13,12 @@ export default defineConfig({
     // The whole run: 5 minutes was reached at 345 tests (PR 384, 2026-12-14), and every new page
     // adds 8 walk tests. A hanging test still fails after `timeout` alone.
     globalTimeout: 10 * 60_000,
-    reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+    // PLAYWRIGHT_JSON_OUTPUT_FILE (set by the CI runs) adds the JSON report that
+    // `cargo xtask requirement-results` reads: only a green test proves its criterion.
+    reporter: [
+        ...(process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']]),
+        ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [['json']] : []),
+    ] as ReporterDescription[],
     use: {
         baseURL: process.env.BASE_URL ?? 'http://127.0.0.1:8000',
         trace: 'off',

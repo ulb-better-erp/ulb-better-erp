@@ -382,11 +382,18 @@ jobs:
             # every instrumented binary in the target directory, including stale
             # ones restored by the cache, whose old line maps count as uncovered.
             - name: Tests with line coverage
+              # The libtest lines go to rust-tests.log for the job "Requirement results".
               run: |
+                  set -o pipefail
                   cargo llvm-cov clean --workspace
-                  cargo llvm-cov --workspace --no-report
-                  cargo llvm-cov --no-report -p ulb-better-erp --features zone-v3 --test zones_v3 --test proxies_v3
+                  cargo llvm-cov --workspace --no-report | tee rust-tests.log
+                  cargo llvm-cov --no-report -p ulb-better-erp --features zone-v3 --test zones_v3 --test proxies_v3 | tee -a rust-tests.log
                   cargo llvm-cov report --json --summary-only --output-path coverage.json
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: requirement-results-rust
+                  path: rust-tests.log
+                  retention-days: 7
             - name: Documentation tests (not instrumented on stable Rust)
               run: cargo test --workspace --doc
             - name: Coverage of the changed files and of the workspace (coverage-floors.txt)
@@ -504,6 +511,8 @@ jobs:
                   cat server.log; exit 1
             - name: Run Playwright
               working-directory: e2e
+              env:
+                  PLAYWRIGHT_JSON_OUTPUT_FILE: results-n.json
               run: |
                   npm ci
                   npx playwright install --with-deps --only-shell chromium
@@ -596,7 +605,13 @@ jobs:
                   ZONE_V3_ALLOWED_IPS: 127.0.0.1/32, ::1/128
                   ZONE_N_URL: http://localhost:8001
                   ZONE_N_API_TOKEN_FILE: ${{ github.workspace }}/tests/fixtures/zone-n-api-token
+                  PLAYWRIGHT_JSON_OUTPUT_FILE: results-v3.json
               run: npx playwright test --trace off
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: requirement-results-e2e
+                  path: e2e/results-*.json
+                  retention-days: 7
             - if: failure()
               run: cat server.log server-demo.log server-v3.log 2> /dev/null || true
             - if: failure()
@@ -605,6 +620,33 @@ jobs:
                   name: playwright-report
                   path: e2e/playwright-report
                   retention-days: 7
+
+    # Only a test that ran green proves its criterion (okf/requirements/acceptance.md):
+    # the reports of the Rust tests and both Playwright runs against the acceptance rows.
+    requirement-results:
+        name: Requirement results
+        needs: [changes, rust, e2e]
+        if: needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - name: Toolchain from rust-toolchain.toml
+              run: rustup show active-toolchain || rustup toolchain install
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+              with:
+                  pattern: requirement-results-*
+                  path: reports
+                  merge-multiple: true
+            - name: Every test criterion has a green tagged test, no tagged test is red
+              run: |
+                  git ls-files > tracked.txt
+                  cargo xtask requirement-results tracked.txt reports/rust-tests.log reports/results-n.json reports/results-v3.json
 
     # MIG-05 (okf/ops/migrations.md): the database of the last release, with
     # demo data, upgrades to this code. Fresh migration and a second run that
@@ -1225,7 +1267,7 @@ jobs:
     gate:
         name: CI Gate
         if: always()
-        needs: [changes, docs, rust, frontend, e2e, upgrade, mutation-map, mutation, image, bi, security, conflicts]
+        needs: [changes, docs, rust, frontend, e2e, requirement-results, upgrade, mutation-map, mutation, image, bi, security, conflicts]
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:

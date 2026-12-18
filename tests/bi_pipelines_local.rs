@@ -41,9 +41,8 @@ fn script(pipeline: &str, fixtures: Option<&str>) -> std::process::Output {
     command.output().expect("python3 runs")
 }
 
-// req: PIPE-14.1
 #[laravel::test]
-async fn the_local_runner_fills_the_demo_gold_table_from_fixtures(_app: Application) {
+async fn the_local_runner_fills_the_demo_gold_table_from_fixtures_req_pipe_14_1_89af(_app: Application) {
     let out = script(
         "bi/pipelines/opac_tickets.py",
         Some("bi/pipelines/fixtures/opac_tickets"),

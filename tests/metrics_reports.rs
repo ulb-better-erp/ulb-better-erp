@@ -221,9 +221,8 @@ fn portal() -> Value {
     json!({ "namespace": "default", "name": "portal" })
 }
 
-// req: KPI-01.1
 #[laravel::test(app = with_gitlab)]
-async fn a_read_takes_the_production_deliveries_of_the_services_linked_projects(_app: Application) {
+async fn a_read_takes_the_production_deliveries_of_the_services_linked_projects_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     let report = read().await.expect("read");
     // 101 and 103 read, 102 refused by GitLab (no answer recorded), the
@@ -306,9 +305,8 @@ async fn recent_deliveries() {
         .expect("store");
 }
 
-// req: KPI-01.1, KPI-01.2
 #[laravel::test(app = with_gitlab)]
-async fn the_metrics_read_in_plain_words_with_what_they_rest_on(app: Application) {
+async fn the_metrics_read_in_plain_words_with_what_they_rest_on_req_kpi_01_2_3b9f(app: Application) {
     let org = org().await;
     recent_deliveries().await;
     let (status, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
@@ -346,9 +344,8 @@ async fn the_metrics_read_in_plain_words_with_what_they_rest_on(app: Application
     );
 }
 
-// req: KPI-02.1
 #[laravel::test(app = with_gitlab)]
-async fn only_holders_of_the_view_key_on_the_owning_team_see_a_service(app: Application) {
+async fn only_holders_of_the_view_key_on_the_owning_team_see_a_service_req_kpi_02_1_e9d6(app: Application) {
     let org = org().await;
     recent_deliveries().await;
     // The department head sees the portal; the data system is V3, which
@@ -390,9 +387,8 @@ async fn only_holders_of_the_view_key_on_the_owning_team_see_a_service(app: Appl
     assert_eq!(status, 200);
 }
 
-// req: KPI-02.1
 #[laravel::test(app = with_gitlab)]
-async fn the_page_shows_the_first_service_and_refuses_a_hidden_one(app: Application) {
+async fn the_page_shows_the_first_service_and_refuses_a_hidden_one_req_kpi_02_1_e9d6(app: Application) {
     let org = org().await;
     recent_deliveries().await;
     app.get("/service-metrics")
@@ -464,9 +460,8 @@ fn grafana_settings() -> grafana::Settings {
     .expect("configured")
 }
 
-// req: KPI-01.3, KPI-03.1
 #[laravel::test(app = with_gitlab)]
-async fn grafanas_availability_and_response_time_show_beside_dora(app: Application) {
+async fn grafanas_availability_and_response_time_show_beside_dora_req_kpi_01_3_1bc1(app: Application) {
     let org = org().await;
     // Not configured: no Grafana, nothing to read.
     assert!(matches!(app::bundles::metrics_reports::grafana::connect(), Ok(None)));
@@ -589,9 +584,8 @@ fn with_grafana() -> Application {
         .create()
 }
 
-// req: KPI-03.1
 #[laravel::test(app = with_grafana)]
-async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token(app: Application) {
+async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token_req_kpi_03_1_6741(app: Application) {
     let server = GRAFANA_SERVER.get().expect("server");
     let org = org().await;
     // A new connection kind starts cleared for V1: nothing is asked.
@@ -674,9 +668,8 @@ async fn old_and_new_rows(now: i64) {
     store_read(999, "elsewhere/kept", &read, now, now).await.expect("store");
 }
 
-// req: KPI-01.1
 #[laravel::test(app = with_gitlab)]
-async fn a_read_forgets_what_finished_before_the_kept_days(_app: Application) {
+async fn a_read_forgets_what_finished_before_the_kept_days_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     old_and_new_rows(now_ms()).await;
     read().await.expect("read");
@@ -715,9 +708,8 @@ async fn clear_gitlab(up_to: &str) {
     .expect("clear");
 }
 
-// req: KPI-01.1
 #[laravel::test(app = with_gitlab)]
-async fn the_hourly_read_runs_only_cleared_configured_and_switched_on(_app: Application) {
+async fn the_hourly_read_runs_only_cleared_configured_and_switched_on_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     // Held while GitLab is cleared below the class of the work items (V2).
     clear_gitlab("V1").await;
@@ -734,17 +726,15 @@ async fn the_hourly_read_runs_only_cleared_configured_and_switched_on(_app: Appl
     assert!(run().await.expect("run").is_some());
 }
 
-// req: KPI-01.1
 #[laravel::test]
-async fn the_hourly_read_waits_for_gitlab_to_be_configured(_app: Application) {
+async fn the_hourly_read_waits_for_gitlab_to_be_configured_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     clear_gitlab("V2").await;
     assert!(run().await.expect("run").is_none());
 }
 
-// req: KPI-02.1
 #[laravel::test(app = with_gitlab)]
-async fn the_space_of_a_service_is_the_instance_and_an_unknown_one_is_404(_app: Application) {
+async fn the_space_of_a_service_is_the_instance_and_an_unknown_one_is_404_req_kpi_02_1_e9d6(_app: Application) {
     let org = org().await;
     let space = inventory::iter::<CommandSpace>
         .into_iter()
@@ -775,9 +765,8 @@ async fn the_space_of_a_service_is_the_instance_and_an_unknown_one_is_404(_app: 
     }
 }
 
-// req: KPI-01.1
 #[laravel::test(app = with_gitlab)]
-async fn the_hourly_job_stores_what_the_read_brings(_app: Application) {
+async fn the_hourly_job_stores_what_the_read_brings_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     app::bundles::metrics_reports::sync::ReadDeliveries
         .dispatch_sync()

@@ -21,9 +21,8 @@ fn the_scenario_files_form_a_valid_plan() {
     assert!(plan.steps.iter().any(|step| !step.writes()), "and reads");
 }
 
-// req: TKT-04.1
 #[test]
-fn every_bundle_crate_has_a_load_scenario() {
+fn every_bundle_crate_has_a_load_scenario_req_tkt_04_1_136a() {
     let missing: Vec<String> = bundle_crates(&root())
         .unwrap()
         .into_iter()

@@ -48,8 +48,7 @@ test('percentile is nearest-rank', () => {
     expect(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 95)).toBe(10);
 });
 
-// req: UX-01.2
-test('the report breaks budgets, ignores unmeasured values and slow-on-purpose requests', () => {
+test('the report breaks budgets, ignores unmeasured values and slow-on-purpose requests @UX-01.2:291c', () => {
     const scenario = Scenario.parse({
         name: 'x',
         goal: 'g',

@@ -40,8 +40,9 @@ function stamp(name: string): string {
     return `${name} ${test.info().project.name} ${Date.now().toString(36)}.txt`;
 }
 
-// req: CHT-06.1
-test('a page linked with a work item shows on both sides, each with the files of the other', async ({ page }) => {
+test('a page linked with a work item shows on both sides, each with the files of the other @CHT-06.1:817c', async ({
+    page,
+}) => {
     const title = await newPage(page);
 
     // Link the work item on the page.
