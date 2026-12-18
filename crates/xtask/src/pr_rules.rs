@@ -166,9 +166,7 @@ fn docs_and_code(input: &Input, findings: &mut Findings) {
 /// The release scope of the criteria (`test` / `gap #n`) moves with the
 /// tests that prove them: `requirement-tests` fails a `gap` row that has a
 /// test and a `test` row without one, so the row and the test can only
-/// change in the same pull request (found 2026-12-17 with #421; until this
-/// landed, code pull requests dropped their `// req:` markers, and the OKR
-/// criteria of #98 and #99 stayed gaps after their code merged).
+/// change in the same pull request (found 2026-12-17 with #421).
 fn is_acceptance_page(path: &str) -> bool {
     path.strip_prefix("okf/requirements/acceptance")
         .and_then(|rest| rest.strip_suffix(".md"))
