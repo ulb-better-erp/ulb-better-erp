@@ -218,12 +218,16 @@ fn graph_reasons(issue: &Issue, place: &Placement, facts: &Facts) -> Vec<String>
     let mut blockers = issue.blocked_by.clone();
     blockers.sort_unstable();
     reasons.extend(blockers.iter().map(|number| format!("blocked by #{number}")));
-    reasons.extend(
-        facts
-            .gates_for(place)
-            .iter()
-            .map(|gate| format!("needs #{} of bundle `{}`", gate.number, gate.bundle)),
-    );
+    // The owner's focus does not wait for open issues of the bundles it
+    // depends on, only for its own blockers (owner, 2026-12-18).
+    if !labels::has(issue, labels::FOCUS) {
+        reasons.extend(
+            facts
+                .gates_for(place)
+                .iter()
+                .map(|gate| format!("needs #{} of bundle `{}`", gate.number, gate.bundle)),
+        );
+    }
     let mut open: Vec<u64> = issue
         .children
         .iter()

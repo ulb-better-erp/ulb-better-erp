@@ -1031,3 +1031,24 @@ fn a_child_takes_the_focus_of_its_parent() {
     let data = snapshot(vec![issue(3, &["bug", "domain:security"]), parent, child], vec![]);
     assert_eq!(order_of(&data), vec!["2", "3"]);
 }
+
+/// The owner's focus does not wait for open issues of the bundles it
+/// depends on, but still for an explicit blocker and for "Geklärt".
+#[test]
+fn the_focus_does_not_wait_for_its_dependency_bundles() {
+    let data = snapshot(
+        vec![
+            issue(1, &["ready", "bundle:board", "fokus"]),
+            issue(2, &["bundle:work-items"]),
+            issue(3, &["ready", "bundle:board"]),
+        ],
+        vec![],
+    );
+    assert_eq!(reasons_of(&data, 1), Vec::<String>::new());
+    assert_eq!(reasons_of(&data, 3), vec!["needs #2 of bundle `work-items`"]);
+    let mut blocked = issue(4, &["ready", "bundle:board", "fokus"]);
+    blocked.blocked_by = vec![2];
+    blocked.geklaert = None;
+    let data = snapshot(vec![blocked, issue(2, &["bundle:work-items"])], vec![]);
+    assert_eq!(reasons_of(&data, 4), vec!["blocked by #2", "no Geklärt"]);
+}
