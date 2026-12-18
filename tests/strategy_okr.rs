@@ -649,7 +649,6 @@ fn release_of(overview: &Value, unit: &OrgUnit) -> Value {
     unit_of(overview, unit.id).expect("unit")["release"]["state"].clone()
 }
 
-// req: STR-08.1
 #[laravel::test]
 async fn the_team_checks_in_together_and_the_report_shows_the_trend(app: Application) {
     let org = org().await;
@@ -746,7 +745,6 @@ async fn check_ins_refuse_bad_input_alike_and_are_limited(app: Application) {
     );
 }
 
-// req: STR-09.1
 #[laravel::test]
 async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
     let org = org().await;
@@ -825,7 +823,6 @@ async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
     assert_eq!(shown["items"], json!({ "total": 0, "open": 0, "done": 0 }));
 }
 
-// req: STR-10.1
 #[laravel::test]
 async fn measures_are_planned_by_quarter_for_the_roadmap(app: Application) {
     let org = org().await;

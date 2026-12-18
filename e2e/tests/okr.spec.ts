@@ -76,7 +76,6 @@ test('everyone reads the strategy and how the units contribute to it', async ({ 
     await expect(page.getByRole('button', { name: 'Ziel hinzufügen' })).toHaveCount(0);
 });
 
-// req: STR-08.1
 test('the team checks in together and the report shows it', async ({ browser, baseURL }) => {
     const period = ownPeriod();
     const head = newAccount('OkrBerichtLeitung');
@@ -119,7 +118,6 @@ test('the team checks in together and the report shows it', async ({ browser, ba
     expect((await new AxeBuilder({ page: team }).analyze()).violations).toEqual([]);
 });
 
-// req: STR-09.1, STR-10.1
 test('the roadmap shows measures by quarter with work items as numbers', async ({ browser, baseURL }) => {
     cli(['demo:seed', '--only', 'strategy-okr']);
     const member = newAccount('OkrRoadmap');

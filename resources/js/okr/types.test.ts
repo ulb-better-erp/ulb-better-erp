@@ -80,7 +80,6 @@ describe('okr texts', () => {
         expect(contributionChoices(units, units[0] as UnitOkr)).toEqual([]);
     });
 
-    // req: STR-08.1
     it('tells the latest check-in and its change', () => {
         expect(checkInText(keyResult())).toBe('Noch kein Check-in');
         const once = { ...keyResult(), last_on: '2027-03-01', current: 20 };
@@ -89,7 +88,6 @@ describe('okr texts', () => {
         expect(checkInText({ ...once, unit: '', change: -2 })).toBe('Check-in am 2027-03-01, Änderung -2');
     });
 
-    // req: STR-09.1
     it('shows work items only as numbers and reads typed IDs', () => {
         expect(itemsText({ total: 0, open: 0, done: 0 })).toBe('Keine Work Items');
         expect(itemsText({ total: 3, open: 2, done: 1 })).toBe('3 Work Items: 2 offen, 1 erledigt');
@@ -97,7 +95,6 @@ describe('okr texts', () => {
         expect(itemIds('  ')).toEqual([]);
     });
 
-    // req: STR-10.1
     it('sorts measures into the quarters of the roadmap', () => {
         const planned = unit(1, 0, [10, 11]);
         const measure = (id: number, quarter: string | null) => ({
