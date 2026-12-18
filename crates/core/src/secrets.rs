@@ -167,6 +167,58 @@ pub const FILES: &[&str] = &[
     "redis_password",
 ];
 
+/// Who may read a secret file (#598): handed out per consumer, not per
+/// volume. The owner is the app image's user, which runs `secrets:init`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Only the app image (0400).
+    Owner,
+    /// The app image and the readers in [`SHARED_GROUP`] (0440).
+    Group,
+    /// Everyone (0444): only for a reader that cannot join a group.
+    World,
+}
+
+impl Access {
+    /// The file mode of this access.
+    #[must_use]
+    pub const fn mode(self) -> u32 {
+        unimplemented!()
+    }
+}
+
+/// The group of the readers outside the app image (redis, live) and of
+/// `secrets:init` itself, through Compose `group_add`.
+pub const SHARED_GROUP: u32 = 65533;
+
+/// The access of each file of [`FILES`], in the same order.
+pub const ACCESS: &[(&str, Access)] = &[];
+
+/// The access of a secret file; `None` for a name `secrets:init` does not write.
+#[must_use]
+pub fn access(name: &str) -> Option<Access> {
+    let _ = name;
+    unimplemented!()
+}
+
+/// The only files every user may read: the PostgreSQL image's entrypoint
+/// drops to user `postgres` through gosu, which drops the supplementary
+/// groups, so `group_add` does not reach it.
+pub const WORLD_READABLE: &[&str] = &[];
+
+/// Sets every existing file of [`FILES`] in `dir` to the mode of its
+/// [`access`], and [`Access::Group`] files to `group` when given; returns
+/// the names whose mode or group changed. Repairs installations written
+/// before #598, when every file was 0444.
+///
+/// # Errors
+///
+/// Fails when a file's metadata cannot be read or changed.
+pub fn tighten(dir: &std::path::Path, group: Option<u32>) -> std::io::Result<Vec<&'static str>> {
+    let _ = (dir, group);
+    unimplemented!()
+}
+
 /// 32 bytes from the kernel's random source.
 ///
 /// # Errors
@@ -197,8 +249,9 @@ pub enum InitError {
     Io(#[from] std::io::Error),
 }
 
-/// Writes the missing secret files into `dir` (created if needed) with
-/// mode 0444 and returns their names. Existing files are never touched;
+/// Writes the missing secret files into `dir` (created if needed) with the
+/// mode of their [`access`], [`Access::Group`] files with the group `group`
+/// when given, and returns their names. Existing files are never touched;
 /// a file that appears meanwhile makes the write fail, not overwrite.
 ///
 /// # Errors
@@ -208,9 +261,11 @@ pub fn write_missing(
     dir: &std::path::Path,
     random: impl Fn() -> std::io::Result<[u8; 32]>,
     database: &Database<'_>,
+    group: Option<u32>,
 ) -> Result<Vec<&'static str>, InitError> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
+    let _ = group;
     std::fs::create_dir_all(dir)?;
     let mut files =
         missing(|name| dir.join(name).exists(), &random()?, &random()?, database).ok_or(InitError::HalfDatabase)?;
@@ -256,15 +311,206 @@ mod tests {
     #[test]
     fn write_missing_creates_read_only_files_once() {
         let dir = fresh_dir("once");
-        let written = write_missing(&dir, || Ok([7; 32]), &DB).unwrap();
+        let written = write_missing(&dir, || Ok([7; 32]), &DB, None).unwrap();
         assert_eq!(written, FILES);
         let key = std::fs::read_to_string(dir.join("app_key")).unwrap();
         assert_eq!(key, format!("base64:{}", base64(&[7; 32])));
         let mode = std::fs::metadata(dir.join("db_password")).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o444);
-        let again = write_missing(&dir, || Ok([9; 32]), &DB).unwrap();
+        let mode = std::fs::metadata(dir.join("app_key")).unwrap().permissions().mode();
+        assert_eq!(
+            mode & 0o777,
+            0o400,
+            "only the app image reads the application key (#598)"
+        );
+        let again = write_missing(&dir, || Ok([9; 32]), &DB, None).unwrap();
         assert_eq!(again, Vec::<&str>::new());
         assert_eq!(std::fs::read_to_string(dir.join("app_key")).unwrap(), key);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn mode_of(path: &std::path::Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    fn names_with(wanted: Access) -> Vec<&'static str> {
+        ACCESS
+            .iter()
+            .filter(|(_, access)| *access == wanted)
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    #[test]
+    fn access_modes() {
+        assert_eq!(Access::Owner.mode(), 0o400);
+        assert_eq!(Access::Group.mode(), 0o440);
+        assert_eq!(Access::World.mode(), 0o444);
+    }
+
+    #[test]
+    fn the_access_table() {
+        let names: Vec<&str> = ACCESS.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, FILES, "one entry per file, in the order of FILES");
+        assert_eq!(
+            names_with(Access::Owner),
+            ["app_key", "database_url", "runtime_database_url", "runtime_db_password"]
+        );
+        assert_eq!(
+            names_with(Access::Group),
+            ["live_app_key", "live_app_secret", "redis_password"]
+        );
+        assert_eq!(names_with(Access::World), WORLD_READABLE);
+        let looked_up: Vec<_> = ACCESS.iter().map(|(name, _)| access(name)).collect();
+        let listed: Vec<_> = ACCESS.iter().map(|(_, wanted)| Some(*wanted)).collect();
+        assert_eq!(looked_up, listed);
+        assert_eq!(access("db_pass"), None);
+        assert_eq!(access(""), None);
+    }
+
+    /// The class of #598: a secret handed out per volume instead of per
+    /// consumer. Every file actually written, a future one included, is
+    /// closed to other users unless it is named in `WORLD_READABLE`.
+    #[test]
+    fn no_written_secret_is_world_readable_unless_listed() {
+        assert_eq!(WORLD_READABLE, ["db_password"]);
+        let dir = fresh_dir("class");
+        write_missing(&dir, random32, &DB, None).unwrap();
+        let mut seen = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            let mode = mode_of(&entry.path());
+            if WORLD_READABLE.contains(&name.as_str()) {
+                assert_eq!(mode, 0o444, "{name}");
+            } else {
+                assert!(mode == 0o400 || mode == 0o440, "{name} has mode {mode:o}");
+            }
+            let wanted = access(&name).unwrap_or_else(|| panic!("{name} has no entry in ACCESS"));
+            assert_eq!(mode, wanted.mode(), "{name}");
+            seen.push(name);
+        }
+        seen.sort_unstable();
+        let mut files = FILES.to_vec();
+        files.sort_unstable();
+        assert_eq!(seen, files);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn create_with_mode(path: &std::path::Path, mode: u32) {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(path)
+            .unwrap();
+        // Past the umask.
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn tighten_repairs_files_written_before_598_once() {
+        let dir = fresh_dir("tighten");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in FILES {
+            create_with_mode(&dir.join(name), 0o444);
+        }
+        // Not a secret of `secrets:init`: left alone.
+        create_with_mode(&dir.join("other"), 0o444);
+        let changed = tighten(&dir, None).unwrap();
+        let expected: Vec<&str> = FILES.iter().copied().filter(|name| *name != "db_password").collect();
+        assert_eq!(changed, expected);
+        for name in FILES {
+            assert_eq!(mode_of(&dir.join(name)), access(name).unwrap().mode(), "{name}");
+        }
+        assert_eq!(mode_of(&dir.join("other")), 0o444);
+        assert_eq!(tighten(&dir, None).unwrap(), Vec::<&str>::new());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tighten_skips_missing_files_and_opens_none() {
+        let dir = fresh_dir("tighten-some");
+        std::fs::create_dir_all(&dir).unwrap();
+        create_with_mode(&dir.join("app_key"), 0o600);
+        create_with_mode(&dir.join("db_password"), 0o400);
+        create_with_mode(&dir.join("redis_password"), 0o440);
+        assert_eq!(tighten(&dir, None).unwrap(), ["app_key", "db_password"]);
+        assert_eq!(mode_of(&dir.join("app_key")), 0o400);
+        assert_eq!(mode_of(&dir.join("db_password")), 0o444);
+        assert_eq!(mode_of(&dir.join("redis_password")), 0o440);
+        assert!(!dir.join("database_url").exists(), "tighten writes no file");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A group the test process may hand a file to that is not the group a
+    /// new file gets anyway: a supplementary group, or any group for root.
+    /// Falls back to the default group where there is none (weaker).
+    fn other_group(default: u32) -> u32 {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let field = |key: &str| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix(key))
+                .unwrap_or_default()
+                .split_whitespace()
+                .filter_map(|id| id.parse::<u32>().ok())
+                .collect::<Vec<_>>()
+        };
+        if field("Uid:").get(1) == Some(&0) {
+            return SHARED_GROUP;
+        }
+        field("Groups:")
+            .into_iter()
+            .find(|gid| *gid != default)
+            .unwrap_or(default)
+    }
+
+    #[test]
+    fn group_files_get_the_shared_group() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = fresh_dir("group");
+        std::fs::create_dir_all(&dir).unwrap();
+        create_with_mode(&dir.join("probe"), 0o400);
+        let default = std::fs::metadata(dir.join("probe")).unwrap().gid();
+        std::fs::remove_file(dir.join("probe")).unwrap();
+        let group = other_group(default);
+        write_missing(&dir, random32, &DB, Some(group)).unwrap();
+        let gids: Vec<(&str, u32)> = ACCESS
+            .iter()
+            .map(|(name, _)| (*name, std::fs::metadata(dir.join(name)).unwrap().gid()))
+            .collect();
+        let wanted: Vec<(&str, u32)> = ACCESS
+            .iter()
+            .map(|(name, access)| (*name, if *access == Access::Group { group } else { default }))
+            .collect();
+        assert_eq!(gids, wanted);
+        assert_ne!(names_with(Access::Group), Vec::<&str>::new());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tighten_hands_group_files_to_the_shared_group() {
+        use std::os::unix::fs::MetadataExt;
+        // An installation written before #598: the group is set afterwards.
+        let dir = fresh_dir("group-tighten");
+        std::fs::create_dir_all(&dir).unwrap();
+        create_with_mode(&dir.join("probe"), 0o400);
+        let default = std::fs::metadata(dir.join("probe")).unwrap().gid();
+        std::fs::remove_file(dir.join("probe")).unwrap();
+        let group = other_group(default);
+        create_with_mode(&dir.join("redis_password"), 0o440);
+        create_with_mode(&dir.join("app_key"), 0o400);
+        let changed = tighten(&dir, Some(group)).unwrap();
+        if group == default {
+            assert_eq!(changed, Vec::<&str>::new());
+        } else {
+            assert_eq!(changed, ["redis_password"], "the mode was right, the group not");
+        }
+        assert_eq!(std::fs::metadata(dir.join("redis_password")).unwrap().gid(), group);
+        assert_eq!(std::fs::metadata(dir.join("app_key")).unwrap().gid(), default);
+        assert_eq!(tighten(&dir, Some(group)).unwrap(), Vec::<&str>::new());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -273,7 +519,7 @@ mod tests {
         let dir = fresh_dir("half");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("db_password"), "x").unwrap();
-        let error = write_missing(&dir, || Ok([7; 32]), &DB).unwrap_err();
+        let error = write_missing(&dir, || Ok([7; 32]), &DB, None).unwrap_err();
         assert!(matches!(error, InitError::HalfDatabase), "{error}");
         assert!(!dir.join("app_key").exists());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -317,7 +563,7 @@ mod tests {
         for name in ["app_key", "database_url", "db_password"] {
             std::fs::write(dir.join(name), "kept").unwrap();
         }
-        let written = write_missing(&dir, random32, &DB).unwrap();
+        let written = write_missing(&dir, random32, &DB, None).unwrap();
         assert_eq!(
             written,
             vec![
@@ -353,7 +599,7 @@ mod tests {
     #[test]
     fn write_missing_passes_a_random_failure_on() {
         let dir = fresh_dir("fail");
-        let error = write_missing(&dir, || Err(std::io::Error::other("no entropy")), &DB).unwrap_err();
+        let error = write_missing(&dir, || Err(std::io::Error::other("no entropy")), &DB, None).unwrap_err();
         assert_eq!(error.to_string(), "no entropy");
         std::fs::remove_dir_all(&dir).unwrap();
     }

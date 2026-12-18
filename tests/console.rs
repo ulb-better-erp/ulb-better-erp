@@ -20,7 +20,46 @@ async fn secrets_init_writes_once_and_then_keeps_the_files(app: Application) {
         url.starts_with("postgres://ulb:") && url.ends_with("@db:5432/ulb"),
         "{url}"
     );
+    // Only the app image reads the application key (#598).
+    assert_eq!(mode_of(&format!("{dir}/app_key")), 0o400);
+    assert_eq!(mode_of(&format!("{dir}/db_password")), 0o444);
     app.command_args(["secrets:init", "--dir", &dir])
+        .await
+        .assert_successful()
+        .assert_no_output();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn mode_of(path: &str) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// An installation written before #598, every file 0444: the next start
+/// closes them, says which, and writes nothing new.
+#[laravel::test]
+async fn secrets_init_tightens_files_written_before_598(app: Application) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let dir = fresh_dir("tighten");
+    app.command_args(["secrets:init", "--dir", &dir])
+        .await
+        .assert_successful();
+    for name in ulb_core::secrets::FILES {
+        let path = format!("{dir}/{name}");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    let group = std::fs::metadata(format!("{dir}/app_key")).unwrap().gid();
+    app.command_args(["secrets:init", "--dir", &dir, "--shared-group", &group.to_string()])
+        .await
+        .assert_successful()
+        .assert_output_contains("tightened app_key")
+        .assert_output_contains("tightened redis_password")
+        .assert_output_missing("tightened db_password")
+        .assert_output_missing("created");
+    assert_eq!(mode_of(&format!("{dir}/app_key")), 0o400);
+    assert_eq!(mode_of(&format!("{dir}/redis_password")), 0o440);
+    assert_eq!(mode_of(&format!("{dir}/db_password")), 0o444);
+    app.command_args(["secrets:init", "--dir", &dir, "--shared-group", &group.to_string()])
         .await
         .assert_successful()
         .assert_no_output();

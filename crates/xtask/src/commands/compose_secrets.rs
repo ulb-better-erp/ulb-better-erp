@@ -106,6 +106,236 @@ mod tests {
         path.to_string_lossy().into_owned()
     }
 
+    /// The shape of compose.yaml after #598: every secret handed out per
+    /// consumer. `secrets:init` runs, so the minimality rules apply.
+    fn per_consumer() -> Value {
+        json!({ "services": {
+            "secrets": {
+                "build": {},
+                "command": ["secrets:init", "--dir", "/run/ulb-secrets", "--shared-group", "65533"],
+                "group_add": ["65533"],
+                "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets" }]
+            },
+            "app": {
+                "build": {},
+                "environment": { "APP_KEY_FILE": "/run/ulb-secrets/app_key" },
+                "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets", "read_only": true }]
+            },
+            "db": {
+                "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" },
+                "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets", "read_only": true }]
+            },
+            "redis": {
+                "group_add": [65533],
+                "command": ["sh", "-c", "cat /run/ulb-secrets/redis_password | x"],
+                "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets", "read_only": true }]
+            },
+            "live": {
+                "group_add": ["65533"],
+                "entrypoint": ["sh", "-c",
+                    "K=$(cat /run/ulb-secrets/live_app_key) S=$(cat /run/ulb-secrets/live_app_secret) R=$(cat /run/ulb-secrets/redis_password) x"],
+                "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets", "read_only": true }]
+            },
+            "proxy": { "volumes": [{ "type": "volume", "source": "caddy", "target": "/data" }] }
+        } })
+    }
+
+    /// `config` with the value at `pointer` set; the last key may be new.
+    fn with(mut config: Value, pointer: &str, value: Value) -> Value {
+        let (parent, key) = pointer.rsplit_once('/').unwrap();
+        match config.pointer_mut(parent).unwrap() {
+            Value::Object(map) => {
+                map.insert(key.to_owned(), value);
+            }
+            Value::Array(items) => items[key.parse::<usize>().unwrap()] = value,
+            other => panic!("{parent} is {other}"),
+        }
+        config
+    }
+
+    fn without(mut config: Value, service: &str, key: &str) -> Value {
+        config["services"][service]
+            .as_object_mut()
+            .unwrap()
+            .remove(key)
+            .unwrap();
+        config
+    }
+
+    #[test]
+    fn secrets_handed_out_per_consumer_pass() {
+        assert_eq!(check(&per_consumer()), Vec::<String>::new());
+        // `db-v3` reads like `db`.
+        let v3 = with(
+            per_consumer(),
+            "/services/db-v3",
+            json!({ "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" } }),
+        );
+        assert_eq!(check(&v3), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_unlisted_service_must_not_mount_the_secrets_volume() {
+        let config = with(
+            per_consumer(),
+            "/services/proxy/volumes/0/target",
+            json!("/run/ulb-secrets"),
+        );
+        assert_eq!(
+            check(&config),
+            vec![
+                "service `proxy` mounts `/run/ulb-secrets`, but is neither built from the app image nor listed in READERS"
+            ]
+        );
+        // A path below it is not the volume.
+        let config = with(
+            per_consumer(),
+            "/services/proxy/volumes/0/target",
+            json!("/run/ulb-secrets-x"),
+        );
+        assert_eq!(check(&config), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_reader_outside_the_app_image_reads_only_its_files() {
+        let config = with(
+            per_consumer(),
+            "/services/redis/command/2",
+            json!("cat /run/ulb-secrets/redis_password /run/ulb-secrets/live_app_secret | x"),
+        );
+        assert_eq!(
+            check(&config),
+            vec!["service `redis` reads `/run/ulb-secrets/live_app_secret`, which READERS does not grant it"]
+        );
+        // The world-readable file too: db_password is for the database only.
+        let config = with(
+            per_consumer(),
+            "/services/live/environment",
+            json!({ "X_FILE": "/run/ulb-secrets/db_password" }),
+        );
+        assert_eq!(
+            check(&config),
+            vec!["service `live` reads `/run/ulb-secrets/db_password`, which READERS does not grant it"]
+        );
+        // A service in no READERS entry and without the volume, naming a known file.
+        let config = with(
+            per_consumer(),
+            "/services/proxy/command",
+            json!(["cat", "/run/ulb-secrets/redis_password"]),
+        );
+        assert_eq!(
+            check(&config),
+            vec!["service `proxy` reads `/run/ulb-secrets/redis_password`, which READERS does not grant it"]
+        );
+    }
+
+    #[test]
+    fn a_group_file_needs_the_shared_group() {
+        let config = without(per_consumer(), "redis", "group_add");
+        assert_eq!(
+            check(&config),
+            vec![
+                "service `redis` reads `/run/ulb-secrets/redis_password` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)"
+            ]
+        );
+        // Another group is no help.
+        let config = with(per_consumer(), "/services/live/group_add", json!(["1000", 65534]));
+        assert_eq!(
+            check(&config),
+            vec![
+                "service `live` reads `/run/ulb-secrets/live_app_key` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)",
+                "service `live` reads `/run/ulb-secrets/live_app_secret` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)",
+                "service `live` reads `/run/ulb-secrets/redis_password` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_owner_file_is_for_the_app_image_only() {
+        let config = with(
+            per_consumer(),
+            "/services/redis/command/2",
+            json!("cat /run/ulb-secrets/redis_password /run/ulb-secrets/app_key | x"),
+        );
+        // Reported once, as the owner's file, not again as missing from READERS.
+        assert_eq!(
+            check(&config),
+            vec!["service `redis` reads `/run/ulb-secrets/app_key`, which only the app image may read"]
+        );
+    }
+
+    #[test]
+    fn a_file_no_outside_reader_needs_is_not_left_open() {
+        // Without `live`, its two files are group-readable for nobody.
+        let config = without(per_consumer(), "live", "entrypoint");
+        assert_eq!(
+            check(&config),
+            vec![
+                "`/run/ulb-secrets/live_app_key` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it",
+                "`/run/ulb-secrets/live_app_secret` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it",
+            ]
+        );
+        // The same for the world-readable file.
+        let config = without(per_consumer(), "db", "environment");
+        assert_eq!(
+            check(&config),
+            vec![
+                "`/run/ulb-secrets/db_password` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it"
+            ]
+        );
+        // Small configurations without `secrets:init` are not held to it.
+        let config = without(without(per_consumer(), "live", "entrypoint"), "secrets", "command");
+        assert_eq!(check(&config), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_world_file_whose_readers_all_have_the_group_could_be_a_group_file() {
+        let config = with(per_consumer(), "/services/db/group_add", json!(["65533"]));
+        assert_eq!(
+            check(&config),
+            vec![
+                "`/run/ulb-secrets/db_password` is world-readable, but every other service that reads it has group 65533; make it Access::Group"
+            ]
+        );
+        // One reader without the group (`db-v3`) keeps it world-readable.
+        let config = with(
+            config,
+            "/services/db-v3",
+            json!({ "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" } }),
+        );
+        assert_eq!(check(&config), Vec::<String>::new());
+    }
+
+    #[test]
+    fn secrets_init_joins_the_shared_group_and_hands_files_to_it() {
+        let config = without(per_consumer(), "secrets", "group_add");
+        assert_eq!(
+            check(&config),
+            vec!["service `secrets` runs `secrets:init` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)"]
+        );
+        let config = with(
+            per_consumer(),
+            "/services/secrets/command",
+            json!(["secrets:init", "--dir", "/run/ulb-secrets"]),
+        );
+        assert_eq!(
+            check(&config),
+            vec!["service `secrets` runs `secrets:init` without `--shared-group 65533`"]
+        );
+        let config = with(per_consumer(), "/services/secrets/command/4", json!("65534"));
+        assert_eq!(
+            check(&config),
+            vec!["service `secrets` runs `secrets:init` without `--shared-group 65533`"]
+        );
+        // The `--name=value` form counts, as clap reads it.
+        let config = with(
+            per_consumer(),
+            "/services/secrets/command",
+            json!(["secrets:init", "--shared-group=65533"]),
+        );
+        assert_eq!(check(&config), Vec::<String>::new());
+    }
+
     #[test]
     fn known_files_and_resolved_settings_pass() {
         let config = json!({ "services": {
@@ -116,8 +346,8 @@ mod tests {
                 "ZONE_N_API_TOKEN_FILE": "/run/secrets/n_api_token",
                 "LOG_LEVEL": "info"
             } },
-            "redis": { "command": ["sh", "-c", "cat /run/ulb-secrets/redis_password | x"] },
-            "secrets": { "volumes": [{ "target": "/run/ulb-secrets" }] }
+            "redis": { "group_add": ["65533"], "command": ["sh", "-c", "cat /run/ulb-secrets/redis_password | x"] },
+            "secrets": { "build": {}, "volumes": [{ "target": "/run/ulb-secrets" }] }
         } });
         assert_eq!(check(&config), Vec::<String>::new());
     }
@@ -159,7 +389,10 @@ mod tests {
         assert_eq!(run(&[fine]), Ok(()));
         let broken = write("broken", "not json");
         assert!(run(std::slice::from_ref(&broken)).unwrap_err()[0].starts_with(&broken));
-        assert_eq!(run(&[]).unwrap_err(), vec![format!("usage: cargo xtask compose-secrets {USAGE}")]);
+        assert_eq!(
+            run(&[]).unwrap_err(),
+            vec![format!("usage: cargo xtask compose-secrets {USAGE}")]
+        );
         assert_eq!(check(&json!({})), vec!["no services in the configuration"]);
     }
 }
