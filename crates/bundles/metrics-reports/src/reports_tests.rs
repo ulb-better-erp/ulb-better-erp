@@ -55,7 +55,7 @@ fn periods_are_half_years_or_years() {
     assert_eq!(period("2027-H2").to_string(), "2027-H2");
     assert_eq!(period("2027-H1").label(), "1. Halbjahr 2027");
     assert_eq!(period("2027").label(), "Jahr 2027");
-    for wrong in ["27", "2027-Q1", "2027-H3", "1999", "2101", "abcd", "2027-"] {
+    for wrong in ["27", "02027", "2027-Q1", "2027-H3", "1999", "2101", "abcd", "2027-"] {
         assert_eq!(Period::parse(wrong), Err(ReportError::Period), "{wrong}");
     }
 }
