@@ -464,8 +464,14 @@ async fn a_service_is_linked_only_up_to_the_clearance_of_the_connection(app: App
     .await;
     assert_eq!(status, 404);
 
-    // Unlinking: 200, then 404 for a link that is not there.
-    let (status, body) = both(&app, &org.first, "data_access.links.destroy", input.clone()).await;
+    // Unlinking: 200 on each door (a removal changes the state, so each
+    // door gets its own link), then 404 on both for a link that is not there.
+    let destroy = command("data_access.links.destroy");
+    let (status, body) = doors::rest(&app, &org.first, destroy, &input).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = doors::rest(&app, &org.first, command("data_access.links.store"), &input).await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = doors::tool(&app, &org.first, destroy, &input).await;
     assert_eq!(status, 200, "{body}");
     let (status, _) = both(&app, &org.first, "data_access.links.destroy", input.clone()).await;
     assert_eq!(status, 404);

@@ -1,7 +1,7 @@
 // German UI texts of `connections` (UX-06); `resources/js/i18n/de.ts` joins every file of this folder.
 const texts = {
     title: 'Anbindungen',
-    intro: 'Die externen Systeme, mit denen die Plattform Daten austauscht, und bis zu welcher Vertraulichkeitsklasse jede Anbindung freigegeben ist. Dienste des Katalogs senden nur über eine Anbindung, mit der sie verknüpft sind und deren Freigabe ihre Datenklasse abdeckt.',
+    intro: 'Die externen Systeme, mit denen die Plattform Daten austauscht, und bis zu welcher Vertraulichkeitsklasse jede Anbindung freigegeben ist. Daten eines Dienstes gehen nie über eine Anbindung, deren Freigabe unter seiner Datenklasse liegt; Grafana liest zudem nur verknüpfte Dienste.',
     cleared: 'Freigegeben bis {class}',
     requestedByYou: 'Anhebung auf {class} von Ihnen beantragt',
     requestedByOther: 'Anhebung auf {class} wartet auf eine zweite Person',

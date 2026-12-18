@@ -140,10 +140,18 @@ pub async fn read(transport: &impl Transport, settings: &Settings) -> laravel::R
     for service in services().await? {
         let entity_ref = reference(&service);
         // Per service (#369): not linked, or its data above the clearance
-        // (V3 in zone N): no request, no stored row.
+        // (V3 in zone N): no request, no new row. Values read before the
+        // hold stay, but never as current: the hold is their problem.
         if let Some(reason) = crate::outbox::connections::links::held_for(GRAFANA, &entity_ref).await {
             tracing::debug!(service = %entity_ref, %reason, "grafana read held");
             report.held += 1;
+            let now = laravel::now().timestamp();
+            db::query!(
+                "UPDATE metrics_service_health SET problem = {reason}, updated_at = {now}
+                 WHERE entity_ref = {entity_ref} AND problem IS DISTINCT FROM {reason}"
+            )
+            .statement()
+            .await?;
             continue;
         }
         report.services += 1;

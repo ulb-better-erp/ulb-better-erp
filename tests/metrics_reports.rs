@@ -509,6 +509,55 @@ async fn grafanas_availability_and_response_time_show_beside_dora(app: Applicati
     assert_eq!(body["health"]["problem"], "Grafana refused the token (403)");
 }
 
+/// Whatever holds a service's read (unlinked, a lowered clearance, a raised
+/// class), its last values are never shown as current: the hold is its
+/// problem until a read succeeds again (#369, final review).
+#[laravel::test(app = with_gitlab)]
+async fn values_read_before_a_hold_are_never_shown_as_current(app: Application) {
+    let org = org().await;
+    let fake = FakeGrafana {
+        refuse: std::sync::atomic::AtomicBool::new(false),
+        seen: std::sync::Mutex::new(Vec::new()),
+    };
+    link_grafana().await;
+    app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
+        .await
+        .expect("read");
+    let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+    assert_eq!(body["health"]["problem"], Value::Null);
+    let holds = ["unlinked", "clearance lowered"];
+    for hold in holds {
+        link_grafana().await;
+        match hold {
+            "unlinked" => laravel::db::query!(
+                "DELETE FROM data_connection_links WHERE kind = 'grafana' AND service = 'system:default/portal'"
+            )
+            .statement()
+            .await
+            .expect("unlink"),
+            _ => laravel::db::query!("UPDATE data_connections SET cleared_up_to = 'V1' WHERE kind = 'grafana'")
+                .statement()
+                .await
+                .expect("lower"),
+        };
+        let report = app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
+            .await
+            .expect("read");
+        assert!(report.held >= 1, "{hold}: {report:?}");
+        let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+        let problem = body["health"]["problem"].as_str().unwrap_or_default().to_owned();
+        assert!(problem.starts_with("held:"), "{hold}: {body}");
+        assert_eq!(body["health"]["availability_permille"], 996, "{hold}: last values stay");
+    }
+    // Linked and cleared again: the next read is current.
+    link_grafana().await;
+    app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
+        .await
+        .expect("read");
+    let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+    assert_eq!(body["health"]["problem"], Value::Null);
+}
+
 /// Clears `grafana` for V2 and links both services with an owning team to
 /// it, as two holders of `data_access.connections.clear` would (#369).
 async fn link_grafana() {
