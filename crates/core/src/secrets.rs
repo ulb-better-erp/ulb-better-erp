@@ -275,6 +275,17 @@ fn group_denied(error: &std::io::Error, name: &str, gid: u32) -> std::io::Error 
     }
 }
 
+/// The error of a mode this process may not set: a file restored as
+/// another user (root from a backup, say) names its owner.
+fn mode_denied(error: &std::io::Error, name: &str, uid: u32) -> std::io::Error {
+    let hint = if error.kind() == std::io::ErrorKind::PermissionDenied {
+        format!(", owned by {uid}: it must belong to the user of `secrets:init`")
+    } else {
+        String::new()
+    };
+    std::io::Error::new(error.kind(), format!("{name}: {error}{hint}"))
+}
+
 /// Sets every existing file of [`FILES`] in `dir` to the mode of its
 /// [`access`], and [`Access::Group`] files to the group of their reader
 /// when `groups` is given; returns the names whose mode or group changed.
@@ -296,18 +307,7 @@ pub fn tighten(dir: &std::path::Path, groups: Option<&Groups>) -> std::io::Resul
         let mut touched = false;
         if meta.mode() & 0o777 != access.mode() {
             file.set_permissions(std::fs::Permissions::from_mode(access.mode()))
-                .map_err(|error| {
-                    // A file restored as another user (root from a backup, say).
-                    let hint = if error.kind() == std::io::ErrorKind::PermissionDenied {
-                        format!(
-                            ", owned by {}: it must belong to the user of `secrets:init`",
-                            meta.uid()
-                        )
-                    } else {
-                        String::new()
-                    };
-                    std::io::Error::new(error.kind(), format!("{name}: {error}{hint}"))
-                })?;
+                .map_err(|error| mode_denied(&error, name, meta.uid()))?;
             touched = true;
         }
         if let (Access::Group(reader), Some(groups)) = (access, groups) {
@@ -751,6 +751,33 @@ mod tests {
         let written = write_missing(&dir, random32, &DB, None).unwrap();
         assert_eq!(written, &FILES[1..]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_denied_mode_names_the_owner_of_the_file() {
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let error = mode_denied(&denied, "app_key", 0);
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(
+            error.to_string().starts_with("app_key: ")
+                && error
+                    .to_string()
+                    .ends_with(", owned by 0: it must belong to the user of `secrets:init`"),
+            "{error}"
+        );
+        let other = std::io::Error::other("disk gone");
+        assert_eq!(mode_denied(&other, "app_key", 0).to_string(), "app_key: disk gone");
+    }
+
+    #[test]
+    fn tighten_fails_on_any_error_but_a_missing_file() {
+        // A file where the directory should be: opening `<file>/app_key` fails
+        // with "not a directory", which must not count as a missing secret.
+        let dir = fresh_dir("not-a-dir");
+        std::fs::write(&dir, "x").unwrap();
+        let error = tighten(&dir, None).unwrap_err();
+        assert_ne!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
+        std::fs::remove_file(&dir).unwrap();
     }
 
     #[test]
