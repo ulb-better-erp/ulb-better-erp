@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T00:00:00Z }
 x-ulb-issue: 470
 x-ulb-origin: source-2026-12-08
 x-ulb-system: chat
+x-ulb-aspects: 3cebffda646bb4e7
 sources:
   - id: source
     resource: /requirements/source-2026-12-08.md
@@ -27,4 +28,5 @@ the work: that is only the `status:` label of issue #470.
 ## Criteria
 
 - **CHT-04.1** An artifact's page prefills its reference, and the prefill can be switched off
-- **CHT-04.2** Switch between space chat and thread, and start a chat on the shown artifact
+- **CHT-04.2** Switch between space chat and the artifact's thread
+- **CHT-04.3** Start a chat on the shown artifact from the space chat

@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T00:00:00Z }
 x-ulb-issue: 469
 x-ulb-origin: source-2026-12-08
 x-ulb-system: chat
+x-ulb-aspects: 5cc113c49912da16
 sources:
   - id: source
     resource: /requirements/source-2026-12-08.md
@@ -28,3 +29,4 @@ the work: that is only the `status:` label of issue #469.
 
 - **CHT-03.1** A thread per artifact, only on an artifact the writer sees
 - **CHT-03.2** Threads show in the space chat as blocks that expand
+- **CHT-03.3** A thread block in the space chat leads to its artifact in one press

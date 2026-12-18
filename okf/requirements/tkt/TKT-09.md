@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T00:00:00Z }
 x-ulb-issue: 510
 x-ulb-origin: source-2026-12-08
 x-ulb-system: tickets
+x-ulb-aspects: 59b9b1581a0dc67f
 sources:
   - id: source
     resource: /requirements/source-2026-12-08.md

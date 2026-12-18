@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T00:00:00Z }
 x-ulb-issue: 455
 x-ulb-origin: source-2026-12-08
 x-ulb-system: board
+x-ulb-aspects: da8b74b0af9b28db
 sources:
   - id: source
     resource: /requirements/source-2026-12-08.md
@@ -29,3 +30,4 @@ the work: that is only the `status:` label of issue #455.
 ## Criteria
 
 - **BRD-06.1** Several work items are made from one ticket, for several spaces or one
+- **BRD-06.2** Work items made from one ticket in the same space get different priorities or lanes

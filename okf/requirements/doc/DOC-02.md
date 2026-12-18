@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T12:30:00Z }
 x-ulb-issue: 673
 x-ulb-origin: conversation
 x-ulb-system: ai-agent
+x-ulb-aspects: open
 sources:
   - id: owner
     resource: project thread "Design docs-as-code concept for GitLab projects", 2026-12-17 12:00 UTC
