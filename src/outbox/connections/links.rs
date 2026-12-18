@@ -105,11 +105,11 @@ async fn settle(link: &DataConnectionLink, reason: Option<String>) -> laravel::R
     )
     .update()
     .await?;
+    // A changed reason of a suspended link is logged like a new suspension.
     match &reason {
-        Some(reason) if !suspended => {
+        Some(reason) => {
             tracing::warn!(kind = %link.kind, service = %link.service, %reason, "connection link suspended");
         }
-        Some(_) => {}
         None => tracing::info!(kind = %link.kind, service = %link.service, "connection link resumed"),
     }
     Ok(())
