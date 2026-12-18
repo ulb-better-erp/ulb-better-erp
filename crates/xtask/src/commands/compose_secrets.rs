@@ -112,8 +112,8 @@ mod tests {
         json!({ "services": {
             "secrets": {
                 "build": {},
-                "command": ["secrets:init", "--dir", "/run/ulb-secrets", "--shared-group", "65533"],
-                "group_add": ["65533"],
+                "command": ["secrets:init", "--dir", "/run/ulb-secrets", "--groups"],
+                "group_add": ["65531", "65533"],
                 "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets" }]
             },
             "app": {
@@ -122,6 +122,7 @@ mod tests {
                 "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets", "read_only": true }]
             },
             "db": {
+                "group_add": ["65531"],
                 "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" },
                 "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets", "read_only": true }]
             },
@@ -169,7 +170,10 @@ mod tests {
         let v3 = with(
             per_consumer(),
             "/services/db-v3",
-            json!({ "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" } }),
+            json!({
+                "group_add": ["65531"],
+                "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" }
+            }),
         );
         assert_eq!(check(&v3), Vec::<String>::new());
     }
@@ -197,6 +201,32 @@ mod tests {
     }
 
     #[test]
+    fn a_service_with_the_image_of_a_built_one_is_the_app_image() {
+        // `keycloak-realm` runs the app image without its own `build`.
+        let mut config = with(per_consumer(), "/services/secrets/image", json!("ulb:latest"));
+        config = with(
+            config,
+            "/services/realm",
+            json!({
+                "image": "ulb:latest",
+                "environment": { "APP_KEY_FILE": "/run/ulb-secrets/app_key", "X_FILE": "/run/ulb-secrets/app_key" },
+                "volumes": [{ "type": "volume", "source": "secrets", "target": "/run/ulb-secrets", "read_only": true }]
+            }),
+        );
+        let problems = check(&config);
+        assert_eq!(
+            problems,
+            vec![
+                "service `realm` sets `X_FILE`, but the binary resolves no `X` from a file (ulb_core::env_files::SECRET_NAMES)"
+            ],
+            "read as the app image: owner files allowed, its NAME_FILE settings checked"
+        );
+        // Another image is not the app image.
+        let config = with(config, "/services/realm/image", json!("other:1"));
+        assert_eq!(check(&config).len(), 3, "{:?}", check(&config));
+    }
+
+    #[test]
     fn a_reader_outside_the_app_image_reads_only_its_files() {
         let config = with(
             per_consumer(),
@@ -207,7 +237,7 @@ mod tests {
             check(&config),
             vec!["service `redis` reads `/run/ulb-secrets/live_app_secret`, which READERS does not grant it"]
         );
-        // The world-readable file too: db_password is for the database only.
+        // The database's password is for the database only.
         let config = with(
             per_consumer(),
             "/services/live/environment",
@@ -230,24 +260,49 @@ mod tests {
     }
 
     #[test]
-    fn a_group_file_needs_the_shared_group() {
+    fn a_group_file_needs_the_group_of_its_reader() {
         let config = without(per_consumer(), "redis", "group_add");
         assert_eq!(
             check(&config),
             vec![
-                "service `redis` reads `/run/ulb-secrets/redis_password` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)"
+                "service `redis` reads `/run/ulb-secrets/redis_password` without `group_add` 65533 (ulb_core::secrets::Reader::gid)"
             ]
         );
-        // Another group is no help.
+        // Another group is no help, and the database's group is the wrong one.
         let config = with(per_consumer(), "/services/live/group_add", json!(["1000", 65534]));
         assert_eq!(
             check(&config),
             vec![
-                "service `live` reads `/run/ulb-secrets/live_app_key` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)",
-                "service `live` reads `/run/ulb-secrets/live_app_secret` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)",
-                "service `live` reads `/run/ulb-secrets/redis_password` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)",
+                "service `live` reads `/run/ulb-secrets/live_app_key` without `group_add` 65533 (ulb_core::secrets::Reader::gid)",
+                "service `live` reads `/run/ulb-secrets/live_app_secret` without `group_add` 65533 (ulb_core::secrets::Reader::gid)",
+                "service `live` reads `/run/ulb-secrets/redis_password` without `group_add` 65533 (ulb_core::secrets::Reader::gid)",
             ]
         );
+        let config = with(per_consumer(), "/services/db/group_add", json!(["65533"]));
+        assert_eq!(
+            check(&config),
+            vec![
+                "service `db` reads `/run/ulb-secrets/db_password` without `group_add` 65531 (ulb_core::secrets::Reader::gid)",
+                "service `db` holds `group_add` 65533, but reads no file of that group (ulb_core::secrets::Reader::gid)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reader_does_not_join_the_group_of_another() {
+        let config = with(per_consumer(), "/services/redis/group_add", json!([65533, "65531"]));
+        assert_eq!(
+            check(&config),
+            vec!["service `redis` holds `group_add` 65531, but reads no file of that group (ulb_core::secrets::Reader::gid)"]
+        );
+        let config = with(per_consumer(), "/services/live/group_add", json!(["65533", 65531]));
+        assert_eq!(
+            check(&config),
+            vec!["service `live` holds `group_add` 65531, but reads no file of that group (ulb_core::secrets::Reader::gid)"]
+        );
+        // Groups of no reader are not ours to judge.
+        let config = with(per_consumer(), "/services/redis/group_add", json!([65533, "1000"]));
+        assert_eq!(check(&config), Vec::<String>::new());
     }
 
     #[test]
@@ -271,47 +326,42 @@ mod tests {
         assert_eq!(
             check(&config),
             vec![
+                "service `live` holds `group_add` 65533, but reads no file of that group (ulb_core::secrets::Reader::gid)",
                 "`/run/ulb-secrets/live_app_key` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it",
                 "`/run/ulb-secrets/live_app_secret` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it",
             ]
         );
-        // The same for the world-readable file.
+        // The same for the database's password.
         let config = without(per_consumer(), "db", "environment");
         assert_eq!(
             check(&config),
             vec![
+                "service `db` holds `group_add` 65531, but reads no file of that group (ulb_core::secrets::Reader::gid)",
                 "`/run/ulb-secrets/db_password` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it"
             ]
         );
-        // Small configurations without `secrets:init` are not held to it.
+        // Small configurations without `secrets:init` are not held to d1.
         let config = without(without(per_consumer(), "live", "entrypoint"), "secrets", "command");
-        assert_eq!(check(&config), Vec::<String>::new());
-    }
-
-    #[test]
-    fn a_world_file_whose_readers_all_have_the_group_could_be_a_group_file() {
-        let config = with(per_consumer(), "/services/db/group_add", json!(["65533"]));
         assert_eq!(
             check(&config),
-            vec![
-                "`/run/ulb-secrets/db_password` is world-readable, but every other service that reads it has group 65533; make it Access::Group"
-            ]
+            vec!["service `live` holds `group_add` 65533, but reads no file of that group (ulb_core::secrets::Reader::gid)"]
         );
-        // One reader without the group (`db-v3`) keeps it world-readable.
-        let config = with(
-            config,
-            "/services/db-v3",
-            json!({ "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" } }),
-        );
-        assert_eq!(check(&config), Vec::<String>::new());
     }
 
     #[test]
-    fn secrets_init_joins_the_shared_group_and_hands_files_to_it() {
+    fn secrets_init_joins_every_reader_group_and_hands_files_to_them() {
         let config = without(per_consumer(), "secrets", "group_add");
         assert_eq!(
             check(&config),
-            vec!["service `secrets` runs `secrets:init` without `group_add` 65533 (ulb_core::secrets::SHARED_GROUP)"]
+            vec![
+                "service `secrets` runs `secrets:init` without `group_add` 65531 (ulb_core::secrets::Reader::gid)",
+                "service `secrets` runs `secrets:init` without `group_add` 65533 (ulb_core::secrets::Reader::gid)",
+            ]
+        );
+        let config = with(per_consumer(), "/services/secrets/group_add", json!(["65533"]));
+        assert_eq!(
+            check(&config),
+            vec!["service `secrets` runs `secrets:init` without `group_add` 65531 (ulb_core::secrets::Reader::gid)"]
         );
         let config = with(
             per_consumer(),
@@ -320,20 +370,18 @@ mod tests {
         );
         assert_eq!(
             check(&config),
-            vec!["service `secrets` runs `secrets:init` without `--shared-group 65533`"]
+            vec!["service `secrets` runs `secrets:init` without `--groups`"]
         );
-        let config = with(per_consumer(), "/services/secrets/command/4", json!("65534"));
-        assert_eq!(
-            check(&config),
-            vec!["service `secrets` runs `secrets:init` without `--shared-group 65533`"]
-        );
-        // The `--name=value` form counts, as clap reads it.
+        // The old flag of the first design is no substitute.
         let config = with(
             per_consumer(),
             "/services/secrets/command",
-            json!(["secrets:init", "--shared-group=65533"]),
+            json!(["secrets:init", "--shared-group", "65533"]),
         );
-        assert_eq!(check(&config), Vec::<String>::new());
+        assert_eq!(
+            check(&config),
+            vec!["service `secrets` runs `secrets:init` without `--groups`"]
+        );
     }
 
     #[test]

@@ -167,16 +167,63 @@ pub const FILES: &[&str] = &[
     "redis_password",
 ];
 
+/// A reader of secret files outside the app image (#598), each with a group
+/// of its own, so one compromised reader cannot read another's files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reader {
+    /// The PostgreSQL server.
+    Db,
+    /// Redis and the live server.
+    Live,
+}
+
+/// The group of [`Reader::Db`], through Compose `group_add`.
+pub const DB_GROUP: u32 = 65531;
+
+/// The group of [`Reader::Live`], through Compose `group_add`.
+pub const LIVE_GROUP: u32 = 65533;
+
+impl Reader {
+    /// The group id of this reader.
+    #[must_use]
+    pub const fn gid(self) -> u32 {
+        unimplemented!()
+    }
+}
+
+/// The group id of each [`Reader`], as `secrets:init` hands files out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Groups {
+    /// The group of [`Reader::Db`].
+    pub db: u32,
+    /// The group of [`Reader::Live`].
+    pub live: u32,
+}
+
+impl Groups {
+    /// The groups of the Compose installation.
+    pub const COMPOSE: Self = Self {
+        db: DB_GROUP,
+        live: LIVE_GROUP,
+    };
+
+    /// The group id of `reader`.
+    #[must_use]
+    pub const fn of(&self, reader: Reader) -> u32 {
+        let _ = reader;
+        unimplemented!()
+    }
+}
+
 /// Who may read a secret file (#598): handed out per consumer, not per
-/// volume. The owner is the app image's user, which runs `secrets:init`.
+/// volume; nothing is world-readable. The owner is the app image's user,
+/// which runs `secrets:init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     /// Only the app image (0400).
     Owner,
-    /// The app image and the readers in [`SHARED_GROUP`] (0440).
-    Group,
-    /// Everyone (0444): only for a reader that cannot join a group.
-    World,
+    /// The app image and one [`Reader`], through its group (0440).
+    Group(Reader),
 }
 
 impl Access {
@@ -186,10 +233,6 @@ impl Access {
         unimplemented!()
     }
 }
-
-/// The group of the readers outside the app image (redis, live) and of
-/// `secrets:init` itself, through Compose `group_add`.
-pub const SHARED_GROUP: u32 = 65533;
 
 /// The access of each file of [`FILES`], in the same order.
 pub const ACCESS: &[(&str, Access)] = &[];
@@ -201,21 +244,16 @@ pub fn access(name: &str) -> Option<Access> {
     unimplemented!()
 }
 
-/// The only files every user may read: the PostgreSQL image's entrypoint
-/// drops to user `postgres` through gosu, which drops the supplementary
-/// groups, so `group_add` does not reach it.
-pub const WORLD_READABLE: &[&str] = &[];
-
 /// Sets every existing file of [`FILES`] in `dir` to the mode of its
-/// [`access`], and [`Access::Group`] files to `group` when given; returns
-/// the names whose mode or group changed. Repairs installations written
-/// before #598, when every file was 0444.
+/// [`access`], and [`Access::Group`] files to the group of their reader
+/// when `groups` is given; returns the names whose mode or group changed.
+/// Repairs installations written before #598, when every file was 0444.
 ///
 /// # Errors
 ///
 /// Fails when a file's metadata cannot be read or changed.
-pub fn tighten(dir: &std::path::Path, group: Option<u32>) -> std::io::Result<Vec<&'static str>> {
-    let _ = (dir, group);
+pub fn tighten(dir: &std::path::Path, groups: Option<&Groups>) -> std::io::Result<Vec<&'static str>> {
+    let _ = (dir, groups);
     unimplemented!()
 }
 
@@ -250,8 +288,8 @@ pub enum InitError {
 }
 
 /// Writes the missing secret files into `dir` (created if needed) with the
-/// mode of their [`access`], [`Access::Group`] files with the group `group`
-/// when given, and returns their names. Existing files are never touched;
+/// mode of their [`access`], [`Access::Group`] files with the group of their
+/// reader when `groups` is given, and returns their names. Existing files are never touched;
 /// a file that appears meanwhile makes the write fail, not overwrite.
 ///
 /// # Errors
@@ -261,11 +299,11 @@ pub fn write_missing(
     dir: &std::path::Path,
     random: impl Fn() -> std::io::Result<[u8; 32]>,
     database: &Database<'_>,
-    group: Option<u32>,
+    groups: Option<&Groups>,
 ) -> Result<Vec<&'static str>, InitError> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let _ = group;
+    let _ = groups;
     std::fs::create_dir_all(dir)?;
     let mut files =
         missing(|name| dir.join(name).exists(), &random()?, &random()?, database).ok_or(InitError::HalfDatabase)?;
@@ -316,7 +354,7 @@ mod tests {
         let key = std::fs::read_to_string(dir.join("app_key")).unwrap();
         assert_eq!(key, format!("base64:{}", base64(&[7; 32])));
         let mode = std::fs::metadata(dir.join("db_password")).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o444);
+        assert_eq!(mode & 0o777, 0o440, "the database's password is for its group only");
         let mode = std::fs::metadata(dir.join("app_key")).unwrap().permissions().mode();
         assert_eq!(
             mode & 0o777,
@@ -344,8 +382,25 @@ mod tests {
     #[test]
     fn access_modes() {
         assert_eq!(Access::Owner.mode(), 0o400);
-        assert_eq!(Access::Group.mode(), 0o440);
-        assert_eq!(Access::World.mode(), 0o444);
+        assert_eq!(Access::Group(Reader::Db).mode(), 0o440);
+        assert_eq!(Access::Group(Reader::Live).mode(), 0o440);
+    }
+
+    #[test]
+    fn every_reader_has_a_group_of_its_own() {
+        assert_eq!(Reader::Db.gid(), DB_GROUP);
+        assert_eq!(Reader::Live.gid(), LIVE_GROUP);
+        assert_ne!(
+            DB_GROUP, LIVE_GROUP,
+            "one compromised reader must not read another's files"
+        );
+        // 65532 is the app image's user and group.
+        for reader in [Reader::Db, Reader::Live] {
+            assert_ne!(reader.gid(), 65532, "{reader:?}");
+            assert_eq!(Groups::COMPOSE.of(reader), reader.gid());
+        }
+        let groups = Groups { db: 11, live: 22 };
+        assert_eq!((groups.of(Reader::Db), groups.of(Reader::Live)), (11, 22));
     }
 
     #[test]
@@ -356,11 +411,11 @@ mod tests {
             names_with(Access::Owner),
             ["app_key", "database_url", "runtime_database_url", "runtime_db_password"]
         );
+        assert_eq!(names_with(Access::Group(Reader::Db)), ["db_password"]);
         assert_eq!(
-            names_with(Access::Group),
+            names_with(Access::Group(Reader::Live)),
             ["live_app_key", "live_app_secret", "redis_password"]
         );
-        assert_eq!(names_with(Access::World), WORLD_READABLE);
         let looked_up: Vec<_> = ACCESS.iter().map(|(name, _)| access(name)).collect();
         let listed: Vec<_> = ACCESS.iter().map(|(_, wanted)| Some(*wanted)).collect();
         assert_eq!(looked_up, listed);
@@ -370,10 +425,10 @@ mod tests {
 
     /// The class of #598: a secret handed out per volume instead of per
     /// consumer. Every file actually written, a future one included, is
-    /// closed to other users unless it is named in `WORLD_READABLE`.
+    /// closed to other users (no "other" bit at all) and has the mode of its
+    /// entry in `ACCESS`.
     #[test]
-    fn no_written_secret_is_world_readable_unless_listed() {
-        assert_eq!(WORLD_READABLE, ["db_password"]);
+    fn no_written_secret_is_readable_by_other_users() {
         let dir = fresh_dir("class");
         write_missing(&dir, random32, &DB, None).unwrap();
         let mut seen = Vec::new();
@@ -381,11 +436,8 @@ mod tests {
             let entry = entry.unwrap();
             let name = entry.file_name().into_string().unwrap();
             let mode = mode_of(&entry.path());
-            if WORLD_READABLE.contains(&name.as_str()) {
-                assert_eq!(mode, 0o444, "{name}");
-            } else {
-                assert!(mode == 0o400 || mode == 0o440, "{name} has mode {mode:o}");
-            }
+            assert!(mode == 0o400 || mode == 0o440, "{name} has mode {mode:o}");
+            assert_eq!(mode & 0o007, 0, "{name} has an other bit");
             let wanted = access(&name).unwrap_or_else(|| panic!("{name} has no entry in ACCESS"));
             assert_eq!(mode, wanted.mode(), "{name}");
             seen.push(name);
@@ -419,8 +471,7 @@ mod tests {
         // Not a secret of `secrets:init`: left alone.
         create_with_mode(&dir.join("other"), 0o444);
         let changed = tighten(&dir, None).unwrap();
-        let expected: Vec<&str> = FILES.iter().copied().filter(|name| *name != "db_password").collect();
-        assert_eq!(changed, expected);
+        assert_eq!(changed, FILES, "nothing stays world-readable, db_password included");
         for name in FILES {
             assert_eq!(mode_of(&dir.join(name)), access(name).unwrap().mode(), "{name}");
         }
@@ -438,16 +489,15 @@ mod tests {
         create_with_mode(&dir.join("redis_password"), 0o440);
         assert_eq!(tighten(&dir, None).unwrap(), ["app_key", "db_password"]);
         assert_eq!(mode_of(&dir.join("app_key")), 0o400);
-        assert_eq!(mode_of(&dir.join("db_password")), 0o444);
+        assert_eq!(mode_of(&dir.join("db_password")), 0o440);
         assert_eq!(mode_of(&dir.join("redis_password")), 0o440);
         assert!(!dir.join("database_url").exists(), "tighten writes no file");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A group the test process may hand a file to that is not the group a
-    /// new file gets anyway: a supplementary group, or any group for root.
-    /// Falls back to the default group where there is none (weaker).
-    fn other_group(default: u32) -> u32 {
+    /// The ids of the test process: its user and the groups it may hand a
+    /// file to (root: any).
+    fn process_ids() -> (u32, Vec<u32>) {
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let field = |key: &str| {
             status
@@ -458,59 +508,115 @@ mod tests {
                 .filter_map(|id| id.parse::<u32>().ok())
                 .collect::<Vec<_>>()
         };
-        if field("Uid:").get(1) == Some(&0) {
-            return SHARED_GROUP;
-        }
-        field("Groups:")
-            .into_iter()
-            .find(|gid| *gid != default)
-            .unwrap_or(default)
+        (field("Uid:").get(1).copied().unwrap_or(1), field("Groups:"))
     }
 
-    #[test]
-    fn group_files_get_the_shared_group() {
+    /// Two groups the test process may hand a file to, other than the group
+    /// a new file gets anyway: root may use any gid, otherwise the
+    /// supplementary groups. Falls back to the default group where there is
+    /// none (weaker: the group is then not observable).
+    fn two_groups(default: u32) -> Groups {
+        let (uid, supplementary) = process_ids();
+        if uid == 0 {
+            return Groups {
+                db: DB_GROUP,
+                live: LIVE_GROUP,
+            };
+        }
+        let mut others = supplementary.into_iter().filter(|gid| *gid != default);
+        let db = others.next().unwrap_or(default);
+        let live = others.next().unwrap_or(db);
+        Groups { db, live }
+    }
+
+    fn default_group(dir: &std::path::Path) -> u32 {
         use std::os::unix::fs::MetadataExt;
-        let dir = fresh_dir("group");
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir).unwrap();
         create_with_mode(&dir.join("probe"), 0o400);
         let default = std::fs::metadata(dir.join("probe")).unwrap().gid();
         std::fs::remove_file(dir.join("probe")).unwrap();
-        let group = other_group(default);
-        write_missing(&dir, random32, &DB, Some(group)).unwrap();
+        default
+    }
+
+    #[test]
+    fn group_files_get_the_group_of_their_reader() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = fresh_dir("group");
+        let default = default_group(&dir);
+        let groups = two_groups(default);
+        write_missing(&dir, random32, &DB, Some(&groups)).unwrap();
         let gids: Vec<(&str, u32)> = ACCESS
             .iter()
             .map(|(name, _)| (*name, std::fs::metadata(dir.join(name)).unwrap().gid()))
             .collect();
         let wanted: Vec<(&str, u32)> = ACCESS
             .iter()
-            .map(|(name, access)| (*name, if *access == Access::Group { group } else { default }))
+            .map(|(name, access)| match access {
+                Access::Owner => (*name, default),
+                Access::Group(reader) => (*name, groups.of(*reader)),
+            })
             .collect();
         assert_eq!(gids, wanted);
-        assert_ne!(names_with(Access::Group), Vec::<&str>::new());
+        assert_ne!(names_with(Access::Group(Reader::Db)), Vec::<&str>::new());
+        assert_ne!(names_with(Access::Group(Reader::Live)), Vec::<&str>::new());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn tighten_hands_group_files_to_the_shared_group() {
+    fn tighten_hands_group_files_to_the_group_of_their_reader() {
         use std::os::unix::fs::MetadataExt;
         // An installation written before #598: the group is set afterwards.
         let dir = fresh_dir("group-tighten");
-        std::fs::create_dir_all(&dir).unwrap();
-        create_with_mode(&dir.join("probe"), 0o400);
-        let default = std::fs::metadata(dir.join("probe")).unwrap().gid();
-        std::fs::remove_file(dir.join("probe")).unwrap();
-        let group = other_group(default);
+        let default = default_group(&dir);
+        let groups = two_groups(default);
+        create_with_mode(&dir.join("db_password"), 0o440);
         create_with_mode(&dir.join("redis_password"), 0o440);
         create_with_mode(&dir.join("app_key"), 0o400);
-        let changed = tighten(&dir, Some(group)).unwrap();
-        if group == default {
-            assert_eq!(changed, Vec::<&str>::new());
-        } else {
-            assert_eq!(changed, ["redis_password"], "the mode was right, the group not");
+        let changed = tighten(&dir, Some(&groups)).unwrap();
+        let mut expected = Vec::new();
+        if groups.db != default {
+            expected.push("db_password");
         }
-        assert_eq!(std::fs::metadata(dir.join("redis_password")).unwrap().gid(), group);
-        assert_eq!(std::fs::metadata(dir.join("app_key")).unwrap().gid(), default);
-        assert_eq!(tighten(&dir, Some(group)).unwrap(), Vec::<&str>::new());
+        if groups.live != default {
+            expected.push("redis_password");
+        }
+        assert_eq!(changed, expected, "the mode was right, the group not");
+        let gid = |name: &str| std::fs::metadata(dir.join(name)).unwrap().gid();
+        assert_eq!(gid("db_password"), groups.db);
+        assert_eq!(gid("redis_password"), groups.live);
+        assert_eq!(gid("app_key"), default);
+        assert_eq!(tighten(&dir, Some(&groups)).unwrap(), Vec::<&str>::new());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Fail closed: a group the process is not a member of is an error that
+    /// names the file and the `group_add` it needs, not a silent skip.
+    #[test]
+    fn a_group_the_process_is_not_in_fails_closed() {
+        let (uid, supplementary) = process_ids();
+        let dir = fresh_dir("group-denied");
+        let default = default_group(&dir);
+        let foreign = 4_000_000_001;
+        if uid == 0 || supplementary.contains(&foreign) || default == foreign {
+            // Root may hand a file to any group: nothing to observe.
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        let groups = Groups {
+            db: foreign,
+            live: foreign,
+        };
+        create_with_mode(&dir.join("db_password"), 0o440);
+        let error = tighten(&dir, Some(&groups)).unwrap_err().to_string();
+        assert!(error.contains("db_password"), "{error}");
+        assert!(error.contains("group_add"), "{error}");
+        assert!(error.contains(&foreign.to_string()), "{error}");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let dir = fresh_dir("group-denied-write");
+        let error = write_missing(&dir, random32, &DB, Some(&groups))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("group_add"), "{error}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

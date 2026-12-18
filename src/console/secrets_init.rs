@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use laravel::console::{Console, command};
-use ulb_core::secrets::{Database, random32, write_missing};
+use ulb_core::secrets::{Database, Groups, random32, write_missing};
 
 /// Write the missing secrets of a single-host installation; existing files are kept.
 #[command("secrets:init")]
@@ -10,17 +10,18 @@ async fn secrets_init(
     #[arg(long, default_value = "/run/ulb-secrets")] dir: String,
     #[arg(long, default_value = "db")] db_host: String,
     #[arg(long, default_value = "ulb")] db_name: String,
-    /// The group of the readers outside the app image (#598); this command
-    /// must be a member (Compose `group_add`).
+    /// Hand each reader's files to its group (#598); this command must be a
+    /// member of them (Compose `group_add`).
     #[arg(long)]
-    shared_group: Option<u32>,
+    groups: bool,
 ) -> u8 {
     let database = Database {
         host: &db_host,
         name: &db_name,
     };
-    // Stub for the red tests of #598: passed on, `tighten` not yet called.
-    match write_missing(Path::new(&dir), random32, &database, shared_group) {
+    // Stub for the red tests of #598: `tighten` not yet called.
+    let groups = groups.then_some(Groups::COMPOSE);
+    match write_missing(Path::new(&dir), random32, &database, groups.as_ref()) {
         Ok(written) => {
             for name in written {
                 console.line(format!("created {name}"));
