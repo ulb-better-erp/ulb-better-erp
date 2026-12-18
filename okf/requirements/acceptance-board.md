@@ -18,7 +18,7 @@ on [Board](/architecture/board.md).
 
 | Criterion | What is checked | Release 1 |
 |---|---|---|
-| BRD-01 | Kanban mit Swimlanes und verbundenen Zellen | gap #284 |
+| BRD-01 | Kanban mit Swimlanes und verbundenen Zellen | gap #27 |
 | BRD-02 | Prioritäten-Queue als Lane | gap #28 |
 | BRD-03.1 | A column can be split into the sub-columns "in Arbeit" and "fertig"; a card moves between them | test |
 | BRD-04.1 | The WIP limit stands in the column header; a column over it is marked | test |

@@ -36,6 +36,7 @@ fn period(text: &str) -> Period {
     Period::parse(text).unwrap()
 }
 
+// req: STR-08.1
 #[test]
 fn the_whole_team_and_its_heads_check_in_but_no_other_team() {
     let tree = tree();
@@ -58,6 +59,7 @@ fn the_whole_team_and_its_heads_check_in_but_no_other_team() {
     assert!(may_check_in(&tree, &head, WRITE, OTHER_TEAM));
 }
 
+// req: STR-08.1
 #[test]
 fn the_trend_shows_the_last_value_its_change_and_staleness() {
     let day = 86_400;
@@ -94,6 +96,7 @@ fn notes_are_trimmed_bounded_and_free_of_control_characters() {
     assert_eq!(note("a\u{0}b"), Err(OkrError::Note));
 }
 
+// req: STR-10.1
 #[test]
 fn a_planned_quarter_lies_inside_the_objectives_period() {
     assert_eq!(quarters(period("2027")).len(), 4);
@@ -107,6 +110,7 @@ fn a_planned_quarter_lies_inside_the_objectives_period() {
     }
 }
 
+// req: STR-09.1
 #[test]
 fn work_items_are_named_by_their_ids_once_and_bounded() {
     let ids = |list: &[&str]| list.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();

@@ -2,21 +2,32 @@
 //! release has a test that names it with `// req: ID.n`
 //! (`crate::requirement_tests`). Reads the list of tracked files; the OKF
 //! pages and the Rust, Playwright and Vitest sources come from it. Prints the
-//! counts of tested criteria, gaps and deferred ones.
+//! coverage per requirement group (`crate::requirement_coverage`).
+//!
+//! `--closed <numbers.txt>` (one closed issue number per line) fails a gap
+//! that names a closed issue; `--log <subjects.txt>` (`git log --format=%s`
+//! of main) warns about gaps of issues with merged code; `--gaps` lists the
+//! open gaps per issue.
 
-use crate::{print, read_file, requirement_tests};
+use std::collections::BTreeSet;
 
-pub const USAGE: &str = "<files.txt>";
+use crate::{print, read_file, requirement_coverage, requirement_tests};
+
+pub const USAGE: &str = "<files.txt> [--closed <numbers.txt>] [--log <subjects.txt>] [--gaps]";
 
 #[expect(
     clippy::case_sensitive_file_extension_comparisons,
     reason = "the convention is lower-case extensions"
 )]
 pub fn run(args: &[String]) -> Result<(), Vec<String>> {
-    let list = read_file(
-        args.first()
-            .ok_or_else(|| vec![format!("usage: cargo xtask requirement-tests {USAGE}")])?,
-    )?;
+    let usage = || vec![format!("usage: cargo xtask requirement-tests {USAGE}")];
+    let value = |flag: &str| -> Result<Option<String>, Vec<String>> {
+        match args.iter().position(|arg| arg == flag) {
+            None => Ok(None),
+            Some(index) => read_file(args.get(index + 1).ok_or_else(usage)?).map(Some),
+        }
+    };
+    let list = read_file(args.first().ok_or_else(usage)?)?;
     let read = |keep: &dyn Fn(&str) -> bool| -> Vec<(String, String)> {
         list.lines()
             .filter(|path| keep(path))
@@ -29,8 +40,19 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
             || (path.starts_with("e2e/") && path.ends_with(".ts"))
             || (path.starts_with("resources/js/") && (path.ends_with(".test.ts") || path.ends_with(".test.tsx")))
     });
-    let (problems, summary) = requirement_tests::check(&okf, &tests);
+    let (mut problems, summary) = requirement_tests::check(&okf, &tests);
+    let rows = requirement_tests::ledger(&okf);
+    if let Some(text) = value("--closed")? {
+        let closed: BTreeSet<u64> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
+        problems.extend(requirement_coverage::closed_gaps(&rows, &closed));
+    }
     problems.is_empty().then_some(()).ok_or(problems)?;
+    if let Some(text) = value("--log")? {
+        for warning in requirement_coverage::built_gaps(&rows, &requirement_coverage::built_issues(&text)) {
+            print(&format!("warning: {warning}\n"))?;
+        }
+    }
+    print(&requirement_coverage::report(&rows, args.iter().any(|arg| arg == "--gaps")))?;
     print(&format!(
         "release criteria: {} tested, {} gaps; {} deferred to a later release\n",
         summary.tested, summary.gaps, summary.later

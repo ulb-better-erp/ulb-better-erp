@@ -152,7 +152,7 @@ fn docs_and_code(input: &Input, findings: &mut Findings) {
     let okf = input
         .changes
         .iter()
-        .filter(|change| change.path.starts_with("okf/"))
+        .filter(|change| change.path.starts_with("okf/") && !is_acceptance_page(&change.path))
         .any(|change| !(recurring && change.path.starts_with("okf/log/")));
     let code = input.changes.iter().find(|change| !is_doc(&change.path));
     if let (true, Some(code)) = (okf, code) {
@@ -161,6 +161,18 @@ fn docs_and_code(input: &Input, findings: &mut Findings) {
             code.path
         ));
     }
+}
+
+/// The release scope of the criteria (`test` / `gap #n`) moves with the
+/// tests that prove them: `requirement-tests` fails a `gap` row that has a
+/// test and a `test` row without one, so the row and the test can only
+/// change in the same pull request (found 2026-12-17 with #421; until this
+/// landed, code pull requests dropped their `// req:` markers, and the OKR
+/// criteria of #98 and #99 stayed gaps after their code merged).
+fn is_acceptance_page(path: &str) -> bool {
+    path.strip_prefix("okf/requirements/acceptance")
+        .and_then(|rest| rest.strip_suffix(".md"))
+        .is_some_and(|area| area.is_empty() || (area.starts_with('-') && !area.contains('/')))
 }
 
 fn age(input: &Input, findings: &mut Findings) {
@@ -349,6 +361,26 @@ mod tests {
         for code in ["Cargo.toml", "src/notes.md"] {
             let mixed = input(vec![change(1, 0, "okf/ops/ci.md"), change(1, 0, code)]);
             assert_eq!(check(&mixed).errors.len(), 1, "{code}");
+        }
+    }
+
+    #[test]
+    fn an_acceptance_page_goes_with_the_tests_it_marks() {
+        for page in [
+            "okf/requirements/acceptance.md",
+            "okf/requirements/acceptance-bi-pipelines.md",
+        ] {
+            let with_tests = input(vec![change(1, 1, page), change(40, 0, "tests/bi.rs")]);
+            assert_eq!(check(&with_tests).errors, Vec::<String>::new(), "{page}");
+        }
+        for page in [
+            "okf/requirements/bi-pipelines.md",
+            "okf/requirements/acceptance-x/y.md",
+            "okf/requirements/acceptance-x.txt",
+            "okf/requirements/acceptanceX.md",
+        ] {
+            let mixed = input(vec![change(1, 0, page), change(40, 0, "tests/bi.rs")]);
+            assert_eq!(check(&mixed).errors.len(), 1, "{page}");
         }
     }
 

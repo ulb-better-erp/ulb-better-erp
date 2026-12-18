@@ -149,6 +149,7 @@ async fn overview(app: &Application, user: &User) -> Value {
     body
 }
 
+// req: STR-01.1, STR-03.1
 #[laravel::test]
 async fn the_strategy_breaks_down_into_objectives_with_key_results_per_unit(app: Application) {
     let org = org().await;
@@ -242,6 +243,7 @@ async fn the_strategy_breaks_down_into_objectives_with_key_results_per_unit(app:
     assert!(badges.to_string().contains("Katalog als Linked Data"), "{badges}");
 }
 
+// req: STR-03.1
 #[laravel::test]
 async fn an_objective_contributes_only_upwards_and_only_its_units_head_writes_it(app: Application) {
     let org = org().await;
@@ -310,6 +312,7 @@ async fn an_objective_contributes_only_upwards_and_only_its_units_head_writes_it
     assert_eq!((status, body["contributes_to"].clone()), (200, Value::Null), "{body}");
 }
 
+// req: STR-04.1
 #[laravel::test]
 async fn the_department_head_derives_measures_below_an_objective(app: Application) {
     let org = org().await;
@@ -353,6 +356,7 @@ async fn the_department_head_derives_measures_below_an_objective(app: Applicatio
     assert_eq!((status, body["measures"].clone()), (200, json!([])), "{body}");
 }
 
+// req: STR-05.1
 #[laravel::test]
 async fn a_staff_unit_keeps_objectives_of_its_own(app: Application) {
     let org = org().await;
@@ -368,6 +372,7 @@ async fn a_staff_unit_keeps_objectives_of_its_own(app: Application) {
     assert_eq!(status, 201, "{body}");
 }
 
+// req: STR-06.1
 #[laravel::test]
 async fn the_division_releases_the_department_okr_and_a_change_takes_it_back(app: Application) {
     let org = org().await;
@@ -649,6 +654,7 @@ fn release_of(overview: &Value, unit: &OrgUnit) -> Value {
     unit_of(overview, unit.id).expect("unit")["release"]["state"].clone()
 }
 
+// req: STR-08.1
 #[laravel::test]
 async fn the_team_checks_in_together_and_the_report_shows_the_trend(app: Application) {
     let org = org().await;
@@ -745,6 +751,7 @@ async fn check_ins_refuse_bad_input_alike_and_are_limited(app: Application) {
     );
 }
 
+// req: STR-09.1
 #[laravel::test]
 async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
     let org = org().await;
@@ -823,6 +830,7 @@ async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
     assert_eq!(shown["items"], json!({ "total": 0, "open": 0, "done": 0 }));
 }
 
+// req: STR-10.1
 #[laravel::test]
 async fn measures_are_planned_by_quarter_for_the_roadmap(app: Application) {
     let org = org().await;

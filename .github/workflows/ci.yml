@@ -205,8 +205,18 @@ jobs:
                     cat page.json >> anforderung.json
                   done
                   cargo xtask requirements okf-files.txt --issues anforderung.json
-            - name: Every criterion of the release names a test (okf/requirements/acceptance.md)
-              run: cargo xtask requirement-tests tracked.txt
+            - name: Every criterion of the release names a test, no gap of a closed issue, coverage (okf/requirements/acceptance.md)
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  : > closed-issues.txt
+                  for page in $(seq 1 50); do
+                    gh api "repos/$GITHUB_REPOSITORY/issues?state=closed&per_page=100&page=$page" --jq '.[].number' > page.txt
+                    [ -s page.txt ] || break
+                    cat page.txt >> closed-issues.txt
+                  done
+                  git log --format=%s HEAD > main-subjects.txt
+                  cargo xtask requirement-tests tracked.txt --closed closed-issues.txt --log main-subjects.txt
             - name: Every extension point is registered or waits with its issue (extension-points.txt)
               run: cargo xtask extension-points tracked.txt
             - name: Every npm dependency and override is used
