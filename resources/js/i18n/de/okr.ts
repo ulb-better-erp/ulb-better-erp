@@ -4,7 +4,11 @@ const texts = {
     intro: 'Ziele und Schlüsselergebnisse je Einheit. Die Strategie setzt die Direktion, jede Einheit leitet ihre Ziele und Maßnahmen davon ab; die Einheit darüber gibt sie frei.',
     periods: 'Zeiträume',
     half: '{half}. Halbjahr {year}',
-    showPeriod: 'OKR für {label} zeigen',
+    showPeriod: {
+        objectives: 'OKR für {label} zeigen',
+        report: 'Check-in-Bericht für {label} zeigen',
+        roadmap: 'Roadmap für {label} zeigen',
+    },
     none: 'Für diesen Zeitraum gibt es noch keine Ziele, die Sie sehen.',
     noObjectives: 'Noch keine Ziele.',
     release: {

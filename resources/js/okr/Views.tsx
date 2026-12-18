@@ -39,8 +39,8 @@ export default function Views({ view, period }: { view: OkrView; period: string 
                     return (
                         <ActionLink
                             key={choice.key}
-                            uiId={`okr.period:${choice.key}`}
-                            label={t('okr.showPeriod', { label: choice.label })}
+                            uiId={`okr.period-${view}:${choice.key}`}
+                            label={t(`okr.showPeriod.${view}`, { label: choice.label })}
                             href={`${paths[view]}?period=${choice.key}`}
                             aria-current={current ? 'page' : undefined}
                             className={current ? chipOn : chipOff}
