@@ -33,7 +33,7 @@ fn every_gate_names_an_entry() {
 }
 
 #[laravel::test]
-async fn the_entry_of_a_gated_page_is_shown_to_the_key_holders_only(_app: Application) {
+async fn the_entry_of_a_gated_page_is_shown_to_the_key_holders_only(app: Application) {
     let kind = create!(OrgUnitKind {
         key: "ebene",
         label: "Ebene",
@@ -85,4 +85,12 @@ async fn the_entry_of_a_gated_page_is_shown_to_the_key_holders_only(_app: Applic
         others.contains(&"/catalog".to_owned()),
         "ungated entries stay: {others:?}"
     );
+    // The page behind the entry: the holder sees it, everyone else gets 403.
+    app.get(PAGE)
+        .acting_as(&holder)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("data-connections/Index");
+    app.get(PAGE).acting_as(&other).await.assert_status(403);
 }
