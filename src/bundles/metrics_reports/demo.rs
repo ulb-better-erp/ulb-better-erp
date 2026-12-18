@@ -5,7 +5,8 @@
 //! the catalog, a few to the viewer, with merge requests and incidents.
 //! Times count back from the seed, so the page always shows the last 90
 //! days; ids are fixed, so a second run adds nothing. Grafana's values
-//! for both are stored as if read. Loaded only by `demo:seed`.
+//! for both are stored as if read; Abteilung 1.1 has released the report of
+//! the second half of last year. Loaded only by `demo:seed`.
 
 use serde_json::{Value, json};
 use ulb_bundle_metrics_reports::DAY_MS;
@@ -75,8 +76,30 @@ fn seed_metrics(_: &DemoContext) -> DemoFuture<'_> {
             .statement()
             .await?;
         }
-        Ok(())
+        release_last_half_year().await
     })
+}
+
+/// The report of Abteilung 1.1 for the second half of last year, as if its
+/// head had released it (#108): the division sees it, the directorate
+/// does not (no yearly report yet). Kept if it is there.
+async fn release_last_half_year() -> laravel::Result<()> {
+    let unit = crate::org::unit_by_ref("Abteilung 1.1")
+        .await?
+        .map_err(|problem| laravel::abort_with(500, problem))?
+        .id;
+    let period = format!("{}-H2", laravel::now().year() - 1);
+    let taken = super::MetricsReport::query()
+        .filter(super::MetricsReport::org_unit_id.eq(unit))
+        .filter(super::MetricsReport::period.eq(period.as_str()))
+        .first()
+        .await?;
+    if taken.is_none() {
+        let tree = crate::org::load_tree().await?;
+        let services = super::reports::freeze(&tree, unit, |_| true).await?;
+        super::reports::store(unit, &period, services, None).await?;
+    }
+    Ok(())
 }
 
 /// Gives the system `reference` its owning team and data class V2,

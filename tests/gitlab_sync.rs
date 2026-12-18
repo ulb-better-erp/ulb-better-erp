@@ -5,7 +5,6 @@
 //! crate's contract tests use: no live GitLab in CI. The server answers
 //! `401` to any request without the token of the token file.
 
-use std::net::TcpListener;
 use std::sync::OnceLock;
 
 use app::bundles::gitlab_sync::models::GitLabGroupLink;
@@ -65,12 +64,11 @@ fn with_a_missing_token_file() -> Application {
 
 /// Nothing listens on the port of a closed listener.
 fn with_gitlab_down() -> Application {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|addr| addr.port())
-        .expect("port");
+    // Port 1 is privileged: no test (and no unprivileged process) can
+    // listen there. A freed ephemeral port was taken again by a parallel
+    // test's fake GitLab, which then answered "ok" (CI of #764).
     app::testing::configure()
-        .with_env("GITLAB_URL", format!("http://127.0.0.1:{port}"))
+        .with_env("GITLAB_URL", "http://127.0.0.1:1")
         .with_env("GITLAB_TOKEN_FILE", &healthy().token_file)
         .with_env("GITLAB_ROOT_GROUP", "ulb/it")
         .create()

@@ -7,6 +7,7 @@
 //! by hand (`okf/ops/ci.md`).
 
 pub mod select;
+pub mod shards;
 
 use std::collections::BTreeMap;
 

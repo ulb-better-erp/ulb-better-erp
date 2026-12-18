@@ -205,8 +205,10 @@ jobs:
                     cat page.json >> anforderung.json
                   done
                   cargo xtask requirements okf-files.txt --issues anforderung.json
-            - name: Every criterion of the release names a test (okf/requirements/acceptance.md)
-              run: cargo xtask requirement-tests tracked.txt
+            - name: Every criterion of the release names a test, coverage (okf/requirements/acceptance.md)
+              run: |
+                  git log --format=%s HEAD > main-subjects.txt
+                  cargo xtask requirement-tests tracked.txt --log main-subjects.txt
             - name: Every extension point is registered or waits with its issue (extension-points.txt)
               run: cargo xtask extension-points tracked.txt
             - name: Every npm dependency and override is used
@@ -777,7 +779,8 @@ jobs:
                   echo "$mutants mutants in $shards shards"
                   echo "mutants=$mutants" >> "$GITHUB_OUTPUT"
                   if [ "$shards" -gt 0 ]; then
-                    echo "shards=[$(seq -s, 0 $((shards - 1)))]" >> "$GITHUB_OUTPUT"
+                    list=$(seq -s, 0 $((shards - 1)))
+                    echo "shards=[$list]" >> "$GITHUB_OUTPUT"
                   else
                     echo "shards=[]" >> "$GITHUB_OUTPUT"
                   fi
@@ -858,8 +861,9 @@ jobs:
                   TOTAL: ${{ strategy.job-total }}
                   CARGO_INCREMENTAL: 1
               # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
+              # --timeout as in mutation.yml: an endless loop costs 10 minutes, not 5 x baseline (#758).
               run: >-
-                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle
+                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 600
                   || cargo xtask mutants-exit $? --missed-fails
 
     image:
@@ -968,6 +972,19 @@ jobs:
                   docker compose -f compose.yaml -f compose.keycloak.yaml --env-file demo.env config --format json > compose-kc.json
                   cargo xtask compose-limits compose-kc.json budgets.json
                   cargo xtask compose-zones compose-kc.json
+            # #597: every service of every Compose file, all profiles (okf/ops/docker.md).
+            # --no-env-resolution keeps each env_file's path, which the check
+            # holds to the bind allow-list (rendered, its content is inlined).
+            - name: Every service of every Compose file is hardened
+              run: |
+                  set -euo pipefail
+                  configs=()
+                  for overlay in compose.yaml compose.*.yaml; do
+                    files=(-f compose.yaml); [ "$overlay" = compose.yaml ] || files+=(-f "$overlay")
+                    docker compose "${files[@]}" --env-file demo.env --env-file production.env.example --profile '*' config --no-env-resolution --format json > "hardening-$overlay.json"
+                    configs+=("hardening-$overlay.json")
+                  done
+                  cargo xtask compose-hardening "$PWD" "${configs[@]}"
             - name: Compose smoke, minimal then demo twice (seed runs again)
               env:
                   ULB_IMAGE: ulb-better-erp:ci

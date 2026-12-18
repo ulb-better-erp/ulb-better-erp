@@ -52,6 +52,7 @@ Nothing else from issues or comments goes into a pack.
 | `bundle:<key>` | **[V]** The bundle of the issue, a key of the table "Feature bundles" in [bundles](/architecture/bundles.md) or `core`. At most one. |
 | `wave:<1-9>` | **[D]** Priority wave. Without the label: the build-order step of its bundle in [bundles](/architecture/bundles.md); without a bundle: 9. Lower is earlier. |
 | `prio:hoch`, `prio:niedrig` | Stage 2, stage 4 (as reference). |
+| `fokus` | **[E]** The owner's focus (2026-12-18: BI platform and chat for release 1): right after the CI repairs, also while the nightly is red, without waiting for open issues of the bundles it depends on. Inherited like `prio:`. |
 | `blocks-ci`, `bug` + `domain:security` | Stage 1: starts without "Geklärt" (as reference). |
 | `ready` | Stage 3: needs "Geklärt". |
 | `follow-up` | Stage 4, without "Geklärt" (as reference). |
@@ -81,6 +82,18 @@ in `crates/xtask/src/queue/tests.rs`. A pull request names an issue with
 `-n` counts only for `claude/issue-<n>-…`. The stages below still decide
 what is buildable (`ready` needs "Geklärt"); `wave:`, `prio:` and the
 "Geklärt" date no longer order new work.
+
+**[E]** Since 2026-12-18 the owner's focus (label `fokus`) comes first
+after the CI repairs (red nightly, `blocks-ci`): before security bugs, a due
+recurring task and the five levels, and it is offered also while the
+nightly is red. A focus issue waits only for its own blockers ("blocked
+by"), its children and "Geklärt", not for open issues of the bundles it
+depends on. The owner: "setze einen fokus auf die BI plattform
+funktionalität und den chat … mach das jetzt erstmal fertig, priorisiere
+das." Tests `the_focus_comes_right_after_the_ci_repairs`,
+`the_focus_starts_also_while_the_nightly_is_red`,
+`a_child_takes_the_focus_of_its_parent` and
+`the_focus_does_not_wait_for_its_dependency_bundles` (PR 757).
 
 Before 2026-12-17:
 
