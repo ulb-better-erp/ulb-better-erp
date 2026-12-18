@@ -19,7 +19,9 @@ mod commands;
 mod datasets;
 mod demo;
 mod models;
+pub mod query;
 pub mod semantic;
+pub mod warehouse;
 
 use ulb_core::{Classified, InformationClass};
 
@@ -35,15 +37,21 @@ pub const KEY: &str = ulb_bundle_bi_platform::KEY;
 /// The key that lets an account register datasets.
 pub const MANAGE: &str = "bi_platform.manage";
 
-/// Every read command of the bundle: each answers only through [`visible`]
+/// Every read command of the bundle, whatever its method (a tile query is
+/// a `POST`): each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 4] = [
+pub const GATED_READS: [&str; 5] = [
     "bi_platform.datasets.index",
     "bi_platform.datasets.show",
     "bi_platform.models.index",
     "bi_platform.models.show",
+    "bi_platform.query",
 ];
+
+/// The commands of the bundle that change something; every other command
+/// is a read and must be in [`GATED_READS`].
+pub const WRITES: [&str; 1] = ["bi_platform.datasets.store"];
 
 inventory::submit! {
     BundleEntry {

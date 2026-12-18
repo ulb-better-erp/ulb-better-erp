@@ -140,6 +140,7 @@ pub fn check(input: &DatasetInput) -> Result<Dataset, DatasetError> {
     })
 }
 
+pub mod query;
 pub mod semantic;
 
 #[cfg(test)]

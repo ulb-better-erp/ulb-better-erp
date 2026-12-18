@@ -7,7 +7,7 @@
 
 mod doors;
 
-use app::bundles::bi_platform::{GATED_READS, KEY};
+use app::bundles::bi_platform::{GATED_READS, KEY, WRITES};
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
 use app::registry::{Command, Method, set_switch};
@@ -288,13 +288,14 @@ async fn the_switch_blocks_the_datasets(app: Application) -> laravel::Result<()>
     Ok(())
 }
 
-/// Every read command of the bundle is listed as gated by the data class,
-/// so a new read cannot bypass `visible` unnoticed.
+/// Every command of the bundle that changes nothing is listed as gated by
+/// the data class, whatever its method, so a new read cannot bypass
+/// `visible` unnoticed.
 #[test]
 fn every_bi_read_command_declares_its_datasets() {
     let mut reads: Vec<&str> = app::registry::commands()
         .into_iter()
-        .filter(|command| command.bundle == KEY && command.method == Method::Get)
+        .filter(|command| command.bundle == KEY && !WRITES.contains(&command.name))
         .map(|command| command.name)
         .collect();
     reads.sort_unstable();
@@ -302,8 +303,11 @@ fn every_bi_read_command_declares_its_datasets() {
     gated.sort_unstable();
     assert_eq!(
         reads, gated,
-        "a read command of bi-platform must answer through `visible` and be listed in GATED_READS"
+        "a command of bi-platform is a write (WRITES) or answers through `visible` (GATED_READS)"
     );
+    for write in WRITES {
+        assert_ne!(command(write).method, Method::Get, "{write} is listed as a write");
+    }
 }
 
 /// Every model file of the build reads and the layer keeps its rules; a
@@ -366,4 +370,302 @@ async fn a_model_follows_the_gate_of_its_dataset_req_bi_09_1_28b5(app: Applicati
             .0,
         404
     );
+}
+
+/// The demo gold table of the model `opac_tickets_per_day`, as the pipeline
+/// of #376 builds it: 40 days back from today, `ticket_count` = days back
+/// + 1, `mail` for the last five days, `portal` before.
+async fn gold_table() {
+    let connection = laravel::db::default_connection().unwrap();
+    for sql in [
+        "CREATE SCHEMA IF NOT EXISTS gold_v2",
+        "CREATE TABLE IF NOT EXISTS gold_v2.opac_tickets_per_day \
+            (day date NOT NULL, state text NOT NULL, channel text NOT NULL, ticket_count bigint NOT NULL)",
+        "TRUNCATE gold_v2.opac_tickets_per_day",
+        "INSERT INTO gold_v2.opac_tickets_per_day \
+            SELECT CAST(now() AT TIME ZONE 'UTC' AS date) - d, \
+                CASE WHEN d % 2 = 0 THEN 'open' ELSE 'solved' END, \
+                CASE WHEN d < 5 THEN 'mail' ELSE 'portal' END, d + 1 \
+            FROM generate_series(0, 39) d",
+    ] {
+        connection.query(sql).unprepared().await.unwrap();
+    }
+}
+
+/// A reader of team A's V2 data, a member without clearance, and the
+/// registered dataset of the demo model over the gold table.
+async fn query_setup() -> (User, User) {
+    let org = org().await;
+    let [a, _] = &org.teams;
+    service("component:default/opac", "V2", a).await;
+    dataset("opac_tickets_per_day", &["component:default/opac"]).await;
+    gold_table().await;
+    (
+        person(a, &[READ_V2], a, &org.root).await,
+        person(a, &[], a, &org.root).await,
+    )
+}
+
+async fn asked(app: &Application, user: &User, query: Value) -> (u16, Value) {
+    call(app, user, "bi_platform.query", &query).await
+}
+
+#[laravel::test]
+async fn a_tile_query_answers_from_the_gold_table_through_the_gate(app: Application) {
+    let (reader, member) = query_setup().await;
+    let (status, body) = asked(
+        &app,
+        &reader,
+        json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["columns"], json!(["tickets"]));
+    assert_eq!(body["rows"], json!([{ "tickets": 820 }]));
+    let (_, body) = asked(
+        &app,
+        &reader,
+        json!({
+            "model": "opac_tickets_per_day",
+            "measures": ["tickets", "days_with_tickets"],
+            "dimensions": ["channel"],
+            "time": { "range": "last_30_days" },
+        }),
+    )
+    .await;
+    assert_eq!(body["columns"], json!(["channel", "tickets", "days_with_tickets"]));
+    assert_eq!(
+        body["rows"],
+        json!([
+            { "channel": "mail", "tickets": 15, "days_with_tickets": 5 },
+            { "channel": "portal", "tickets": 450, "days_with_tickets": 25 },
+        ])
+    );
+    let (_, body) = asked(
+        &app,
+        &reader,
+        json!({
+            "model": "opac_tickets_per_day",
+            "measures": ["tickets"],
+            "where": [{ "dimension": "state", "op": "not_in", "values": ["open"] }],
+            "time": { "grain": "year" },
+            "limit": 1,
+        }),
+    )
+    .await;
+    assert_eq!(body["columns"], json!(["time", "tickets"]));
+    assert_eq!(body["row_count"], 1);
+    assert_eq!(body["truncated"], true);
+    // The member's clearance does not reach V2: hidden answers like missing.
+    let question = json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] });
+    assert_eq!(asked(&app, &member, question).await.0, 404);
+    let missing = json!({ "model": "missing", "measures": ["tickets"] });
+    assert_eq!(asked(&app, &reader, missing).await.0, 404);
+}
+
+#[laravel::test]
+async fn a_broken_tile_query_names_the_path_and_the_rule(app: Application) {
+    let (reader, member) = query_setup().await;
+    for (query, path) in [
+        (json!({ "model": "opac_tickets_per_day", "measures": [] }), "measures"),
+        (
+            json!({ "model": "opac_tickets_per_day", "measures": ["ticket_count"] }),
+            "measures[0]",
+        ),
+        (
+            json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "dimensions": ["day"] }),
+            "dimensions[0]",
+        ),
+        (
+            json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "time": { "grain": "hour" } }),
+            "time.grain",
+        ),
+        (
+            json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "limit": 0 }),
+            "limit",
+        ),
+    ] {
+        let (status, body) = doors::rest(&app, &reader, command("bi_platform.query"), &query).await;
+        assert_eq!(status, 422, "{query}: {body}");
+        assert!(body.to_string().contains(path), "{query} names {path}: {body}");
+        // A person who may not see the model learns nothing from the rule.
+        let (status, body) = doors::tool(&app, &member, command("bi_platform.query"), &query).await;
+        assert_eq!(status, 404, "{query}: {body}");
+    }
+}
+
+/// Values of a filter are bound parameters: whatever they hold, they are
+/// compared as text and change nothing.
+#[laravel::test]
+async fn hostile_filter_values_stay_values(app: Application) {
+    let (reader, _) = query_setup().await;
+    for value in [
+        "mail') OR ('1'='1",
+        "mail'; DROP TABLE gold_v2.opac_tickets_per_day; --",
+        "$1",
+        "\\'",
+    ] {
+        let (status, body) = asked(
+            &app,
+            &reader,
+            json!({
+                "model": "opac_tickets_per_day",
+                "measures": ["tickets"],
+                "where": [{ "dimension": "channel", "op": "in", "values": [value] }],
+            }),
+        )
+        .await;
+        assert!(status == 200 || status == 422, "{value}: {status} {body}");
+        if status == 200 {
+            assert_eq!(body["rows"], json!([{ "tickets": null }]), "{value}");
+        }
+    }
+    let (_, body) = asked(
+        &app,
+        &reader,
+        json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] }),
+    )
+    .await;
+    assert_eq!(body["rows"], json!([{ "tickets": 820 }]), "the table is untouched");
+}
+
+/// A warehouse of its own: the test's transaction is never committed, so
+/// roles and tables another connection must see live in a database of
+/// their own, dropped at the end.
+struct Warehouse {
+    admin: laravel::db::sqlx::PgConnection,
+    name: String,
+    options: laravel::db::sqlx::postgres::PgConnectOptions,
+}
+
+impl Warehouse {
+    async fn open() -> Self {
+        use laravel::db::sqlx::Connection as _;
+        let config = laravel::config();
+        let source = &config.database.connections[&config.database.default].source;
+        let laravel::config::database::Source::Url(url) = source else {
+            panic!("the test database is configured by URL");
+        };
+        let options: laravel::db::sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        let name = format!("bi_wh_{}_{nanos}", std::process::id());
+        let mut server = laravel::db::sqlx::PgConnection::connect_with(&options).await.unwrap();
+        Self::run(&mut server, &format!("CREATE DATABASE {name}")).await;
+        let admin = laravel::db::sqlx::PgConnection::connect_with(&options.clone().database(&name))
+            .await
+            .unwrap();
+        let mut warehouse = Self { admin, name, options };
+        for sql in [
+            "CREATE SCHEMA gold_v1",
+            "CREATE SCHEMA gold_v2",
+            "CREATE TABLE gold_v2.opac_tickets_per_day \
+                (day date NOT NULL, state text NOT NULL, channel text NOT NULL, ticket_count bigint NOT NULL)",
+            "INSERT INTO gold_v2.opac_tickets_per_day \
+                SELECT DATE '2026-12-16' - d, 'open', 'mail', d + 1 FROM generate_series(0, 39) d",
+        ] {
+            Self::run(&mut warehouse.admin, sql).await;
+        }
+        warehouse
+    }
+
+    async fn run(connection: &mut laravel::db::sqlx::PgConnection, sql: &str) {
+        laravel::db::sqlx::raw_sql(laravel::db::sqlx::AssertSqlSafe(sql.to_owned()))
+            .execute(connection)
+            .await
+            .unwrap_or_else(|error| panic!("{sql}: {error}"));
+    }
+
+    /// A login role holding `SELECT` on the tables of `schemas` only.
+    async fn role(&mut self, class: &str, schemas: &[&str]) -> laravel::db::sqlx::PgPool {
+        let role = format!("{}_{class}", self.name);
+        Self::run(&mut self.admin, &format!("CREATE ROLE {role} LOGIN PASSWORD 'read'")).await;
+        for schema in schemas {
+            Self::run(&mut self.admin, &format!("GRANT USAGE ON SCHEMA {schema} TO {role}")).await;
+            Self::run(
+                &mut self.admin,
+                &format!("GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {role}"),
+            )
+            .await;
+        }
+        laravel::db::sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect_lazy_with(
+                self.options
+                    .clone()
+                    .database(&self.name)
+                    .username(&role)
+                    .password("read"),
+            )
+    }
+
+    async fn drop(self, classes: &[&str]) {
+        use laravel::db::sqlx::Connection as _;
+        self.admin.close().await.unwrap();
+        let mut server = laravel::db::sqlx::PgConnection::connect_with(&self.options)
+            .await
+            .unwrap();
+        Self::run(&mut server, &format!("DROP DATABASE {} WITH (FORCE)", self.name)).await;
+        for class in classes {
+            Self::run(&mut server, &format!("DROP ROLE {}_{class}", self.name)).await;
+        }
+    }
+}
+
+/// The read role of a class reaches its gold schema and nothing above it,
+/// so even a fault of the compiler cannot read V2 data with the V1 role;
+/// every statement is read-only and ends at its timeout.
+#[laravel::test]
+async fn the_read_role_of_a_class_reads_nothing_above_it(_app: Application) {
+    use app::bundles::bi_platform::warehouse::run_on;
+    use ulb_bundle_bi_platform::query::{Compiled, check, compile};
+    let model = ulb_bundle_bi_platform::semantic::parse(
+        "opac_tickets_per_day.yaml",
+        include_str!("../bi/semantic/opac_tickets_per_day.yaml"),
+    )
+    .unwrap();
+    let question = json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] });
+    let compiled = compile(
+        &model,
+        &check(&model, question.as_object().unwrap()).unwrap(),
+        "2026-12-16",
+    );
+    let mut warehouse = Warehouse::open().await;
+    let v1 = warehouse.role("v1", &["gold_v1"]).await;
+    let v2 = warehouse.role("v2", &["gold_v1", "gold_v2"]).await;
+    assert_eq!(run_on(&v2, &compiled, 5000).await.unwrap(), json!([{ "tickets": 820 }]));
+    let refused = run_on(&v1, &compiled, 5000).await.unwrap_err();
+    assert_eq!(refused.status().as_u16(), 503, "{refused}");
+    let write = Compiled {
+        sql: "WITH gone AS (DELETE FROM gold_v2.opac_tickets_per_day RETURNING 1) SELECT count(*)::text FROM gone"
+            .to_owned(),
+        params: Vec::new(),
+    };
+    let refused = run_on(&v2, &write, 5000).await.unwrap_err();
+    assert_eq!(refused.status().as_u16(), 503, "read-only: {refused}");
+    let slow = Compiled {
+        sql: "SELECT pg_sleep(2)::text".to_owned(),
+        params: Vec::new(),
+    };
+    assert_eq!(run_on(&v2, &slow, 50).await.unwrap_err().status().as_u16(), 504);
+    assert_eq!(
+        run_on(&v2, &compiled, 5000).await.unwrap(),
+        json!([{ "tickets": 820 }]),
+        "nothing deleted"
+    );
+    v1.close().await;
+    v2.close().await;
+    warehouse.drop(&["v1", "v2"]).await;
+}
+
+/// Without a configured read role the warehouse answers 503, and no
+/// schema but the gold schemas has a role at all.
+#[laravel::test]
+async fn without_a_read_role_the_warehouse_is_unavailable(_app: Application) {
+    for schema in ["gold_v1", "gold_v2", "silver", "public"] {
+        let error = app::bundles::bi_platform::warehouse::pool(schema).unwrap_err();
+        assert_eq!(error.status().as_u16(), 503, "{schema}: {error}");
+    }
 }
