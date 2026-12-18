@@ -1,9 +1,14 @@
 # ULB-BETTER-ERP
 
-Internal platform for the software engineering department of a scientific
-library: work items and boards, wiki, people capacity planning and mail
-ticketing, connected to GitLab as the development platform. Test
-environment only.
+**The AI-native ERP for a university library: a digital twin of all its
+services.** One platform to plan, offer and run every service of the
+library, and a complete alternative to Jira and Confluence: service
+catalog with SLAs, mail ticketing over SMTP and Exchange, requirements,
+Kanban boards, OKRs and metrics, people capacity planning, a wiki and BI
+dashboards you build by chatting with an LLM. Data confidentiality classes
+decide what reaches connections and BI, AI agents work through an MCP
+interface, GitLab is the development platform; connections to library
+systems such as Alma and more automation follow. Test environment only.
 
 Built with [Laravel for Rust](https://laravel.com/rust/docs) (beta):
 Rust 1.99, PostgreSQL, Inertia with React and TypeScript.

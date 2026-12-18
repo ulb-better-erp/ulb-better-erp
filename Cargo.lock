@@ -4735,6 +4735,11 @@ version = "0.0.0"
 [[package]]
 name = "ulb-bundle-strategy-okr"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "thiserror",
+ "ulb-core",
+]
 
 [[package]]
 name = "ulb-bundle-telephony"

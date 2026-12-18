@@ -99,9 +99,9 @@ sources:
   requirement plus issue and not built at once; the main task comes first
   ([owner-update]). **[D]** The file of such a requirement carries
   `x-ulb-origin: conversation` and its issue the label `gespräch`, which
-  the queue reads for level 1; the main task here is release 1, the whole
-  requirements file of 2026-12-08 ([release scope](/requirements/acceptance.md)),
-  whose files carry `x-ulb-origin: source-2026-12-08`.
+  the queue reads for level 1; the main task is release 1: the file of
+  2026-12-08 (`source-2026-12-08`) and, since 2026-12-17, the [service
+  lifecycle](/requirements/service-lifecycle.md) ([scope](/requirements/acceptance.md)).
 
 # Prioritisation
 
@@ -159,9 +159,9 @@ sources:
   in the queue does not count. The check runs on `pull_request` only;
   lock files, `okf/` and generated fixtures do not count towards 1,500
   lines, which is only a warning.
-* **[D]** Changed-line mutants: the merge group runs `cargo mutants
-  --in-diff` against its base with the test selection of the nightly; a
-  missed mutant fails the entry. Time limit as the nightly shards.
+* **[D]** Changed-line mutants: the merge group runs `cargo mutants --in-diff`
+  with the nightly's test selection; a missed mutant fails the entry. Map and
+  shards stay below the queue's 60-minute check timeout (15 + 40, PR 712).
 * **[D]** The nightly is `mutation.yml` at 23:13 UTC: 0:13 in Berlin in
   winter, 1:13 in summer (the time of the owner's first text). One cron
   instead of a Berlin clock check, because a skipped summer run would end
