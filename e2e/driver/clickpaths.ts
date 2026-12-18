@@ -8,6 +8,8 @@ import { Driver, type Persona, type UiDriver } from './actors.ts';
 import type { UiState } from './bridge.ts';
 import { HeadlessDriver } from './headless.ts';
 import { isDeadEnd } from './metrics.ts';
+import { loadScenarios } from './run.ts';
+import type { Scenario } from './scenario.ts';
 
 // Click paths (okf/ai-control/headless.md, okf/ai-control/ux-standards.md): a breadth-first walk over
 // the links a person can click, from the start page of each persona. Only links are pressed (a GET
@@ -190,7 +192,38 @@ export interface ClickPathReport {
 /** Pages that are no destination of a click: the error page. */
 const NOT_A_DESTINATION = new Set(['Error']);
 
-export function evaluate(walks: Walk[], components: string[]): ClickPathReport {
+/** The pages active scenarios reach: the `expect.page` of their steps. */
+export function scenarioPages(scenarios: Pick<Scenario, 'status' | 'steps'>[]): Set<string> {
+    return new Set(
+        scenarios
+            .filter((scenario) => scenario.status === 'active')
+            .flatMap((scenario) =>
+                scenario.steps.flatMap((step) => ('expect' in step && step.expect.page ? [step.expect.page] : [])),
+            ),
+    );
+}
+
+/**
+ * Every page is the goal of an active scenario or named in `pagesWithoutTask` with its issue; a named
+ * page that has a scenario now, or that no longer exists, is a stale line.
+ */
+export function pagesWithoutTask(components: string[], reached: Set<string>, budgets: ClickPathBudgets): string[] {
+    const listed = budgets.pagesWithoutTask;
+    const found: string[] = [];
+    for (const page of components) {
+        if (NOT_A_DESTINATION.has(page) || reached.has(page)) continue;
+        if (listed[page] === undefined)
+            found.push(`${page}: the goal of no active scenario; add a scenario (e2e/scenarios) for its task`);
+        else if (!/^#\d+$/.test(listed[page]!)) found.push(`${page}: pagesWithoutTask names an issue (#n)`);
+    }
+    for (const page of Object.keys(listed)) {
+        if (reached.has(page)) found.push(`${page}: has a scenario now, drop it from pagesWithoutTask`);
+        else if (!components.includes(page)) found.push(`${page}: no such page, drop it from pagesWithoutTask`);
+    }
+    return found;
+}
+
+export function evaluate(walks: Walk[], components: string[], byScenario: Set<string> = new Set()): ClickPathReport {
     const visits = walks.flatMap((w) => w.visits);
     const best = new Map<string, Visit>();
     for (const visit of visits) {
@@ -205,7 +238,9 @@ export function evaluate(walks: Walk[], components: string[]): ClickPathReport {
             .map(([page, visit]) => ({ page, persona: visit.persona, depth: visit.depth, path: visit.path }))
             .sort((a, b) => a.depth - b.depth || a.page.localeCompare(b.page)),
         maxClickDepth: Math.max(0, ...[...best.values()].map((visit) => visit.depth)),
-        notReached: components.filter((page) => !best.has(page) && !NOT_A_DESTINATION.has(page)),
+        notReached: components.filter(
+            (page) => !best.has(page) && !byScenario.has(page) && !NOT_A_DESTINATION.has(page),
+        ),
         withoutWayHome: visits
             .filter((visit) => signedIn(visit) && visit.depth > 0)
             .filter(
@@ -236,7 +271,11 @@ export function evaluate(walks: Walk[], components: string[]): ClickPathReport {
 /** Lower is better for every budget; each only tightens (CI compares with the base branch). */
 export interface ClickPathBudgets {
     maxClickDepth: number;
-    notReached: number;
+    /**
+     * The only pages no click and no active scenario reaches, each with its reason. A new page is not
+     * in it, so it must be reached; a listed page that is reached again is a stale line.
+     */
+    notReached: Record<string, string>;
     withoutWayHome: number;
     inconsistentLabels: number;
     untitled: number;
@@ -245,17 +284,14 @@ export interface ClickPathBudgets {
     problems: number;
     /** Steps a person needs at most for each scenario's task (its `optimalSteps` may not exceed it). */
     taskSteps: Record<string, number>;
+    /**
+     * Pages that are the goal of no active scenario yet, each with the issue that writes one. Every
+     * other page is the `expect.page` of an active scenario, so a new page comes with its task.
+     */
+    pagesWithoutTask: Record<string, string>;
 }
 
-const COUNTED = [
-    'notReached',
-    'withoutWayHome',
-    'inconsistentLabels',
-    'untitled',
-    'deadEnds',
-    'brokenLinks',
-    'problems',
-] as const;
+const COUNTED = ['withoutWayHome', 'inconsistentLabels', 'untitled', 'deadEnds', 'brokenLinks', 'problems'] as const;
 
 export function breaches(report: ClickPathReport, budgets: ClickPathBudgets): string[] {
     const found: string[] = [];
@@ -266,6 +302,14 @@ export function breaches(report: ClickPathReport, budgets: ClickPathBudgets): st
         if (report[key].length > budgets[key]) {
             found.push(`${key} ${report[key].length} (budget <= ${budgets[key]}): ${report[key].join('; ')}`);
         }
+    }
+    for (const page of report.notReached) {
+        if (budgets.notReached[page] === undefined)
+            found.push(`notReached ${page}: no click and no active scenario reaches it; link it or add a scenario`);
+    }
+    for (const page of Object.keys(budgets.notReached)) {
+        if (!report.notReached.includes(page))
+            found.push(`notReached ${page}: reached now, drop its line from e2e/clickpath-budgets.json`);
     }
     return found;
 }
@@ -284,12 +328,20 @@ export function taskBreaches(scenarios: { name: string; optimalSteps: number }[]
 /** Budgets may only become stricter; a looser value needs the owner. */
 export function loosenedPaths(base: ClickPathBudgets, next: ClickPathBudgets): string[] {
     const keys = ['maxClickDepth', ...COUNTED] as const;
+    // `notReached` was a count before it named its pages; that older count is no budget any more.
     const numbers = keys.flatMap((key) => (next[key] > base[key] ? [`${key}: ${base[key]} -> ${next[key]}`] : []));
     const tasks = Object.entries(next.taskSteps).flatMap(([name, steps]) => {
         const old = base.taskSteps[name];
         return old !== undefined && steps > old ? [`taskSteps.${name}: ${old} -> ${steps}`] : [];
     });
-    return [...numbers, ...tasks];
+    // The lists of exceptions only shrink: a page new in them is a looser budget. A base of the
+    // older format (a count, no list) has nothing to compare.
+    const added = (key: 'notReached' | 'pagesWithoutTask') => {
+        const old = base[key];
+        if (typeof old !== 'object' || old === null) return [];
+        return Object.keys(next[key]).flatMap((page) => (page in old ? [] : [`${key}: ${page} added`]));
+    };
+    return [...numbers, ...tasks, ...added('notReached'), ...added('pagesWithoutTask')];
 }
 
 export function markdown(report: ClickPathReport, budgets: ClickPathBudgets, found: string[]): string {
@@ -345,7 +397,7 @@ if (import.meta.main) {
                 const password = readFileSync(values['demo-password-file'], 'utf8').trim();
                 for (const email of people) walks.push(await walk(driver, email, { email, password }));
             }
-            const report = evaluate(walks, pageComponents());
+            const report = evaluate(walks, pageComponents(), scenarioPages(loadScenarios()));
             const found = breaches(report, budgets);
             mkdirSync(values.out, { recursive: true });
             writeFileSync(join(values.out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
