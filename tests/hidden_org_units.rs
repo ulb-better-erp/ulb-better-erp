@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use app::bundles::gitlab_sync::models::GitLabGroupLink;
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember, OrgUnitShare};
 use app::registry::{Command, Method};
@@ -27,6 +28,7 @@ use serde_json::{Map, Value, json};
 use ulb_core::InformationClass;
 
 mod doors;
+mod fake_gitlab;
 
 /// Input fields (path parameters or properties) that hold the id of an
 /// organisation unit.
@@ -616,6 +618,7 @@ struct Probe {
 /// subtree, one per object field and object of the hidden unit.
 fn probes(world: &World, command: &Command, fixtures: &Fixtures) -> Vec<Probe> {
     let mut probes = Vec::new();
+    let params = ulb_core::registry::path_params(command.path);
     for field in fields_of(command).into_keys() {
         if ORG_FIELDS.contains(&field.as_str()) {
             for (what, unit) in [("the flagged unit", world.hidden), ("a team below it", world.below)] {
@@ -625,6 +628,18 @@ fn probes(world: &World, command: &Command, fixtures: &Fixtures) -> Vec<Probe> {
                     hidden: json!(unit),
                     absent: json!(ABSENT),
                 });
+                // In a body the id may come as a numeric string ("12"): a
+                // hidden one must still answer like an unknown one, also
+                // when the command turns the string away (a path parameter
+                // is text either way).
+                if !params.contains(&field.as_str()) {
+                    probes.push(Probe {
+                        field: format!("{field} (as string)"),
+                        what: format!("{what} ({unit})"),
+                        hidden: json!(unit.to_string()),
+                        absent: json!(ABSENT.to_string()),
+                    });
+                }
             }
         }
         for (name, nested_field, nested) in NESTED_ORG_FIELDS {
@@ -686,18 +701,31 @@ async fn a_hidden_unit_answers_like_an_unknown_one_at_every_field(app: Applicati
                     // The absent id first: a call that leaks may change data.
                     let other = scratch(&world, &mut counter).await;
                     let absent = input_with(&world, command, field, probe.absent.clone(), &mut counter, other);
-                    let (expected, _) = call(&app, user, command, &absent, mcp).await;
+                    let (expected, expected_body) = call(&app, user, command, &absent, mcp).await;
                     let fresh = fixtures(&world, &mut counter).await;
                     let hidden_value = refresh(&probe, &shape, &fresh);
                     let other = scratch(&world, &mut counter).await;
                     let hidden = input_with(&world, command, field, hidden_value, &mut counter, other);
                     let (status, body) = call(&app, user, command, &hidden, mcp).await;
                     probed += 1;
+                    let key = format!("{who}: {} `{}` = {}", command.name, probe.field, probe.what);
                     if status != expected {
                         mismatches
-                            .entry(format!("{who}: {} `{}` = {}", command.name, probe.field, probe.what))
+                            .entry(key)
                             .or_default()
                             .push(format!("{door} {status} (absent id {expected}): {}", short(&body)));
+                    } else if status >= 400 {
+                        // The refusal itself must not tell them apart either:
+                        // with every value in which the two inputs differ
+                        // masked, the bodies are the same.
+                        let (masked_absent, masked_hidden) = masked_pair(&absent, &expected_body, &hidden, &body);
+                        if masked_absent != masked_hidden {
+                            mismatches.entry(key).or_default().push(format!(
+                                "{door} {status} body differs: hidden {} / absent {}",
+                                cut(&masked_hidden),
+                                cut(&masked_absent)
+                            ));
+                        }
                     }
                 }
             }
@@ -738,8 +766,76 @@ fn refresh(probe: &Probe, shape: &Fixtures, fresh: &Fixtures) -> Value {
 
 /// The start of a body, for a failure message.
 fn short(body: &Value) -> String {
-    let text = body.to_string();
-    text.chars().take(90).collect()
+    cut(&body.to_string())
+}
+
+fn cut(text: &str) -> String {
+    text.chars().take(160).collect()
+}
+
+/// A leaf of an input as a body would echo it.
+fn leaf_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The leaves in which two inputs differ, pairwise: the probe's two ids and
+/// the plausible values made afresh for each call.
+fn differing(left: &Value, right: &Value, out: &mut Vec<(String, String)>) {
+    match (left, right) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (key, value) in a {
+                differing(value, b.get(key).unwrap_or(&Value::Null), out);
+            }
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            for (x, y) in a.iter().zip(b) {
+                differing(x, y, out);
+            }
+        }
+        _ if left != right => out.push((leaf_text(left), leaf_text(right))),
+        _ => {}
+    }
+}
+
+/// `text` with every occurrence of each of `values` that is not part of a
+/// longer word or number replaced by a placeholder.
+fn mask(text: &str, values: &[String]) -> String {
+    let mut values: Vec<&String> = values.iter().filter(|value| !value.is_empty()).collect();
+    values.sort_by_key(|value| std::cmp::Reverse(value.len()));
+    let mut text = text.to_owned();
+    for value in values {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(value.as_str()) {
+            let before = rest[..at].chars().next_back();
+            let after = rest[at + value.len()..].chars().next();
+            let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+            out.push_str(&rest[..at]);
+            if word(before) || word(after) {
+                out.push_str(value);
+            } else {
+                out.push_str("<id>");
+            }
+            rest = &rest[at + value.len()..];
+        }
+        out.push_str(rest);
+        text = out;
+    }
+    text
+}
+
+/// Both bodies with every value in which their inputs differ masked.
+fn masked_pair(absent: &Value, absent_body: &Value, hidden: &Value, hidden_body: &Value) -> (String, String) {
+    let mut pairs = Vec::new();
+    differing(absent, hidden, &mut pairs);
+    let (absent_values, hidden_values): (Vec<String>, Vec<String>) = pairs.into_iter().unzip();
+    (
+        mask(&absent_body.to_string(), &absent_values),
+        mask(&hidden_body.to_string(), &hidden_values),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -806,8 +902,20 @@ fn names_a_unit(key: &str) -> bool {
 fn shows(value: &Value, hidden: &Hidden, path: &str, parent: Option<&str>, found: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
+            // A party of either kind, such as a stakeholder: a unit by its id.
+            if map.get("kind").and_then(Value::as_str) == Some("unit")
+                && let Some(id) = map.get("id").and_then(Value::as_u64)
+                && hidden.units.contains(&id)
+            {
+                found.push(format!("{path}.id = {id} (a unit)"));
+            }
             for (key, child) in map {
                 let here = format!("{path}.{key}");
+                // A map of units by id, such as the names of the units a
+                // view names.
+                if parent.is_some_and(names_a_unit) && key.parse::<u64>().is_ok_and(|id| hidden.units.contains(&id)) {
+                    found.push(format!("{here} (a unit id as key)"));
+                }
                 let unit_key = ORG_OUTPUT_KEYS.contains(&key.as_str())
                     || (key == "id" && parent.is_some_and(|parent| ORG_OUTPUT_OBJECTS.contains(&parent)));
                 if unit_key && child.as_u64().is_some_and(|id| hidden.units.contains(&id)) {
@@ -849,7 +957,9 @@ fn read_inputs(world: &World, command: &Command, query: &str, counter: &mut u64)
         } else if ORG_FIELDS.contains(param) {
             org_path = true;
         } else {
-            return None;
+            // The catalog entity of the world, whose extra information names
+            // the hidden unit; any other parameter addresses another object.
+            base.insert((*param).to_owned(), world.entity.get(*param)?.clone());
         }
     }
     for (name, property) in &fields {
@@ -894,8 +1004,67 @@ fn encoded(text: &str) -> String {
         .collect()
 }
 
-/// What every read command (REST) shows of the hidden unit to `user`: per
-/// command and input, the places in its answer. `only` limits the commands.
+/// The inputs a page is visited with, as paths: its catalog entity, the
+/// visible space, and once with each org parameter set to the hidden unit;
+/// `None` for a page that addresses some other object.
+fn page_paths(world: &World, uri: &str) -> Option<Vec<(String, String)>> {
+    let parts: Vec<&str> = uri.split('/').collect();
+    let params: Vec<&str> = parts
+        .iter()
+        .filter_map(|part| part.strip_prefix('{').and_then(|part| part.strip_suffix('}')))
+        .collect();
+    let fill = |org: Option<&str>| -> Option<String> {
+        let mut out = Vec::new();
+        for part in &parts {
+            let Some(param) = part.strip_prefix('{').and_then(|part| part.strip_suffix('}')) else {
+                out.push((*part).to_owned());
+                continue;
+            };
+            let value = if param == "space_id" {
+                world.visible_space.to_string()
+            } else if ORG_FIELDS.contains(&param) {
+                if Some(param) == org {
+                    world.hidden
+                } else {
+                    world.visible
+                }
+                .to_string()
+            } else {
+                world.entity.get(param)?.as_str()?.to_owned()
+            };
+            out.push(value);
+        }
+        Some(out.join("/"))
+    };
+    let org: Vec<&str> = params
+        .iter()
+        .copied()
+        .filter(|param| ORG_FIELDS.contains(param))
+        .collect();
+    if org.is_empty() {
+        return Some(vec![("no filter".to_owned(), fill(None)?)]);
+    }
+    org.iter()
+        .map(|param| Some((format!("{param} = flagged unit"), fill(Some(param))?)))
+        .collect()
+}
+
+/// The routes that answer with a page: `GET`, not the API, MCP or the
+/// framework's own.
+fn page_uris(app: &Application) -> Vec<String> {
+    app.routes()
+        .iter()
+        .filter(|route| route.methods.iter().any(|method| method == "GET" || method == "ANY"))
+        .map(|route| route.uri.clone())
+        .filter(|uri| {
+            !uri.starts_with("/api") && !uri.starts_with("/mcp") && !uri.starts_with("/_") && !uri.contains("{fallback")
+        })
+        .collect()
+}
+
+/// What every read command (REST) and every page shows of the hidden unit
+/// to `user`: per command (or `page:<route>`) and input, the places in its
+/// answer. `only` limits the commands and pages.
 async fn scan(
     app: &Application,
     user: &User,
@@ -911,8 +1080,9 @@ async fn scan(
     let query = encoded(&name);
     let mut counter = 0;
     let mut seen = BTreeMap::new();
+    let wanted = |name: &str| only.is_none_or(|only| only.contains(&name));
     for command in app::registry::commands() {
-        if command.method != Method::Get || only.is_some_and(|only| !only.contains(&command.name)) {
+        if command.method != Method::Get || !wanted(command.name) {
             continue;
         }
         let Some(inputs) = read_inputs(world, command, &query, &mut counter) else {
@@ -923,55 +1093,362 @@ async fn scan(
             let mut found = Vec::new();
             shows(&body, hidden, "$", None, &mut found);
             if !found.is_empty() {
-                found.truncate(5);
                 seen.insert(format!("{} ({variant}, {status})", command.name), found);
+            }
+        }
+    }
+    for uri in page_uris(app) {
+        let page = format!("page:{uri}");
+        if !wanted(&page) {
+            continue;
+        }
+        let Some(paths) = page_paths(world, &uri) else {
+            continue;
+        };
+        for (variant, path) in paths {
+            let response = app.get(path.as_str()).acting_as(user).await;
+            let html = response
+                .header("content-type")
+                .is_some_and(|kind| kind.starts_with("text/html"));
+            if response.header("location").is_some() || !html {
+                continue;
+            }
+            let status = response.status().as_u16();
+            let props = Value::Object(response.assert_inertia().page().props.clone());
+            let mut found = Vec::new();
+            shows(&props, hidden, "$", None, &mut found);
+            if !found.is_empty() {
+                seen.insert(format!("{page} ({variant}, {status})"), found);
             }
         }
     }
     seen
 }
 
-/// The commands that must show the hidden unit to the managing account
-/// before the flag and to the reviewer after it, so the scan proves
-/// something.
-const MUST_SHOW: &[&str] = &["core.roles.index", "org.shares.index", "spaces.index"];
+/// The commands and pages that must show the hidden unit to the managing
+/// account before the flag and to the reviewer after it, each at a place
+/// whose path contains the given part, so the scan proves something: the
+/// world's catalog entity names the unit as owning team and as stakeholder,
+/// a GitLab group is linked to it, and the unit owns services.
+const MUST_SHOW: &[(&str, &str)] = &[
+    ("core.roles.index", ""),
+    ("org.shares.index", ""),
+    ("spaces.index", ""),
+    ("software_catalog.show", "owning_unit"),
+    ("software_catalog.show", "units."),
+    ("software_catalog.show", "stakeholders"),
+    ("page:/catalog/{kind}/{namespace}/{name}", "owning_unit"),
+    ("page:/catalog/{kind}/{namespace}/{name}", "stakeholders"),
+    ("gitlab_sync.structure", "unit_id"),
+    ("page:/services", "owners"),
+];
 
-fn shown_by(seen: &BTreeMap<String, Vec<String>>, command: &str) -> bool {
-    seen.keys().any(|key| key.split(' ').next() == Some(command))
+fn shown_by(seen: &BTreeMap<String, Vec<String>>, command: &str, part: &str) -> bool {
+    seen.iter()
+        .any(|(key, places)| key.split(' ').next() == Some(command) && places.iter().any(|place| place.contains(part)))
 }
 
-/// After the flag no read command shows the hidden unit, its subtree, their
-/// names or the names of their spaces to an account without the review key,
-/// with or without managing rights; the reviewer still sees them.
-#[laravel::test]
+/// A fake GitLab of the test's own, for `gitlab_sync.structure`.
+fn with_gitlab() -> Application {
+    fake_gitlab::fresh(&["healthy"])
+}
+
+fn command(name: &str) -> &'static Command {
+    app::registry::command(name).unwrap_or_else(|| panic!("{name} is registered"))
+}
+
+/// The world's catalog entity with `extra` added, as a command's input.
+fn entity_input(world: &World, extra: &[(&str, Value)]) -> Value {
+    let mut input = world.entity.clone();
+    for (key, value) in extra {
+        input.insert((*key).to_owned(), value.clone());
+    }
+    Value::Object(input)
+}
+
+/// The values of a `meta` view as a form sends them back: the values, and
+/// the stakeholders the view names by id.
+fn values_as_seen(meta: &Value) -> Map<String, Value> {
+    let mut values = meta["values"].as_object().cloned().unwrap_or_default();
+    let stakeholders: Vec<Value> = meta["stakeholders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry["party"]["id"].as_u64()?;
+            let kind = entry["party"]["kind"].as_str()?;
+            Some(json!({ kind: id, "role": entry["role"] }))
+        })
+        .collect();
+    values.insert("stakeholders".to_owned(), Value::Array(stakeholders));
+    values
+}
+
+const STAKEHOLDER_ROLE: &str = "Fachverantwortung";
+
+/// Before the flag, the managing account makes the flagged unit the owning
+/// team of the world's catalog entity and the team below it a stakeholder.
+async fn store_hidden_meta(app: &Application, world: &World) {
+    let (status, shown) = call(
+        app,
+        &world.manager,
+        command("software_catalog.show"),
+        &entity_input(world, &[]),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    let mut values = values_as_seen(&shown["meta"]);
+    values.insert("owning_unit".to_owned(), json!(world.hidden));
+    if let Some(Value::Array(stakeholders)) = values.get_mut("stakeholders") {
+        stakeholders.push(json!({ "unit": world.below, "role": STAKEHOLDER_ROLE }));
+    }
+    let input = entity_input(world, &[("values", Value::Object(values))]);
+    let (status, body) = call(
+        app,
+        &world.manager,
+        command("software_catalog.meta.update"),
+        &input,
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "store the hidden units in the meta: {body}");
+}
+
+/// The flagged unit linked to the root group of the fake GitLab (the
+/// department) and the team below it to a team group; links the demo made
+/// for either unit or group go first (one link per unit and per group).
+async fn link_hidden_groups(world: &World) {
+    for link in GitLabGroupLink::all().await.unwrap() {
+        if [world.hidden, world.below].contains(&link.org_unit_id) || [10, 11].contains(&link.group_id) {
+            link.delete().await.unwrap();
+        }
+    }
+    for (unit, group, path, level) in [
+        (world.hidden, 10_u64, "ulb/it", "department"),
+        (world.below, 11_u64, "ulb/it/web", "team"),
+    ] {
+        create!(GitLabGroupLink {
+            org_unit_id: unit,
+            group_id: group,
+            group_path: path,
+            level: level
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// After the flag no read command and no page shows the hidden unit, its
+/// subtree, their names or the names of their spaces to an account without
+/// the review key, with or without managing rights; the reviewer still sees
+/// them.
+#[laravel::test(app = with_gitlab)]
 async fn no_read_command_shows_a_hidden_unit(app: Application) {
     let world = world(&app, "read").await;
     let mut counter = 0;
     fixtures(&world, &mut counter).await;
+    store_hidden_meta(&app, &world).await;
+    link_hidden_groups(&world).await;
     let hidden = hidden_things(&world).await;
     let reviewer = reviewer(&world).await;
 
     let before = scan(&app, &world.manager, &world, &hidden, None).await;
-    for command in MUST_SHOW {
-        assert!(
-            shown_by(&before, command),
-            "before the flag, {command} must show the unit {} to the managing account; it showed: {before:#?}",
-            world.hidden
-        );
+    let mut missing = Vec::new();
+    for (command, part) in MUST_SHOW {
+        if !shown_by(&before, command, part) {
+            missing.push(format!("{command} at `{part}`"));
+        }
     }
+    assert!(
+        missing.is_empty(),
+        "before the flag, these must show the unit {} to the managing account: {missing:#?}\nit showed: {before:#?}",
+        world.hidden
+    );
 
     flag(&app, &world).await;
     let mut failures = Vec::new();
     for (who, user) in [("normal account", &world.normal), ("managing account", &world.manager)] {
-        for (command, places) in scan(&app, user, &world, &hidden, None).await {
+        for (command, mut places) in scan(&app, user, &world, &hidden, None).await {
+            places.truncate(5);
             failures.push(format!("{who}: {command} shows {places:?}"));
         }
     }
-    let reviewed = scan(&app, &reviewer, &world, &hidden, Some(MUST_SHOW)).await;
-    for command in MUST_SHOW {
-        if !shown_by(&reviewed, command) {
-            failures.push(format!("reviewer: {command} no longer shows the flagged unit"));
+    let names: Vec<&str> = MUST_SHOW.iter().map(|(name, _)| *name).collect();
+    let reviewed = scan(&app, &reviewer, &world, &hidden, Some(&names)).await;
+    for (command, part) in MUST_SHOW {
+        if !shown_by(&reviewed, command, part) {
+            failures.push(format!(
+                "reviewer: {command} no longer shows the flagged unit at `{part}`"
+            ));
         }
     }
     assert!(failures.is_empty(), "{} leaks:\n{failures:#?}", failures.len());
+}
+
+// ---------------------------------------------------------------------------
+// Editing what names a hidden unit
+// ---------------------------------------------------------------------------
+
+/// Whether the stored extra information, as the reviewer sees it, still
+/// names the flagged unit as owning team and the team below it as
+/// stakeholder.
+async fn hidden_units_kept(app: &Application, reviewer: &User, world: &World) -> Result<(), String> {
+    let (status, shown) = call(
+        app,
+        reviewer,
+        command("software_catalog.show"),
+        &entity_input(world, &[]),
+        false,
+    )
+    .await;
+    if status != 200 {
+        return Err(format!("reviewer show {status}: {}", short(&shown)));
+    }
+    let meta = &shown["meta"];
+    let owner = meta["values"]["owning_unit"].as_u64() == Some(world.hidden);
+    let stakeholder = meta["stakeholders"].as_array().into_iter().flatten().any(|entry| {
+        entry["party"]["kind"] == "unit"
+            && entry["party"]["id"].as_u64() == Some(world.below)
+            && entry["role"] == STAKEHOLDER_ROLE
+    });
+    if owner && stakeholder {
+        Ok(())
+    } else {
+        Err(format!(
+            "owning unit kept: {owner}, stakeholder unit kept: {stakeholder}; stored now: values {} stakeholders {}",
+            meta["values"], meta["stakeholders"]
+        ))
+    }
+}
+
+/// The world's input for `software_catalog.meta.update` with `values`.
+fn meta_update(world: &World, values: Map<String, Value>) -> Value {
+    entity_input(world, &[("values", Value::Object(values))])
+}
+
+/// An edit by an account without the review key keeps the hidden units the
+/// extra information names, and does not tell them apart from unknown ids.
+///
+/// The rule this test fixes (#600): a stored unit hidden from the editor is
+/// kept untouched and never shown to them. Sending back the values as the
+/// editor sees them (without the hidden units) changes the other fields
+/// and keeps the hidden ones; leaving the units out keeps them too. A
+/// submitted hidden id answers exactly like an unknown id (same status,
+/// same body but for the id) even when it is the stored one: accepting the
+/// stored id alone would tell which hidden unit owns the entity.
+#[laravel::test]
+async fn an_edit_keeps_the_hidden_units_the_editor_cannot_see(app: Application) {
+    let world = world(&app, "meta-edit").await;
+    store_hidden_meta(&app, &world).await;
+    let reviewer = reviewer(&world).await;
+    hidden_units_kept(&app, &reviewer, &world)
+        .await
+        .expect("before the flag the units are stored");
+    let (status, stored) = call(
+        &app,
+        &reviewer,
+        command("software_catalog.show"),
+        &entity_input(&world, &[]),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{stored}");
+    let stored = meta_update(&world, values_as_seen(&stored["meta"]));
+    flag(&app, &world).await;
+    // Each step starts from the stored units: a step that loses them is
+    // reported, then the reviewer puts them back for the next one.
+    let kept = async |failures: &mut Vec<String>, step: String| {
+        if let Err(problem) = hidden_units_kept(&app, &reviewer, &world).await {
+            failures.push(format!("{step}: {problem}"));
+            let (status, body) = call(&app, &reviewer, command("software_catalog.meta.update"), &stored, false).await;
+            assert_eq!(status, 200, "the reviewer restores the units: {body}");
+        }
+    };
+    let update = command("software_catalog.meta.update");
+    let mut failures = Vec::new();
+
+    for mcp in [false, true] {
+        let door = if mcp { "MCP" } else { "REST" };
+
+        // The values as the managing account sees them, one other field changed.
+        let (status, shown) = call(
+            &app,
+            &world.manager,
+            command("software_catalog.show"),
+            &entity_input(&world, &[]),
+            mcp,
+        )
+        .await;
+        assert_eq!(status, 200, "{shown}");
+        let mut values = values_as_seen(&shown["meta"]);
+        let docs = if values.get("confidentiality_docs") == Some(&json!("V1")) {
+            "V2"
+        } else {
+            "V1"
+        };
+        values.insert("confidentiality_docs".to_owned(), json!(docs));
+        let (status, body) = call(&app, &world.manager, update, &meta_update(&world, values), mcp).await;
+        if status == 200 {
+            if body["meta"]["values"]["confidentiality_docs"] != json!(docs) {
+                failures.push(format!(
+                    "{door} the values as seen: the other field did not change: {}",
+                    short(&body)
+                ));
+            }
+        } else {
+            failures.push(format!("{door} the values as seen: {status} {}", short(&body)));
+        }
+        kept(&mut failures, format!("{door} after sending back the values as seen")).await;
+
+        // The hidden units left out explicitly.
+        let mut values = values_as_seen(&shown["meta"]);
+        values.remove("owning_unit");
+        if let Some(Value::Array(stakeholders)) = values.get_mut("stakeholders") {
+            stakeholders.retain(|entry| entry.get("unit").is_none());
+        }
+        let (status, body) = call(&app, &world.manager, update, &meta_update(&world, values.clone()), mcp).await;
+        if status != 200 {
+            failures.push(format!("{door} without the units: {status} {}", short(&body)));
+        }
+        kept(&mut failures, format!("{door} after leaving the units out")).await;
+
+        // The stored hidden id itself answers like an unknown one.
+        for (what, hidden_value, absent_value) in [
+            ("owning_unit", json!(world.hidden), json!(ABSENT)),
+            (
+                "stakeholder unit",
+                json!({ "unit": world.below, "role": STAKEHOLDER_ROLE }),
+                json!({ "unit": ABSENT, "role": STAKEHOLDER_ROLE }),
+            ),
+        ] {
+            let with = |value: &Value| {
+                let mut values = values.clone();
+                if what == "owning_unit" {
+                    values.insert("owning_unit".to_owned(), value.clone());
+                } else if let Some(Value::Array(stakeholders)) = values.get_mut("stakeholders") {
+                    stakeholders.push(value.clone());
+                }
+                meta_update(&world, values)
+            };
+            let absent = with(&absent_value);
+            let (expected, expected_body) = call(&app, &world.manager, update, &absent, mcp).await;
+            let hidden = with(&hidden_value);
+            let (status, body) = call(&app, &world.manager, update, &hidden, mcp).await;
+            let (masked_absent, masked_hidden) = masked_pair(&absent, &expected_body, &hidden, &body);
+            if status != expected || masked_absent != masked_hidden {
+                failures.push(format!(
+                    "{door} the stored hidden {what}: {status} {} (unknown id: {expected} {})",
+                    cut(&masked_hidden),
+                    cut(&masked_absent)
+                ));
+            }
+            kept(
+                &mut failures,
+                format!("{door} after submitting the stored hidden {what}"),
+            )
+            .await;
+        }
+    }
+    assert!(failures.is_empty(), "{} failures:\n{failures:#?}", failures.len());
 }
