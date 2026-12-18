@@ -971,6 +971,7 @@ jobs:
                   # The demo with Keycloak (compose.keycloak.yaml, okf/ops/keycloak-demo.md).
                   docker compose -f compose.yaml -f compose.keycloak.yaml --env-file demo.env config --format json > compose-kc.json
                   cargo xtask compose-limits compose-kc.json budgets.json
+                  cargo xtask compose-secrets compose-kc.json
                   cargo xtask compose-zones compose-kc.json
             # #597: every service of every Compose file, all profiles (okf/ops/docker.md).
             # --no-env-resolution keeps each env_file's path, which the check
@@ -1006,7 +1007,8 @@ jobs:
                     python3 tests/live/smoke.py ws://127.0.0.1:8000 live-key live-secret -- docker compose $args exec -T app /ulb live:check
                     rm live-key live-secret
                     # The app runs as the runtime login, which cannot touch the log's trigger (#147).
-                    docker compose $args exec -T db sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
+                    # As the app user: the URL is its file (0400, #598); root has no capability to read it (#597).
+                    docker compose $args exec -T --user 65532 db sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
                     docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
                     docker compose $args down
                     echo "::endgroup::"
@@ -1097,7 +1099,7 @@ jobs:
                   done
                   cargo xtask compose-state ps.json || { docker compose --profile v3 logs --no-color; exit 1; }
                   # Zone V3 runs as its own runtime login too (#147).
-                  docker compose --profile v3 exec -T db-v3 sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
+                  docker compose --profile v3 exec -T --user 65532 db-v3 sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
                   # The host is admitted (default ZONE_V3_ALLOWED_IPS = gateway of the V3 network).
                   curl -fsS http://localhost:8003/up
                   curl -fsS -o /dev/null http://localhost:8003/login
