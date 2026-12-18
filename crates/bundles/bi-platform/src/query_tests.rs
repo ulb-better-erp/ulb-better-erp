@@ -183,3 +183,21 @@ fn a_filter_value_with_a_control_character_is_refused() {
         assert!(message.starts_with("where[0].values:"), "{value:?}: {message}");
     }
 }
+
+#[test]
+fn a_query_holds_up_to_the_filter_limit_and_no_more() {
+    let with = |count: usize| {
+        let filters: Vec<Value> = (0..count)
+            .map(|_| json!({ "dimension": "state", "op": "in", "values": ["open"] }))
+            .collect();
+        input(json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "where": filters }))
+    };
+    assert_eq!(
+        check(&model(), &with(MAX_FILTERS)).expect("at the limit").filters.len(),
+        MAX_FILTERS
+    );
+    assert_eq!(
+        check(&model(), &with(MAX_FILTERS + 1)).unwrap_err().to_string(),
+        format!("where: at most {MAX_FILTERS} filters")
+    );
+}
