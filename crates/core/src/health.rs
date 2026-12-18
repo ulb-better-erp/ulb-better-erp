@@ -88,9 +88,9 @@ mod tests {
 
     #[test]
     fn fails_when_nothing_listens() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        drop(listener);
+        // Port 1 is privileged, so no parallel test can listen there (a
+        // freed ephemeral port can be taken again at once).
+        let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
         assert!(probe(addr, SECOND).unwrap_err().starts_with(&addr.to_string()));
     }
 

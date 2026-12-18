@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
+thiserror.workspace = true
 # The requests, transport and time stamps of the bundle gitlab-sync, on
 # which this bundle depends (`BundleEntry::depends_on`).
 ulb-bundle-gitlab-sync = { path = "../gitlab-sync" }

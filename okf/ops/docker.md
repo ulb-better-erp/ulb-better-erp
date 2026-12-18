@@ -271,6 +271,27 @@ sources:
   `environment`, which `config` accepts and `up` refuses (#277);
   `cargo xtask compose-zones` and `cargo xtask compose-secrets` on the
   same configuration (see Labels and Secrets as files).
+* `cargo xtask compose-hardening` (#597,
+  `crates/xtask/src/compose_hardening.rs`) on `compose.yaml` alone and
+  with each `compose.*.yaml`, all profiles (`--profile '*'`), rendered
+  with `--no-env-resolution` and the values of `demo.env` and
+  `production.env.example`. **[V]** Every service of every file, because
+  the preview host deploys `main` every 5 minutes: a merged service with
+  host access is root on that host. Each service drops all capabilities,
+  sets `no-new-privileges:true` and adds back only `CHOWN`,
+  `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID` (what an entrypoint needs
+  that starts as root and hands files to its user, as Postgres does); no
+  `privileged`, no host or foreign-container namespace, no devices, no
+  `security_opt` beyond an allow-list, no Docker socket, no `provider`
+  service, no privileged build or hook. Host paths (read-only binds,
+  config and secret files, `env_file`, build contexts) only from the
+  `BINDS` allow-list in that file, also with links resolved; volumes and
+  networks never reach the host (`driver_opts`, `external`, a driver
+  other than `local` or `bridge`). A new bind is a new line in that
+  list. No Compose file uses `include` or `extends.file`, since a pull
+  request that changes only `okf/` skips the job "Image"
+  (`crates/xtask/tests/compose_hardening_workflow.rs`, which also fails
+  for a Compose file that the step's glob does not render).
 * Compose smoke on the built image: minimal `up`, then demo `up` twice on
   the same volumes; `cargo xtask compose-state` until every container is
   running and healthy or exited with code 0, `/up` answers 200, the live

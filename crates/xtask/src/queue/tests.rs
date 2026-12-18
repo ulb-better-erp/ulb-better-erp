@@ -977,3 +977,78 @@ fn branch_tails_name_issues_only_in_queue_branches() {
     let taken = taken_by(&[part]);
     assert_eq!(taken.get(&7), Some(&vec![2]));
 }
+
+/// The owner's focus (label `fokus`, 2026-12-18: BI platform and chat for
+/// release 1) comes right after the CI repairs, before security bugs, a due
+/// recurring task and the five levels.
+#[test]
+fn the_focus_comes_right_after_the_ci_repairs() {
+    let mut data = snapshot(
+        vec![
+            issue(1, &["ready"]),
+            issue(2, &["bug", "domain:security"]),
+            issue(3, &["blocks-ci"]),
+            issue(4, &["ready", "fokus"]),
+            issue(5, &["prio:hoch", "fokus"]),
+            issue(6, &["prio:hoch"]),
+        ],
+        vec![],
+    );
+    data.recurring = vec![recurring("audit", "2026-12-09")];
+    assert_eq!(order_of(&data), vec!["3", "4", "5", "2", "audit", "1", "6"]);
+}
+
+/// A red nightly holds back new work, but not the owner's focus; the CI
+/// repair still comes first.
+#[test]
+fn the_focus_starts_also_while_the_nightly_is_red() {
+    let data = snapshot(
+        vec![
+            issue(1, &["ready"]),
+            issue(2, &["blocks-ci"]),
+            issue(3, &["ready", "fokus"]),
+        ],
+        vec![],
+    );
+    let names: Vec<String> = build_queue(&data)
+        .packages
+        .iter()
+        .map(|work| work.name.clone())
+        .collect();
+    assert_eq!(names, vec!["issue-2", "issue-3"]);
+}
+
+/// A child without its own `fokus` takes it from its parent, like priority.
+#[test]
+fn a_child_takes_the_focus_of_its_parent() {
+    let mut parent = issue(1, &["fokus", "bundle:chat"]);
+    parent.children = vec![Child {
+        number: 2,
+        closed: false,
+    }];
+    let mut child = issue(2, &["ready"]);
+    child.parent = Some(1);
+    let data = snapshot(vec![issue(3, &["bug", "domain:security"]), parent, child], vec![]);
+    assert_eq!(order_of(&data), vec!["2", "3"]);
+}
+
+/// The owner's focus does not wait for open issues of the bundles it
+/// depends on, but still for an explicit blocker and for "Geklärt".
+#[test]
+fn the_focus_does_not_wait_for_its_dependency_bundles() {
+    let data = snapshot(
+        vec![
+            issue(1, &["ready", "bundle:board", "fokus"]),
+            issue(2, &["bundle:work-items"]),
+            issue(3, &["ready", "bundle:board"]),
+        ],
+        vec![],
+    );
+    assert_eq!(reasons_of(&data, 1), Vec::<String>::new());
+    assert_eq!(reasons_of(&data, 3), vec!["needs #2 of bundle `work-items`"]);
+    let mut blocked = issue(4, &["ready", "bundle:board", "fokus"]);
+    blocked.blocked_by = vec![2];
+    blocked.geklaert = None;
+    let data = snapshot(vec![blocked, issue(2, &["bundle:work-items"])], vec![]);
+    assert_eq!(reasons_of(&data, 4), vec!["blocked by #2", "no Geklärt"]);
+}

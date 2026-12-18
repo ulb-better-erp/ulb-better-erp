@@ -18,14 +18,16 @@
 //!   head sees them by default, KPI-02) and is cleared for the data class
 //!   of the service (DAC-02, `ulb_core::zone::data_access::may_view`). Everyone
 //!   else gets `404`, and the list leaves the service out without a count.
-//!   The release of reports to the levels above (KPI-04, KPI-05) comes with
-//!   #108.
+//! * **Reports (#108, KPI-04, KPI-05):** the head of a unit releases the
+//!   report of its services for a half year or a year; the levels above
+//!   read it only then, at their own rhythm ([`reports`]).
 
 mod commands;
 mod demo;
 pub mod grafana;
 mod models;
 mod page;
+pub mod reports;
 pub mod sync;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,7 +41,7 @@ use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access::{self, Source};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{MetricsDeployment, MetricsIncident, MetricsProject, MetricsServiceHealth};
+pub use models::{MetricsDeployment, MetricsIncident, MetricsProject, MetricsReport, MetricsServiceHealth};
 
 use crate::org::OrgUnit;
 use crate::registry::BundleEntry;
@@ -298,6 +300,15 @@ pub async fn metrics(viewer_id: u64, namespace: &str, name: &str, now_ms: i64) -
         .into_iter()
         .find(|service| service.namespace == namespace && service.name == name)
         .ok_or_else(|| laravel::abort(404))?;
+    metrics_of(&service, now_ms).await
+}
+
+/// The metrics of `service` at `now_ms`, for whoever may see it.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn metrics_of(service: &Service, now_ms: i64) -> laravel::Result<Metrics> {
     let paths: Vec<String> = service.projects.iter().cloned().collect();
     let read = if paths.is_empty() {
         Vec::new()
@@ -354,7 +365,7 @@ pub async fn metrics(viewer_id: u64, namespace: &str, name: &str, now_ms: i64) -
     Ok(Metrics {
         health,
         dashboard: service.dashboard.clone(),
-        service: view_of(&service).await?,
+        service: view_of(service).await?,
         dora: dora::compute(now_ms, &deployments, &incidents),
         projects: read
             .into_iter()

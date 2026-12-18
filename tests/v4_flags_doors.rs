@@ -94,6 +94,10 @@ const NOT_AN_ARTIFACT: &[(&str, &str)] = &[
     ("namespace", "a software catalog or metrics namespace, no artifact type"),
     ("org_unit_share", "a share between units, no artifact type"),
     ("page_id", "a wiki page, no artifact type"),
+    (
+        "report_id",
+        "a released metrics report, a frozen copy of a unit's key figures, no artifact type",
+    ),
     ("role", "a role of the rights console, no artifact type"),
     ("rule_id", "an approval rule's configuration, no artifact type"),
     ("section_id", "a section of a configuration form, no artifact type"),
