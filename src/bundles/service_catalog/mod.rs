@@ -536,11 +536,16 @@ pub async fn advance(number: u64) -> laravel::Result<()> {
 pub async fn owner_choices(user_id: u64) -> laravel::Result<Vec<(u64, String)>> {
     let tree = load_tree().await?;
     let actor = crate::roles::actor(user_id).await?;
+    let hidden = crate::org::hidden_by_flag(user_id).await?;
     let mut out: Vec<(u64, String)> = OrgUnit::query()
         .get()
         .await?
         .into_iter()
-        .filter(|unit| tree.check_service_owner(unit.id).is_ok() && actor.holds(&tree, MANAGE, unit.id))
+        .filter(|unit| {
+            !hidden.contains(&unit.id)
+                && tree.check_service_owner(unit.id).is_ok()
+                && actor.holds(&tree, MANAGE, unit.id)
+        })
         .map(|unit| (unit.id, unit.name))
         .collect();
     out.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));

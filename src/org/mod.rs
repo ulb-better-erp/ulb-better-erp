@@ -126,13 +126,21 @@ where
     let mut input = call.input.clone();
     for field in fields {
         if let Some(value) = input.get_mut(*field)
-            && value.as_u64().is_some_and(|id| hidden.contains(&id))
+            && hidden_id(value).is_some_and(|id| hidden.contains(&id))
         {
             *value = serde_json::json!(0);
         }
     }
     T::declared_rules().validate(&input).await?;
     call.input()
+}
+
+/// The unit id a JSON value stands for: a number, or a string that holds one
+/// (the input is coerced the same way, so a hidden id as text is still it).
+fn hidden_id(value: &serde_json::Value) -> Option<u64> {
+    value
+        .as_u64()
+        .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
 }
 
 /// Loads every kind, unit and share into a validated tree. The tables hold

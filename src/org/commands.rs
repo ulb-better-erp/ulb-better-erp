@@ -242,13 +242,19 @@ inventory::submit! {
 }
 fn shares_destroy(call: Call) -> CommandFuture {
     Box::pin(async move {
-        let share = OrgUnitShare::find_or_fail(call.id("org_unit_share")?).await?;
-        // A release of a hidden unit is hidden with it.
+        let id = call.id("org_unit_share")?;
+        // A release of a hidden unit is hidden with it: the same answer, down
+        // to the text, as for a release that does not exist.
         let hidden = super::hidden_by_flag(call.user.id).await?;
-        laravel::abort_if(
-            hidden.contains(&share.from_unit_id) || hidden.contains(&share.to_unit_id),
-            404,
-        )?;
+        let share = OrgUnitShare::find(id)
+            .await?
+            .filter(|share| !hidden.contains(&share.from_unit_id) && !hidden.contains(&share.to_unit_id))
+            .ok_or_else(|| {
+                laravel::abort_with(
+                    404,
+                    format!("No query results for model `OrgUnitShare` with the key `{id}`."),
+                )
+            })?;
         handlers::shares_destroy(call.user, share).await?;
         Ok(Value::Null)
     })

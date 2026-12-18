@@ -105,7 +105,7 @@ pub(super) fn no_space_of_entity(call: &Call) -> SpaceFuture<'_> {
 }
 
 fn run_index(call: Call) -> CommandFuture {
-    Box::pin(async move { to_json(listing(&filter_of(&call.input)).await?) })
+    Box::pin(async move { to_json(listing(call.user.id, &filter_of(&call.input)).await?) })
 }
 
 fn run_show(call: Call) -> CommandFuture {

@@ -110,7 +110,11 @@ fn structure_show(call: Call) -> CommandFuture {
     Box::pin(async move {
         require_manage(&call.user).await?;
         let structure = fetch_structure().await?;
-        to_json(structure.with_links(&links(&stored().await?)))
+        // A link to a unit hidden from the caller does not exist for them.
+        let hidden = crate::org::hidden_by_flag(call.user.id).await?;
+        let mut links = links(&stored().await?);
+        links.retain(|link| !hidden.contains(&link.unit));
+        to_json(structure.with_links(&links))
     })
 }
 

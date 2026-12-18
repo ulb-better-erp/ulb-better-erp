@@ -128,10 +128,11 @@ pub struct SourceView {
 }
 
 impl SourceView {
-    async fn of(row: CatalogSource) -> laravel::Result<Self> {
+    /// `hidden`: the units hidden from the viewer; their name is not shown.
+    async fn of(row: CatalogSource, hidden: &std::collections::BTreeSet<u64>) -> laravel::Result<Self> {
         let team = match row.org_unit_id {
-            Some(id) => OrgUnit::find(id).await?.map(|unit| unit.name),
-            None => None,
+            Some(id) if !hidden.contains(&id) => OrgUnit::find(id).await?.map(|unit| unit.name),
+            _ => None,
         };
         Ok(Self {
             source: row.source,
@@ -151,11 +152,12 @@ impl SourceView {
 }
 
 /// Every source, by path.
-async fn sources() -> laravel::Result<Vec<SourceView>> {
+async fn sources(viewer_id: u64) -> laravel::Result<Vec<SourceView>> {
+    let hidden = crate::org::hidden_by_flag(viewer_id).await?;
     let rows = CatalogSource::query().order_by(CatalogSource::path).get().await?;
     let mut views = Vec::with_capacity(rows.len());
     for row in rows {
-        views.push(SourceView::of(row).await?);
+        views.push(SourceView::of(row, &hidden).await?);
     }
     Ok(views)
 }
@@ -165,13 +167,17 @@ async fn sources() -> laravel::Result<Vec<SourceView>> {
 /// # Errors
 ///
 /// A database error.
-pub async fn listing(filter: &Filter) -> laravel::Result<Listing> {
+pub async fn listing(viewer_id: u64, filter: &Filter) -> laravel::Result<Listing> {
     let all = entities().await?;
     Ok(Listing {
         entities: view::list(&all, filter),
         facets: view::facets(&all),
         total: all.len(),
-        sources: sources().await?.into_iter().filter(SourceView::has_news).collect(),
+        sources: sources(viewer_id)
+            .await?
+            .into_iter()
+            .filter(SourceView::has_news)
+            .collect(),
     })
 }
 
@@ -213,7 +219,7 @@ pub async fn detail(viewer_id: u64, kind: &str, namespace: &str, name: &str) -> 
         Some(row) => CatalogSource::first_where(CatalogSource::source.eq(row.source.as_str())).await?,
         None => None,
     };
-    let all_sources = sources().await?;
+    let all_sources = sources(viewer_id).await?;
     let origin = row.and_then(|row| all_sources.iter().find(|source| source.source == row.source).cloned());
     Ok(Shown {
         detail: view::detail(&entity, &all),
