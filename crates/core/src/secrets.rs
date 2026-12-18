@@ -187,7 +187,10 @@ impl Reader {
     /// The group id of this reader.
     #[must_use]
     pub const fn gid(self) -> u32 {
-        unimplemented!()
+        match self {
+            Self::Db => DB_GROUP,
+            Self::Live => LIVE_GROUP,
+        }
     }
 }
 
@@ -210,8 +213,10 @@ impl Groups {
     /// The group id of `reader`.
     #[must_use]
     pub const fn of(&self, reader: Reader) -> u32 {
-        let _ = reader;
-        unimplemented!()
+        match reader {
+            Reader::Db => self.db,
+            Reader::Live => self.live,
+        }
     }
 }
 
@@ -230,18 +235,44 @@ impl Access {
     /// The file mode of this access.
     #[must_use]
     pub const fn mode(self) -> u32 {
-        unimplemented!()
+        match self {
+            Self::Owner => 0o400,
+            Self::Group(_) => 0o440,
+        }
     }
 }
 
 /// The access of each file of [`FILES`], in the same order.
-pub const ACCESS: &[(&str, Access)] = &[];
+pub const ACCESS: &[(&str, Access)] = &[
+    ("app_key", Access::Owner),
+    ("database_url", Access::Owner),
+    // Read by the PostgreSQL server (owner role), through its group.
+    ("db_password", Access::Group(Reader::Db)),
+    ("runtime_database_url", Access::Owner),
+    ("runtime_db_password", Access::Owner),
+    ("live_app_key", Access::Group(Reader::Live)),
+    ("live_app_secret", Access::Group(Reader::Live)),
+    ("redis_password", Access::Group(Reader::Live)),
+];
 
 /// The access of a secret file; `None` for a name `secrets:init` does not write.
 #[must_use]
 pub fn access(name: &str) -> Option<Access> {
-    let _ = name;
-    unimplemented!()
+    ACCESS.iter().find(|(file, _)| *file == name).map(|(_, access)| *access)
+}
+
+/// The error of a group this process may not hand a file to: names the file
+/// and what the service needs. Failing closed beats a secret left in the
+/// wrong group.
+fn group_denied(error: &std::io::Error, name: &str, gid: u32) -> std::io::Error {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        std::io::Error::new(
+            error.kind(),
+            format!("cannot hand {name} to group {gid}: the service needs `group_add` of {gid} ({error})"),
+        )
+    } else {
+        std::io::Error::new(error.kind(), format!("{name}: {error}"))
+    }
 }
 
 /// Sets every existing file of [`FILES`] in `dir` to the mode of its
@@ -253,8 +284,33 @@ pub fn access(name: &str) -> Option<Access> {
 ///
 /// Fails when a file's metadata cannot be read or changed.
 pub fn tighten(dir: &std::path::Path, groups: Option<&Groups>) -> std::io::Result<Vec<&'static str>> {
-    let _ = (dir, groups);
-    unimplemented!()
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut changed = Vec::new();
+    for &(name, access) in ACCESS {
+        let file = match std::fs::File::open(dir.join(name)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        let meta = file.metadata()?;
+        let mut touched = false;
+        if meta.mode() & 0o777 != access.mode() {
+            file.set_permissions(std::fs::Permissions::from_mode(access.mode()))
+                .map_err(|error| std::io::Error::new(error.kind(), format!("{name}: {error}")))?;
+            touched = true;
+        }
+        if let (Access::Group(reader), Some(groups)) = (access, groups) {
+            let gid = groups.of(reader);
+            if meta.gid() != gid {
+                std::os::unix::fs::fchown(&file, None, Some(gid)).map_err(|error| group_denied(&error, name, gid))?;
+                touched = true;
+            }
+        }
+        if touched {
+            changed.push(name);
+        }
+    }
+    Ok(changed)
 }
 
 /// 32 bytes from the kernel's random source.
@@ -302,8 +358,7 @@ pub fn write_missing(
     groups: Option<&Groups>,
 ) -> Result<Vec<&'static str>, InitError> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let _ = groups;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     std::fs::create_dir_all(dir)?;
     let mut files =
         missing(|name| dir.join(name).exists(), &random()?, &random()?, database).ok_or(InitError::HalfDatabase)?;
@@ -314,13 +369,23 @@ pub fn write_missing(
     ));
     let mut written = Vec::new();
     for file in files {
-        // 0o444: the PostgreSQL image reads its password file as another user.
-        std::fs::OpenOptions::new()
+        let access = access(file.name).ok_or_else(|| std::io::Error::other(format!("{} has no access", file.name)))?;
+        let mut handle = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o444)
-            .open(dir.join(file.name))?
-            .write_all(file.content.as_bytes())?;
+            .mode(access.mode())
+            .open(dir.join(file.name))?;
+        // Past the umask; the group is set before any content is written.
+        handle.set_permissions(std::fs::Permissions::from_mode(access.mode()))?;
+        if let (Access::Group(reader), Some(groups)) = (access, groups) {
+            let gid = groups.of(reader);
+            if let Err(error) = std::os::unix::fs::fchown(&handle, None, Some(gid)) {
+                // No empty file left behind for the next start to take as written.
+                let _ = std::fs::remove_file(dir.join(file.name));
+                return Err(group_denied(&error, file.name, gid).into());
+            }
+        }
+        handle.write_all(file.content.as_bytes())?;
         written.push(file.name);
     }
     Ok(written)

@@ -1,12 +1,13 @@
 //! `cargo xtask compose-secrets`: every secret a Compose service reads from
 //! the volume of `secrets:init` exists, and every `NAME_FILE` the app image
-//! gets is one the binary resolves (#277). A file nobody writes stops a
+//! gets is one the binary resolves (#277). Each service reads only its own
+//! files, through the group of its reader (#598). A file nobody writes stops a
 //! service at its start; a `NAME_FILE` the binary does not resolve leaves
 //! `NAME` empty without a word (the live server's key, for example).
 
 use serde_json::Value;
 use ulb_core::env_files::{FILE_SUFFIX, SECRET_NAMES};
-use ulb_core::secrets::FILES;
+use ulb_core::secrets::{ACCESS, Access, FILES, Reader, access};
 
 use crate::read_file;
 
@@ -14,6 +15,20 @@ pub const USAGE: &str = "<config.json>";
 
 /// The directory `secrets:init` writes to, as Compose mounts it.
 const DIR: &str = "/run/ulb-secrets/";
+
+/// The files each service outside the app image may read. The app image
+/// (a service built, or run from an image that is built) reads all.
+const READERS: &[(&str, &[&str])] = &[
+    ("db", &["db_password"]),
+    ("db-v3", &["db_password"]),
+    ("redis", &["redis_password"]),
+    ("live", &["live_app_key", "live_app_secret", "redis_password"]),
+];
+
+/// The group a reader needs and what names it.
+const GID_SOURCE: &str = "ulb_core::secrets::Reader::gid";
+
+const READERS_ALL: [Reader; 2] = [Reader::Db, Reader::Live];
 
 pub fn run(args: &[String]) -> Result<(), Vec<String>> {
     let path = args
@@ -48,47 +63,175 @@ fn named_files(text: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The group ids of a service's `group_add`, strings or numbers.
+fn group_add(service: &Value) -> Vec<u32> {
+    service
+        .get("group_add")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group.as_u64().or_else(|| group.as_str()?.parse().ok()))
+        .filter_map(|gid| u32::try_from(gid).ok())
+        .collect()
+}
+
+/// The words of a service's `command` and `entrypoint`.
+fn words(service: &Value) -> Vec<&str> {
+    ["entrypoint", "command"]
+        .iter()
+        .filter_map(|key| service.get(key)?.as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// Whether a service mounts the secrets volume itself (not a path below it).
+fn mounts_secrets(service: &Value) -> bool {
+    service
+        .get("volumes")
+        .and_then(Value::as_array)
+        .is_some_and(|volumes| {
+            volumes
+                .iter()
+                .any(|volume| volume.get("target").and_then(Value::as_str) == Some(DIR.trim_end_matches('/')))
+        })
+}
+
+/// The problems of `secrets:init` itself: every reader's group and `--groups`.
+fn init_problems(name: &str, service: &Value, problems: &mut Vec<String>) {
+    let own_groups = group_add(service);
+    for reader in READERS_ALL {
+        if !own_groups.contains(&reader.gid()) {
+            problems.push(format!(
+                "service `{name}` runs `secrets:init` without `group_add` {} ({GID_SOURCE})",
+                reader.gid()
+            ));
+        }
+    }
+    if !words(service).contains(&"--groups") {
+        problems.push(format!("service `{name}` runs `secrets:init` without `--groups`"));
+    }
+}
+
+/// The problems of a service outside the app image: `files` are the known
+/// secret files it names.
+fn outside_problems(name: &str, service: &Value, files: &[&str], problems: &mut Vec<String>) {
+    let own_groups = group_add(service);
+    let granted = READERS.iter().find(|(reader, _)| *reader == name).map(|(_, granted)| *granted);
+    if granted.is_none() && mounts_secrets(service) {
+        problems.push(format!(
+            "service `{name}` mounts `{}`, but is neither built from the app image nor listed in READERS",
+            DIR.trim_end_matches('/')
+        ));
+    }
+    for file in files {
+        match access(file) {
+            Some(Access::Owner) | None => problems.push(format!(
+                "service `{name}` reads `{DIR}{file}`, which only the app image may read"
+            )),
+            Some(Access::Group(_)) if !granted.is_some_and(|granted| granted.contains(file)) => problems.push(format!(
+                "service `{name}` reads `{DIR}{file}`, which READERS does not grant it"
+            )),
+            Some(Access::Group(reader)) if !own_groups.contains(&reader.gid()) => problems.push(format!(
+                "service `{name}` reads `{DIR}{file}` without `group_add` {} ({GID_SOURCE})",
+                reader.gid()
+            )),
+            Some(Access::Group(_)) => {}
+        }
+    }
+    // One reader must not join the group of another.
+    for reader in READERS_ALL {
+        let reads_its_files = files.iter().any(|file| access(file) == Some(Access::Group(reader)));
+        if own_groups.contains(&reader.gid()) && !reads_its_files {
+            problems.push(format!(
+                "service `{name}` holds `group_add` {}, but reads no file of that group ({GID_SOURCE})",
+                reader.gid()
+            ));
+        }
+    }
+}
+
+/// The problems of a service of the app image: the `NAME_FILE` settings the
+/// binary does not resolve.
+fn app_problems(name: &str, service: &Value, problems: &mut Vec<String>) {
+    let Some(environment) = service.get("environment").and_then(Value::as_object) else {
+        return;
+    };
+    for (variable, value) in environment {
+        let Some(setting) = variable.strip_suffix(FILE_SUFFIX) else {
+            continue;
+        };
+        let in_volume = value.as_str().is_some_and(|path| path.starts_with(DIR));
+        if in_volume && !SECRET_NAMES.contains(&setting) {
+            problems.push(format!(
+                "service `{name}` sets `{variable}`, but the binary resolves no `{setting}` from a file (ulb_core::env_files::SECRET_NAMES)"
+            ));
+        }
+    }
+}
+
+/// A file handed to a group nobody outside the app image reads is open for nothing.
+fn unread_problems(named_outside: &[&str], problems: &mut Vec<String>) {
+    for (file, access) in ACCESS {
+        if matches!(access, Access::Group(_)) && !named_outside.contains(file) {
+            problems.push(format!(
+                "`{DIR}{file}` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it"
+            ));
+        }
+    }
+}
+
 /// The problems of a `docker compose config --format json` document.
 #[must_use]
 pub fn check(config: &Value) -> Vec<String> {
     let Some(services) = config.get("services").and_then(Value::as_object) else {
         return vec!["no services in the configuration".to_owned()];
     };
+    // The app image: built here, or run from the image another service builds
+    // (`keycloak-realm`).
+    let built: Vec<&str> = services
+        .values()
+        .filter(|service| service.get("build").is_some())
+        .filter_map(|service| service.get("image")?.as_str())
+        .collect();
+    let is_app = |service: &Value| {
+        service.get("build").is_some()
+            || service
+                .get("image")
+                .and_then(Value::as_str)
+                .is_some_and(|image| built.contains(&image))
+    };
     let mut problems = Vec::new();
+    // Files some service outside the app image names, and whether `secrets:init` runs here.
+    let mut named_outside: Vec<&str> = Vec::new();
+    let mut inits = false;
     for (name, service) in services {
         // `secrets:init` itself writes the directory; it names no file.
         let mut texts = Vec::new();
         strings(service, &mut texts);
-        let mut unknown: Vec<&str> = texts
-            .iter()
-            .flat_map(|text| named_files(text))
-            .filter(|file| !FILES.contains(file))
-            .collect();
-        unknown.sort_unstable();
-        unknown.dedup();
+        let mut files: Vec<&str> = texts.iter().flat_map(|text| named_files(text)).collect();
+        files.sort_unstable();
+        files.dedup();
         problems.extend(
-            unknown
-                .into_iter()
+            files
+                .iter()
+                .filter(|file| !FILES.contains(file))
                 .map(|file| format!("service `{name}` reads `{DIR}{file}`, which `secrets:init` does not write")),
         );
-        // Only the app image resolves `NAME_FILE` itself; it is the one built here.
-        if service.get("build").is_none() {
-            continue;
+        files.retain(|file| FILES.contains(file));
+        if words(service).contains(&"secrets:init") {
+            inits = true;
+            init_problems(name, service, &mut problems);
         }
-        let Some(environment) = service.get("environment").and_then(Value::as_object) else {
-            continue;
-        };
-        for (variable, value) in environment {
-            let Some(setting) = variable.strip_suffix(FILE_SUFFIX) else {
-                continue;
-            };
-            let in_volume = value.as_str().is_some_and(|path| path.starts_with(DIR));
-            if in_volume && !SECRET_NAMES.contains(&setting) {
-                problems.push(format!(
-                    "service `{name}` sets `{variable}`, but the binary resolves no `{setting}` from a file (ulb_core::env_files::SECRET_NAMES)"
-                ));
-            }
+        if is_app(service) {
+            app_problems(name, service, &mut problems);
+        } else {
+            named_outside.extend(&files);
+            outside_problems(name, service, &files, &mut problems);
         }
+    }
+    if inits {
+        unread_problems(&named_outside, &mut problems);
     }
     // The same order whether serde_json keeps the document's order or not.
     problems.sort();
@@ -223,7 +366,13 @@ mod tests {
         );
         // Another image is not the app image.
         let config = with(config, "/services/realm/image", json!("other:1"));
-        assert_eq!(check(&config).len(), 3, "{:?}", check(&config));
+        assert_eq!(
+            check(&config),
+            vec![
+                "service `realm` mounts `/run/ulb-secrets`, but is neither built from the app image nor listed in READERS",
+                "service `realm` reads `/run/ulb-secrets/app_key`, which only the app image may read",
+            ]
+        );
     }
 
     #[test]
@@ -282,8 +431,8 @@ mod tests {
         assert_eq!(
             check(&config),
             vec![
-                "service `db` reads `/run/ulb-secrets/db_password` without `group_add` 65531 (ulb_core::secrets::Reader::gid)",
                 "service `db` holds `group_add` 65533, but reads no file of that group (ulb_core::secrets::Reader::gid)",
+                "service `db` reads `/run/ulb-secrets/db_password` without `group_add` 65531 (ulb_core::secrets::Reader::gid)",
             ]
         );
     }
@@ -326,9 +475,9 @@ mod tests {
         assert_eq!(
             check(&config),
             vec![
-                "service `live` holds `group_add` 65533, but reads no file of that group (ulb_core::secrets::Reader::gid)",
                 "`/run/ulb-secrets/live_app_key` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it",
                 "`/run/ulb-secrets/live_app_secret` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it",
+                "service `live` holds `group_add` 65533, but reads no file of that group (ulb_core::secrets::Reader::gid)",
             ]
         );
         // The same for the database's password.
@@ -336,8 +485,8 @@ mod tests {
         assert_eq!(
             check(&config),
             vec![
+                "`/run/ulb-secrets/db_password` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it",
                 "service `db` holds `group_add` 65531, but reads no file of that group (ulb_core::secrets::Reader::gid)",
-                "`/run/ulb-secrets/db_password` is readable beyond the app image (ulb_core::secrets::ACCESS), but no other service reads it"
             ]
         );
         // Small configurations without `secrets:init` are not held to d1.
@@ -419,7 +568,7 @@ mod tests {
     fn a_setting_the_binary_does_not_resolve_fails_only_for_the_app_image() {
         let config = json!({ "services": {
             "app": { "build": {}, "environment": { "REVERB_HOST_FILE": "/run/ulb-secrets/app_key" } },
-            "db": { "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" } }
+            "db": { "group_add": ["65531"], "environment": { "POSTGRES_PASSWORD_FILE": "/run/ulb-secrets/db_password" } }
         } });
         assert_eq!(
             check(&config),

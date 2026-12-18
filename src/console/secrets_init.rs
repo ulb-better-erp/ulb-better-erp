@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use laravel::console::{Console, command};
-use ulb_core::secrets::{Database, Groups, random32, write_missing};
+use ulb_core::secrets::{Database, Groups, random32, tighten, write_missing};
 
 /// Write the missing secrets of a single-host installation; existing files are kept.
 #[command("secrets:init")]
@@ -19,17 +19,27 @@ async fn secrets_init(
         host: &db_host,
         name: &db_name,
     };
-    // Stub for the red tests of #598: `tighten` not yet called.
     let groups = groups.then_some(Groups::COMPOSE);
-    match write_missing(Path::new(&dir), random32, &database, groups.as_ref()) {
-        Ok(written) => {
+    let dir = Path::new(&dir);
+    // Files of an installation written before #598 are closed on the next start.
+    let result = write_missing(dir, random32, &database, groups.as_ref()).map_err(|error| error.to_string());
+    let result = result.and_then(|written| {
+        let tightened = tighten(dir, groups.as_ref()).map_err(|error| error.to_string())?;
+        // A file just written has its access already; `tighten` names only the others.
+        Ok((written, tightened))
+    });
+    match result {
+        Ok((written, tightened)) => {
             for name in written {
                 console.line(format!("created {name}"));
+            }
+            for name in tightened {
+                console.line(format!("tightened {name}"));
             }
             0
         }
         Err(error) => {
-            console.error(error.to_string());
+            console.error(error);
             1
         }
     }
