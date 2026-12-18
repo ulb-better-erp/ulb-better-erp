@@ -27,7 +27,7 @@ async function openFiles(page: Page) {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Dateien – ${own}`);
 }
 
-// req: CHT-07.2, CHT-07.3
+// req: CHT-07.3
 test('a lead uploads a file, sees it with its badge and details, and downloads it', async ({ page }) => {
     await openFiles(page);
     // Unique per run: a second run against the same database finds the files of the first.

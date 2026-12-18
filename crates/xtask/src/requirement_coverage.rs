@@ -13,8 +13,10 @@
 //! * fails a `gap #n` or `later #n` row whose issue is closed: the issue
 //!   closes at acceptance, so its criteria are tested or name the open
 //!   issue that builds them;
-//! * warns about a `gap #n` row whose issue already has a squash-merged
-//!   pull request on main (subject `... (#n) (#pr)`): built, but no test
+//! * fails a whole requirement that is still one `gap #n` row although
+//!   issue `#n` already has a squash-merged pull request on main (subject
+//!   `... (#n) (#pr)`): building it splits it into its aspects;
+//! * warns about a `gap #n` criterion of such an issue: built, but no test
 //!   names the criterion yet;
 //! * reports the coverage: criteria and requirement IDs of the release
 //!   that tests prove, per requirement group (`WI`, `STR`, ...).
@@ -56,12 +58,31 @@ pub fn built_issues(log: &str) -> BTreeSet<u64> {
         .collect()
 }
 
-/// Warnings: gap rows of an issue that has merged code.
+/// Problems: a whole requirement still one `gap #n` row although issue
+/// `#n` has merged code. Building a requirement splits it into its aspects
+/// (criteria), so each aspect can name its own test; the aspects not built
+/// yet stay `gap` criteria.
+#[must_use]
+pub fn unsplit_built(rows: &[Row], built: &BTreeSet<u64>) -> Vec<String> {
+    rows.iter()
+        .filter(|row| row.in_release && !row.id.contains('.'))
+        .filter_map(|row| {
+            let issue = row.issue.filter(|issue| built.contains(issue))?;
+            Some(format!(
+                "{}: {} is one gap row, but #{issue} has merged code: split it into its criteria ({}.1, {}.2, ...), \
+                 each aspect its own row",
+                row.page, row.id, row.id, row.id
+            ))
+        })
+        .collect()
+}
+
+/// Warnings: gap criteria of an issue that has merged code.
 #[must_use]
 pub fn built_gaps(rows: &[Row], built: &BTreeSet<u64>) -> Vec<String> {
     let mut by_issue: BTreeMap<u64, Vec<&str>> = BTreeMap::new();
     // Only `gap` and `later` rows name an issue; `later` is not in the release.
-    for row in rows.iter().filter(|row| row.in_release) {
+    for row in rows.iter().filter(|row| row.in_release && row.id.contains('.')) {
         if let Some(issue) = row.issue.filter(|issue| built.contains(issue)) {
             by_issue.entry(issue).or_default().push(&row.id);
         }
@@ -90,6 +111,8 @@ pub struct Counts {
     pub ids_tested: usize,
     /// IDs with `test` and `gap` rows.
     pub ids_partly: usize,
+    /// IDs that are still one whole `gap` row, not split into criteria.
+    pub ids_unsplit: usize,
 }
 
 impl Counts {
@@ -104,16 +127,20 @@ impl Counts {
 /// The counts per group (the letters of the ID) and for the whole release.
 #[must_use]
 pub fn coverage(rows: &[Row]) -> (BTreeMap<String, Counts>, Counts) {
-    let mut ids: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let mut ids: BTreeMap<&str, (usize, usize, bool)> = BTreeMap::new();
     for row in rows.iter().filter(|row| row.in_release) {
-        let id = row.id.split_once('.').map_or(row.id.as_str(), |(id, _)| id);
+        let (id, whole) = row
+            .id
+            .split_once('.')
+            .map_or((row.id.as_str(), true), |(id, _)| (id, false));
         let entry = ids.entry(id).or_default();
         entry.0 += 1;
         entry.1 += usize::from(row.marked_test);
+        entry.2 |= whole;
     }
     let mut groups: BTreeMap<String, Counts> = BTreeMap::new();
     let mut total = Counts::default();
-    for (id, (rows, tested)) in ids {
+    for (id, (rows, tested, whole)) in ids {
         let group = id.split_once('-').map_or(id, |(letters, _)| letters);
         for counts in [groups.entry(group.to_owned()).or_default(), &mut total] {
             counts.criteria += rows;
@@ -121,6 +148,7 @@ pub fn coverage(rows: &[Row]) -> (BTreeMap<String, Counts>, Counts) {
             counts.ids += 1;
             counts.ids_tested += usize::from(tested == rows);
             counts.ids_partly += usize::from(tested > 0 && tested < rows);
+            counts.ids_unsplit += usize::from(whole);
         }
     }
     (groups, total)
@@ -130,7 +158,7 @@ pub fn coverage(rows: &[Row]) -> (BTreeMap<String, Counts>, Counts) {
 fn line(name: &str, counts: Counts) -> String {
     let mille = counts.per_mille();
     format!(
-        "{name:<8} {:>4}/{:<4} criteria tested ({:>3}.{} %)  IDs: {} tested, {} partly, {} untested of {}\n",
+        "{name:<8} {:>4}/{:<4} criteria tested ({:>3}.{} %)  IDs: {} tested, {} partly, {} untested ({} not split) of {}\n",
         counts.tested,
         counts.criteria,
         mille / 10,
@@ -138,6 +166,7 @@ fn line(name: &str, counts: Counts) -> String {
         counts.ids_tested,
         counts.ids_partly,
         counts.ids - counts.ids_tested - counts.ids_partly,
+        counts.ids_unsplit,
         counts.ids
     )
 }

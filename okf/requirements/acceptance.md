@@ -44,10 +44,23 @@ only shrink), or a marker names no criterion or stands above no test.
 With `--closed closed-issues.txt` it also fails a `gap` or `later` row
 whose issue is closed: an issue closes at acceptance, so its criteria are
 tested or name the open issue that builds them. With `--log
-main-subjects.txt` (`git log --format=%s`) it warns about `gap` rows of an
-issue that already has a squash-merged pull request (`title (#n) (#pr)`):
-built, but no test names the criterion yet (found 2026-12-18: the OKR code
-of #98 and #99 had merged while STR-01 to STR-10 stayed gaps). On success
+main-subjects.txt` (`git log --format=%s`, in the CI) it fails a whole
+requirement that is still one `gap #n` row although issue `#n` already has
+a squash-merged pull request (`title (#n) (#pr)`): building a requirement
+splits it into its aspects. It warns about the `gap` criteria of such an
+issue: built, but no test names them yet (found 2026-12-18: the OKR code
+of #98 and #99 had merged while STR-01 to STR-10 stayed gaps).
+
+**Each aspect its own criterion and its own test [E]** (owner 2026-12-18:
+"wenn die Anforderungen verschiedene Aspekte haben, sollten das eben auch
+verschiedene Tests prüfen"). A requirement is split into one criterion row
+per aspect of the owner's text; the split is judged by reading the text
+(Claude does this when a requirement is built and in reviews; a missing
+aspect gets its own `gap` row with the requirement's issue). The check
+then fails a `test` criterion of a requirement with several criteria when
+every test that names it also names another criterion of the same
+requirement: each aspect needs a test of its own, which goes red alone.
+A new requirement file without a row fails at once ("no row for ..."). On success
 it prints the coverage, the metric of this page: per requirement group
 and in total, the tested criteria with their share and the requirement IDs
 tested fully, partly or not at all; `--gaps` adds the open gaps per issue.
@@ -100,6 +113,7 @@ page that defines its ID.
 | BRD-05.1 | Each team has one space, its services are sections in it | test |
 | BRD-05.2 | Wiki, files and chat belong to the space | test |
 | BRD-06.1 | Several work items are made from one ticket, for several spaces or one | gap #51 |
+| BRD-06.2 | Several work items from one ticket in the same space carry different priorities or lanes | gap #51 |
 | WI-01.1 | A click on a card shows the short info, "Groß öffnen" the full page | test |
 | WI-02.1 | The chat column is never covered by a work item | test |
 | WI-03.1 | IDs in a text become badges of the artifacts the reader sees | test |
@@ -112,15 +126,18 @@ page that defines its ID.
 | WI-06.1 | A work item made from a ticket links to the ticket and back | gap #51 |
 | WI-07.1 | A work item keeps a checklist | test |
 | WI-07.2 | A ticket keeps a checklist for its team; the requester does not see it | test |
+| WI-07.3 | Other suitable artifacts (requirements, measures, service drafts) keep a checklist too | gap #391 |
 | WI-08.1 | Each user chooses how a card opens: short info, docked below or full page; the choice is remembered | test |
 | WI-09.1 | Work across teams becomes one measure with one work item per team | test |
 | WI-10.1 | A team edits work items in the platform and the change goes to GitLab | test |
 | WI-10.2 | A work item shows its merge requests, pipelines and environments | test |
 | WI-11.1 | The full page shows thread, details, GitLab and files side by side | test |
 | CHT-01.1 | Each space has its own chat in the platform | test |
+| CHT-01.2 | The chat is the platform's own; the checks refuse Matrix, tuwunel and Mattermost in the stack | gap #467 |
 | CHT-02.1 | The chat column is on the right, always visible and can be collapsed | test |
 | CHT-03.1 | A thread per artifact, only on an artifact the writer sees | test |
 | CHT-03.2 | Threads show in the space chat as blocks that expand | test |
+| CHT-03.3 | A thread block in the space chat leads to its artifact with one click | gap #469 |
 | CHT-04.1 | An artifact's page prefills its reference, and the prefill can be switched off | test |
 | CHT-04.2 | Switch between space chat and thread, and start a chat on the shown artifact | test |
 | CHT-05.1 | Actions with / | test |
@@ -243,8 +260,9 @@ page that defines its ID.
 | KPI-02.1 | A service's metrics show only to holders of the view key on its owning team (the department head by default) who are cleared for its data class; others get 404 alike for hidden and missing | test |
 | KPI-02.2 | GitLab's own analytics cannot show the numbers past the release: exposing GitLab roles are listed to the department head | gap #288 |
 | KPI-03.1 | Availability and response time of a service come from Grafana's API through the operator's queries, with only the service's plain name put in; a failed read keeps the last values and says why | test |
-| KPI-04 | Berichtsrhythmus und Sichtbarkeit | gap #108 |
-| KPI-05 | Freigabe nur durch die AL, nicht erzwingbar | gap #108 |
+| KPI-04.1 | Reports cover half years and years; the department head reads them any time, the division by half year, the directorate only by year | test |
+| KPI-04.2 | The division and the directorate read a report only after the department head released it | test |
+| KPI-05.1 | Only the head of the unit itself releases its report; nobody above or below can release or force it | test |
 | CRM-01 | Organisationen als Stakeholder der Services | gap #95 |
 | CRM-02 | Mit dem Servicekatalog verbunden | gap #96 |
 | CRM-03 | Schnell zu Tickets und Dokumenten | gap #96 |

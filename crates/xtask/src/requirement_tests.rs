@@ -100,8 +100,39 @@ pub fn check(okf: &[(String, String)], tests: &[(String, String)]) -> (Vec<Strin
     problems.extend(coverage_of_ids(main, &rows, &defined));
     let markers: Vec<Marker> = tests.iter().flat_map(|(path, text)| markers(path, text)).collect();
     let tested = tested(&markers, &rows, &mut problems);
+    problems.extend(aspects_apart(&markers, &rows, &tested));
     let summary = judge(&rows, &tested, &mut problems);
     (problems, summary)
+}
+
+/// Each aspect of a requirement is proven on its own (owner 2026-12-18:
+/// "wenn die Anforderungen verschiedene Aspekte haben, sollten das eben auch
+/// verschiedene Tests prüfen"): a `test` criterion of a requirement with
+/// several criteria needs a test whose marker names no other criterion of
+/// that requirement. One test may still name criteria of other requirements.
+/// A row without any test is already a problem of [`judge`]; a requirement
+/// with one criterion passes, since no other criterion can share its test.
+fn aspects_apart(markers: &[Marker], rows: &Rows<'_>, tested: &BTreeSet<&str>) -> Vec<String> {
+    let id_of = |name: &str| name.split_once('.').map_or(name, |(id, _)| id).to_owned();
+    let mut own: BTreeSet<&str> = BTreeSet::new();
+    for marker in markers.iter().filter(|marker| marker.on_test) {
+        for name in &marker.names {
+            let id = id_of(name);
+            if marker.names.iter().filter(|other| id_of(other) == id).count() == 1 {
+                own.insert(name.as_str());
+            }
+        }
+    }
+    rows.iter()
+        .filter(|(row, (scope, _))| *scope == Scope::Test && tested.contains(*row) && !own.contains(*row))
+        .map(|(row, (_, page))| {
+            format!(
+                "{page}: {row} has no test of its own: every test naming it names another criterion of {} too; \
+                 give this aspect its own test",
+                id_of(row)
+            )
+        })
+        .collect()
 }
 
 /// One row of the acceptance pages as the coverage report reads it
