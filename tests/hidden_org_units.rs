@@ -49,6 +49,7 @@ const OBJECT_FIELDS: &[(&str, Object)] = &[
     ("assignment", Object::Assignment),
     ("org_unit_share", Object::Share),
     ("role", Object::Role),
+    ("role_id", Object::Role),
     ("space", Object::Space),
     ("space_id", Object::Space),
     ("to_space_id", Object::Space),
