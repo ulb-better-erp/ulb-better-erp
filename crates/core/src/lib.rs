@@ -26,6 +26,8 @@ pub use v4_flag::{ActorId, AuditEvent, FlagError, FlagState, Viewer};
 // Further `pub use` lines go above this one, `pub mod` lines below it,
 // so parallel pull requests touch different lines.
 pub use bundle::{Bundle, BundleKey, ResolveError, resolve};
+// The one tool loop of the chat agent and the BI chat (CHT-09).
+pub mod agent;
 pub mod env_files;
 pub mod health;
 pub mod secrets;
