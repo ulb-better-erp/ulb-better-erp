@@ -135,6 +135,7 @@ fn building_bundles(issues: &[Issue], facts: &Facts) -> BTreeSet<String> {
 /// The levels 1 to 4 of the prioritisation of `issue`.
 fn rank_of_issue(issue: &Issue, issues: &[Issue], place: &Placement, building: &BTreeSet<String>) -> Rank {
     Rank {
+        focus: labels::has(issue, labels::FOCUS),
         main: !labels::has(issue, labels::CONVERSATION),
         blocks: issues
             .iter()
@@ -384,21 +385,42 @@ pub fn nightly_entries(snapshot: &Snapshot) -> Vec<Entry> {
         .collect()
 }
 
-/// The sort key: repairs (stage 1, red CI before security bugs), then a due
+/// A repair of red CI: a red nightly run or a `blocks-ci` issue (stage 1,
+/// not a security bug).
+#[must_use]
+pub fn is_ci_repair(entry: &Entry) -> bool {
+    entry.stage == 1 && !(entry.kind == EntryKind::Issue && entry.reason != labels::BLOCKS_CI)
+}
+
+/// New work in the owner's focus (label `fokus`, also inherited): it comes
+/// right after the CI repairs and starts also while the nightly is red
+/// (owner, 2026-12-18).
+#[must_use]
+pub fn is_focus(entry: &Entry) -> bool {
+    entry.stage != 1 && entry.rank.focus
+}
+
+/// The sort key: CI repairs, then the owner's focus, then security bugs, then a due
 /// recurring task, then new work by the owner's five levels
 /// (okf/ops/way-of-working.md): main task, blocks others, system being
 /// built, smallest, ID.
-type Key<'a> = (u8, u8, u8, bool, Reverse<usize>, bool, usize, Option<u64>, &'a str);
+type Key<'a> = (u8, bool, Reverse<usize>, bool, usize, Option<u64>, &'a str);
 
 fn key_of(entry: &Entry) -> Key<'_> {
-    let repair = u8::from(entry.stage != 1);
-    let security = u8::from(entry.stage == 1 && entry.kind == EntryKind::Issue && entry.reason != labels::BLOCKS_CI);
-    let recurring = u8::from(entry.kind != EntryKind::Recurring);
     let rank = &entry.rank;
+    let tier = if is_ci_repair(entry) {
+        0
+    } else if is_focus(entry) {
+        1
+    } else if entry.stage == 1 {
+        2
+    } else if entry.kind == EntryKind::Recurring {
+        3
+    } else {
+        4
+    };
     (
-        repair,
-        security,
-        recurring,
+        tier,
         !rank.main,
         Reverse(rank.blocks),
         !rank.building,
@@ -408,7 +430,8 @@ fn key_of(entry: &Entry) -> Key<'_> {
     )
 }
 
-/// Repairs, a due recurring task, then the five levels of new work.
+/// CI repairs, the owner's focus, security bugs, a due recurring task,
+/// then the five levels of new work.
 #[must_use]
 pub fn ordered(mut entries: Vec<Entry>) -> Vec<Entry> {
     entries.sort_by(|left, right| key_of(left).cmp(&key_of(right)));

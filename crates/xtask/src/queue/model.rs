@@ -203,6 +203,9 @@ pub struct Entry {
 /// before; the fifth, the ID, is the entry's number.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Rank {
+    /// Before the five levels: the owner's focus (label `fokus`), which
+    /// comes right after the CI repairs, before security bugs.
+    pub focus: bool,
     /// Level 1: the main task (release 1, the requirements file), not a
     /// requirement from a conversation (label `gespräch`).
     pub main: bool,
