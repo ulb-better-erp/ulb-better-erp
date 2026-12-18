@@ -508,16 +508,17 @@ async fn a_unit_below_a_flagged_one_is_hidden_with_it_and_cannot_be_a_parent(app
         std::slice::from_ref(&grandchild)
     );
 
-    // A hidden unit is refused as a new parent, before any rights check.
+    // A hidden unit is refused as a new parent, before any rights check,
+    // exactly like an unknown parent: the `exists` rule answers 422 (#600).
     let body = json!({ "parent_id": org.child.id, "kind_id": org.child.kind_id, "name": "Neu" });
-    assert_eq!(post(&app, &flagger, "/api/org/units", body).await.0, 404);
+    assert_eq!(post(&app, &flagger, "/api/org/units", body).await.0, 422);
     let response = app
         .patch(format!("/api/org/units/{}", org.root.id))
         .acting_as(&flagger)
         .header("accept", "application/json")
         .json(json!({ "parent_id": org.child.id }))
         .await;
-    assert_eq!(response.status().as_u16(), 404);
+    assert_eq!(response.status().as_u16(), 422);
 }
 
 #[laravel::test]
