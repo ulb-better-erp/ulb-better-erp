@@ -17,8 +17,8 @@ use super::{
     Role, RoleAssignment, RolePermission, actor, catalogue, keeping_administrator, permissions, permissions_of, refused,
 };
 use crate::models::User;
-use crate::org::load_tree;
 use crate::org::permissions::PEOPLE_VIEW;
+use crate::org::{Sight, sight};
 use crate::registry::{Call, Command, CommandFuture, Method};
 
 /// A role as the commands show it.
@@ -86,9 +86,9 @@ fn check_name(name: Option<&str>) -> laravel::Result<()> {
 }
 
 /// Loads a role the caller can see, else `404`.
-async fn visible_role(actor: &Actor, tree: &OrgTree, role_id: u64) -> laravel::Result<Role> {
+async fn visible_role(sight: &Sight, role_id: u64) -> laravel::Result<Role> {
     let role = Role::query().find(role_id).await?.or_abort(404)?;
-    laravel::abort_unless(tree.can_see(&actor.units, role.org_unit_id), 404)?;
+    laravel::abort_unless(sight.can_see(role.org_unit_id), 404)?;
     Ok(role)
 }
 
@@ -158,14 +158,13 @@ inventory::submit! {
 
 fn roles_index(call: Call) -> CommandFuture {
     Box::pin(async move {
-        let tree = load_tree().await?;
-        let actor = actor(call.user.id).await?;
+        let sight = sight(call.user.id).await?;
         let roles: Vec<Role> = Role::query()
             .order_by(Role::id)
             .get()
             .await?
             .into_iter()
-            .filter(|role| tree.can_see(&actor.units, role.org_unit_id))
+            .filter(|role| sight.can_see(role.org_unit_id))
             .collect();
         let keys = super::permissions_by_role(roles.iter().map(|role| role.id).collect()).await?;
         let views: Vec<RoleView> = roles
@@ -217,11 +216,12 @@ fn roles_store(call: Call) -> CommandFuture {
         let keys: BTreeSet<String> = input.permissions.into_iter().collect();
         let user_id = call.user.id;
         let role = crate::org::locked(async || {
-            let tree = load_tree().await?;
+            let sight = sight(user_id).await?;
+            let tree = &sight.tree;
             let actor = actor(user_id).await?;
-            laravel::abort_unless(tree.can_see(&actor.units, input.org_unit_id), 404)?;
+            laravel::abort_unless(sight.can_see(input.org_unit_id), 404)?;
             actor
-                .check_define(&tree, &catalogue()?, input.org_unit_id, &keys)
+                .check_define(tree, &catalogue()?, input.org_unit_id, &keys)
                 .map_err(|error| refused(&error))?;
             laravel::abort_if(name_taken(input.org_unit_id, &input.name, None).await?, 409)?;
             let role = create!(Role {
@@ -277,9 +277,11 @@ fn roles_update(call: Call) -> CommandFuture {
         check_name(input.name.as_deref())?;
         let after: Option<BTreeSet<String>> = input.permissions.map(|keys| keys.into_iter().collect());
         let user_id = call.user.id;
-        let (role, keys) = keeping_administrator(async |tree: &OrgTree| {
+        let (role, keys) = keeping_administrator(async |_tree: &OrgTree| {
+            let sight = sight(user_id).await?;
+            let tree = &sight.tree;
             let actor = actor(user_id).await?;
-            let mut role = visible_role(&actor, tree, input.role).await?;
+            let mut role = visible_role(&sight, input.role).await?;
             let before = permissions_of(role.id).await?;
             let after = after.unwrap_or_else(|| before.clone());
             actor
@@ -331,12 +333,13 @@ fn roles_destroy(call: Call) -> CommandFuture {
         let input: RoleRef = call.input()?;
         let user_id = call.user.id;
         let id = crate::org::locked(async || {
-            let tree = load_tree().await?;
+            let sight = sight(user_id).await?;
+            let tree = &sight.tree;
             let actor = actor(user_id).await?;
-            let role = visible_role(&actor, &tree, input.role).await?;
+            let role = visible_role(&sight, input.role).await?;
             let keys = permissions_of(role.id).await?;
             actor
-                .check_change(&tree, &catalogue()?, role.org_unit_id, &keys, &BTreeSet::new())
+                .check_change(tree, &catalogue()?, role.org_unit_id, &keys, &BTreeSet::new())
                 .map_err(|error| refused(&error))?;
             let held = RoleAssignment::query()
                 .filter(RoleAssignment::role_id.eq(role.id))
@@ -383,17 +386,32 @@ inventory::submit! {
 /// Whether the caller may see this assignment: their own, or one in a unit
 /// where they assign roles and see persons. The right to assign alone does
 /// not show the people of the teams below (RCH-02).
-pub fn may_see_assignment(tree: &OrgTree, actor: &Actor, viewer_id: u64, assignment: &RoleAssignment) -> bool {
-    assignment.user_id == viewer_id
-        || (actor.holds(tree, rules::ROLES_ASSIGN, assignment.org_unit_id)
-            && actor.holds(tree, PEOPLE_VIEW, assignment.org_unit_id))
+pub fn may_see_assignment(
+    sight: &Sight,
+    actor: &Actor,
+    viewer_id: u64,
+    assignment: &RoleAssignment,
+    role_unit: u64,
+) -> bool {
+    // An assignment at a hidden unit, or of a role of one, is hidden even to
+    // its holder (#600).
+    !sight.is_hidden(assignment.org_unit_id)
+        && !sight.is_hidden(role_unit)
+        && (assignment.user_id == viewer_id
+            || (actor.holds(&sight.tree, rules::ROLES_ASSIGN, assignment.org_unit_id)
+                && actor.holds(&sight.tree, PEOPLE_VIEW, assignment.org_unit_id)))
 }
 
 fn assignments_index(call: Call) -> CommandFuture {
     Box::pin(async move {
         let filter: AssignmentFilter = call.input()?;
-        let tree = load_tree().await?;
+        let sight = sight(call.user.id).await?;
         let actor = actor(call.user.id).await?;
+        let role_units: BTreeMap<u64, u64> = Role::all()
+            .await?
+            .into_iter()
+            .map(|role| (role.id, role.org_unit_id))
+            .collect();
         let mut query = RoleAssignment::query().order_by(RoleAssignment::id);
         if let Some(unit) = filter.org_unit_id {
             query = query.filter(RoleAssignment::org_unit_id.eq(unit));
@@ -402,7 +420,11 @@ fn assignments_index(call: Call) -> CommandFuture {
             .get()
             .await?
             .into_iter()
-            .filter(|assignment| may_see_assignment(&tree, &actor, call.user.id, assignment))
+            .filter(|assignment| {
+                role_units
+                    .get(&assignment.role_id)
+                    .is_some_and(|unit| may_see_assignment(&sight, &actor, call.user.id, assignment, *unit))
+            })
             .collect();
         let names = user_names(visible.iter().map(|a| a.user_id).collect()).await?;
         let views: Vec<AssignmentView> = visible
@@ -464,23 +486,24 @@ fn assign(call: Call) -> CommandFuture {
         let input: NewAssignment = call.input()?;
         let user_id = call.user.id;
         let assignment = crate::org::locked(async || {
-            let tree = load_tree().await?;
+            let sight = sight(user_id).await?;
+            let tree = &sight.tree;
             let actor = actor(user_id).await?;
-            let role = visible_role(&actor, &tree, input.role_id).await?;
-            laravel::abort_unless(tree.can_see(&actor.units, input.org_unit_id), 404)?;
+            let role = visible_role(&sight, input.role_id).await?;
+            laravel::abort_unless(sight.can_see(input.org_unit_id), 404)?;
             let keys = permissions_of(role.id).await?;
             // Rights first, so a caller without them learns nothing about
             // the person; an unknown account answers like one that cannot
             // see the unit, so account ids cannot be enumerated.
             actor
-                .check_assignment_rights(&tree, role.org_unit_id, &keys, input.org_unit_id)
+                .check_assignment_rights(tree, role.org_unit_id, &keys, input.org_unit_id)
                 .map_err(|error| refused(&error))?;
             let assignee = User::query().find(input.user_id).await?;
             let assignee_units = match &assignee {
                 Some(assignee) => crate::org::units_of(assignee.id).await?,
                 None => Vec::new(),
             };
-            rules::check_assignee(&tree, input.org_unit_id, &assignee_units).map_err(|error| refused(&error))?;
+            rules::check_assignee(tree, input.org_unit_id, &assignee_units).map_err(|error| refused(&error))?;
             let assignee = assignee.or_abort(422)?;
             let existing = RoleAssignment::query()
                 .filter(
@@ -535,12 +558,17 @@ fn revoke(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: AssignmentRef = call.input()?;
         let user_id = call.user.id;
-        let id = keeping_administrator(async |tree: &OrgTree| {
+        let id = keeping_administrator(async |_tree: &OrgTree| {
+            let sight = sight(user_id).await?;
+            let tree = &sight.tree;
             let actor = actor(user_id).await?;
             let assignment = RoleAssignment::query().find(input.assignment).await?.or_abort(404)?;
-            // Hidden like the list: an assignment the caller may not see is 404.
-            laravel::abort_unless(may_see_assignment(tree, &actor, user_id, &assignment), 404)?;
             let role = Role::query().find(assignment.role_id).await?.or_abort(404)?;
+            // Hidden like the list: an assignment the caller may not see is 404.
+            laravel::abort_unless(
+                may_see_assignment(&sight, &actor, user_id, &assignment, role.org_unit_id),
+                404,
+            )?;
             actor
                 .check_assignment_rights(
                     tree,

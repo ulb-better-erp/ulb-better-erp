@@ -297,10 +297,12 @@ fn refused(refusals: &[rules::Refusal]) -> laravel::Error {
 }
 
 /// Every unit and person the checked values name exists.
-async fn check_parties(definition: &Definition, values: &Map<String, Value>) -> laravel::Result<()> {
+/// A unit hidden from the editor counts as unknown (#600).
+async fn check_parties(editor_id: u64, definition: &Definition, values: &Map<String, Value>) -> laravel::Result<()> {
+    let hidden = crate::org::hidden_by_flag(editor_id).await?;
     for field in unit_fields(definition) {
         if let Some(id) = values.get(field).and_then(Value::as_u64)
-            && OrgUnit::find(id).await?.is_none()
+            && (hidden.contains(&id) || OrgUnit::find(id).await?.is_none())
         {
             return Err(laravel::abort_with(422, format!("{field}: no organisation unit {id}")));
         }
@@ -309,7 +311,7 @@ async fn check_parties(definition: &Definition, values: &Map<String, Value>) -> 
         for entry in rules::stakeholders_of(values, field) {
             let known = match entry.party {
                 Party::Person(id) => User::find(id).await?.is_some(),
-                Party::Unit(id) => OrgUnit::find(id).await?.is_some(),
+                Party::Unit(id) => !hidden.contains(&id) && OrgUnit::find(id).await?.is_some(),
             };
             if !known {
                 return Err(laravel::abort_with(
@@ -376,7 +378,7 @@ pub async fn update(
         return Err(laravel::abort_with(403, format!("needs {MANAGE} on the owning team")));
     }
     let mut values = rules::check(&definition, input).map_err(|refusals| refused(&refusals))?;
-    check_parties(&definition, &values).await?;
+    check_parties(editor_id, &definition, &values).await?;
     let new_owner = rules::owner_of(&values);
     if new_owner.is_some() && new_owner != rules::owner_of(&stored) && !manages(editor_id, new_owner).await? {
         return Err(laravel::abort_with(
@@ -435,10 +437,12 @@ pub struct Choices {
 ///
 /// A database error.
 pub async fn choices(editor_id: u64) -> laravel::Result<Choices> {
+    let hidden = crate::org::hidden_by_flag(editor_id).await?;
     let mut units: Vec<Choice> = OrgUnit::query()
         .get()
         .await?
         .into_iter()
+        .filter(|unit| !hidden.contains(&unit.id))
         .map(|unit| Choice {
             id: unit.id,
             name: unit.name,

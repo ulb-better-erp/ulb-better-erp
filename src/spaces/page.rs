@@ -17,6 +17,6 @@ pub async fn show(
     let space = require_visible(user.id, space_id).await?;
     Ok(inertia::render(
         "spaces/Show",
-        props! { space => detail(user.id, &space).await? },
+        props! { space => detail(&space).await? },
     ))
 }

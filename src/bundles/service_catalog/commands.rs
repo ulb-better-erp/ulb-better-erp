@@ -208,7 +208,8 @@ pub(super) fn no_space_of_service(call: &Call) -> SpaceFuture<'_> {
 fn no_space_of_unit(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
         let unit = call.id("owner_unit_id")?;
-        if crate::org::load_tree().await?.contains(unit) {
+        let hidden = crate::org::hidden_by_flag(call.user.id).await?;
+        if crate::org::load_tree().await?.contains(unit) && !hidden.contains(&unit) {
             Ok(None)
         } else {
             Err(laravel::abort(404))

@@ -207,10 +207,12 @@ pub fn visible(actor: &Actor, tree: &OrgTree, service: &Service) -> bool {
 pub async fn visible_services(viewer_id: u64) -> laravel::Result<Vec<Service>> {
     let actor = crate::roles::actor(viewer_id).await?;
     let tree = crate::org::load_tree().await?;
+    // A service of a hidden team is hidden with it (#600).
+    let hidden = crate::org::hidden_by_flag(viewer_id).await?;
     Ok(services()
         .await?
         .into_iter()
-        .filter(|service| visible(&actor, &tree, service))
+        .filter(|service| !hidden.contains(&service.owner) && visible(&actor, &tree, service))
         .collect())
 }
 

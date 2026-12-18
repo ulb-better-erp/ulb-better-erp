@@ -12,7 +12,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use super::permissions::{KINDS_MANAGE, MEMBERS_MANAGE, SHARES_MANAGE, UNITS_ISOLATE, UNITS_MANAGE};
-use super::{OrgUnit, OrgUnitKind, OrgUnitMember, OrgUnitShare, load_tree, locked, rejected, require_key, units_of};
+use super::{OrgUnit, OrgUnitKind, OrgUnitMember, OrgUnitShare, load_tree, locked, rejected, require_key};
 use crate::models::User;
 
 #[laravel::input(fills = OrgUnitKind)]
@@ -228,12 +228,11 @@ pub struct NewShare {
 /// Every release whose released data the user can see: the ones their
 /// units gave, the ones given to them, and those of units below them.
 pub async fn shares_index(user: User) -> laravel::Result<Vec<OrgUnitShare>> {
-    let tree = load_tree().await?;
-    let viewer = units_of(user.id).await?;
+    let sight = super::sight(user.id).await?;
     let shares = OrgUnitShare::query().order_by(OrgUnitShare::id).get().await?;
     Ok(shares
         .into_iter()
-        .filter(|share| tree.can_see(&viewer, share.from_unit_id))
+        .filter(|share| sight.can_see(share.from_unit_id) && !sight.is_hidden(share.to_unit_id))
         .collect())
 }
 

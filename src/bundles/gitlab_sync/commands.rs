@@ -15,7 +15,6 @@ use super::models::GitLabGroupLink;
 use super::settings::connect;
 use super::{KEY, MANAGE};
 use crate::models::User;
-use crate::org::OrgUnit;
 use crate::org::load_tree;
 use crate::registry::{Call, Command, CommandFuture, CommandSpace, Method, SpaceFuture, SpaceOf, to_json};
 
@@ -140,12 +139,10 @@ inventory::submit! {
 }
 inventory::submit! { CommandSpace { command: "gitlab_sync.links.store", space: SpaceOf::Object(unit_space) } }
 
-/// Organisation units lie in no space; an unknown unit answers `404`.
+/// Organisation units lie in no space; an unknown or hidden unit answers `404`.
 fn unit_space(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
-        let id = call.id("org_unit_id")?;
-        let unit: Option<OrgUnit> = OrgUnit::find(id).await?;
-        unit.or_abort(404)?;
+        crate::org::require_unit(call.user.id, call.id("org_unit_id")?).await?;
         Ok(None)
     })
 }
