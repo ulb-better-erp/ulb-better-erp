@@ -231,9 +231,8 @@ async fn every_api_route_is_a_command_and_every_command_a_route(app: Application
     }
 }
 
-// req: GRD-14.1
 #[laravel::test]
-async fn mcp_lists_every_command_while_all_bundles_are_on(app: Application) {
+async fn mcp_lists_every_command_while_all_bundles_are_on_req_grd_14_1_e4a2(app: Application) {
     let user = User::factory().create().await.unwrap();
     let names: Vec<String> = registry::commands()
         .iter()
@@ -242,9 +241,8 @@ async fn mcp_lists_every_command_while_all_bundles_are_on(app: Application) {
     assert_eq!(tool_names(&app, &user).await, names);
 }
 
-// req: GRD-14.1
 #[laravel::test]
-async fn rest_and_mcp_answer_alike(app: Application) {
+async fn rest_and_mcp_answer_alike_req_grd_14_1_e4a2(app: Application) {
     let user = User::factory().create().await.unwrap();
     let cases = [
         ("demo_notes.echo", json!({ "note": 1, "text": "hello" })),
@@ -323,9 +321,8 @@ async fn every_write_command_refuses_alike_on_both_doors(app: Application) {
     }
 }
 
-// req: UX-04.1
 #[laravel::test]
-async fn a_server_error_reaches_mcp_without_details(app: Application) {
+async fn a_server_error_reaches_mcp_without_details_req_ux_04_1_d716(app: Application) {
     let user = User::factory().create().await.unwrap();
     let params = json!({ "name": "demo_notes.echo", "arguments": { "note": 500 } });
     let (status, body) = mcp(&app, &user, "tools/call", Some("demo_notes.echo"), params).await;

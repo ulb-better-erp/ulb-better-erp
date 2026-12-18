@@ -36,8 +36,7 @@ function mode(page: Page, name: string) {
     return page.getByRole('group', { name: 'Details öffnen als' }).getByRole('button', { name });
 }
 
-// req: WI-01.1
-test('a click on a card shows the short info, "Groß öffnen" the full page', async ({ page }) => {
+test('a click on a card shows the short info, "Groß öffnen" the full page @WI-01.1:6c7b', async ({ page }) => {
     await openCards(page);
     await mode(page, 'Kurzansicht').click();
     await card(page).click();
@@ -53,8 +52,7 @@ test('a click on a card shows the short info, "Groß öffnen" the full page', as
     await expect(page.getByRole('heading', { level: 1 })).toContainText(TITLE);
 });
 
-// req: WI-11.1
-test('the full page shows thread, details, GitLab and files side by side', async ({ page }) => {
+test('the full page shows thread, details, GitLab and files side by side @WI-11.1:4734', async ({ page }) => {
     await openCards(page);
     await mode(page, 'Ganze Seite').click();
     await card(page).click();
@@ -82,8 +80,7 @@ test('the full page shows thread, details, GitLab and files side by side', async
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-// req: WI-08.1
-test('the docked mode shows the short info below the cards and is remembered', async ({ page }) => {
+test('the docked mode shows the short info below the cards and is remembered @WI-08.1:c09e', async ({ page }) => {
     await openCards(page);
     await mode(page, 'Unten angedockt').click();
     await card(page).click();
@@ -109,8 +106,7 @@ async function openFull(page: Page, title: string) {
     await expect(page).toHaveURL(/\/work-items\/\d+$/);
 }
 
-// req: WI-05.2
-test('a link "blockiert" marks the other card as blocked until it is removed', async ({ page }) => {
+test('a link "blockiert" marks the other card as blocked until it is removed @WI-05.2:048e', async ({ page }) => {
     // Both projects would link the same two demo work items at once.
     test.skip(test.info().project.name !== 'desktop', 'one project links the shared demo items');
     const other = 'Normdaten nachladen';
@@ -139,8 +135,7 @@ test('a link "blockiert" marks the other card as blocked until it is removed', a
     await expect(fromOther.getByText('Noch keine Verknüpfungen.')).toBeVisible();
 });
 
-// req: WI-04.3, WI-07.1
-test('a checklist is kept on the full page, and the history shows flow and events', async ({ page }) => {
+test('a checklist is kept on the full page, and the history shows flow and events @WI-07.1:2bd8', async ({ page }) => {
     await openFull(page, TITLE);
     const main = page.getByRole('main');
     const checklist = main.getByRole('region', { name: 'Checkliste' });

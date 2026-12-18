@@ -33,8 +33,7 @@ function part(page: Page, name: string) {
     return page.getByRole('region', { name, exact: true });
 }
 
-// req: BRD-05.3, BRD-03.1, BRD-04.1
-test('the space has a board with sub-columns, WIP limits and cards moved by keyboard and drag', async ({
+test('the space has a board with sub-columns, WIP limits and cards moved by keyboard and drag @BRD-03.1:dbbd', async ({
     page,
 }, testInfo) => {
     // The card's place is one per space: one browser moves it, so two projects never race on it.
@@ -72,8 +71,7 @@ test('the board passes axe on every device', async ({ page }) => {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-// req: BRD-04.3
-test('the compact density shows ID and title only and is remembered', async ({ page }) => {
+test('the compact density shows ID and title only and is remembered @BRD-04.3:2c4c', async ({ page }) => {
     await openBoard(page);
     // A checklist entry on the demo card, so the normal density has progress to show.
     const href = (await page.getByRole('link', { name: new RegExp(`${TITLE} öffnen`) }).getAttribute('href')) ?? '';

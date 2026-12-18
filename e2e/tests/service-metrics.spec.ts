@@ -8,8 +8,10 @@ import { expect, test } from './fixtures';
 // of the teams below in plain words; a member without the key sees none. The rules, the read from GitLab and
 // REST/MCP parity are tested in tests/metrics_reports.rs and the crate ulb-bundle-metrics-reports.
 
-// req: KPI-01.2, KPI-02.1
-test('the department head reads the metrics of a service in plain words', async ({ browser, baseURL }) => {
+test('the department head reads the metrics of a service in plain words @KPI-02.1:e9d6', async ({
+    browser,
+    baseURL,
+}) => {
     // The demo: Katalogsuche (Team 1.1.1) deploys about twice a week, the viewer (Team 1.1.2) about three
     // times a month.
     cli(['demo:seed', '--only', 'metrics-reports']);
@@ -34,8 +36,7 @@ test('the department head reads the metrics of a service in plain words', async 
     await expect(delivery).toContainText('0 %');
 });
 
-// req: KPI-02.1
-test('a member without the key sees no metrics', async ({ browser, baseURL }) => {
+test('a member without the key sees no metrics @KPI-02.1:e9d6', async ({ browser, baseURL }) => {
     cli(['demo:seed', '--only', 'metrics-reports']);
     const member = newAccount('OhneKennzahlen');
     cli(['org:join', member.email, 'Team 1.1.1']);

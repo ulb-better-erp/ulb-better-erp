@@ -62,7 +62,6 @@ fn set(values: &[u64]) -> BTreeSet<u64> {
     values.iter().copied().collect()
 }
 
-// req: ANF-05.1
 #[test]
 fn a_rule_binds_a_role_to_a_type_a_space_or_both() {
     assert_eq!(check_rule(Some("TK"), None, &["TK"], 0), Ok(()));
@@ -171,7 +170,6 @@ fn an_approval_is_given_once() {
     assert_eq!(Refusal::NoRule.status(), 422);
 }
 
-// req: ANF-04.1
 #[test]
 fn a_role_holds_where_a_permission_of_it_would_hold() {
     let tree = tree();

@@ -92,9 +92,8 @@ async fn mentions(app: &Application, user: &User) -> Value {
     app.get("/api/chat/mentions").acting_as(user).await.assert_ok().json()
 }
 
-// req: CHT-05.3
 #[laravel::test]
-async fn a_mention_notifies_the_person_until_read(app: Application) -> laravel::Result<()> {
+async fn a_mention_notifies_the_person_until_read_req_cht_05_3_65a6(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     post(
         &app,

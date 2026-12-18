@@ -149,9 +149,8 @@ async fn overview(app: &Application, user: &User) -> Value {
     body
 }
 
-// req: STR-01.1, STR-03.1
 #[laravel::test]
-async fn the_strategy_breaks_down_into_objectives_with_key_results_per_unit(app: Application) {
+async fn the_strategy_breaks_down_into_objectives_with_key_results_per_unit_req_str_01_1_003e(app: Application) {
     let org = org().await;
     // The directorate sets the strategy, the division and the department
     // contribute to the objective above them.
@@ -243,9 +242,8 @@ async fn the_strategy_breaks_down_into_objectives_with_key_results_per_unit(app:
     assert!(badges.to_string().contains("Katalog als Linked Data"), "{badges}");
 }
 
-// req: STR-03.1
 #[laravel::test]
-async fn an_objective_contributes_only_upwards_and_only_its_units_head_writes_it(app: Application) {
+async fn an_objective_contributes_only_upwards_and_only_its_units_head_writes_it_req_str_03_1_40b7(app: Application) {
     let org = org().await;
     let strategy = objective(&app, &org.director, &org.root, "Strategie", None).await;
     let department = objective(&app, &org.department_head, &org.department, "Abteilungsziel", None).await;
@@ -312,9 +310,8 @@ async fn an_objective_contributes_only_upwards_and_only_its_units_head_writes_it
     assert_eq!((status, body["contributes_to"].clone()), (200, Value::Null), "{body}");
 }
 
-// req: STR-04.1
 #[laravel::test]
-async fn the_department_head_derives_measures_below_an_objective(app: Application) {
+async fn the_department_head_derives_measures_below_an_objective_req_str_04_1_abcf(app: Application) {
     let org = org().await;
     let department = objective(
         &app,
@@ -356,9 +353,8 @@ async fn the_department_head_derives_measures_below_an_objective(app: Applicatio
     assert_eq!((status, body["measures"].clone()), (200, json!([])), "{body}");
 }
 
-// req: STR-05.1
 #[laravel::test]
-async fn a_staff_unit_keeps_objectives_of_its_own(app: Application) {
+async fn a_staff_unit_keeps_objectives_of_its_own_req_str_05_1_e3f2(app: Application) {
     let org = org().await;
     let own = objective(&app, &org.staff_head, &org.staff, "Strategieprozess moderieren", None).await;
     let read = overview(&app, &org.member).await;
@@ -372,9 +368,8 @@ async fn a_staff_unit_keeps_objectives_of_its_own(app: Application) {
     assert_eq!(status, 201, "{body}");
 }
 
-// req: STR-06.1
 #[laravel::test]
-async fn the_division_releases_the_department_okr_and_a_change_takes_it_back(app: Application) {
+async fn the_division_releases_the_department_okr_and_a_change_takes_it_back_req_str_06_1_c6dc(app: Application) {
     let org = org().await;
     let department = objective(&app, &org.department_head, &org.department, "Abteilungsziel", None).await;
     let input = json!({ "objective_id": department, "title": "Quote", "baseline": 10, "target": 50 });
@@ -654,9 +649,8 @@ fn release_of(overview: &Value, unit: &OrgUnit) -> Value {
     unit_of(overview, unit.id).expect("unit")["release"]["state"].clone()
 }
 
-// req: STR-08.1
 #[laravel::test]
-async fn the_team_checks_in_together_and_the_report_shows_the_trend(app: Application) {
+async fn the_team_checks_in_together_and_the_report_shows_the_trend_req_str_08_1_2eb8(app: Application) {
     let org = org().await;
     let colleague = person(&org.department, false).await;
     let (_, result) = key_result(&app, &org.department_head, &org.department).await;
@@ -751,9 +745,8 @@ async fn check_ins_refuse_bad_input_alike_and_are_limited(app: Application) {
     );
 }
 
-// req: STR-09.1
 #[laravel::test]
-async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
+async fn a_measure_shows_its_work_items_only_as_numbers_req_str_09_1_7da2(app: Application) {
     let org = org().await;
     let open = work_item(&org.team, "Geheimer Arbeitstitel offen", "opened").await;
     let done = work_item(&org.team, "Geheimer Arbeitstitel erledigt", "closed").await;
@@ -830,9 +823,8 @@ async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
     assert_eq!(shown["items"], json!({ "total": 0, "open": 0, "done": 0 }));
 }
 
-// req: STR-10.1
 #[laravel::test]
-async fn measures_are_planned_by_quarter_for_the_roadmap(app: Application) {
+async fn measures_are_planned_by_quarter_for_the_roadmap_req_str_10_1_52ba(app: Application) {
     let org = org().await;
     let department = objective(&app, &org.department_head, &org.department, "Ziel", None).await;
     let input = json!({ "objective_id": department, "title": "Schnittstelle", "quarter": "2027-Q2" });

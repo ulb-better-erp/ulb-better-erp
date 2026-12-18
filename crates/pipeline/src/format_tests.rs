@@ -23,7 +23,6 @@ fn curated() -> Vec<(String, String)> {
     files
 }
 
-// req: PIPE-02.1, PIPE-04.1, PIPE-07.1
 #[test]
 fn writing_then_parsing_gives_every_sample_back() {
     for seed in 0..SEEDS {
@@ -36,7 +35,6 @@ fn writing_then_parsing_gives_every_sample_back() {
     }
 }
 
-// req: PIPE-07.1
 #[test]
 fn every_curated_pipeline_is_canonical_and_valid() {
     let files = curated();
@@ -214,7 +212,6 @@ const REFUSALS: &[(&str, &str, usize, &str)] = &[
     ("Demo.", "Demo\t.", 0, "tabs"),
 ];
 
-// req: PIPE-03.1
 #[test]
 fn every_refusal_names_its_line_and_reason() {
     assert_refusals(REFUSALS);
@@ -475,7 +472,6 @@ fn class_of(service: &str) -> Option<InformationClass> {
     }
 }
 
-// req: PIPE-09.1
 #[test]
 fn a_gold_table_is_never_below_the_class_of_a_source_upstream() {
     let mut rng = Rng::new(7);
@@ -575,7 +571,6 @@ fn classes_refuse_what_cannot_be_classed() {
     assert!(class_reasons(&[a, b]).contains("through a cycle"));
 }
 
-// req: PIPE-08.1
 #[test]
 fn the_pipeline_module_runs_nothing_and_reads_nothing() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
