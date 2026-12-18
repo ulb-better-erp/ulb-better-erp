@@ -20,10 +20,77 @@ async fn secrets_init_writes_once_and_then_keeps_the_files(app: Application) {
         url.starts_with("postgres://ulb:") && url.ends_with("@db:5432/ulb"),
         "{url}"
     );
+    // Only the app image reads the application key (#598).
+    assert_eq!(mode_of(&format!("{dir}/app_key")), 0o400);
+    assert_eq!(mode_of(&format!("{dir}/db_password")), 0o440);
     app.command_args(["secrets:init", "--dir", &dir])
         .await
         .assert_successful()
         .assert_no_output();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn mode_of(path: &str) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// Whether this process may hand files to the Compose groups: root, or a
+/// member of both (the test is otherwise run without `--groups`).
+fn may_use_compose_groups() -> bool {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let field = |key: &str| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(key))
+            .unwrap_or_default()
+            .split_whitespace()
+            .filter_map(|id| id.parse::<u32>().ok())
+            .collect::<Vec<_>>()
+    };
+    let groups = field("Groups:");
+    field("Uid:").get(1) == Some(&0)
+        || [ulb_core::secrets::DB_GROUP, ulb_core::secrets::LIVE_GROUP]
+            .iter()
+            .all(|gid| groups.contains(gid))
+}
+
+/// An installation written before #598, every file 0444: the next start
+/// closes them, says which, and writes nothing new.
+#[laravel::test]
+async fn secrets_init_tightens_files_written_before_598(app: Application) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let dir = fresh_dir("tighten");
+    app.command_args(["secrets:init", "--dir", &dir])
+        .await
+        .assert_successful();
+    for name in ulb_core::secrets::FILES {
+        let path = format!("{dir}/{name}");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    let groups = may_use_compose_groups();
+    let args: Vec<&str> = if groups {
+        vec!["secrets:init", "--dir", &dir, "--groups"]
+    } else {
+        vec!["secrets:init", "--dir", &dir]
+    };
+    app.command_args(args.clone())
+        .await
+        .assert_successful()
+        .assert_output_contains("tightened app_key")
+        .assert_output_contains("tightened db_password")
+        .assert_output_contains("tightened redis_password")
+        .assert_output_missing("created");
+    assert_eq!(mode_of(&format!("{dir}/app_key")), 0o400);
+    assert_eq!(mode_of(&format!("{dir}/db_password")), 0o440);
+    assert_eq!(mode_of(&format!("{dir}/redis_password")), 0o440);
+    if groups {
+        let gid = |name: &str| std::fs::metadata(format!("{dir}/{name}")).unwrap().gid();
+        assert_eq!(gid("db_password"), ulb_core::secrets::DB_GROUP);
+        assert_eq!(gid("redis_password"), ulb_core::secrets::LIVE_GROUP);
+        assert_eq!(gid("live_app_key"), ulb_core::secrets::LIVE_GROUP);
+    }
+    app.command_args(args).await.assert_successful().assert_no_output();
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
