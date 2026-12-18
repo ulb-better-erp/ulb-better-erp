@@ -19,6 +19,7 @@ mod commands;
 mod demo;
 mod models;
 mod page;
+mod report;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,7 +30,7 @@ use ulb_core::org::roles::Actor;
 use ulb_core::org::{OrgTree, UnitId};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{OkrKeyResult, OkrMeasure, OkrObjective, OkrRelease};
+pub use models::{OkrCheckIn, OkrKeyResult, OkrMeasure, OkrMeasureItem, OkrObjective, OkrRelease};
 
 use crate::org::{OrgUnit, OrgUnitKind};
 use crate::registry::BundleEntry;
@@ -88,6 +89,17 @@ impl Classified for OkrKeyResult {
 
 /// Measures of a plan, no person [D].
 impl Classified for OkrMeasure {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// A value reached with the team's note; the writer is kept for the
+/// record but never shown [D].
+impl Classified for OkrCheckIn {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Which work items serve a measure [D].
+impl Classified for OkrMeasureItem {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
@@ -156,6 +168,13 @@ impl Sight {
         laravel::abort_unless(self.sees(unit), 404)?;
         laravel::abort_unless(self.writes(unit), 403)
     }
+
+    /// Whether the viewer checks in for `unit` (STR-08): a member of the
+    /// unit or a writer of its OKR.
+    #[must_use]
+    pub fn checks_in(&self, unit: UnitId) -> bool {
+        self.sees(unit) && rules::report::may_check_in(&self.tree, &self.actor, WRITE, unit)
+    }
 }
 
 /// The objective `id` if the viewer sees its unit, else `404` alike for a
@@ -223,6 +242,24 @@ pub struct KeyResultView {
     pub current: Option<f64>,
     /// Whole percent from the baseline to the target.
     pub progress: u8,
+    /// The day of the latest check-in, `YYYY-MM-DD`.
+    pub last_on: Option<String>,
+    /// The change since the check-in before the latest.
+    pub change: Option<f64>,
+    /// No check-in within the last 14 days (STR-08).
+    pub stale: bool,
+    /// The team's note of the latest check-in.
+    pub note: String,
+    /// How many check-ins there are.
+    pub check_ins: usize,
+}
+
+/// The work items of a measure, as numbers only (STR-09).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct ItemCounts {
+    pub total: usize,
+    pub open: usize,
+    pub done: usize,
 }
 
 /// A measure as read.
@@ -231,6 +268,9 @@ pub struct MeasureView {
     pub id: u64,
     pub title: String,
     pub description: String,
+    /// The quarter it is planned for (`2027-Q2`), for the roadmap.
+    pub quarter: Option<String>,
+    pub items: ItemCounts,
 }
 
 /// The objective another one contributes to, if the viewer sees it.
@@ -275,6 +315,8 @@ pub struct UnitView {
     /// How deep below the root, for indenting.
     pub depth: usize,
     pub may_write: bool,
+    /// Whether the viewer checks in for the unit (its team, STR-08).
+    pub may_check_in: bool,
     pub release: ReleaseView,
     pub objectives: Vec<ObjectiveView>,
 }
@@ -284,9 +326,18 @@ pub struct UnitView {
 pub struct Overview {
     pub period: String,
     pub label: String,
+    /// The quarters of the period, the columns of the roadmap.
+    pub quarters: Vec<QuarterView>,
     /// Units with objectives, and units the viewer may write, in the order
     /// of the organisation chart.
     pub units: Vec<UnitView>,
+}
+
+/// A quarter of the period.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QuarterView {
+    pub key: String,
+    pub label: String,
 }
 
 /// Who wrote anything of the OKR of `unit` for `period`.
@@ -431,6 +482,7 @@ pub async fn overview(user_id: u64, period: &str) -> laravel::Result<Overview> {
             kind: kinds.get(&unit.kind_id).cloned().unwrap_or_default(),
             depth: sight.tree.path_to_root(unit.id).len().saturating_sub(1),
             may_write,
+            may_check_in: sight.checks_in(unit.id),
             release,
             objectives: read,
         });
@@ -438,6 +490,13 @@ pub async fn overview(user_id: u64, period: &str) -> laravel::Result<Overview> {
     Ok(Overview {
         period: key,
         label: period.label(),
+        quarters: rules::report::quarters(period)
+            .into_iter()
+            .map(|quarter| QuarterView {
+                key: quarter.to_string(),
+                label: quarter.label(),
+            })
+            .collect(),
         units: views,
     })
 }
@@ -473,11 +532,14 @@ fn order(units: &[OrgUnit]) -> Vec<&OrgUnit> {
 ///
 /// A database error.
 pub async fn objective_view(sight: &Sight, objective: OkrObjective) -> laravel::Result<ObjectiveView> {
-    let key_results: Vec<KeyResultView> = OkrKeyResult::query()
+    let results = OkrKeyResult::query()
         .filter(OkrKeyResult::objective_id.eq(objective.id))
         .order_by(OkrKeyResult::id)
         .get()
-        .await?
+        .await?;
+    let mut check_ins = report::check_ins_of(&results).await?;
+    let now = laravel::now().timestamp().as_second();
+    let key_results: Vec<KeyResultView> = results
         .into_iter()
         .map(|result| {
             let (baseline, target) = (
@@ -485,6 +547,13 @@ pub async fn objective_view(sight: &Sight, objective: OkrObjective) -> laravel::
                 rules::from_milli(result.target_milli),
             );
             let current = result.current_milli.map(rules::from_milli);
+            let history = check_ins.remove(&result.id).unwrap_or_default();
+            let points: Vec<(f64, i64)> = history
+                .iter()
+                .map(|check_in| (rules::from_milli(check_in.value_milli), check_in.created_at.as_second()))
+                .collect();
+            let trend = rules::report::trend(&points, now);
+            let latest = history.last();
             KeyResultView {
                 id: result.id,
                 progress: rules::progress(baseline, target, current),
@@ -493,19 +562,28 @@ pub async fn objective_view(sight: &Sight, objective: OkrObjective) -> laravel::
                 baseline,
                 target,
                 current,
+                last_on: latest.map(|check_in| day_of(check_in.created_at)),
+                change: trend.change,
+                stale: trend.stale,
+                note: latest.map(|check_in| check_in.note.clone()).unwrap_or_default(),
+                check_ins: history.len(),
             }
         })
         .collect();
-    let measures = OkrMeasure::query()
+    let stored = OkrMeasure::query()
         .filter(OkrMeasure::objective_id.eq(objective.id))
         .order_by(OkrMeasure::id)
         .get()
-        .await?
+        .await?;
+    let mut counts = report::item_counts(&stored).await?;
+    let measures = stored
         .into_iter()
         .map(|measure| MeasureView {
+            items: counts.remove(&measure.id).unwrap_or_default(),
             id: measure.id,
             title: measure.title,
             description: measure.description,
+            quarter: measure.quarter,
         })
         .collect();
     let contributes_to = match objective.contributes_to {

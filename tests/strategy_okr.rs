@@ -612,3 +612,291 @@ async fn the_page_shows_the_period_and_refuses_one_that_is_none(app: Application
         .await
         .assert_status(422);
 }
+
+// Slice #99 (STR-08 to STR-10): check-ins into the central report, measures
+// with their work items as numbers, the roadmap by quarter.
+
+static ISSUES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(7000);
+
+async fn work_item(unit: &OrgUnit, title: &str, state: &str) -> u64 {
+    let issue = ISSUES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    create!(app::bundles::gitlab_sync::models::WorkItem {
+        org_unit_id: unit.id,
+        gitlab_project_id: 101,
+        gitlab_issue_id: Some(issue),
+        gitlab_iid: Some(issue),
+        title: title,
+        state: state,
+        web_url: None,
+        gitlab_updated_at: None,
+        sync_state: "synced"
+    })
+    .await
+    .expect("work item")
+    .id
+}
+
+/// A key result of a new objective of `unit`, written by `head`.
+async fn key_result(app: &Application, head: &User, unit: &OrgUnit) -> (u64, u64) {
+    let objective = objective(app, head, unit, "Ziel mit Check-in", None).await;
+    let input = json!({ "objective_id": objective, "title": "Erschlossene Titel", "baseline": 0, "target": 100 });
+    let (status, body) = write(app, head, "strategy_okr.key_results.store", input, false).await;
+    assert_eq!(status, 201, "{body}");
+    (objective, body["key_results"][0]["id"].as_u64().expect("key result"))
+}
+
+fn release_of(overview: &Value, unit: &OrgUnit) -> Value {
+    unit_of(overview, unit.id).expect("unit")["release"]["state"].clone()
+}
+
+#[laravel::test]
+async fn the_team_checks_in_together_and_the_report_shows_the_trend(app: Application) {
+    let org = org().await;
+    let colleague = person(&org.department, false).await;
+    let (_, result) = key_result(&app, &org.department_head, &org.department).await;
+    let release = json!({ "unit_id": org.department.id, "period": "2027" });
+    let (status, _) = write(&app, &org.division_head, "strategy_okr.releases.store", release, false).await;
+    assert_eq!(status, 201);
+    // A member of the unit checks in, twice, on both doors; the head too.
+    for (user, value, note, mcp) in [
+        (&colleague, 10, "Start", true),
+        (&org.department_head, 25, "Gemeinsam besprochen", false),
+        (&colleague, 40, "  Schneller als geplant  ", false),
+    ] {
+        let input = json!({ "key_result_id": result, "value": value, "note": note });
+        let (status, body) = write(&app, user, "strategy_okr.check_ins.store", input, mcp).await;
+        assert_eq!(status, 201, "{body}");
+    }
+    let read = overview(&app, &org.division_head).await;
+    let shown = &unit_of(&read, org.department.id).expect("department")["objectives"][0]["key_results"][0];
+    assert_eq!(shown["current"], 40.0);
+    assert_eq!(shown["change"], 15.0);
+    assert_eq!(shown["note"], "Schneller als geplant");
+    assert_eq!(shown["check_ins"], 3);
+    assert_eq!(shown["stale"], false);
+    assert_eq!(shown["progress"], 40);
+    assert!(shown["last_on"].as_str().is_some_and(|day| day.len() == 10), "{shown}");
+    // A check-in is no change of the plan: the release stays, and no person is named.
+    assert_eq!(release_of(&read, &org.department), "released");
+    assert!(!read.to_string().contains(&colleague.email), "no person in the report");
+    // Members of the unit check in, members of other units do not.
+    let colleague_read = overview(&app, &colleague).await;
+    assert_eq!(
+        unit_of(&colleague_read, org.department.id).expect("department")["may_check_in"],
+        true
+    );
+    let member_read = overview(&app, &org.member).await;
+    assert_eq!(
+        unit_of(&member_read, org.department.id).expect("department")["may_check_in"],
+        false
+    );
+    let input = json!({ "key_result_id": result, "value": 50 });
+    assert_eq!(
+        refused_alike(&app, &org.member, "strategy_okr.check_ins.store", input.clone()).await,
+        403
+    );
+    assert_eq!(
+        refused_alike(&app, &org.stranger, "strategy_okr.check_ins.store", input).await,
+        404
+    );
+    // A key result without check-in is stale in the report.
+    let (_, quiet) = key_result(&app, &org.department_head, &org.team).await;
+    let read = overview(&app, &org.member).await;
+    let team = &unit_of(&read, org.team.id).expect("team")["objectives"][0]["key_results"][0];
+    assert_eq!((team["id"].clone(), team["stale"].clone()), (json!(quiet), json!(true)));
+    assert_eq!(unit_of(&read, org.team.id).expect("team")["may_check_in"], true);
+}
+
+#[laravel::test]
+async fn check_ins_refuse_bad_input_alike_and_are_limited(app: Application) {
+    let org = org().await;
+    let (_, result) = key_result(&app, &org.department_head, &org.team).await;
+    for input in [
+        json!({ "key_result_id": result }),
+        json!({ "key_result_id": result, "value": 1e13 }),
+        json!({ "key_result_id": result, "value": 1, "note": "x".repeat(1001) }),
+        json!({ "key_result_id": result, "value": 1, "note": "a\u{0007}b" }),
+    ] {
+        assert_eq!(
+            refused_alike(&app, &org.member, "strategy_okr.check_ins.store", input).await,
+            422
+        );
+    }
+    for value in 0..ulb_bundle_strategy_okr::report::MAX_CHECK_INS {
+        create!(app::bundles::strategy_okr::OkrCheckIn {
+            key_result_id: result,
+            value_milli: i64::try_from(value).expect("small"),
+            note: "",
+            created_by: None::<u64>
+        })
+        .await
+        .expect("check-in");
+    }
+    let input = json!({ "key_result_id": result, "value": 1 });
+    assert_eq!(
+        refused_alike(&app, &org.member, "strategy_okr.check_ins.store", input.clone()).await,
+        422
+    );
+    // A writer's value reached through the key result counts against the same limit.
+    let current = json!({ "key_result_id": result, "current": 3 });
+    assert_eq!(
+        refused_alike(&app, &org.department_head, "strategy_okr.key_results.update", current).await,
+        422
+    );
+}
+
+#[laravel::test]
+async fn a_measure_shows_its_work_items_only_as_numbers(app: Application) {
+    let org = org().await;
+    let open = work_item(&org.team, "Geheimer Arbeitstitel offen", "opened").await;
+    let done = work_item(&org.team, "Geheimer Arbeitstitel erledigt", "closed").await;
+    let second = work_item(&org.team, "Geheimer Arbeitstitel zweiter", "opened").await;
+    // The isolated institute's work is hidden from the department.
+    let institute = OrgUnit::first_where(OrgUnit::name.eq("Institut"))
+        .await
+        .expect("query")
+        .expect("institute");
+    let far = work_item(&institute, "Fremdes Arbeitspaket", "opened").await;
+    let department = objective(&app, &org.department_head, &org.department, "Ziel", None).await;
+    let input = json!({ "objective_id": department, "title": "Altdaten migrieren" });
+    let (status, body) = write(&app, &org.department_head, "strategy_okr.measures.store", input, false).await;
+    assert_eq!(status, 201, "{body}");
+    let measure = body["measures"][0]["id"].as_u64().expect("measure");
+    let release = json!({ "unit_id": org.department.id, "period": "2027" });
+    assert_eq!(
+        write(&app, &org.division_head, "strategy_okr.releases.store", release, false)
+            .await
+            .0,
+        201
+    );
+    let items = json!({ "measure_id": measure, "items": [format!("WI-{open}"), format!("WI-{done}"), format!("WI-{second}"), format!("WI-{open}")] });
+    let (status, body) = write(
+        &app,
+        &org.department_head,
+        "strategy_okr.measures.items.update",
+        items,
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let read = overview(&app, &org.member).await;
+    let shown = &unit_of(&read, org.department.id).expect("department")["objectives"][0]["measures"][0];
+    assert_eq!(shown["items"], json!({ "total": 3, "open": 2, "done": 1 }));
+    assert!(
+        !read.to_string().contains("Geheimer Arbeitstitel"),
+        "work items only as numbers"
+    );
+    // Linking work is no change of the plan.
+    assert_eq!(release_of(&read, &org.department), "released");
+    // A work item the writer does not see, or that is none, is refused alike.
+    for wrong in [format!("WI-{far}"), "WI-999999".to_owned(), "OKR-1".to_owned()] {
+        let input = json!({ "measure_id": measure, "items": [wrong] });
+        assert_eq!(
+            refused_alike(&app, &org.department_head, "strategy_okr.measures.items.update", input).await,
+            422
+        );
+    }
+    let input = json!({ "measure_id": measure, "items": [] });
+    assert_eq!(
+        refused_alike(&app, &org.member, "strategy_okr.measures.items.update", input.clone()).await,
+        403
+    );
+    assert_eq!(
+        refused_alike(&app, &org.stranger, "strategy_okr.measures.items.update", input.clone()).await,
+        404
+    );
+    // An empty list unlinks all.
+    assert_eq!(
+        write(
+            &app,
+            &org.department_head,
+            "strategy_okr.measures.items.update",
+            input,
+            false
+        )
+        .await
+        .0,
+        200
+    );
+    let read = overview(&app, &org.member).await;
+    let shown = &unit_of(&read, org.department.id).expect("department")["objectives"][0]["measures"][0];
+    assert_eq!(shown["items"], json!({ "total": 0, "open": 0, "done": 0 }));
+}
+
+#[laravel::test]
+async fn measures_are_planned_by_quarter_for_the_roadmap(app: Application) {
+    let org = org().await;
+    let department = objective(&app, &org.department_head, &org.department, "Ziel", None).await;
+    let input = json!({ "objective_id": department, "title": "Schnittstelle", "quarter": "2027-Q2" });
+    let (status, body) = write(&app, &org.department_head, "strategy_okr.measures.store", input, true).await;
+    assert_eq!(status, 201, "{body}");
+    let measure = body["measures"][0]["id"].as_u64().expect("measure");
+    assert_eq!(body["measures"][0]["quarter"], "2027-Q2");
+    for quarter in ["2028-Q1", "2027-H1", "Q2"] {
+        let input = json!({ "objective_id": department, "title": "x", "quarter": quarter });
+        assert_eq!(
+            refused_alike(&app, &org.department_head, "strategy_okr.measures.store", input).await,
+            422
+        );
+        let input = json!({ "measure_id": measure, "quarter": quarter });
+        assert_eq!(
+            refused_alike(&app, &org.department_head, "strategy_okr.measures.update", input).await,
+            422
+        );
+    }
+    let release = json!({ "unit_id": org.department.id, "period": "2027" });
+    assert_eq!(
+        write(&app, &org.division_head, "strategy_okr.releases.store", release, false)
+            .await
+            .0,
+        201
+    );
+    // Moving a measure on the roadmap changes the plan: the release goes back.
+    let input = json!({ "measure_id": measure, "quarter": "2027-Q3", "title": "Schnittstelle bereitstellen" });
+    let (status, body) = write(&app, &org.department_head, "strategy_okr.measures.update", input, false).await;
+    assert_eq!(status, 200, "{body}");
+    let read = overview(&app, &org.member).await;
+    let shown = &unit_of(&read, org.department.id).expect("department")["objectives"][0]["measures"][0];
+    assert_eq!(
+        (shown["quarter"].clone(), shown["title"].clone()),
+        (json!("2027-Q3"), json!("Schnittstelle bereitstellen"))
+    );
+    assert_eq!(release_of(&read, &org.department), "pending");
+    let quarters: Vec<&str> = read["quarters"]
+        .as_array()
+        .expect("quarters")
+        .iter()
+        .filter_map(|q| q["key"].as_str())
+        .collect();
+    assert_eq!(quarters, ["2027-Q1", "2027-Q2", "2027-Q3", "2027-Q4"]);
+    // Null takes it off the roadmap; only the head writes.
+    let input = json!({ "measure_id": measure, "quarter": null });
+    assert_eq!(
+        refused_alike(&app, &org.member, "strategy_okr.measures.update", input.clone()).await,
+        403
+    );
+    let (status, body) = write(&app, &org.department_head, "strategy_okr.measures.update", input, true).await;
+    assert_eq!((status, body["measures"][0]["quarter"].clone()), (200, Value::Null));
+}
+
+#[laravel::test]
+async fn the_report_and_the_roadmap_are_pages_of_the_period(app: Application) {
+    let org = org().await;
+    objective(&app, &org.department_head, &org.department, "Seitenziel", None).await;
+    for (path, component) in [
+        ("/okr/check-ins?period=2027", "okr/CheckIns"),
+        ("/okr/roadmap?period=2027-H2", "okr/Roadmap"),
+    ] {
+        app.get(path)
+            .acting_as(&org.member)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .component(component)
+            .has("overview.units");
+    }
+    app.get("/okr/roadmap?period=2027-H9")
+        .acting_as(&org.member)
+        .await
+        .assert_status(422);
+}

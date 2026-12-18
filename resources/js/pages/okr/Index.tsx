@@ -3,20 +3,25 @@ import { type FormEvent, type ReactNode, useState } from 'react';
 import { command } from '../../http/command';
 import { t } from '../../i18n';
 import {
+    checkInText,
     contributionChoices,
+    itemIds,
+    itemsText,
     keyResultText,
-    periodChoices,
     releaseText,
     type KeyResult,
+    type Measure,
     type Objective,
     type Overview,
+    type Quarter,
     type UnitOkr,
 } from '../../okr/types';
+import Views from '../../okr/Views';
 import RefText from '../../references/RefText';
 import Icon from '../../ui/Icon';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
-import { ActionButton, ActionLink, Field, FieldError, Select } from '../../ui/controls';
+import { ActionButton, Field, FieldError, Select } from '../../ui/controls';
 import { clearSent } from '../../ui/fields';
 import { primaryAction } from '../../ui/surfaces';
 import { change } from '../../work-items/Panels';
@@ -25,27 +30,28 @@ interface Props {
     overview: Overview;
 }
 
-const chip = 'rounded-md border px-2 py-1';
-const chipOn = `${chip} border-sky-700 font-semibold`;
-const chipOff = `${chip} border-zinc-300 dark:border-zinc-600`;
 const muted = 'text-sm text-zinc-600 dark:text-zinc-400';
 const field = 'rounded-md border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900';
 const plainButton = 'rounded-md border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600';
 
-/** One key result with its progress and, for a writer, the check-in of the value reached. */
-function KeyResultRow({ result, mayWrite }: { result: KeyResult; mayWrite: boolean }) {
+/** One key result with its progress and its latest check-in; the team checks in, a writer may delete it. */
+function KeyResultRow({ result, mayWrite, mayCheckIn }: { result: KeyResult; mayWrite: boolean; mayCheckIn: boolean }) {
     const [current, setCurrent] = useState(result.current === null ? '' : String(result.current));
+    const [note, setNote] = useState('');
     const [error, setError] = useState<string | null>(null);
     const errorId = `okr.result-error:${result.id}`;
-    const save = () =>
+    const save = () => {
+        const sent = note;
         void change(
             () =>
-                command('PATCH', `/api/okr/key-results/${result.id}`, {
-                    current: current.trim() === '' ? null : Number(current.replace(',', '.')),
+                command('POST', `/api/okr/key-results/${result.id}/check-ins`, {
+                    value: Number(current.replace(',', '.')),
+                    note: sent,
                 }),
             ['overview'],
             setError,
-        );
+        ).then((done) => done && setNote(clearSent(sent)));
+    };
     return (
         <li className="flex flex-col gap-1">
             <span>
@@ -56,30 +62,113 @@ function KeyResultRow({ result, mayWrite }: { result: KeyResult; mayWrite: boole
                 value={result.progress}
                 aria-label={t('okr.progress', { percent: String(result.progress) })}
             />
+            <span className={muted}>{checkInText(result)}</span>
+            {(mayCheckIn || mayWrite) && (
+                <div className="flex flex-wrap items-end gap-2">
+                    {mayCheckIn && (
+                        <>
+                            <Field
+                                uiId={`okr.current:${result.id}`}
+                                label={t('okr.current', { title: result.title })}
+                                error={error}
+                                errorId={errorId}
+                                inputMode="decimal"
+                                value={current}
+                                onChange={(event) => setCurrent(event.target.value)}
+                                className={`${field} w-24`}
+                            />
+                            <Field
+                                uiId={`okr.note:${result.id}`}
+                                label={t('okr.note', { title: result.title })}
+                                placeholder={t('okr.checkInNote')}
+                                value={note}
+                                maxLength={1000}
+                                onChange={(event) => setNote(event.target.value)}
+                                className={field}
+                            />
+                            <ActionButton
+                                uiId={`okr.check-in:${result.id}`}
+                                label={t('okr.checkIn')}
+                                onPress={save}
+                                className={plainButton}
+                            />
+                        </>
+                    )}
+                    {mayWrite && (
+                        <ActionButton
+                            uiId={`okr.delete-result:${result.id}`}
+                            label={t('okr.deleteResult', { title: result.title })}
+                            onPress={() =>
+                                void change(
+                                    () => command('DELETE', `/api/okr/key-results/${result.id}`),
+                                    ['overview'],
+                                    setError,
+                                )
+                            }
+                            className={plainButton}
+                        >
+                            <Icon name="remove" />
+                        </ActionButton>
+                    )}
+                    <FieldError id={errorId} error={error} className="w-full" />
+                </div>
+            )}
+        </li>
+    );
+}
+
+/** A measure with its quarter and its work items as numbers; a writer sets the work items by their IDs. */
+function MeasureRow({ measure, mayWrite, quarters }: { measure: Measure; mayWrite: boolean; quarters: Quarter[] }) {
+    const [error, setError] = useState<string | null>(null);
+    const [items, setItems] = useState('');
+    const errorId = `okr.measure-error:${measure.id}`;
+    const quarter = quarters.find((candidate) => candidate.key === measure.quarter);
+    return (
+        <li className="flex flex-col gap-1">
+            <span>
+                <RefText text={measure.title} />
+                {measure.description !== '' && (
+                    <>
+                        : <RefText text={measure.description} />
+                    </>
+                )}
+            </span>
+            <span className={muted}>
+                {quarter === undefined ? t('okr.unplanned') : quarter.label} · {itemsText(measure.items)}
+            </span>
             {mayWrite && (
                 <div className="flex flex-wrap items-end gap-2">
                     <Field
-                        uiId={`okr.current:${result.id}`}
-                        label={t('okr.current', { title: result.title })}
+                        uiId={`okr.items:${measure.id}`}
+                        label={t('okr.items.field', { title: measure.title })}
+                        placeholder={t('okr.items.example')}
                         error={error}
                         errorId={errorId}
-                        inputMode="decimal"
-                        value={current}
-                        onChange={(event) => setCurrent(event.target.value)}
+                        value={items}
+                        onChange={(event) => setItems(event.target.value)}
                         className={field}
                     />
                     <ActionButton
-                        uiId={`okr.check-in:${result.id}`}
-                        label={t('okr.checkIn')}
-                        onPress={save}
+                        uiId={`okr.save-items:${measure.id}`}
+                        label={t('okr.items.save')}
+                        onPress={() =>
+                            void change(
+                                () =>
+                                    command('PUT', `/api/okr/measures/${measure.id}/items`, {
+                                        items: itemIds(items),
+                                    }),
+                                ['overview'],
+                                setError,
+                            )
+                        }
                         className={plainButton}
                     />
                     <ActionButton
-                        uiId={`okr.delete-result:${result.id}`}
-                        label={t('okr.deleteResult', { title: result.title })}
+                        uiId={`okr.delete-measure:${measure.id}`}
+                        label={t('okr.deleteMeasure', { title: measure.title })}
                         onPress={() =>
                             void change(
-                                () => command('DELETE', `/api/okr/key-results/${result.id}`),
+                                () => command('DELETE', `/api/okr/measures/${measure.id}`),
                                 ['overview'],
                                 setError,
                             )
@@ -96,13 +185,14 @@ function KeyResultRow({ result, mayWrite }: { result: KeyResult; mayWrite: boole
 }
 
 /** The forms below an objective: a key result and a measure. */
-function ObjectiveForms({ objective }: { objective: Objective }) {
+function ObjectiveForms({ objective, quarters }: { objective: Objective; quarters: Quarter[] }) {
     const [error, setError] = useState<string | null>(null);
     const [title, setTitle] = useState('');
     const [unit, setUnit] = useState('');
     const [baseline, setBaseline] = useState('');
     const [target, setTarget] = useState('');
     const [measure, setMeasure] = useState('');
+    const [quarter, setQuarter] = useState('');
     const errorId = `okr.objective-error:${objective.id}`;
     const number = (text: string) => Number(text.replace(',', '.'));
     const addResult = (event: FormEvent) => {
@@ -124,7 +214,7 @@ function ObjectiveForms({ objective }: { objective: Objective }) {
         event.preventDefault();
         const sent = measure;
         void change(
-            () => command('POST', `/api/okr/objectives/${objective.id}/measures`, { title: sent }),
+            () => command('POST', `/api/okr/objectives/${objective.id}/measures`, { title: sent, quarter }),
             ['overview'],
             setError,
         ).then((done) => done && setMeasure(clearSent(sent)));
@@ -210,6 +300,21 @@ function ObjectiveForms({ objective }: { objective: Objective }) {
                         className={field}
                     />,
                 )}
+                <label className="flex flex-col gap-1">
+                    <span className="text-sm">{t('okr.quarter')}</span>
+                    <Select
+                        uiId={`okr.measure-quarter:${objective.id}`}
+                        label={t('okr.quarter')}
+                        labelled
+                        value={quarter}
+                        onChange={(event) => setQuarter(event.target.value)}
+                        options={[
+                            { value: '', label: t('okr.unplanned') },
+                            ...quarters.map((choice) => ({ value: choice.key, label: choice.label })),
+                        ]}
+                        className={field}
+                    />
+                </label>
                 <ActionButton
                     uiId={`okr.add-measure:${objective.id}`}
                     label={t('okr.addMeasure')}
@@ -222,7 +327,8 @@ function ObjectiveForms({ objective }: { objective: Objective }) {
     );
 }
 
-function ObjectiveCard({ objective, mayWrite }: { objective: Objective; mayWrite: boolean }) {
+function ObjectiveCard({ objective, unit, quarters }: { objective: Objective; unit: UnitOkr; quarters: Quarter[] }) {
+    const mayWrite = unit.may_write;
     const [error, setError] = useState<string | null>(null);
     return (
         <li
@@ -249,46 +355,28 @@ function ObjectiveCard({ objective, mayWrite }: { objective: Objective; mayWrite
                     className="flex flex-col gap-2 text-sm"
                 >
                     {objective.key_results.map((result) => (
-                        <KeyResultRow key={result.id} result={result} mayWrite={mayWrite} />
+                        <KeyResultRow
+                            key={result.id}
+                            result={result}
+                            mayWrite={mayWrite}
+                            mayCheckIn={unit.may_check_in}
+                        />
                     ))}
                 </ul>
             )}
             {objective.measures.length > 0 && (
                 <ul
                     aria-label={t('okr.measures', { title: objective.title })}
-                    className="flex list-disc flex-col gap-1 pl-5 text-sm"
+                    className="flex list-disc flex-col gap-2 pl-5 text-sm"
                 >
                     {objective.measures.map((measure) => (
-                        <li key={measure.id}>
-                            <RefText text={measure.title} />
-                            {measure.description !== '' && (
-                                <>
-                                    : <RefText text={measure.description} />
-                                </>
-                            )}
-                            {mayWrite && (
-                                <ActionButton
-                                    uiId={`okr.delete-measure:${measure.id}`}
-                                    label={t('okr.deleteMeasure', { title: measure.title })}
-                                    onPress={() =>
-                                        void change(
-                                            () => command('DELETE', `/api/okr/measures/${measure.id}`),
-                                            ['overview'],
-                                            setError,
-                                        )
-                                    }
-                                    className={`${plainButton} ml-2`}
-                                >
-                                    <Icon name="remove" />
-                                </ActionButton>
-                            )}
-                        </li>
+                        <MeasureRow key={measure.id} measure={measure} mayWrite={mayWrite} quarters={quarters} />
                     ))}
                 </ul>
             )}
             {mayWrite && (
                 <>
-                    <ObjectiveForms objective={objective} />
+                    <ObjectiveForms objective={objective} quarters={quarters} />
                     <ActionButton
                         uiId={`okr.delete-objective:${objective.id}`}
                         label={t('okr.deleteObjective', { reference: objective.reference })}
@@ -308,7 +396,17 @@ function ObjectiveCard({ objective, mayWrite }: { objective: Objective; mayWrite
     );
 }
 
-function UnitSection({ unit, units, period }: { unit: UnitOkr; units: UnitOkr[]; period: string }) {
+function UnitSection({
+    unit,
+    units,
+    period,
+    quarters,
+}: {
+    unit: UnitOkr;
+    units: UnitOkr[];
+    period: string;
+    quarters: Quarter[];
+}) {
     const [error, setError] = useState<string | null>(null);
     const [title, setTitle] = useState('');
     const [target, setTarget] = useState('');
@@ -354,7 +452,7 @@ function UnitSection({ unit, units, period }: { unit: UnitOkr; units: UnitOkr[];
             ) : (
                 <ul className="mt-2 flex flex-col gap-3">
                     {unit.objectives.map((objective) => (
-                        <ObjectiveCard key={objective.id} objective={objective} mayWrite={unit.may_write} />
+                        <ObjectiveCard key={objective.id} objective={objective} unit={unit} quarters={quarters} />
                     ))}
                 </ul>
             )}
@@ -407,34 +505,25 @@ function UnitSection({ unit, units, period }: { unit: UnitOkr; units: UnitOkr[];
     );
 }
 
-// Strategy and OKR per unit (issue 98, STR-01, STR-03 to STR-06): objectives, key results, measures, the release.
+// Strategy and OKR per unit (issues 98 and 99, STR-01, STR-03 to STR-06, STR-08 to STR-10): objectives, key
+// results with the team's check-ins, measures with their quarter and work items as numbers, the release.
 export default function Index({ overview }: Props) {
     return (
         <Page title={t('okr.title')}>
             <p className="mb-4 max-w-prose text-zinc-700 dark:text-zinc-300">{t('okr.intro')}</p>
-            <nav aria-label={t('okr.periods')} className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-                {periodChoices(overview.period).map((choice) => {
-                    const current = choice.key === overview.period;
-                    return (
-                        <ActionLink
-                            key={choice.key}
-                            uiId={`okr.period:${choice.key}`}
-                            label={t('okr.showPeriod', { label: choice.label })}
-                            href={`/okr?period=${choice.key}`}
-                            aria-current={current ? 'page' : undefined}
-                            className={current ? chipOn : chipOff}
-                        >
-                            {choice.label}
-                        </ActionLink>
-                    );
-                })}
-            </nav>
+            <Views view="objectives" period={overview.period} />
             <h2 className="mt-4 text-xl font-semibold">{overview.label}</h2>
             {overview.units.length === 0 ? (
                 <p className="mt-2 max-w-prose">{t('okr.none')}</p>
             ) : (
                 overview.units.map((unit) => (
-                    <UnitSection key={unit.id} unit={unit} units={overview.units} period={overview.period} />
+                    <UnitSection
+                        key={unit.id}
+                        unit={unit}
+                        units={overview.units}
+                        period={overview.period}
+                        quarters={overview.quarters}
+                    />
                 ))
             )}
         </Page>

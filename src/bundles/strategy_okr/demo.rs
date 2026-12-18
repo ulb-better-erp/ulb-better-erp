@@ -7,11 +7,16 @@
 
 use ulb_bundle_strategy_okr::milli;
 
-use super::{KEY, OkrKeyResult, OkrMeasure, OkrObjective};
+use super::{KEY, OkrKeyResult, OkrMeasure, OkrMeasureItem, OkrObjective};
+use crate::bundles::gitlab_sync::models::WorkItem;
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
 
 /// A key result: title, unit, baseline, target, value reached.
 type Result = (&'static str, &'static str, f64, f64, Option<f64>);
+
+/// A measure: title, the quarter of the year it is planned for, titles of
+/// its demo work items.
+type Step = (&'static str, u8, &'static [&'static str]);
 
 /// An objective: unit, title, index of the objective it contributes to,
 /// key results, measures.
@@ -20,7 +25,7 @@ type Plan = (
     &'static str,
     Option<usize>,
     &'static [Result],
-    &'static [&'static str],
+    &'static [Step],
 );
 
 const PLANS: [Plan; 4] = [
@@ -41,8 +46,12 @@ const PLANS: [Plan; 4] = [
             ("Antwortzeit der Katalogsuche", "ms", 1200.0, 500.0, Some(900.0)),
         ],
         &[
-            "Altdaten der Katalogsuche migrieren",
-            "Schnittstelle für Linked Data bereitstellen",
+            (
+                "Altdaten der Katalogsuche migrieren",
+                1,
+                &["Katalogexport beschleunigen", "Normdaten nachladen"],
+            ),
+            ("Schnittstelle für Linked Data bereitstellen", 2, &[]),
         ],
     ),
     (
@@ -54,15 +63,19 @@ const PLANS: [Plan; 4] = [
     ),
 ];
 
+/// The note of every demo check-in.
+const CHECK_IN_NOTE: &str = "Gemeinsamer Check-in des Teams: auf Kurs.";
+
 /// Units whose OKR the unit above has released.
 const RELEASED: [&str; 2] = ["Dezernat 1", "Abteilung 1.1"];
 
 inventory::submit! {
     DemoSet {
         key: KEY,
-        depends_on: &["core-org"],
+        depends_on: &["core-org", "gitlab-sync"],
         description: "Strategy of the Direktion for the current year, objectives of Dezernat 1 and Abteilung 1.1 \
-            with key results and measures (released), an own objective of the Stabsreferat (not yet released)",
+            with key results, check-ins and measures on the roadmap with work items (released), an own objective \
+            of the Stabsreferat (not yet released)",
         seed: seed_okr,
     }
 }
@@ -105,7 +118,7 @@ fn seed_okr(_: &DemoContext) -> DemoFuture<'_> {
             })
             .await?;
             for (title, unit, baseline, target, current) in results {
-                laravel::model::create!(OkrKeyResult {
+                let result = laravel::model::create!(OkrKeyResult {
                     objective_id: objective.id,
                     title: *title,
                     unit: *unit,
@@ -116,15 +129,29 @@ fn seed_okr(_: &DemoContext) -> DemoFuture<'_> {
                     updated_by: None::<u64>,
                 })
                 .await?;
+                if let Some(current) = current {
+                    super::report::record_check_in(result.id, number(*current)?, CHECK_IN_NOTE, None).await?;
+                }
             }
-            for title in measures {
-                laravel::model::create!(OkrMeasure {
+            for (title, quarter, items) in measures {
+                let measure = laravel::model::create!(OkrMeasure {
                     objective_id: objective.id,
                     title: *title,
                     description: String::new(),
+                    quarter: Some(format!("{period}-Q{quarter}")),
                     created_by: None::<u64>,
                 })
                 .await?;
+                for item in *items {
+                    let item = WorkItem::first_where(WorkItem::title.eq(*item))
+                        .await?
+                        .ok_or_else(|| laravel::abort_with(500, format!("demo work item `{item}` is missing")))?;
+                    laravel::model::create!(OkrMeasureItem {
+                        measure_id: measure.id,
+                        work_item_id: item.id,
+                    })
+                    .await?;
+                }
             }
             ids.push(objective.id);
         }

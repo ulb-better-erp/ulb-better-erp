@@ -16,15 +16,15 @@ use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
 
-fn schema(properties: Value, required: &[&str]) -> Value {
+pub(super) fn schema(properties: Value, required: &[&str]) -> Value {
     json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
 }
 
-fn id() -> Value {
+pub(super) fn id() -> Value {
     json!({ "type": "integer", "minimum": 1 })
 }
 
-fn text(max: usize) -> Value {
+pub(super) fn text(max: usize) -> Value {
     json!({ "type": "string", "maxLength": max })
 }
 
@@ -32,7 +32,7 @@ fn period() -> Value {
     json!({ "type": "string", "pattern": "^[0-9]{4}(-(H[12]|Q[1-4]))?$", "description": "2027, 2027-H1 or 2027-Q3" })
 }
 
-fn number() -> Value {
+pub(super) fn number() -> Value {
     json!({ "type": "number" })
 }
 
@@ -47,6 +47,7 @@ macro_rules! okr_command {
         inventory::submit! { CommandSpace { command: $name, space: $space } }
     };
 }
+pub(super) use okr_command;
 
 okr_command!(
     "strategy_okr.index",
@@ -170,10 +171,14 @@ okr_command!(
     Method::Post,
     "/api/okr/objectives/{objective_id}/measures",
     201,
-    "Adds a measure below an objective (`title`, optional `description`; name work items as WI-<n> to link \
-        them). At most 30 per objective. Needs strategy_okr.write on its unit; takes back the release.",
+    "Adds a measure below an objective (`title`, optional `description` and `quarter`, the quarter it is \
+        planned for inside the objective's period, such as 2027-Q2). At most 30 per objective. Needs \
+        strategy_okr.write on its unit; takes back the release.",
     schema(
-        json!({ "objective_id": id(), "title": text(rules::MAX_TITLE_CHARS), "description": text(rules::MAX_DESCRIPTION_CHARS) }),
+        json!({
+            "objective_id": id(), "title": text(rules::MAX_TITLE_CHARS),
+            "description": text(rules::MAX_DESCRIPTION_CHARS), "quarter": text(16),
+        }),
         &["objective_id", "title"],
     ),
     run_measure_store,
@@ -205,7 +210,7 @@ okr_command!(
 );
 
 /// The id in the path field `name`.
-fn path_id(call: &Call, name: &str) -> laravel::Result<u64> {
+pub(super) fn path_id(call: &Call, name: &str) -> laravel::Result<u64> {
     call.input
         .get(name)
         .and_then(Value::as_u64)
@@ -232,13 +237,13 @@ fn objective_space(call: &Call) -> SpaceFuture<'_> {
     })
 }
 
-async fn visible_key_result(sight: &Sight, id: u64) -> laravel::Result<(OkrKeyResult, OkrObjective)> {
+pub(super) async fn visible_key_result(sight: &Sight, id: u64) -> laravel::Result<(OkrKeyResult, OkrObjective)> {
     let result = OkrKeyResult::find(id).await?.ok_or_else(|| laravel::abort(404))?;
     let objective = visible_objective(sight, result.objective_id).await?;
     Ok((result, objective))
 }
 
-fn key_result_space(call: &Call) -> SpaceFuture<'_> {
+pub(super) fn key_result_space(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
         let sight = Sight::of(call.user.id).await?;
         visible_key_result(&sight, path_id(call, "key_result_id")?).await?;
@@ -246,13 +251,13 @@ fn key_result_space(call: &Call) -> SpaceFuture<'_> {
     })
 }
 
-async fn visible_measure(sight: &Sight, id: u64) -> laravel::Result<(OkrMeasure, OkrObjective)> {
+pub(super) async fn visible_measure(sight: &Sight, id: u64) -> laravel::Result<(OkrMeasure, OkrObjective)> {
     let measure = OkrMeasure::find(id).await?.ok_or_else(|| laravel::abort(404))?;
     let objective = visible_objective(sight, measure.objective_id).await?;
     Ok((measure, objective))
 }
 
-fn measure_space(call: &Call) -> SpaceFuture<'_> {
+pub(super) fn measure_space(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
         let sight = Sight::of(call.user.id).await?;
         visible_measure(&sight, path_id(call, "measure_id")?).await?;
@@ -260,11 +265,11 @@ fn measure_space(call: &Call) -> SpaceFuture<'_> {
     })
 }
 
-fn parse_period(text: &str) -> laravel::Result<Period> {
+pub(super) fn parse_period(text: &str) -> laravel::Result<Period> {
     Period::parse(text).map_err(|error| refused(&error))
 }
 
-fn checked<T>(result: Result<T, OkrError>) -> laravel::Result<T> {
+pub(super) fn checked<T>(result: Result<T, OkrError>) -> laravel::Result<T> {
     result.map_err(|error| refused(&error))
 }
 
@@ -329,7 +334,7 @@ fn run_objective_store(call: Call) -> CommandFuture {
 }
 
 /// Whether the input names `field` (a `null` counts: it clears).
-fn names(input: &Map<String, Value>, field: &str) -> bool {
+pub(super) fn names(input: &Map<String, Value>, field: &str) -> bool {
     input.contains_key(field)
 }
 
@@ -493,20 +498,35 @@ fn run_key_result_update(call: Call) -> CommandFuture {
         result.updated_by = Some(call.user.id);
         let unit = objective.org_unit_id;
         let period = objective.period.clone();
-        db::transaction(async |_| {
-            if plan_changed {
-                take_back_release(unit, &period).await?;
+        let check_in = if names(&call.input, "current") {
+            result.current_milli
+        } else {
+            None
+        };
+        let user = call.user.id;
+        crate::org::locked(async || {
+            if check_in.is_some() {
+                super::report::room_for_check_in(result.id).await?;
             }
-            let mut row = OkrKeyResult::find(result.id)
-                .await?
-                .ok_or_else(|| laravel::abort(404))?;
-            laravel::model::update!(row {
-                title: result.title.clone(),
-                unit: result.unit.clone(),
-                baseline_milli: result.baseline_milli,
-                target_milli: result.target_milli,
-                current_milli: result.current_milli,
-                updated_by: result.updated_by
+            db::transaction(async |_| {
+                if plan_changed {
+                    take_back_release(unit, &period).await?;
+                }
+                if let Some(value) = check_in {
+                    super::report::record_check_in(result.id, value, "", Some(user)).await?;
+                }
+                let mut row = OkrKeyResult::find(result.id)
+                    .await?
+                    .ok_or_else(|| laravel::abort(404))?;
+                laravel::model::update!(row {
+                    title: result.title.clone(),
+                    unit: result.unit.clone(),
+                    baseline_milli: result.baseline_milli,
+                    target_milli: result.target_milli,
+                    current_milli: result.current_milli,
+                    updated_by: result.updated_by
+                })
+                .await
             })
             .await
         })
@@ -532,9 +552,10 @@ fn run_key_result_destroy(call: Call) -> CommandFuture {
 }
 
 #[derive(Debug, Deserialize)]
-struct MeasureInput {
-    title: Option<String>,
-    description: Option<String>,
+pub(super) struct MeasureInput {
+    pub(super) title: Option<String>,
+    pub(super) description: Option<String>,
+    pub(super) quarter: Option<String>,
 }
 
 fn run_measure_store(call: Call) -> CommandFuture {
@@ -545,6 +566,11 @@ fn run_measure_store(call: Call) -> CommandFuture {
         let input: MeasureInput = call.input()?;
         let title = checked(rules::title(input.title.as_deref().unwrap_or_default()))?;
         let description = checked(rules::description(input.description.as_deref().unwrap_or_default()))?;
+        let quarter = checked(rules::report::quarter(
+            input.quarter.as_deref().unwrap_or_default(),
+            parse_period(&objective.period)?,
+        ))?
+        .map(|quarter| quarter.to_string());
         let user = call.user.id;
         let owner = objective.clone();
         crate::org::locked(async || {
@@ -562,6 +588,7 @@ fn run_measure_store(call: Call) -> CommandFuture {
                     objective_id: owner.id,
                     title: title.clone(),
                     description: description.clone(),
+                    quarter: quarter.clone(),
                     created_by: Some(user),
                 })
                 .await
