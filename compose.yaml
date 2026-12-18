@@ -157,8 +157,6 @@ services:
             - db:/var/lib/postgresql
         labels: { ulb.zone: n }
         cap_drop: [ALL]
-        # The image's entrypoint drops from root to postgres.
-        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
         security_opt: [no-new-privileges:true]
         healthcheck:
             test: [CMD, pg_isready, -U, ulb, -d, ulb]
@@ -335,8 +333,6 @@ services:
         profiles: [v3]
         labels: { ulb.zone: v3 }
         cap_drop: [ALL]
-        # The image's entrypoint drops from root to postgres.
-        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
         security_opt: [no-new-privileges:true]
         environment:
             POSTGRES_USER: ulb
