@@ -9,6 +9,8 @@
 # the label `ulb.zone`; `cargo xtask compose-zones` checks that no service
 # crosses a zone, that only the proxies publish ports, and that each zone
 # trusts exactly its proxy's address (TRUSTED_PROXIES).
+# `cargo xtask compose-hardening` checks every service of every Compose file
+# (no privileges, no host namespaces, only allowed read-only binds).
 
 name: ulb
 
@@ -154,6 +156,10 @@ services:
             - secrets:/run/ulb-secrets:ro
             - db:/var/lib/postgresql
         labels: { ulb.zone: n }
+        cap_drop: [ALL]
+        # The image's entrypoint drops from root to postgres.
+        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+        security_opt: [no-new-privileges:true]
         healthcheck:
             test: [CMD, pg_isready, -U, ulb, -d, ulb]
             interval: 2s
@@ -328,6 +334,10 @@ services:
         group_add: ['65531']
         profiles: [v3]
         labels: { ulb.zone: v3 }
+        cap_drop: [ALL]
+        # The image's entrypoint drops from root to postgres.
+        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+        security_opt: [no-new-privileges:true]
         environment:
             POSTGRES_USER: ulb
             POSTGRES_DB: ulb
