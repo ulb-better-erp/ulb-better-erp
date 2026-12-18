@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use yaml_rust2::YamlLoader;
+use yaml_rust2::{Yaml, YamlLoader};
 
 fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -57,7 +57,7 @@ fn every_compose_file_in_every_profile_is_checked_for_hardening() {
     for needed in [
         "for overlay in compose.yaml compose.*.yaml",
         "--profile '*'",
-        "config --format json",
+        "config --no-env-resolution --format json",
         "--env-file demo.env",
         "--env-file production.env.example",
         "cargo xtask compose-hardening \"$PWD\"",
@@ -94,4 +94,58 @@ fn compose_files_outside_the_glob_are_named() {
         ]),
         vec!["compose.yml", "docker-compose.yml", "compose.prod.yml", "Compose.yaml"]
     );
+}
+
+/// The image job, and with it the hardening check, does not run for a
+/// documentation-only change (`okf/`, `changes/`, `*.md`). A Compose file
+/// that includes or extends another file would let such a change alter a
+/// service unchecked; the render also hides where that file came from.
+#[test]
+fn compose_files_read_no_other_compose_file() {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(root()).expect("repository root").filter_map(Result::ok) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !(name == "compose.yaml" || rendered(&name)) {
+            continue;
+        }
+        let text = fs::read_to_string(entry.path()).expect("compose file");
+        let docs = YamlLoader::load_from_str(&text).expect("Compose file is YAML");
+        found.extend(reads_other_files(&name, &docs));
+    }
+    assert_eq!(
+        found,
+        Vec::<String>::new(),
+        "Compose files that read other Compose files"
+    );
+}
+
+/// `include` at the top level and `extends` with a `file` in a service.
+fn reads_other_files(name: &str, docs: &[Yaml]) -> Vec<String> {
+    let mut found = Vec::new();
+    for doc in docs {
+        if !doc["include"].is_badvalue() {
+            found.push(format!("{name}: include"));
+        }
+        for (service, body) in doc["services"].as_hash().into_iter().flatten() {
+            if !body["extends"]["file"].is_badvalue() {
+                found.push(format!(
+                    "{name}: service {} extends a file",
+                    service.as_str().unwrap_or("?")
+                ));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn includes_and_extended_files_are_named() {
+    let text = "include: [okf/x.yaml]\nservices:\n  a:\n    extends: { file: okf/y.yaml, service: b }\n  b:\n    extends: c\n  c:\n    image: x\n";
+    let docs = YamlLoader::load_from_str(text).expect("YAML");
+    assert_eq!(
+        reads_other_files("compose.yaml", &docs),
+        vec!["compose.yaml: include", "compose.yaml: service a extends a file"]
+    );
+    let docs = YamlLoader::load_from_str("services: {a: {image: x}}").expect("YAML");
+    assert_eq!(reads_other_files("compose.yaml", &docs), Vec::<String>::new());
 }

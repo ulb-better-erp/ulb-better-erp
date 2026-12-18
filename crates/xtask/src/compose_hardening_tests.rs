@@ -181,11 +181,17 @@ fn every_service_has_no_new_privileges() {
     let missing = vec!["service `app` lacks `no-new-privileges:true`"];
     assert_eq!(app_without("security_opt"), missing);
     assert_eq!(app_with("security_opt", json!([])), missing);
-    assert_eq!(app_with("security_opt", json!(["no-new-privileges:false"])), missing);
+    assert_eq!(
+        app_with("security_opt", json!(["no-new-privileges:false"])),
+        vec![
+            "service `app` lacks `no-new-privileges:true`",
+            "service `app` turns off confinement (`no-new-privileges:false`)"
+        ]
+    );
     assert_eq!(
         app_with(
             "security_opt",
-            json!(["label=type:svirt_lxc_net_t", "no-new-privileges:true"])
+            json!(["label=level:s0:c1,c2", "no-new-privileges:true"])
         ),
         none()
     );
@@ -260,6 +266,17 @@ fn no_service_turns_confinement_off() {
         "apparmor:unconfined",
         "label:disable",
         "label=disable",
+        // A custom profile can allow everything; `spc_t` is SELinux's
+        // super-privileged container; the engine applies the last
+        // `no-new-privileges`, so a later `false` wins.
+        "seccomp=/etc/docker/seccomp.json",
+        "seccomp:/repo/allow-all.json",
+        "apparmor=unconfined-by-another-name",
+        "label=type:spc_t",
+        "label:type:unconfined_t",
+        "systempaths=unconfined",
+        "no-new-privileges:false",
+        "no-new-privileges=false",
     ] {
         assert_eq!(
             app_with("security_opt", json!(["no-new-privileges:true", entry])),
@@ -268,9 +285,10 @@ fn no_service_turns_confinement_off() {
         );
     }
     for entry in [
-        "seccomp=/etc/docker/seccomp.json",
         "apparmor=docker-default",
+        "apparmor:docker-default",
         "label=level:s0:c100,c200",
+        "label:level:s0:c1",
     ] {
         assert_eq!(
             app_with("security_opt", json!(["no-new-privileges:true", entry])),
@@ -555,7 +573,14 @@ fn every_hardening_knob_is_checked_on_every_service() {
 type Knob = (&'static str, fn(&mut Value));
 
 /// Each takes one piece of hardening away from a service.
-fn knobs() -> [Knob; 17] {
+fn knobs() -> Vec<Knob> {
+    let mut knobs = classic_knobs().to_vec();
+    knobs.extend(escape_knobs());
+    knobs
+}
+
+/// The settings that give a container the host's privileges directly.
+fn classic_knobs() -> [Knob; 17] {
     [
         ("privileged", |s| s["privileged"] = json!(true)),
         ("pid", |s| s["pid"] = json!("host")),
@@ -597,6 +622,42 @@ fn knobs() -> [Knob; 17] {
     ]
 }
 
+/// The less obvious ways to the host (#597 review).
+fn escape_knobs() -> [Knob; 14] {
+    [
+        ("pid container", |s| s["pid"] = json!("container:deployer")),
+        ("network_mode container", |s| {
+            s["network_mode"] = json!("container:deployer");
+        }),
+        ("volumes_from container", |s| {
+            s["volumes_from"] = json!(["container:deployer"]);
+        }),
+        ("gpus", |s| s["gpus"] = json!([{ "count": -1 }])),
+        ("custom seccomp", |s| {
+            s["security_opt"] = json!(["no-new-privileges:true", "seccomp=/repo/allow-all.json"]);
+        }),
+        ("no-new-privileges:false later", |s| {
+            s["security_opt"] = json!(["no-new-privileges:true", "no-new-privileges:false"]);
+        }),
+        ("build ssh", |s| {
+            s["build"] = json!({ "context": "/repo", "ssh": ["default"] });
+        }),
+        ("build context outside", |s| s["build"] = json!({ "context": "/" })),
+        ("use_api_socket", |s| s["use_api_socket"] = json!(true)),
+        ("provider", |s| s["provider"] = json!({ "type": "model" })),
+        ("privileged hook", |s| {
+            s["post_start"] = json!([{ "command": ["id"], "privileged": true }]);
+        }),
+        ("env_file", |s| s["env_file"] = json!([{ "path": "/etc/shadow" }])),
+        ("npipe mount", |s| {
+            push_mount(s, json!({ "type": "npipe", "source": "/run/x", "target": "/x" }));
+        }),
+        ("cluster mount", |s| {
+            push_mount(s, json!({ "type": "cluster", "source": "x", "target": "/x" }));
+        }),
+    ]
+}
+
 fn push_mount(service: &mut Value, mount: Value) {
     match service.get_mut("volumes").and_then(Value::as_array_mut) {
         Some(volumes) => volumes.push(mount),
@@ -616,4 +677,228 @@ fn the_bi_check_uses_the_one_capability_list() {
         bi.contains("hardening::CAPABILITIES"),
         "compose_bi.rs must use super::hardening::CAPABILITIES"
     );
+}
+
+#[test]
+fn no_service_joins_a_container_outside_the_project() {
+    for key in ["pid", "ipc", "uts", "userns_mode", "cgroup", "network_mode"] {
+        assert_eq!(
+            app_with(key, json!("container:deployer")),
+            vec![format!(
+                "service `app` joins a container outside the project (`{key}: container:deployer`)"
+            )],
+            "{key}"
+        );
+    }
+    assert_eq!(
+        app_with("volumes_from", json!(["db", "container:deployer:ro"])),
+        vec!["service `app` joins a container outside the project (`volumes_from: container:deployer:ro`)"]
+    );
+    // Another service of the project is checked on its own.
+    assert_eq!(app_with("volumes_from", json!(["db:ro"])), none());
+}
+
+#[test]
+fn gpus_are_host_devices() {
+    assert_eq!(
+        app_with("gpus", json!([{ "count": -1 }])),
+        vec!["service `app` maps host devices (`gpus`)"]
+    );
+    assert_eq!(app_with("gpus", json!([])), none());
+}
+
+#[test]
+fn builds_take_no_privileges() {
+    let privileged = vec!["service `airflow` builds with privileges"];
+    let airflow = |key: &str, value: Value| with(|c| c["services"]["airflow"]["build"][key] = value);
+    assert_eq!(airflow("ssh", json!(["default"])), privileged);
+    assert_eq!(airflow("ssh", json!([])), none());
+    assert_eq!(airflow("network", json!("host")), privileged);
+    assert_eq!(airflow("network", json!("none")), none());
+}
+
+#[test]
+fn builds_read_no_host_path_outside_the_project() {
+    let airflow = |key: &str, value: Value| with(|c| c["services"]["airflow"]["build"][key] = value);
+    for context in ["/", "/etc", "/repository", "/repo/../etc", "/repo/."] {
+        assert_eq!(
+            airflow("context", json!(context)),
+            vec![format!(
+                "service `airflow` builds from host path `{context}` outside the project"
+            )],
+            "{context}"
+        );
+    }
+    assert_eq!(
+        airflow(
+            "additional_contexts",
+            json!({ "base": "/home", "img": "docker-image://alpine" })
+        ),
+        vec!["service `airflow` builds from host path `/home` outside the project"]
+    );
+    for context in ["/repo", "/repo/docker", "https://github.com/x/y.git"] {
+        assert_eq!(airflow("context", json!(context)), none(), "{context}");
+    }
+    assert_eq!(airflow("additional_contexts", json!({ "bi": "/repo/bi" })), none());
+}
+
+#[test]
+fn nothing_runs_on_the_host_for_a_service() {
+    assert_eq!(
+        app_with("use_api_socket", json!(true)),
+        vec!["service `app` mounts the Docker socket (`use_api_socket`)"]
+    );
+    assert_eq!(app_with("use_api_socket", json!(false)), none());
+    assert_eq!(
+        app_with("provider", json!({ "type": "model", "options": { "model": "x" } })),
+        vec!["service `app` runs a provider on the host (`provider`)"]
+    );
+    for hook in ["post_start", "pre_stop"] {
+        assert_eq!(
+            app_with(
+                hook,
+                json!([{ "command": ["id"] }, { "command": ["id"], "privileged": true }])
+            ),
+            vec![format!("service `app` runs a privileged hook (`{hook}`)")],
+            "{hook}"
+        );
+        assert_eq!(
+            app_with(
+                hook,
+                json!([{ "command": ["id"], "user": "root", "privileged": false }])
+            ),
+            none(),
+            "{hook}"
+        );
+    }
+}
+
+#[test]
+fn env_files_come_from_the_allow_list() {
+    assert_eq!(
+        app_with(
+            "env_file",
+            json!([{ "path": "/etc/shadow", "required": true }, { "path": "/repo/deploy/legal/x.env" }])
+        ),
+        vec!["service `app` reads env file `/etc/shadow`, which is not in the bind allow-list"]
+    );
+}
+
+#[test]
+fn only_known_mount_types_are_allowed() {
+    for kind in ["npipe", "cluster", ""] {
+        assert_eq!(
+            app_mounting(json!({ "type": kind, "source": "/run/x", "target": "/x" })),
+            vec![format!(
+                "service `app` mounts `/run/x` of type `{kind}`; only [\"bind\", \"image\", \"tmpfs\", \"volume\"] are allowed"
+            )],
+            "{kind:?}"
+        );
+    }
+    assert_eq!(app_mounting(json!({ "type": "tmpfs", "target": "/tmp" })), none());
+    assert_eq!(
+        app_mounting(json!({ "type": "image", "source": "alpine", "target": "/img" })),
+        none()
+    );
+}
+
+#[test]
+fn networks_do_not_reach_the_host() {
+    assert_eq!(
+        with(|c| c["networks"] = json!({ "h": { "name": "host", "external": true } })),
+        vec!["network `h` is external"]
+    );
+    assert_eq!(
+        with(|c| c["networks"] = json!({ "z": { "driver": "macvlan" }, "a": { "driver": "host" } })),
+        vec![
+            "network `a` uses the driver `host`; only `bridge`",
+            "network `z` uses the driver `macvlan`; only `bridge`"
+        ]
+    );
+    assert_eq!(
+        with(
+            |c| c["networks"] = json!({ "default": { "name": "ulb-zone-n", "ipam": {} }, "b": { "driver": "bridge", "external": false } })
+        ),
+        none()
+    );
+}
+
+/// A symbolic link inside an allowed path, committed by a pull request,
+/// must not lead a bind, a config or a secret elsewhere on the host.
+#[test]
+fn symbolic_links_of_binds_are_resolved() {
+    let dir = linked_project("binds");
+    let root = dir.to_string_lossy().into_owned();
+    let mount = |source: &str| {
+        let mut app = service();
+        app["volumes"] = json!([bind(&format!("{root}/{source}"), "/mnt")]);
+        check(&json!({ "services": { "app": app } }), &root)
+    };
+    for source in [
+        "deploy/legal/etc",
+        "deploy/legal/etc/passwd",
+        "bi/dags",
+        "bi/dags/etc/missing",
+    ] {
+        assert_eq!(
+            mount(source),
+            vec![format!(
+                "service `app` mounts host path `{root}/{source}`, which is not in the bind allow-list"
+            )],
+            "{source}"
+        );
+    }
+    for source in ["deploy/legal", "deploy/legal/imprint.html", "deploy/legal/missing"] {
+        assert_eq!(mount(source), none(), "{source}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A project directory with links out of allowed paths:
+/// `deploy/legal/etc` to `/etc` and `bi/dags` to `/`.
+fn linked_project(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("xtask-hardening-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let legal = dir.join("deploy/legal");
+    std::fs::create_dir_all(&legal).unwrap();
+    std::fs::create_dir_all(dir.join("bi")).unwrap();
+    std::fs::write(legal.join("imprint.html"), "x").unwrap();
+    std::os::unix::fs::symlink("/etc", legal.join("etc")).unwrap();
+    std::os::unix::fs::symlink("/", dir.join("bi/dags")).unwrap();
+    dir
+}
+
+#[test]
+fn symbolic_links_of_files_and_contexts_are_resolved() {
+    let dir = linked_project("files");
+    let root = dir.to_string_lossy().into_owned();
+    let secret = json!({
+        "services": { "app": service() },
+        "secrets": { "s": { "file": format!("{root}/deploy/legal/etc/shadow") } }
+    });
+    assert_eq!(
+        check(&secret, &root),
+        vec![format!(
+            "secret `s` reads host file `{root}/deploy/legal/etc/shadow`, which is not in the bind allow-list"
+        )]
+    );
+    // A build context is resolved as well, against the real project path.
+    let real = std::fs::canonicalize(&dir).unwrap().to_string_lossy().into_owned();
+    let mut app = service();
+    app["build"] = json!({ "context": format!("{real}/deploy/legal/etc") });
+    let build = json!({ "services": { "app": app } });
+    assert_eq!(
+        check(&build, &real),
+        vec![format!(
+            "service `app` builds from host path `{real}/deploy/legal/etc` outside the project"
+        )]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_relative_project_dir_is_compared_as_written() {
+    let mut app = service();
+    app["volumes"] = json!([bind("repo/bi/dags", "/mnt")]);
+    assert_eq!(check(&json!({ "services": { "app": app } }), "repo"), none());
 }

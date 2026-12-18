@@ -11,22 +11,50 @@
 //! * `cap_drop: [ALL]` and `no-new-privileges:true`; `cap_add` only from
 //!   [`CAPABILITIES`] (an optional `CAP_` prefix names the same capability);
 //! * no host namespace (`pid`, `ipc`, `uts`, `userns_mode`, `cgroup`,
-//!   `network_mode` set to `host`);
-//! * no host devices (`devices`, `device_cgroup_rules`);
-//! * no `security_opt` that turns confinement off (`seccomp` or `apparmor`
-//!   `unconfined`, `label:disable`);
-//! * no build with privileges (`build.privileged`, `build.entitlements`);
-//! * no Docker socket; every bind mount read-only and from [`BINDS`].
+//!   `network_mode` set to `host`) and none of a container outside the
+//!   project (`container:...`, also in `volumes_from`);
+//! * no host devices (`devices`, `device_cgroup_rules`, `gpus`);
+//! * `security_opt` only from [`SECURITY_OPTS`]: anything else turns
+//!   confinement off or replaces it (`seccomp` or `apparmor` `unconfined`
+//!   or a custom profile, `label:disable`, `label=type:...`,
+//!   `systempaths=unconfined`, `no-new-privileges:false`);
+//! * no build with privileges (`build.privileged`, `build.entitlements`,
+//!   `build.ssh`, `build.network: host`) and no build context on a host
+//!   path outside the project;
+//! * no Docker socket (also not through `use_api_socket`), no provider
+//!   service (Compose runs it on the host), no privileged `post_start` or
+//!   `pre_stop` hook;
+//! * mounts only of type `volume`, `tmpfs`, `image` or `bind`; every bind
+//!   read-only and from [`BINDS`]; every `env_file` from [`BINDS`] (the
+//!   render needs `--no-env-resolution` to keep them).
 //!
 //! Top level: the `file` of every config and secret is in [`BINDS`]; no
 //! volume sets `driver` (other than `local`) or `driver_opts`, and none is
-//! `external`.
+//! `external`; no network is `external` or sets a `driver` other than
+//! `bridge` (`host`, `macvlan` and `ipvlan` reach the host's network).
+//!
+//! A host path is checked as written and with its symbolic links resolved,
+//! so a link inside an allowed path cannot point elsewhere.
+
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 /// What an entrypoint that starts as root and hands its files to the
 /// service's user needs (Postgres images, the secrets writers).
 pub const CAPABILITIES: [&str; 5] = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"];
+
+/// The `security_opt` entries that keep the default confinement: the
+/// default `AppArmor` profile and an `SELinux` MCS level. Anything else
+/// (a custom seccomp profile, `label=type:spc_t`, `unconfined`) is a finding.
+pub const SECURITY_OPTS: [&str; 3] = [
+    "no-new-privileges:true",
+    "apparmor=docker-default",
+    "apparmor:docker-default",
+];
+
+/// The mount types a service may use; `bind` is checked against [`BINDS`].
+const MOUNT_TYPES: [&str; 4] = ["bind", "image", "tmpfs", "volume"];
 
 /// The host paths a service may mount or Compose may read, relative to the
 /// project directory; a path is allowed when it is an entry or lies below
@@ -73,6 +101,7 @@ pub fn check(config: &Value, project_dir: &str) -> Vec<String> {
     check_files(config, "configs", "config", root, &mut findings);
     check_files(config, "secrets", "secret", root, &mut findings);
     check_volumes(config, &mut findings);
+    check_networks(config, &mut findings);
     findings
 }
 
@@ -121,6 +150,8 @@ fn check_service(name: &str, service: &Value, root: &str, findings: &mut Vec<Str
         }
     }
     check_isolation(name, service, &security_opt, findings);
+    check_build(name, service, root, findings);
+    check_host(name, service, root, findings);
     check_mounts(name, service, root, findings);
 }
 
@@ -132,26 +163,92 @@ fn check_isolation(name: &str, service: &Value, security_opt: &[&str], findings:
                 "service `{name}` shares the host's `{key}` namespace (`{key}: host`)"
             ));
         }
+        if let Some(other) = service
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|value| value.starts_with("container:"))
+        {
+            findings.push(format!(
+                "service `{name}` joins a container outside the project (`{key}: {other}`)"
+            ));
+        }
     }
-    for key in ["devices", "device_cgroup_rules"] {
+    for other in strings(service, "volumes_from")
+        .into_iter()
+        .filter(|from| from.starts_with("container:"))
+    {
+        findings.push(format!(
+            "service `{name}` joins a container outside the project (`volumes_from: {other}`)"
+        ));
+    }
+    for key in ["devices", "device_cgroup_rules", "gpus"] {
         if non_empty(service, key) {
             findings.push(format!("service `{name}` maps host devices (`{key}`)"));
         }
     }
-    for entry in security_opt.iter().filter(|entry| turns_confinement_off(entry)) {
+    for entry in security_opt.iter().filter(|entry| !keeps_confinement(entry)) {
         findings.push(format!("service `{name}` turns off confinement (`{entry}`)"));
-    }
-    let build = service.get("build").unwrap_or(&Value::Null);
-    if build.get("privileged") == Some(&Value::Bool(true)) || non_empty(build, "entitlements") {
-        findings.push(format!("service `{name}` builds with privileges"));
     }
 }
 
-/// Whether a `security_opt` entry switches seccomp, `AppArmor` or `SELinux` off.
-fn turns_confinement_off(entry: &str) -> bool {
-    ((entry.starts_with("seccomp") || entry.starts_with("apparmor")) && entry.contains("unconfined"))
-        || entry == "label:disable"
-        || entry == "label=disable"
+/// Whether a `security_opt` entry keeps the default confinement.
+fn keeps_confinement(entry: &str) -> bool {
+    SECURITY_OPTS.contains(&entry) || entry.starts_with("label=level:") || entry.starts_with("label:level:")
+}
+
+/// A build without privileges, from inside the project.
+fn check_build(name: &str, service: &Value, root: &str, findings: &mut Vec<String>) {
+    let build = service.get("build").unwrap_or(&Value::Null);
+    if build.get("privileged") == Some(&Value::Bool(true))
+        || non_empty(build, "entitlements")
+        || non_empty(build, "ssh")
+        || build.get("network").and_then(Value::as_str) == Some("host")
+    {
+        findings.push(format!("service `{name}` builds with privileges"));
+    }
+    let contexts = build.get("additional_contexts").and_then(Value::as_object);
+    let contexts = build
+        .get("context")
+        .into_iter()
+        .chain(contexts.into_iter().flat_map(Map::values));
+    for context in contexts
+        .filter_map(Value::as_str)
+        .filter(|context| context.starts_with('/'))
+    {
+        if !inside(context, root) {
+            findings.push(format!(
+                "service `{name}` builds from host path `{context}` outside the project"
+            ));
+        }
+    }
+}
+
+/// What Compose or the engine does on the host for a service: the Docker
+/// API socket, a provider, privileged hooks and env files.
+fn check_host(name: &str, service: &Value, root: &str, findings: &mut Vec<String>) {
+    if service.get("use_api_socket") == Some(&Value::Bool(true)) {
+        findings.push(format!("service `{name}` mounts the Docker socket (`use_api_socket`)"));
+    }
+    if service.get("provider").is_some() {
+        findings.push(format!("service `{name}` runs a provider on the host (`provider`)"));
+    }
+    for hook in ["post_start", "pre_stop"] {
+        let hooks = service.get(hook).and_then(Value::as_array).into_iter().flatten();
+        if hooks
+            .into_iter()
+            .any(|entry| entry.get("privileged") == Some(&Value::Bool(true)))
+        {
+            findings.push(format!("service `{name}` runs a privileged hook (`{hook}`)"));
+        }
+    }
+    let env_files = service.get("env_file").and_then(Value::as_array).into_iter().flatten();
+    for path in env_files.filter_map(|entry| entry.get("path").and_then(Value::as_str)) {
+        if !allowed(path, root) {
+            findings.push(format!(
+                "service `{name}` reads env file `{path}`, which is not in the bind allow-list"
+            ));
+        }
+    }
 }
 
 /// The Docker socket and the bind mounts of one service.
@@ -162,6 +259,11 @@ fn check_mounts(name: &str, service: &Value, root: &str, findings: &mut Vec<Stri
         let (source, target) = (field("source"), field("target"));
         if source.contains("docker.sock") || target.contains("docker.sock") {
             findings.push(format!("service `{name}` mounts the Docker socket (`{source}`)"));
+        } else if !MOUNT_TYPES.contains(&field("type")) {
+            findings.push(format!(
+                "service `{name}` mounts `{source}` of type `{}`; only {MOUNT_TYPES:?} are allowed",
+                field("type")
+            ));
         } else if field("type") == "bind" {
             check_bind(
                 name,
@@ -191,17 +293,46 @@ fn check_bind(name: &str, source: &str, read_only: bool, root: &str, findings: &
 }
 
 /// Whether a host path is an entry of [`BINDS`] or lies below one, by path
-/// component, inside the project directory and without `..`.
+/// component, inside the project directory and without `..`; as written and
+/// with its symbolic links resolved.
 fn allowed(path: &str, root: &str) -> bool {
-    let Some(rest) = path.strip_prefix(root).and_then(|rest| rest.strip_prefix('/')) else {
-        return false;
+    let listed = |path: &str, root: &str| {
+        relative(path, root).is_some_and(|rest| {
+            BINDS
+                .iter()
+                .any(|entry| rest == *entry || rest.strip_prefix(entry).is_some_and(|tail| tail.starts_with('/')))
+        })
     };
-    if rest.split('/').any(|part| part == ".." || part == ".") {
-        return false;
-    }
-    BINDS
-        .iter()
-        .any(|entry| rest == *entry || rest.strip_prefix(entry).is_some_and(|tail| tail.starts_with('/')))
+    listed(path, root) && listed(&resolved(path), &resolved(root))
+}
+
+/// Whether a host path is the project directory or lies inside it, as
+/// written and with its symbolic links resolved.
+fn inside(path: &str, root: &str) -> bool {
+    let within = |path: &str, root: &str| path == root || relative(path, root).is_some();
+    within(path, root) && within(&resolved(path), &resolved(root))
+}
+
+/// The part of a path below the project directory, if it lies below it
+/// without `.` or `..` components.
+fn relative<'a>(path: &'a str, root: &str) -> Option<&'a str> {
+    path.strip_prefix(root)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .filter(|rest| !rest.split('/').any(|part| part == ".." || part == "."))
+}
+
+/// A path with the symbolic links of its longest existing ancestor
+/// resolved; the rest is kept as written.
+fn resolved(path: &str) -> String {
+    let path = Path::new(path);
+    let real = path.ancestors().find_map(|ancestor| {
+        let rest = path.strip_prefix(ancestor).ok()?;
+        std::fs::canonicalize(ancestor).ok().map(|real| real.join(rest))
+    });
+    real.unwrap_or_else(|| PathBuf::from(path))
+        .to_string_lossy()
+        .trim_end_matches('/')
+        .to_owned()
 }
 
 /// The `file` of every top-level config or secret is in [`BINDS`].
@@ -242,6 +373,26 @@ fn check_volumes(config: &Value, findings: &mut Vec<String>) {
             .is_some_and(|external| external == &Value::Bool(true))
         {
             findings.push(format!("volume `{name}` is external"));
+        }
+    }
+}
+
+/// No network reaches the host's network: none is external (`host` is),
+/// none sets a driver other than `bridge`.
+fn check_networks(config: &Value, findings: &mut Vec<String>) {
+    let Some(networks) = config.get("networks").and_then(Value::as_object) else {
+        return;
+    };
+    for (name, network) in sorted(networks) {
+        if let Some(driver) = network
+            .get("driver")
+            .and_then(Value::as_str)
+            .filter(|driver| *driver != "bridge")
+        {
+            findings.push(format!("network `{name}` uses the driver `{driver}`; only `bridge`"));
+        }
+        if network.get("external") == Some(&Value::Bool(true)) {
+            findings.push(format!("network `{name}` is external"));
         }
     }
 }

@@ -968,12 +968,15 @@ jobs:
                   cargo xtask compose-limits compose-kc.json budgets.json
                   cargo xtask compose-zones compose-kc.json
             # #597: every service of every Compose file, all profiles (okf/ops/docker.md).
+            # --no-env-resolution keeps each env_file's path, which the check
+            # holds to the bind allow-list (rendered, its content is inlined).
             - name: Every service of every Compose file is hardened
               run: |
+                  set -euo pipefail
                   configs=()
                   for overlay in compose.yaml compose.*.yaml; do
                     files=(-f compose.yaml); [ "$overlay" = compose.yaml ] || files+=(-f "$overlay")
-                    docker compose "${files[@]}" --env-file demo.env --env-file production.env.example --profile '*' config --format json > "hardening-$overlay.json"
+                    docker compose "${files[@]}" --env-file demo.env --env-file production.env.example --profile '*' config --no-env-resolution --format json > "hardening-$overlay.json"
                     configs+=("hardening-$overlay.json")
                   done
                   cargo xtask compose-hardening "$PWD" "${configs[@]}"
