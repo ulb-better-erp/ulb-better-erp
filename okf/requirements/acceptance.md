@@ -243,8 +243,8 @@ page that defines its ID.
 | KPI-02.1 | A service's metrics show only to holders of the view key on its owning team (the department head by default) who are cleared for its data class; others get 404 alike for hidden and missing | test |
 | KPI-02.2 | GitLab's own analytics cannot show the numbers past the release: exposing GitLab roles are listed to the department head | gap #288 |
 | KPI-03.1 | Availability and response time of a service come from Grafana's API through the operator's queries, with only the service's plain name put in; a failed read keeps the last values and says why | test |
-| KPI-04 | Berichtsrhythmus und Sichtbarkeit | gap #108 |
-| KPI-05 | Freigabe nur durch die AL, nicht erzwingbar | gap #108 |
+| KPI-04.1 | The head of a unit sees every report of it; the unit directly above reads the released half-year and yearly reports, units further up only the released yearly ones; before the release they see "Noch nicht freigegeben" | test |
+| KPI-05.1 | Only the head's role granted on the unit itself releases its report, once per begun period; a role on a unit above cannot force it | test |
 | CRM-01 | Organisationen als Stakeholder der Services | gap #95 |
 | CRM-02 | Mit dem Servicekatalog verbunden | gap #96 |
 | CRM-03 | Schnell zu Tickets und Dokumenten | gap #96 |
