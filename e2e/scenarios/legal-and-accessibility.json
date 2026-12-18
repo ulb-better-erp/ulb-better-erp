@@ -1,0 +1,26 @@
+{
+    "name": "legal-and-accessibility",
+    "goal": "A visitor reads the privacy notice and the statement on accessibility before signing in.",
+    "requirements": ["UX-04"],
+    "persona": "guest",
+    "optimalSteps": 2,
+    "pagesNeeded": 3,
+    "steps": [
+        {
+            "press": "shell.privacy"
+        },
+        {
+            "expect": {
+                "page": "legal/Text"
+            }
+        },
+        {
+            "press": "shell.accessibility"
+        },
+        {
+            "expect": {
+                "page": "accessibility/Statement"
+            }
+        }
+    ]
+}
