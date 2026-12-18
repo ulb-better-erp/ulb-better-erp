@@ -39,6 +39,7 @@ mod rulesets;
 mod runner_lost;
 mod shared_files;
 mod stuck_merges;
+mod workflow_images;
 mod workflow_tokens;
 mod zone_deps;
 

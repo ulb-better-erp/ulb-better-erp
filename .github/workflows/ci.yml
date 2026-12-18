@@ -168,6 +168,7 @@ jobs:
               run: |
                   cargo xtask rulesets
                   cargo xtask workflow-tokens
+                  cargo xtask workflow-images
                   git tag --list > "$RUNNER_TEMP/tags.txt"
                   cargo xtask release-prepare --date "$(date -u +%F)" --tags "$RUNNER_TEMP/tags.txt" --dry-run
             - name: Migration IDs, append-only, after the last release, none on a hotfix (okf/ops/migrations.md)

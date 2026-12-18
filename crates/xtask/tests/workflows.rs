@@ -358,8 +358,8 @@ fn the_release_job_waits_for_the_gate(output: &str) {
     };
     assert_eq!(
         header_line("needs:").as_deref(),
-        Some("publish"),
-        "release needs exactly publish"
+        Some("[publish, attest]"),
+        "release needs exactly publish and attest"
     );
     assert_eq!(
         header_line("if:").as_deref(),
@@ -398,6 +398,49 @@ fn the_docs_job_refuses_version_changes_outside_a_release_branch() {
         steps.iter().any(|step| step.contains("cargo xtask version-change")),
         "ci.yml docs calls cargo xtask version-change"
     );
+}
+
+// Issue #594: a release version names one image for good.
+
+#[test]
+fn the_release_never_overwrites_a_version_tag_of_the_image() {
+    let steps = job_steps("release.yml", "publish");
+    let image = steps
+        .iter()
+        .find(|step| step.starts_with("name: Image"))
+        .expect("publish has the step Image");
+    let push = image
+        .find("docker push \"$IMAGE:$VERSION\"")
+        .expect("Image pushes $IMAGE:$VERSION");
+    let probe = image
+        .find("docker manifest inspect \"$IMAGE:$VERSION\"")
+        .expect("Image looks for an existing $IMAGE:$VERSION");
+    assert!(probe < push, "the lookup comes before the push: {image}");
+    // The lookup stops the job when the tag exists.
+    let branch = &image[probe..push];
+    assert!(
+        branch.contains("exit 1"),
+        "an existing version tag stops the release: {branch}"
+    );
+}
+
+#[test]
+fn the_release_notes_name_the_image_by_digest() {
+    let steps = job_steps("release.yml", "publish");
+    let notes = steps
+        .iter()
+        .find(|step| step.contains("cargo xtask release-notes"))
+        .expect("publish writes the release notes");
+    assert!(
+        notes.contains("$IMAGE:$VERSION@$DIGEST"),
+        "the notes give the image as <tag>@<digest>: {notes}"
+    );
+    let digest_env = notes
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("DIGEST:"))
+        .expect("the notes step gets DIGEST through env");
+    assert!(digest_env.contains("outputs.digest"), "{digest_env}");
 }
 
 // Issue #592 (rest): the release pull request's author is the release app,

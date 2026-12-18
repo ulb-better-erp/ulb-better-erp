@@ -149,13 +149,13 @@ fn persists(value: &Yaml) -> bool {
 }
 
 /// The action of a step without its `@ref`, if any.
-fn uses(step: &Yaml) -> Option<&str> {
+pub(crate) fn uses(step: &Yaml) -> Option<&str> {
     let action = step["uses"].as_str()?;
     Some(action.split('@').next().unwrap_or(action).trim())
 }
 
 /// `uses:` of a step in lower case: GitHub ignores the case of owner and repository.
-fn action_key(step: &Yaml) -> Option<String> {
+pub(crate) fn action_key(step: &Yaml) -> Option<String> {
     uses(step).map(str::to_ascii_lowercase)
 }
 
@@ -178,7 +178,7 @@ fn has_permissions(step: &Yaml) -> bool {
 
 /// Local actions (`./`) and container actions run code of the repository or
 /// an image; the listed actions compile.
-fn is_build_action(action: &str) -> bool {
+pub(crate) fn is_build_action(action: &str) -> bool {
     action.starts_with("./") || action.starts_with("docker://") || BUILD_ACTIONS.contains(&action)
 }
 
@@ -194,7 +194,7 @@ fn mentions(text: &str, refs: &[String]) -> bool {
 }
 
 /// The first build tool a shell script runs, ignoring comment lines.
-fn build_tool(script: &str) -> Option<String> {
+pub(crate) fn build_tool(script: &str) -> Option<String> {
     let words: Vec<&str> = script
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
@@ -213,7 +213,7 @@ fn build_tool(script: &str) -> Option<String> {
 }
 
 /// A step's name for findings: `name`, `id`, `uses` or its position.
-fn label(step: &Yaml, index: usize) -> String {
+pub(crate) fn label(step: &Yaml, index: usize) -> String {
     let name = ["name", "id", "uses"].iter().find_map(|key| step[*key].as_str());
     name.map_or_else(|| format!("step {}", index + 1), |name| format!("step `{name}`"))
 }
