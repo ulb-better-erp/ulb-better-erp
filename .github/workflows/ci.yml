@@ -777,7 +777,8 @@ jobs:
                   echo "$mutants mutants in $shards shards"
                   echo "mutants=$mutants" >> "$GITHUB_OUTPUT"
                   if [ "$shards" -gt 0 ]; then
-                    echo "shards=[$(seq -s, 0 $((shards - 1)))]" >> "$GITHUB_OUTPUT"
+                    list=$(seq -s, 0 $((shards - 1)))
+                    echo "shards=[$list]" >> "$GITHUB_OUTPUT"
                   else
                     echo "shards=[]" >> "$GITHUB_OUTPUT"
                   fi
@@ -858,9 +859,9 @@ jobs:
                   TOTAL: ${{ strategy.job-total }}
                   CARGO_INCREMENTAL: 1
               # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
-              # --timeout as in mutation.yml: an endless loop costs 7.5 minutes, not 5 x baseline (#758).
+              # --timeout as in mutation.yml: an endless loop costs 10 minutes, not 5 x baseline (#758).
               run: >-
-                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 450
+                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 600
                   || cargo xtask mutants-exit $? --missed-fails
 
     image:

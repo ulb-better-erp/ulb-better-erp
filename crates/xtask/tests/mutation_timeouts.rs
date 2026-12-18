@@ -9,7 +9,8 @@ use std::path::Path;
 /// timeout is 5 x the baseline test time: 1,221 to 1,363 s on 2026-12-18,
 /// when 22 endless loops (`+=` -> `-=`) cost 20 minutes each and one shard
 /// was cut off at 180 minutes. The slowest test of a mutant that ran to the
-/// end (missed) took 294 s, so the bound leaves room for it.
+/// end (missed) took 294 s and the full baseline 244 s, which varies by
+/// 40 % within a day, so the bound leaves room for both.
 const MAX_TIMEOUT_SECONDS: u32 = 600;
 
 /// The commands of a workflow that run cargo-mutants on mutants, each with
@@ -73,10 +74,10 @@ fn every_mutating_call_bounds_the_time_of_a_hanging_mutant() {
 
 #[test]
 fn mutating_calls_join_folded_lines_and_skip_listing() {
-    let text = "      run: >-\n          cargo-mutants mutants --workspace\n          --no-shuffle --timeout 450 || x\n      - uses: y\n          cargo mutants --list --workspace\n";
+    let text = "      run: >-\n          cargo-mutants mutants --workspace\n          --no-shuffle --timeout 600 || x\n      - uses: y\n          cargo mutants --list --workspace\n";
     let calls = mutating_calls(text);
     assert_eq!(calls.len(), 1);
-    assert_eq!(timeout(&calls[0]), Some(450));
+    assert_eq!(timeout(&calls[0]), Some(600));
     assert_eq!(timeout("cargo mutants --workspace"), None);
     assert_eq!(timeout("cargo mutants --timeout-multiplier 2"), None);
 }

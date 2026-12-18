@@ -1,7 +1,8 @@
 //! A job cut off by its `timeout-minutes` ends as `cancelled`, not
 //! `failure`. The nightly mutation run of 2026-12-18 lost a shard that way,
 //! and its issue job, which asked only for `failure`, was skipped: the red
-//! night opened no issue (#758, #615). A file of its own, so pull requests
+//! night opened no issue (#758, #615). Also: a step output that hides a
+//! failing command. A file of its own, so pull requests
 //! that add workflow rules to `workflows.rs` do not collide with it.
 
 use std::fs;
@@ -69,4 +70,47 @@ fn the_nightly_issue_job_opens_on_a_cancelled_job() {
             "failure-issue does not open on a cancelled {needed}"
         );
     }
+}
+
+/// The lines of a workflow or script that append a command's output to
+/// `$GITHUB_OUTPUT` or `$GITHUB_ENV` within one `echo` or `printf`: the
+/// line's exit status is the echo's, so a failing command writes an empty
+/// value and the step passes (found in review of #758).
+fn hidden_failures(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|line| line.contains(">> \"$GITHUB_OUTPUT\"") || line.contains(">> \"$GITHUB_ENV\""))
+        .filter(|line| line.match_indices("$(").any(|(at, _)| !line[at + 2..].starts_with('(')))
+        .map(|line| line.trim().to_owned())
+        .collect()
+}
+
+/// No workflow and no script writes `$(command)` straight into a step
+/// output or the environment: assigned to a variable first, the failing
+/// command fails the step (`set -e`, the default shell of a run step).
+#[test]
+fn no_step_output_hides_a_failing_command() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github");
+    let mut offenders = Vec::new();
+    for folder in ["workflows", "scripts"] {
+        for entry in fs::read_dir(root.join(folder)).expect("folder") {
+            let path = entry.expect("entry").path();
+            let text = fs::read_to_string(&path).expect("file");
+            for line in hidden_failures(&text) {
+                offenders.push(format!(
+                    "{}: `{line}` hides a failing command; assign it first",
+                    path.display()
+                ));
+            }
+        }
+    }
+    assert_eq!(offenders, Vec::<String>::new());
+}
+
+#[test]
+fn hidden_failures_sees_commands_and_not_arithmetic() {
+    let text = "echo \"a=$(make)\" >> \"$GITHUB_OUTPUT\"\necho \"b=$((1 + 2))\" >> \"$GITHUB_OUTPUT\"\necho \"c=$c\" >> \"$GITHUB_ENV\"\nx=$(make)\n";
+    assert_eq!(
+        hidden_failures(text),
+        vec!["echo \"a=$(make)\" >> \"$GITHUB_OUTPUT\"".to_owned()]
+    );
 }
