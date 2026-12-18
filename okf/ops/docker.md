@@ -77,14 +77,20 @@ sources:
 * **[D]** `ulb secrets:init --dir DIR` writes the missing secret files of a
   single host (application key, database password, database URL, and since
   #147 the runtime login's `runtime_db_password` and `runtime_database_url`),
-  mode 0444 because the PostgreSQL image reads them as another user; it never
+  per consumer (#598): owner-only (0400) for the app image's user 65532,
+  `db_password` 0440 with group 65531 (PostgreSQL runs as `70:70` with that
+  `group_add`), `live_app_key`, `live_app_secret` and `redis_password` 0440
+  with group 65533 (redis, live); nothing is world-readable, and each start
+  resets mode and group of existing files (`--groups`). It never
   overwrites and refuses when only one of a password and its URL exists. An
   installation from before #147 gets only the two runtime files. Since #277
   also the live server's `live_app_key` (public, 16 bytes) and
   `live_app_secret` and `redis_password`; each stands alone, an existing
   installation gets just these three. `cargo xtask compose-secrets` refuses
   a service that reads any other file of the volume
-  (`ulb_core::secrets::FILES`).
+  (`ulb_core::secrets::FILES`), a reader outside the app image that reads a
+  file the table `READERS` does not grant it or lacks its group, and a
+  reader that holds another reader's group.
 
 # Compose, single host (DEP-01, DEP-05, DEP-06, DEP-07)
 
