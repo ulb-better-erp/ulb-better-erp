@@ -332,7 +332,6 @@ page that defines its ID.
 | BI-07.1 | No Superset in the BI stack; the checks refuse it | gap #783 |
 | BI-07.2 | Dashboards render natively in the platform | gap #414 |
 | BI-08 | Dashboards built by chat on the gold layer | gap #416 |
-| BI-09 | Semantic layer over gold | gap #411 |
 | BI-10 | Schema-validated dashboard spec | gap #413 |
 | BI-11 | LLM providers configured by the admin, OpenAI-compatible | gap #415 |
 | BI-12 | Manual builder without LLM | gap #414 |

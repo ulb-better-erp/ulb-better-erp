@@ -327,6 +327,7 @@ fn every_semantic_model_of_the_build_reads() {
 }
 
 /// A model is shown only with its dataset: registered and visible.
+// req: BI-09.1
 #[laravel::test]
 async fn a_model_follows_the_gate_of_its_dataset(app: Application) {
     let org = org().await;
