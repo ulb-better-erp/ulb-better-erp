@@ -273,8 +273,9 @@ refused for it, 2026-12-08). The rules themselves are in
 
 1. Create the ruleset `main` from `.github/rulesets/main.json`
    (Settings → Rules → Rulesets → Import a ruleset): no deletion, no force
-   push, linear history, required check **CI Gate** (GitHub Actions), CodeQL
-   results (errors, security high or higher), merge queue with squash. Taken
+   push, linear history, required check **CI Gate** (GitHub Actions), merge
+   queue with squash. The CodeQL results rule (errors, security high or
+   higher) was dropped by the owner on 2026-12-18 (PR 757). Taken
    from nova-imperium's ruleset `main` (read 2026-12-08); left out: Copilot
    code review and Code Quality (review runs with the code-review skill).
    The repository moved to the organisation `ulb-better-erp` for the merge
