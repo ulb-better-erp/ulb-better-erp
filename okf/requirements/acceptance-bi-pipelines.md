@@ -19,18 +19,18 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | Criterion | What is checked | Release 1 |
 |---|---|---|
 | PIPE-01 | Developers build Airflow pipelines inside the platform (node editor page) | gap #422 |
-| PIPE-02.1 | A pipeline's nodes and edges are the functions and parameters of one Python file | test |
+| PIPE-02.1 | A pipeline's nodes and edges are the functions and parameters of one Python file | gap #783 |
 | PIPE-02.2 | Nodes are built visually in the platform | gap #422 |
-| PIPE-03.1 | A file written in an IDE is read as it was written, or refused with line and reason | test |
+| PIPE-03.1 | A file written in an IDE is read as it was written, or refused with line and reason | gap #783 |
 | PIPE-03.2 | A file is imported into the platform on every door | gap #421 |
-| PIPE-04.1 | Code and nodes are two views of one file: write then read gives the pipeline back | test |
+| PIPE-04.1 | Code and nodes are two views of one file: write then read gives the pipeline back | gap #783 |
 | PIPE-05.1 | Airflow runs every deployed pipeline through one DAG factory | gap #376 |
 | PIPE-06.1 | The warehouse has the layers bronze, silver and gold; each data class reads gold only through its own reader | gap #376 |
 | PIPE-06.2 | A pipeline written as code fills a layer | gap #376 |
 | PIPE-06.3 | A pipeline built with nodes fills a layer | gap #422 |
-| PIPE-07.1 | The platform writes one canonical form a formatter leaves unchanged | test |
-| PIPE-08.1 | Reading a file runs nothing | test |
-| PIPE-09.1 | A gold table lands in the schema of its computed class | test |
+| PIPE-07.1 | The platform writes one canonical form a formatter leaves unchanged | gap #783 |
+| PIPE-08.1 | Reading a file runs nothing | gap #783 |
+| PIPE-09.1 | A gold table lands in the schema of its computed class | gap #783 |
 | PIPE-09.2 | Authoring needs its right and the clearance of every source | gap #421 |
 | PIPE-10.1 | Every save is a new version with history, diff and restore | gap #421 |
 | PIPE-10.2 | A version reaches Airflow only after a second person deploys it | gap #376 |

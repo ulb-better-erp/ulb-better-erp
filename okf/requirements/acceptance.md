@@ -34,13 +34,26 @@ row its scope for release 1 in the last column:
   replaced, or one about the concept phase.
 
 A test names the criteria it checks in a comment line directly above it:
-`// req: WI-07.1, UX-05.1`. Rust (`#[test]`, `#[tokio::test]`,
-`#[laravel::test]`, not `#[ignore]`), Playwright (`test(`,
-`test.describe(`) and Vitest (`it(`, `describe(`) count; a skipped test does
-not. `cargo xtask requirement-tests tracked.txt` (CI job "Fragments and OKF
+`// req: WI-07.1, UX-05.1`. Not every test has to; any test may.
+
+**Only end-to-end and feature tests prove a criterion [E]** (owner
+2026-12-18: "das wären e2e tests oder? das sind keine unit tests"). A
+criterion counts as tested only when a marker stands above a Playwright
+test under `e2e/` (`test(`, `test.describe(`), a feature test under
+`tests/` that drives the whole application through its doors (REST, MCP,
+pages, console; `#[laravel::test]`, `#[tokio::test]`, `#[test]`), or a
+crate's integration test under `crates/<crate>/tests/` (the load test run
+against the application). A marker on a unit test (a crate's `src/`, a
+Vitest file) is allowed but proves nothing. A skipped test (`#[ignore]`,
+`.skip`, `.only`, `.fixme`) never counts. Whether a test really checks what
+the criterion asks is judged by reading it, when the marker is set and in
+reviews. Criteria that only unit tests had named on 2026-12-18 are `gap
+#783` until such a test names each of them alone.
+
+`cargo xtask requirement-tests tracked.txt` (CI job "Fragments and OKF
 log") fails when a defined requirement has no row, a `test` row has no
-test, a `gap` or `later` row has one (the row moves to `test`, so the gaps
-only shrink), or a marker names no criterion or stands above no test.
+test, a `gap` or `later` row has a test of its own (the row moves to
+`test`, so the gaps only shrink), or a marker names no criterion or stands above no test.
 With `--closed closed-issues.txt` it also fails a `gap` or `later` row
 whose issue is closed: an issue closes at acceptance, so its criteria are
 tested or name the open issue that builds them. With `--log
@@ -60,8 +73,9 @@ aspect gets its own `gap` row with the requirement's issue). The check
 then fails a `test` criterion of a requirement with several criteria when
 every test that names it also names another criterion of the same
 requirement: each aspect needs a test of its own, which goes red alone.
-A new requirement file without a row fails at once ("no row for ..."). On success
-it prints the coverage, the metric of this page: per requirement group
+A new requirement file without a row fails at once ("no row for ...").
+
+On success it prints the coverage, the metric of this page: per requirement group
 and in total, the tested criteria with their share and the requirement IDs
 tested fully, partly or not at all; `--gaps` adds the open gaps per issue.
 `crate::requirement_coverage` holds these rules and their tests.
@@ -103,7 +117,7 @@ page that defines its ID.
 | GRD-08.2 | A merge request that names a work item in GitLab is linked to it | test |
 | GRD-09.1 | A work item without code still lives as an issue in a GitLab project of its team | test |
 | GRD-10.1 | GitLab groups map to department, team and projects | test |
-| GRD-11.1 | A service is owned by exactly one team | test |
+| GRD-11.1 | A service is owned by exactly one team | gap #783 |
 | GRD-12 | Kosten bleiben außen vor (a constraint on personnel and capacity) | gap #58 |
 | GRD-13 | Kein Asset-Management (a constraint on facilities) | gap #68 |
 | GRD-14.1 | Every command is offered over MCP with the same answers as REST | test |
@@ -138,7 +152,7 @@ page that defines its ID.
 | CHT-03.1 | A thread per artifact, only on an artifact the writer sees | test |
 | CHT-03.2 | Threads show in the space chat as blocks that expand | test |
 | CHT-03.3 | A thread block in the space chat leads to its artifact with one click | gap #469 |
-| CHT-04.1 | An artifact's page prefills its reference, and the prefill can be switched off | test |
+| CHT-04.1 | An artifact's page prefills its reference, and the prefill can be switched off | gap #783 |
 | CHT-04.2 | Switch between space chat and thread, and start a chat on the shown artifact | test |
 | CHT-05.1 | Actions with / | test |
 | CHT-05.2 | References with # | test |
@@ -162,33 +176,33 @@ page that defines its ID.
 | STK-03 | Funktionsumfang der Stakeholder-Sicht | gap #322 |
 | STK-04 | Stand in Klartext-Stufen | gap #289 |
 | STK-05 | Product Owner bekommt dieselbe schlanke Sicht | gap #76 |
-| SVC-01.1 | Five phases of service engineering with a decision point between each two | test |
+| SVC-01.1 | Five phases of service engineering with a decision point between each two | gap #783 |
 | SVC-01.2 | A draft lacking any field mandatory at a decision point is refused with that field named | test |
 | SVC-01.3 | An edit never empties a field a decision point the draft passed needed | test |
 | SVC-01.4 | A draft moves through the phases on the platform | test |
-| SVC-02.1 | The core data set 2.4 is a field table; the API uses its labels (contract pinned) | test |
+| SVC-02.1 | The core data set 2.4 is a field table; the API uses its labels (contract pinned) | gap #783 |
 | SVC-02.2 | A new draft needs name and short description; only a manager of a service-owning unit creates and edits | test |
 | SVC-02.3 | The API record holds every label, with Service-ID and status from the platform, on REST and MCP | test |
-| SVC-02.4 | The form generated from the field table sends every field and clears empty ones | test |
+| SVC-02.4 | The form generated from the field table sends every field and clears empty ones | gap #783 |
 | SVC-02.5 | Integrations read public entries through the API with a token | gap #89 |
-| SVC-03.1 | Every phase before the last has the sub-columns "in Arbeit" and "bereit"; "bereit" raises its decision point | test |
+| SVC-03.1 | Every phase before the last has the sub-columns "in Arbeit" and "bereit"; "bereit" raises its decision point | gap #783 |
 | SVC-03.2 | Only a draft holding every field its decision point needs is marked ready, by a manager, and stays filled while ready | test |
 | SVC-03.3 | A ready draft goes back to work and its approvals so far are withdrawn | test |
 | SVC-03.4 | The register is a board of the phases and their sub-columns; a ready draft shows its approvals | test |
-| SVC-04.1 | An approved ready draft goes to the next phase, back in work | test |
+| SVC-04.1 | An approved ready draft goes to the next phase, back in work | gap #783 |
 | SVC-04.2 | The last approval at the decision point, by someone who did not write the draft, moves it on; the next point starts without approvals | test |
 | SVC-05 | Terminplanung für Entscheidungspunkte | gap #105 |
-| SVC-06.1 | The status of the data set follows from the phase of the draft | test |
+| SVC-06.1 | The status of the data set follows from the phase of the draft | gap #783 |
 | SVC-06.2 | The service register is fed from the drafts | test |
 | SVC-07 | Ressourcenplanung am Serviceentwurf | gap #61 |
 | SVC-08.1 | The core data set has one German label and help text per field, no second language | test |
 | SVC-09.1 | The register lists the library's internal services in the core data set | test |
-| SVC-10.1 | Visibility privat, lokal, öffentlich decides who reads; nobody outside the library | test |
+| SVC-10.1 | Visibility privat, lokal, öffentlich decides who reads; nobody outside the library | gap #783 |
 | SVC-10.2 | Register, page and API answer by visibility; hidden and missing alike | test |
-| SVC-11.1 | A health metric is on target only on the good side of its target, and says so in words | test |
+| SVC-11.1 | A health metric is on target only on the good side of its target, and says so in words | gap #783 |
 | SVC-11.2 | Only holders of service_catalog.health on the unit that looks after the service see its metrics; recording needs that key and service_catalog.manage | test |
 | SVC-11.3 | No other read of the catalog (register, record, page, search) carries a metric | test |
-| SVC-11.4 | The page writes values and targets the German way | test |
+| SVC-11.4 | The page writes values and targets the German way | gap #783 |
 | SVC-11.5 | The page shows the metrics only when asked for (screen sharing on purpose) | test |
 | TKT-01.1 | Tickets live in the platform's own store | test |
 | TKT-01.2 | Status changes give automatic feedback to the requester | test |
@@ -260,7 +274,7 @@ page that defines its ID.
 | KPI-02.1 | A service's metrics show only to holders of the view key on its owning team (the department head by default) who are cleared for its data class; others get 404 alike for hidden and missing | test |
 | KPI-02.2 | GitLab's own analytics cannot show the numbers past the release: exposing GitLab roles are listed to the department head | gap #288 |
 | KPI-03.1 | Availability and response time of a service come from Grafana's API through the operator's queries, with only the service's plain name put in; a failed read keeps the last values and says why | test |
-| KPI-04.1 | Reports cover half years and years; the department head reads them any time, the division by half year, the directorate only by year | test |
+| KPI-04.1 | Reports cover half years and years; the department head reads them any time, the division by half year, the directorate only by year | gap #783 |
 | KPI-04.2 | The division and the directorate read a report only after the department head released it | test |
 | KPI-05.1 | Only the head of the unit itself releases its report; nobody above or below can release or force it | test |
 | CRM-01 | Organisationen als Stakeholder der Services | gap #95 |
@@ -302,7 +316,7 @@ page that defines its ID.
 | GEN-01.2 | Levels of the organisation are data, any names work | test |
 | CAT-01.1 | The docs of a service show from its GitLab repository with their navigation | test |
 | CAT-01.2 | A site built elsewhere is linked out | test |
-| CAT-02.1 | Backstage's descriptor format is accepted as specified | test |
+| CAT-02.1 | Backstage's descriptor format is accepted as specified | gap #783 |
 | CAT-02.2 | Entities are read from catalog-info.yaml in GitLab repositories | test |
 | CAT-03.1 | A service described in the UI becomes one merge request in its GitLab repository | test |
 | CAT-04.1 | Extra information (owning team, stakeholders) comes from a DocType definition | test |
@@ -310,12 +324,12 @@ page that defines its ID.
 | CAT-05.1 | An entity shows its relations from both ends | test |
 | CAT-05.2 | A dependency graph of systems, components, APIs and resources | gap #341 |
 | BI-01 | Superset shows BI data | replaced by native dashboards BI-07, owner 2026-12-16 ([BI platform](/requirements/bi-platform.md)) |
-| BI-02.1 | pg_ducklake runs as the warehouse of the BI stack | test |
+| BI-02.1 | pg_ducklake runs as the warehouse of the BI stack | gap #783 |
 | BI-03.1 | Medallion layers bronze, silver, gold with the first pipeline | gap #376 |
-| BI-04.1 | Airflow runs as the processing service of the BI stack | test |
+| BI-04.1 | Airflow runs as the processing service of the BI stack | gap #783 |
 | BI-05.1 | Airflow's processing view in the platform | gap #378 |
 | BI-06.1 | What a viewer sees is decided by the data class of the source services | test |
-| BI-07.1 | No Superset in the BI stack; the checks refuse it | test |
+| BI-07.1 | No Superset in the BI stack; the checks refuse it | gap #783 |
 | BI-07.2 | Dashboards render natively in the platform | gap #414 |
 | BI-08 | Dashboards built by chat on the gold layer | gap #416 |
 | BI-09 | Semantic layer over gold | gap #411 |

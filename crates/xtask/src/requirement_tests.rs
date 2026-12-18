@@ -100,8 +100,8 @@ pub fn check(okf: &[(String, String)], tests: &[(String, String)]) -> (Vec<Strin
     problems.extend(coverage_of_ids(main, &rows, &defined));
     let markers: Vec<Marker> = tests.iter().flat_map(|(path, text)| markers(path, text)).collect();
     let tested = tested(&markers, &rows, &mut problems);
-    problems.extend(aspects_apart(&markers, &rows, &tested));
-    let summary = judge(&rows, &tested, &mut problems);
+    let own = aspects_apart(&markers, &rows, &tested, &mut problems);
+    let summary = judge(&rows, &tested, &own, &mut problems);
     (problems, summary)
 }
 
@@ -110,12 +110,18 @@ pub fn check(okf: &[(String, String)], tests: &[(String, String)]) -> (Vec<Strin
 /// verschiedene Tests prüfen"): a `test` criterion of a requirement with
 /// several criteria needs a test whose marker names no other criterion of
 /// that requirement. One test may still name criteria of other requirements.
+/// Returns the criteria that have a test of their own.
 /// A row without any test is already a problem of [`judge`]; a requirement
 /// with one criterion passes, since no other criterion can share its test.
-fn aspects_apart(markers: &[Marker], rows: &Rows<'_>, tested: &BTreeSet<&str>) -> Vec<String> {
+fn aspects_apart<'a>(
+    markers: &'a [Marker],
+    rows: &Rows<'_>,
+    tested: &BTreeSet<&str>,
+    problems: &mut Vec<String>,
+) -> BTreeSet<&'a str> {
     let id_of = |name: &str| name.split_once('.').map_or(name, |(id, _)| id).to_owned();
     let mut own: BTreeSet<&str> = BTreeSet::new();
-    for marker in markers.iter().filter(|marker| marker.on_test) {
+    for marker in markers.iter().filter(|marker| marker.on_test && proves(marker)) {
         for name in &marker.names {
             let id = id_of(name);
             if marker.names.iter().filter(|other| id_of(other) == id).count() == 1 {
@@ -123,16 +129,18 @@ fn aspects_apart(markers: &[Marker], rows: &Rows<'_>, tested: &BTreeSet<&str>) -
             }
         }
     }
-    rows.iter()
-        .filter(|(row, (scope, _))| *scope == Scope::Test && tested.contains(*row) && !own.contains(*row))
-        .map(|(row, (_, page))| {
-            format!(
-                "{page}: {row} has no test of its own: every test naming it names another criterion of {} too; \
-                 give this aspect its own test",
-                id_of(row)
-            )
-        })
-        .collect()
+    problems.extend(
+        rows.iter()
+            .filter(|(row, (scope, _))| *scope == Scope::Test && tested.contains(*row) && !own.contains(*row))
+            .map(|(row, (_, page))| {
+                format!(
+                    "{page}: {row} has no test of its own: every test naming it names another criterion of {} too; \
+                     give this aspect its own test",
+                    id_of(row)
+                )
+            }),
+    );
+    own
 }
 
 /// One row of the acceptance pages as the coverage report reads it
@@ -210,7 +218,7 @@ fn tested<'a>(markers: &'a [Marker], rows: &Rows<'_>, problems: &mut Vec<String>
                     "{}: {name} is no criterion of an acceptance page",
                     marker.place
                 ));
-            } else if marker.on_test {
+            } else if marker.on_test && proves(marker) {
                 tested.insert(name.as_str());
             }
         }
@@ -219,13 +227,15 @@ fn tested<'a>(markers: &'a [Marker], rows: &Rows<'_>, problems: &mut Vec<String>
 }
 
 /// Compares each row's scope with its tests and counts the rows.
-fn judge(rows: &Rows<'_>, tested: &BTreeSet<&str>, problems: &mut Vec<String>) -> Summary {
+/// A `gap` or `later` row moves to `test` once a test of its own names
+/// it; a test it shares with a sibling criterion leaves it a gap.
+fn judge(rows: &Rows<'_>, tested: &BTreeSet<&str>, own: &BTreeSet<&str>, problems: &mut Vec<String>) -> Summary {
     let mut summary = Summary::default();
     for (id, (scope, page)) in rows {
         let has_test = tested.contains(id);
         match scope {
             Scope::Test if !has_test => problems.push(format!("{page}: {id} is marked test, but no test names it")),
-            Scope::Gap | Scope::Later if has_test => {
+            Scope::Gap | Scope::Later if own.contains(id) => {
                 problems.push(format!("{page}: {id} has a test now, mark it test"));
             }
             _ => {}
@@ -321,6 +331,23 @@ fn coverage_of_ids(page: &str, rows: &Rows<'_>, defined: &BTreeSet<String>) -> V
 fn cells(line: &str) -> Option<Vec<&str>> {
     let inner = line.trim().strip_prefix('|')?.strip_suffix('|')?;
     Some(inner.split('|').map(str::trim).collect())
+}
+
+/// Whether a marker's test proves a criterion: an end-to-end test
+/// (Playwright under `e2e/`), a feature test under `tests/` that drives
+/// the whole application through its doors (HTTP, MCP, console), or a
+/// crate's integration test (`crates/<crate>/tests/`, e.g. the load test run
+/// against the application). A marker
+/// on a unit test (`src/`, a crate's own tests, Vitest) is allowed but
+/// proves nothing (owner 2026-12-18: "das wären e2e tests oder? das sind
+/// keine unit tests").
+fn proves(marker: &Marker) -> bool {
+    let crate_tests = marker
+        .place
+        .strip_prefix("crates/")
+        .and_then(|rest| rest.split_once("/tests/"))
+        .is_some_and(|(krate, _)| !krate.split('/').any(|part| part == "src"));
+    marker.place.starts_with("e2e/") || marker.place.starts_with("tests/") || crate_tests
 }
 
 /// The markers `// req: A-01.1, B-02.3` of a test file and whether a test
@@ -451,14 +478,20 @@ mod tests {
                 "| WI-01.3 | c | later #2 |",
             ]),
         ];
-        let tests = vec![file(
-            "e2e/tests/a.spec.ts",
-            "// req: WI-01.2, WI-01.3\ntest('x', async () => {});\n",
-        )];
+        let tests = vec![
+            file("e2e/tests/a.spec.ts", "// req: WI-01.2\ntest('x', async () => {});\n"),
+            file("e2e/tests/b.spec.ts", "// req: WI-01.3\ntest('y', async () => {});\n"),
+            // A test shared by two criteria of one requirement moves neither.
+            file(
+                "e2e/tests/c.spec.ts",
+                "// req: WI-01.1, WI-01.2\ntest('z', async () => {});\n",
+            ),
+        ];
         assert_eq!(
             run(&okf, &tests),
             [
-                "okf/requirements/acceptance.md: WI-01.1 is marked test, but no test names it",
+                "okf/requirements/acceptance.md: WI-01.1 has no test of its own: every test naming it names another \
+                 criterion of WI-01 too; give this aspect its own test",
                 "okf/requirements/acceptance.md: WI-01.2 has a test now, mark it test",
                 "okf/requirements/acceptance.md: WI-01.3 has a test now, mark it test",
             ]

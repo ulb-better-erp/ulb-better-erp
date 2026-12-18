@@ -226,3 +226,48 @@ fn every_aspect_of_a_requirement_needs_a_test_of_its_own() {
         ]
     );
 }
+
+#[test]
+fn only_end_to_end_feature_and_integration_tests_prove_a_criterion() {
+    let okf = vec![
+        (
+            "okf/requirements/source.md".to_owned(),
+            "---\ntype: Requirements Source\n---\n\n### WI-01 A\n".to_owned(),
+        ),
+        (
+            "okf/requirements/acceptance.md".to_owned(),
+            "---\ntype: Requirements Acceptance\n---\n\n| ID | C | R |\n|---|---|---|\n| WI-01.1 | a | test |\n"
+                .to_owned(),
+        ),
+    ];
+    let rust = "// req: WI-01.1\n#[test]\nfn t() {}\n";
+    let script = "// req: WI-01.1\nit('x', () => {});\n";
+    for path in [
+        "tests/a.rs",
+        "crates/loadtest/tests/run.rs",
+        "crates/bundles/board/tests/a.rs",
+    ] {
+        let tests = vec![(path.to_owned(), rust.to_owned())];
+        assert_eq!(
+            crate::requirement_tests::check(&okf, &tests).0,
+            Vec::<String>::new(),
+            "{path}"
+        );
+    }
+    let e2e = vec![("e2e/tests/a.spec.ts".to_owned(), script.replace("it(", "test("))];
+    assert_eq!(crate::requirement_tests::check(&okf, &e2e).0, Vec::<String>::new());
+    for (path, text) in [
+        ("crates/bundles/x/src/a_tests.rs", rust),
+        ("src/a.rs", rust),
+        ("resources/js/a.test.ts", script),
+        ("resources/js/tests/a.test.ts", script),
+        ("crates/core/src/tests/a.rs", rust),
+    ] {
+        let tests = vec![(path.to_owned(), text.to_owned())];
+        assert_eq!(
+            crate::requirement_tests::check(&okf, &tests).0,
+            ["okf/requirements/acceptance.md: WI-01.1 is marked test, but no test names it"],
+            "{path}"
+        );
+    }
+}
