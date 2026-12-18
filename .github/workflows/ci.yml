@@ -858,8 +858,9 @@ jobs:
                   TOTAL: ${{ strategy.job-total }}
                   CARGO_INCREMENTAL: 1
               # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
+              # --timeout as in mutation.yml: an endless loop costs 7.5 minutes, not 5 x baseline (#758).
               run: >-
-                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle
+                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 450
                   || cargo xtask mutants-exit $? --missed-fails
 
     image:
