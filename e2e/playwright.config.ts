@@ -5,6 +5,9 @@ import { defineConfig, devices, type ReporterDescription } from '@playwright/tes
 const executablePath = process.env.PW_CHROMIUM_PATH;
 export const signedIn = '.auth/signed-in.json';
 
+const base: ReporterDescription[] = process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']];
+const json: ReporterDescription[] = [['json']];
+
 export default defineConfig({
     testDir: './tests',
     forbidOnly: !!process.env.CI,
@@ -15,10 +18,7 @@ export default defineConfig({
     globalTimeout: 10 * 60_000,
     // PLAYWRIGHT_JSON_OUTPUT_FILE (set by the CI runs) adds the JSON report that
     // `cargo xtask requirement-results` reads: only a green test proves its criterion.
-    reporter: [
-        ...(process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']]),
-        ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [['json']] : []),
-    ] as ReporterDescription[],
+    reporter: [...base, ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? json : [])],
     use: {
         baseURL: process.env.BASE_URL ?? 'http://127.0.0.1:8000',
         trace: 'off',
