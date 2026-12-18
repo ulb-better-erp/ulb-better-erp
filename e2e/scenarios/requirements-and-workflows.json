@@ -1,0 +1,26 @@
+{
+    "name": "requirements-and-workflows",
+    "goal": "A member opens the requirements and then the workflows they run through.",
+    "requirements": ["ANF-01", "AUT-01"],
+    "persona": "staff",
+    "optimalSteps": 2,
+    "pagesNeeded": 3,
+    "steps": [
+        {
+            "press": "shell.nav:requirements"
+        },
+        {
+            "expect": {
+                "page": "requirements/Index"
+            }
+        },
+        {
+            "press": "shell.nav:workflows"
+        },
+        {
+            "expect": {
+                "page": "workflows/Index"
+            }
+        }
+    ]
+}

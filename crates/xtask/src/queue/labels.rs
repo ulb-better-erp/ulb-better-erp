@@ -8,6 +8,9 @@ pub const BUG: &str = "bug";
 pub const SECURITY: &str = "domain:security";
 pub const PRIO_HIGH: &str = "prio:hoch";
 pub const PRIO_LOW: &str = "prio:niedrig";
+/// The owner's focus (2026-12-18: BI platform and chat for release 1):
+/// first after the CI repairs, also while the nightly is red.
+pub const FOCUS: &str = "fokus";
 pub const FOLLOW_UP: &str = "follow-up";
 pub const READY: &str = "ready";
 pub const QUESTION: &str = "frage-owner";
@@ -24,7 +27,7 @@ pub const WAVE_PREFIX: &str = "wave:";
 const DOMAIN_PREFIX: &str = "domain:";
 
 /// The label families a child takes from its parent when it has none of its own.
-const INHERITED: [&str; 3] = ["prio:", BUNDLE_PREFIX, WAVE_PREFIX];
+const INHERITED: [&str; 4] = ["prio:", FOCUS, BUNDLE_PREFIX, WAVE_PREFIX];
 
 /// Whether `issue` carries `label`; `status: in arbeit` counts as
 /// `in progress`, which it replaces (okf/ops/way-of-working.md).

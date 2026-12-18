@@ -148,8 +148,10 @@ jobs:
                     cat page.json >> anforderung.json
                   done
                   cargo xtask requirements okf-files.txt --issues anforderung.json
-            - name: Every criterion of the release names a test (okf/requirements/acceptance.md)
-              run: cargo xtask requirement-tests tracked.txt
+            - name: Every criterion of the release names a test, coverage (okf/requirements/acceptance.md)
+              run: |
+                  git log --format=%s HEAD > main-subjects.txt
+                  cargo xtask requirement-tests tracked.txt --log main-subjects.txt
             - name: Every extension point is registered or waits with its issue (extension-points.txt)
               run: cargo xtask extension-points tracked.txt
             - name: Every npm dependency and override is used
@@ -708,7 +710,8 @@ jobs:
                   echo "$mutants mutants in $shards shards"
                   echo "mutants=$mutants" >> "$GITHUB_OUTPUT"
                   if [ "$shards" -gt 0 ]; then
-                    echo "shards=[$(seq -s, 0 $((shards - 1)))]" >> "$GITHUB_OUTPUT"
+                    list=$(seq -s, 0 $((shards - 1)))
+                    echo "shards=[$list]" >> "$GITHUB_OUTPUT"
                   else
                     echo "shards=[]" >> "$GITHUB_OUTPUT"
                   fi
@@ -786,8 +789,9 @@ jobs:
                   TOTAL: ${{ strategy.job-total }}
                   CARGO_INCREMENTAL: 1
               # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
+              # --timeout as in mutation.yml: an endless loop costs 10 minutes, not 5 x baseline (#758).
               run: >-
-                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle
+                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 600
                   || cargo xtask mutants-exit $? --missed-fails
 
     image:
@@ -891,7 +895,21 @@ jobs:
                   # The demo with Keycloak (compose.keycloak.yaml, okf/ops/keycloak-demo.md).
                   docker compose -f compose.yaml -f compose.keycloak.yaml --env-file demo.env config --format json > compose-kc.json
                   cargo xtask compose-limits compose-kc.json budgets.json
+                  cargo xtask compose-secrets compose-kc.json
                   cargo xtask compose-zones compose-kc.json
+            # #597: every service of every Compose file, all profiles (okf/ops/docker.md).
+            # --no-env-resolution keeps each env_file's path, which the check
+            # holds to the bind allow-list (rendered, its content is inlined).
+            - name: Every service of every Compose file is hardened
+              run: |
+                  set -euo pipefail
+                  configs=()
+                  for overlay in compose.yaml compose.*.yaml; do
+                    files=(-f compose.yaml); [ "$overlay" = compose.yaml ] || files+=(-f "$overlay")
+                    docker compose "${files[@]}" --env-file demo.env --env-file production.env.example --profile '*' config --no-env-resolution --format json > "hardening-$overlay.json"
+                    configs+=("hardening-$overlay.json")
+                  done
+                  cargo xtask compose-hardening "$PWD" "${configs[@]}"
             - name: Compose smoke, minimal then demo twice (seed runs again)
               env:
                   ULB_IMAGE: ulb-better-erp:ci
@@ -913,7 +931,8 @@ jobs:
                     python3 tests/live/smoke.py ws://127.0.0.1:8000 live-key live-secret -- docker compose $args exec -T app /ulb live:check
                     rm live-key live-secret
                     # The app runs as the runtime login, which cannot touch the log's trigger (#147).
-                    docker compose $args exec -T db sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
+                    # As the app user: the URL is its file (0400, #598); root has no capability to read it (#597).
+                    docker compose $args exec -T --user 65532 db sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
                     docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
                     docker compose $args down
                     echo "::endgroup::"
@@ -1004,7 +1023,7 @@ jobs:
                   done
                   cargo xtask compose-state ps.json || { docker compose --profile v3 logs --no-color; exit 1; }
                   # Zone V3 runs as its own runtime login too (#147).
-                  docker compose --profile v3 exec -T db-v3 sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
+                  docker compose --profile v3 exec -T --user 65532 db-v3 sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
                   # The host is admitted (default ZONE_V3_ALLOWED_IPS = gateway of the V3 network).
                   curl -fsS http://localhost:8003/up
                   curl -fsS -o /dev/null http://localhost:8003/login

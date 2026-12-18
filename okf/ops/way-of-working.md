@@ -167,10 +167,10 @@ sources:
   instead of a Berlin clock check, because a skipped summer run would end
   green and hide a red night from the queue. It runs the mutants (Saturday
   without selection, as before) and CodeQL; a red CodeQL fails the night.
-* **[D]** CodeQL stays on pull requests and the queue for now: the code
-  scanning rule of the ruleset `main` waits for CodeQL results on every
-  pull request, so removing the runs first would block every merge. When
-  the owner drops that rule, CodeQL leaves pull requests.
+* **[D]** CodeQL still runs on pull requests; the owner dropped the code
+  scanning rule of `main` on 2026-12-18 (it blocked every pull request).
+  **[E]** Owner focus since 2026-12-18 (label `fokus`, BI and chat):
+  [queue](/ops/queue.md).
 * **[U]** The load run with failover is not part of the nightly yet: it
   needs a release build with demo data in the nightly and, for failover,
   the HA setup; until then the smoke in the job "E2E" and the recurring task
