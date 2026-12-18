@@ -15,7 +15,7 @@ use ulb_core::Zone;
 use ulb_core::zone::{FactorError, Secret, verify};
 
 use super::{ZONE, may_enter};
-use crate::limits;
+use crate::http::limits;
 use crate::models::User;
 use crate::registry::Views;
 

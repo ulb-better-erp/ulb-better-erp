@@ -182,7 +182,7 @@ mod tests {
             .collect();
         assert!(
             found.is_empty(),
-            "count before the work with crate::limits::reserve or rate_limit::attempt instead of:\n{}",
+            "count before the work with crate::http::limits::reserve or rate_limit::attempt instead of:\n{}",
             found.join("\n")
         );
     }

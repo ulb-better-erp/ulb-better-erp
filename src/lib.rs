@@ -5,7 +5,6 @@ mod console;
 pub mod events;
 pub mod http;
 pub mod identity;
-pub mod limits;
 pub mod listeners;
 pub mod migrations;
 pub mod models;
