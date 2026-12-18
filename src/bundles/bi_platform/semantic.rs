@@ -16,24 +16,34 @@ mod embedded {
     include!(concat!(env!("OUT_DIR"), "/bi_semantic.rs"));
 }
 
+/// The model files of the build: `(file name, text)`.
+#[must_use]
+pub fn files() -> &'static [(&'static str, &'static str)] {
+    embedded::SEMANTIC_MODELS
+}
+
 /// Every model file of the build, parsed; a broken file is a build fault
 /// that a test reports (`every_semantic_model_of_the_build_reads`).
 static MODELS: LazyLock<Vec<Model>> = LazyLock::new(|| {
-    embedded::SEMANTIC_MODELS
+    files()
         .iter()
         .filter_map(|(file, text)| rules::parse(file, text).ok())
         .collect()
 });
 
-/// The problems of the embedded layer: files that do not read, and the
+/// The problems of a layer of `files`: files that do not read, and the
 /// rules of the whole layer.
 #[must_use]
-pub fn problems() -> Vec<String> {
-    let mut problems: Vec<String> = embedded::SEMANTIC_MODELS
-        .iter()
-        .filter_map(|(file, text)| rules::parse(file, text).err().map(|error| error.to_string()))
-        .collect();
-    problems.extend(rules::layer_problems(&MODELS, None));
+pub fn problems(files: &[(&str, &str)]) -> Vec<String> {
+    let mut models = Vec::new();
+    let mut problems = Vec::new();
+    for (file, text) in files {
+        match rules::parse(file, text) {
+            Ok(model) => models.push(model),
+            Err(error) => problems.push(error.to_string()),
+        }
+    }
+    problems.extend(rules::layer_problems(&models, None));
     problems
 }
 

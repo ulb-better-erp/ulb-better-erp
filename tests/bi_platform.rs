@@ -308,10 +308,22 @@ fn every_bi_read_command_declares_its_datasets() {
     );
 }
 
-/// Every model file of the build reads and the layer keeps its rules.
+/// Every model file of the build reads and the layer keeps its rules; a
+/// file that does not read, or a layer that breaks a rule, is reported.
 #[test]
 fn every_semantic_model_of_the_build_reads() {
-    assert_eq!(app::bundles::bi_platform::semantic::problems(), Vec::<String>::new());
+    use app::bundles::bi_platform::semantic::{files, problems};
+    assert!(
+        files()
+            .iter()
+            .any(|(file, _)| file.ends_with("opac_tickets_per_day.yaml"))
+    );
+    assert_eq!(problems(files()), Vec::<String>::new());
+    let mut broken = files().to_vec();
+    broken.push(("broken.yaml", "model: [unclosed"));
+    assert_eq!(problems(&broken).len(), 1, "{:?}", problems(&broken));
+    let twice = [files()[0], files()[0]];
+    assert!(problems(&twice).iter().any(|problem| problem.contains("defined twice")));
 }
 
 /// A model is shown only with its dataset: registered and visible.
