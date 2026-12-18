@@ -70,7 +70,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 * **[E]** The release pull request runs the mutation setup of the reference
   (nova-imperium `mutation.yml`, read 2026-12-08) (owner, 18:19 UTC).
   **[V]** Port to Rust:
-  * Taken over: complete run in parallel shards (32 since 2026-12-11, 24 before), a gate job that merges
+  * Taken over: complete run in parallel shards (sized by the mutant count since 2026-12-18, see below), a gate job that merges
     the shard reports and checks the total score (break below 80 %) and
     every per-file floor of `mutation-floors.txt`; the merged report kept
     30 days as artifact `mutation-report`, the source for raising floors;
@@ -185,6 +185,30 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     the app's test programs execute central files that change daily, so
     only 1 to 11 % of the test time of 2026-12-11 to 2026-12-14 could
     have been skipped, 0 % with `Cargo.lock` in the key).
+  * **[V]** Shards sized by the mutant count (#758, 2026-12-18): the
+    night of 2026-12-18 was cancelled, shard 9 of 24 (416 mutants) ran
+    into its 180 minutes. The 24 shard logs: 22 mutants loop forever and
+    each held cargo-mutants' automatic timeout (5 x baseline, 1,221 s);
+    without them a mutant cost 10 to 21 s, setup and baseline 7 to 11
+    minutes. Since then job `test-map` lists the mutants
+    (`.github/scripts/mutation-shards.sh`) and `cargo xtask
+    mutation-shards` makes one shard per 250 mutants with selection, per
+    60 without (Saturday; 90 s per mutant is an estimate **[U]** until
+    the first such Saturday is measured), more than 256 fails. Every
+    mutating call passes `--timeout 600`. Model in
+    `crates/xtask/src/mutation/shards.rs`, checked by
+    `every_plan_stays_below_the_gate_share_of_the_shard_timeout`: setup
+    12 minutes + mutants at the slowest rate + 2 hangs stay below the
+    gate's 75 %. A growing workspace gets more shards; a slower test
+    suite shows in the gate's 75 % check and is fixed by lowering
+    `per_shard`. Scheduled nights share one concurrency group, so
+    Sunday waits for the day-long Saturday run instead of taking 9 more
+    runners. Tests `every_mutating_call_bounds_the_time_of_a_hanging_mutant`
+    (`crates/xtask/tests/mutation_timeouts.rs`),
+    `no_workflow_takes_a_cancelled_job_for_a_passed_one` and
+    `no_step_output_hides_a_failing_command`
+    (`crates/xtask/tests/failed_or_cancelled.rs`): a job cut off by its
+    timeout ends as cancelled, and the issue job now opens on it.
 * **[V]** In place of mutation on pull requests, a cheap deterministic gate
   (one instrumented test build, no extra compile): `cargo xtask
   coverage-gate` fails a pull request when a Rust file it adds or changes
