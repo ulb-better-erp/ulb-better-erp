@@ -1,4 +1,6 @@
+okr_check_ins 4
 okr_key_results 4
+okr_measure_items 2
 okr_measures 2
 okr_objectives 4
 okr_releases 2

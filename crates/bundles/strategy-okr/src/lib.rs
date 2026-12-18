@@ -17,6 +17,8 @@
 //!   no release. Whoever wrote the set never releases it, and any later
 //!   change takes the release back ([`check_release`]).
 
+pub mod report;
+
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -82,6 +84,15 @@ pub enum OkrError {
     /// The actor wrote the set (four-eyes rule).
     #[error("Wer die OKR geschrieben hat, gibt sie nicht frei.")]
     Writer,
+    /// Too long or with control characters.
+    #[error("Notiz mit höchstens 1000 Zeichen angeben.")]
+    Note,
+    /// Not a quarter inside the objective's period.
+    #[error("Ein Quartal im Zeitraum des Ziels angeben, wie 2027-Q2.")]
+    Quarter,
+    /// Not an ID of a work item.
+    #[error("Work Items mit ihrer ID angeben, wie WI-12.")]
+    Items,
 }
 
 /// The part of a year a period covers.

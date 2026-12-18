@@ -43,7 +43,31 @@ pub struct OkrMeasure {
     pub objective_id: u64,
     pub title: String,
     pub description: String,
+    /// The quarter it is planned for (`2027-Q2`), for the roadmap.
+    pub quarter: Option<String>,
     pub created_by: Option<u64>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A value reached of a key result, with the team's note (STR-08).
+#[model(table = "okr_check_ins")]
+pub struct OkrCheckIn {
+    pub id: u64,
+    pub key_result_id: u64,
+    pub value_milli: i64,
+    pub note: String,
+    pub created_by: Option<u64>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A work item of a measure, shown only as a count (STR-09).
+#[model(table = "okr_measure_items")]
+pub struct OkrMeasureItem {
+    pub id: u64,
+    pub measure_id: u64,
+    pub work_item_id: u64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
