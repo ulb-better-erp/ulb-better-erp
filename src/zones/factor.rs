@@ -5,15 +5,17 @@
 //! page offers only signing out and takes no code, enrolled or not.
 
 use laravel::crypt::Encrypted;
+use laravel::db;
 use laravel::model::{create, model, update};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
+use laravel::rate_limit::Limit;
 use laravel::time::Timestamp;
-use laravel::validation::{ValidRequest, invalid};
+use laravel::validation::{InvalidInput, ValidRequest};
 use ulb_core::Zone;
 use ulb_core::zone::{FactorError, Secret, verify};
 
 use super::{ZONE, may_enter};
+use crate::limits;
 use crate::models::User;
 use crate::registry::Views;
 
@@ -118,6 +120,13 @@ fn throttles(user_id: u64) -> [(String, Limit); 2] {
     ]
 }
 
+/// The answer to a wrong or reused code: back to the page with [`WRONG`].
+/// The page is named, not taken from the `Referer`, so every refused code
+/// gets the same answer.
+fn refused() -> Redirect {
+    Redirect::to("/zone/second-factor").with_errors(InvalidInput::new().with("code", WRONG))
+}
+
 /// Checks the code; on success the session holds the pass, under a new ID.
 /// A person without the key `zones.v3.enter` gets `403` before any code is
 /// looked at, so they cannot use up or probe the enrolled secret.
@@ -128,9 +137,9 @@ async fn store(
 ) -> laravel::Result<Redirect> {
     laravel::abort_unless(may_enter(user.id).await?, 403)?;
     let throttles = throttles(user.id);
-    for (key, limit) in &throttles {
-        rate_limit::check(key, *limit).await??;
-    }
+    // Counted before the code is looked at, so parallel guesses cannot all
+    // pass together; a wrong code keeps its count.
+    let reservation = limits::reserve(&throttles).await?;
     let factor = ZoneSecondFactor::first_where(ZoneSecondFactor::user_id.eq(user.id)).await?;
     let checked = match &factor {
         Some(factor) => Secret::from_base32(&factor.secret).and_then(|secret| {
@@ -139,16 +148,30 @@ async fn store(
         }),
         None => Err(FactorError::Wrong),
     };
-    let (Some(mut factor), Ok(step)) = (factor, checked) else {
-        for (key, limit) in &throttles {
-            rate_limit::hit(key, *limit).await?;
-        }
-        invalid!(code => WRONG);
+    let (Some(factor), Ok(step)) = (factor, checked) else {
+        return Ok(refused());
     };
-    update!(factor { last_step: Some(step) }).await?;
-    for (key, _) in &throttles {
-        rate_limit::clear(key).await?;
+    // One conditional update admits a code once, however many requests send
+    // it at the same time.
+    let (id, step, now) = (
+        i64::try_from(factor.id).map_err(laravel::Error::from)?,
+        i64::try_from(step).map_err(laravel::Error::from)?,
+        laravel::now().timestamp(),
+    );
+    let used = db::query!(
+        "UPDATE zone_second_factors SET last_step = {step}, updated_at = {now} \
+         WHERE id = {id} AND (last_step IS NULL OR last_step < {step})"
+    )
+    .statement()
+    .await?
+    .rows_affected();
+    if used != 1 {
+        return Ok(refused());
     }
+    for (key, limit) in &throttles {
+        limits::clear(key, *limit).await?;
+    }
+    drop(reservation);
     session.regenerate()?;
     session.put(SESSION_KEY, user.id);
     Ok(Redirect::intended(crate::http::handlers::home::show, ()))
