@@ -120,6 +120,9 @@ pub struct Report {
     pub services: usize,
     /// Services Grafana did not answer for, one sentence each.
     pub failed: Vec<String>,
+    /// Services not asked for because their link to `grafana` is held
+    /// (`connections::links::held_for`, #369).
+    pub held: usize,
 }
 
 fn reference(service: &Service) -> String {
@@ -197,6 +200,7 @@ pub async fn run() -> laravel::Result<Option<Report>> {
         Err(problem) => Ok(Some(Report {
             services: 0,
             failed: vec![problem],
+            held: 0,
         })),
     }
 }

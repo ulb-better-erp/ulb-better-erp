@@ -24,6 +24,9 @@
 //!   records the request, a call by another holder of the key for the same
 //!   class applies it (`check_clearance_change`).
 
+pub mod answers;
+pub mod links;
+
 use laravel::db;
 use laravel::model::model;
 use laravel::time::Timestamp;
@@ -145,6 +148,13 @@ pub const GITLAB: Connection = Connection::External {
 /// The mail server, for intranet data (tickets, appointments).
 pub const MAIL: Connection = Connection::External {
     kind: "mail",
+    carries: InformationClass::V2,
+};
+
+/// AI clients over the MCP door (`POST /mcp`), for what an answer carries
+/// (V2 unless the command names the service, `answers::ServiceAnswer`).
+pub const MCP_CLIENT: Connection = Connection::External {
+    kind: "mcp-client",
     carries: InformationClass::V2,
 };
 
@@ -389,9 +399,12 @@ mod tests {
 
     #[test]
     fn only_the_kinds_before_the_rule_start_above_open_data() {
-        assert_eq!(START.len(), 2, "no kind joins the start list");
+        // The MCP door answered intranet data before the rule (#369), like
+        // GitLab and mail; no other kind joins.
+        assert_eq!(START.len(), 3, "no kind joins the start list");
         assert_eq!(start("gitlab"), InformationClass::V2);
         assert_eq!(start("mail"), InformationClass::V2);
+        assert_eq!(start("mcp-client"), InformationClass::V2);
         assert_eq!(start("grafana"), InformationClass::V1);
         assert_eq!(start(""), InformationClass::V1);
     }

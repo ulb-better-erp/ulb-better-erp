@@ -476,18 +476,21 @@ async fn grafanas_availability_and_response_time_show_beside_dora(app: Applicati
         refuse: std::sync::atomic::AtomicBool::new(false),
         seen: std::sync::Mutex::new(Vec::new()),
     };
+    link_grafana().await;
     let report = app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
         .await
         .expect("read");
-    // Both services with an owning team are asked, each by its own name.
-    assert_eq!((report.services, report.failed.len()), (2, 0));
+    // Both services with an owning team are linked; the portal is asked by
+    // its name, the data system (V3) is held: no transfer above the
+    // clearance (V2) and never V3 in zone N (#369).
+    assert_eq!((report.services, report.held, report.failed.len()), (1, 1, 0));
     let seen = fake.seen.lock().expect("seen").clone();
     assert!(
         seen.iter().any(|path| path.contains("service%3D%22portal%22")),
         "{seen:?}"
     );
     assert!(
-        seen.iter().any(|path| path.contains("service%3D%22data%22")),
+        !seen.iter().any(|path| path.contains("service%3D%22data%22")),
         "{seen:?}"
     );
     let (status, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
@@ -500,10 +503,32 @@ async fn grafanas_availability_and_response_time_show_beside_dora(app: Applicati
     let report = app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
         .await
         .expect("read");
-    assert_eq!(report.failed.len(), 2);
+    assert_eq!(report.failed.len(), 1);
     let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
     assert_eq!(body["health"]["availability_permille"], 996);
     assert_eq!(body["health"]["problem"], "Grafana refused the token (403)");
+}
+
+/// Clears `grafana` for V2 and links both services with an owning team to
+/// it, as two holders of `data_access.connections.clear` would (#369).
+async fn link_grafana() {
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) VALUES ('grafana', 'V2', {now}, {now})
+         ON CONFLICT (kind) DO UPDATE SET cleared_up_to = EXCLUDED.cleared_up_to"
+    )
+    .statement()
+    .await
+    .expect("clear");
+    for service in ["system:default/portal", "system:default/data"] {
+        laravel::db::query!(
+            "INSERT INTO data_connection_links (kind, service, created_at, updated_at) VALUES ('grafana', {service}, {now}, {now})
+             ON CONFLICT (kind, service) DO NOTHING"
+        )
+        .statement()
+        .await
+        .expect("link");
+    }
 }
 
 /// A Grafana on the loopback: it answers every instant query with one
@@ -604,11 +629,23 @@ async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token(app
     .statement()
     .await
     .expect("clear");
+    // Cleared, but no service linked yet: nothing is asked (#369).
     let report = app::bundles::metrics_reports::grafana::run()
         .await
         .expect("run")
         .expect("read");
-    assert_eq!((report.services, report.failed), (2, Vec::<String>::new()));
+    assert_eq!((report.services, report.held), (0, 2), "{report:?}");
+    assert!(server.seen.lock().expect("seen").is_empty());
+    link_grafana().await;
+    let report = app::bundles::metrics_reports::grafana::run()
+        .await
+        .expect("run")
+        .expect("read");
+    // The data system (V3) stays held.
+    assert_eq!(
+        (report.services, report.held, report.failed),
+        (1, 1, Vec::<String>::new())
+    );
     assert!(
         server
             .seen
@@ -626,7 +663,7 @@ async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token(app
         .expect("run")
         .expect("read");
     server.redirect.store(false, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(report.failed.len(), 2, "{report:?}");
+    assert_eq!(report.failed.len(), 1, "{report:?}");
     assert!(
         report
             .failed
