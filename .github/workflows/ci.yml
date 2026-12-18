@@ -967,6 +967,16 @@ jobs:
                   docker compose -f compose.yaml -f compose.keycloak.yaml --env-file demo.env config --format json > compose-kc.json
                   cargo xtask compose-limits compose-kc.json budgets.json
                   cargo xtask compose-zones compose-kc.json
+            # #597: every service of every Compose file, all profiles (okf/ops/docker.md).
+            - name: Every service of every Compose file is hardened
+              run: |
+                  configs=()
+                  for overlay in compose.yaml compose.*.yaml; do
+                    files=(-f compose.yaml); [ "$overlay" = compose.yaml ] || files+=(-f "$overlay")
+                    docker compose "${files[@]}" --env-file demo.env --env-file production.env.example --profile '*' config --format json > "hardening-$overlay.json"
+                    configs+=("hardening-$overlay.json")
+                  done
+                  cargo xtask compose-hardening "$PWD" "${configs[@]}"
             - name: Compose smoke, minimal then demo twice (seed runs again)
               env:
                   ULB_IMAGE: ulb-better-erp:ci

@@ -33,9 +33,6 @@ const BI: &str = "bi";
 const ONLY: &str = "ulb.bi.only";
 const BI_ROLE: &str = "ulb.bi.role";
 const SECRETS_VOLUME: &str = "bi-secrets";
-/// What an entrypoint that starts as root and hands its files to the
-/// service's user needs (Postgres images, the secrets writer).
-const CAPABILITIES: [&str; 5] = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"];
 const SECRET_WORDS: [&str; 4] = ["PASSWORD", "SECRET", "KEY", "TOKEN"];
 /// Components the owner replaced, with what replaced them; matched without
 /// case in a service's name, image and Dockerfile.
@@ -171,7 +168,7 @@ fn check_privileges(name: &str, service: &Value, problems: &mut Vec<String>) {
         problems.push(format!("service `{name}` lacks `no-new-privileges:true`"));
     }
     for capability in strings(service.get("cap_add")) {
-        if !CAPABILITIES.contains(&capability) {
+        if !super::hardening::CAPABILITIES.contains(&capability) {
             problems.push(format!("service `{name}` adds capability `{capability}`"));
         }
     }
