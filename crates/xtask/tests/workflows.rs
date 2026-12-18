@@ -629,3 +629,219 @@ fn the_queue_version_check_reads_the_pull_requests_own_files() {
         "a renamed VERSION still counts: {step}"
     );
 }
+
+// A branch name is chosen by whoever opens the pull request, also from a
+// fork (issue #596). A fork pull request from `release/x` used to start the
+// expensive mutation run, and `pr-rules --branch` exempts `release/` and
+// `renovate/` from every pull request rule. So no workflow may decide
+// anything on the head branch unless the same expression first checks that
+// the head lives in this repository, where only members can create branches.
+
+/// Expressions that name the head branch of a pull request, chosen by its
+/// author. `github.event.merge_group.head_ref` is set by GitHub
+/// (`gh-readonly-queue/...`) and is not among them.
+const PR_HEAD_NAMES: [&str; 3] = [
+    "github.head_ref",
+    "github.event.pull_request.head.ref",
+    "github.event.pull_request.head.label",
+];
+
+/// The guard a scalar reading a pull request's head branch must carry.
+const PR_HEAD_GUARD: &str = "github.event.pull_request.head.repo.full_name == github.repository";
+
+/// The head branch of the run that started a `workflow_run` workflow.
+const RUN_HEAD_BRANCH: &str = "github.event.workflow_run.head_branch";
+
+/// Guards for it: the run's head is in this repository, or the run came from
+/// an event that never comes from a fork.
+const RUN_HEAD_GUARDS: [&str; 5] = [
+    "github.event.workflow_run.head_repository.full_name == github.repository",
+    "github.event.workflow_run.event == 'push'",
+    "github.event.workflow_run.event == 'schedule'",
+    "github.event.workflow_run.event == \"push\"",
+    "github.event.workflow_run.event == \"schedule\"",
+];
+
+/// Whether `text` names `token` as a whole expression: not as the tail of a
+/// longer one (`merge_group.head_ref`) and not as the head of a longer one.
+fn names_token(text: &str, token: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.';
+    text.match_indices(token).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + token.len()..].chars().next();
+        !before.is_some_and(part) && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// Why one scalar of a workflow trusts an attacker-chosen branch name, if it
+/// does.
+fn untrusted_branch_read(text: &str) -> Option<&'static str> {
+    if text.contains("GITHUB_HEAD_REF") {
+        return Some("GITHUB_HEAD_REF cannot carry a guard");
+    }
+    if PR_HEAD_NAMES.iter().any(|name| names_token(text, name)) && !text.contains(PR_HEAD_GUARD) {
+        return Some("pull request head branch read without the head-repository guard");
+    }
+    if names_token(text, RUN_HEAD_BRANCH) && !RUN_HEAD_GUARDS.iter().any(|guard| text.contains(guard)) {
+        return Some("workflow_run head branch read without a head-repository or push/schedule guard");
+    }
+    None
+}
+
+/// Every string scalar of a workflow below `node`, with its path
+/// (`jobs/docs/steps[Step name]/env/BRANCH`).
+fn string_scalars(node: &yaml_rust2::Yaml, path: &str, out: &mut Vec<(String, String)>) {
+    use yaml_rust2::Yaml;
+    match node {
+        Yaml::String(text) => out.push((path.to_owned(), text.clone())),
+        Yaml::Hash(map) => {
+            for (key, value) in map {
+                let key = match key {
+                    Yaml::String(key) => key.clone(),
+                    other => format!("{other:?}"),
+                };
+                // A key can hold an expression too (rare, but checked).
+                out.push((format!("{path}/<key>"), key.clone()));
+                string_scalars(value, &format!("{path}/{key}"), out);
+            }
+        }
+        Yaml::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                let label = item["name"]
+                    .as_str()
+                    .or_else(|| item["id"].as_str())
+                    .map_or_else(|| index.to_string(), str::to_owned);
+                string_scalars(item, &format!("{path}[{label}]"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Offending scalars of one workflow text, as `path: snippet`.
+fn untrusted_branch_reads(workflow: &str) -> Vec<String> {
+    let docs = match yaml_rust2::YamlLoader::load_from_str(workflow) {
+        Ok(docs) => docs,
+        Err(error) => return vec![format!("not YAML: {error}")],
+    };
+    let mut scalars = Vec::new();
+    for doc in &docs {
+        string_scalars(doc, "", &mut scalars);
+    }
+    scalars
+        .into_iter()
+        .filter_map(|(path, text)| {
+            let why = untrusted_branch_read(&text)?;
+            let snippet = text
+                .lines()
+                .find(|line| {
+                    line.contains("GITHUB_HEAD_REF")
+                        || PR_HEAD_NAMES.iter().any(|name| names_token(line, name))
+                        || names_token(line, RUN_HEAD_BRANCH)
+                })
+                .unwrap_or(&text)
+                .trim();
+            Some(format!("{}: {snippet} ({why})", path.trim_start_matches('/')))
+        })
+        .collect()
+}
+
+/// No workflow decides on a branch name that the author of a pull request,
+/// also from a fork, can choose (issue #596): every read of the head branch
+/// carries, in the same expression, the check that the head is in this
+/// repository (`workflow_run`: or that the run came from push or schedule).
+#[test]
+fn no_workflow_trusts_a_branch_name_from_a_fork() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+    let mut offenders = Vec::new();
+    let mut entries: Vec<_> = fs::read_dir(&folder)
+        .expect("workflow folder")
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml"))
+        })
+        .collect();
+    entries.sort();
+    for path in entries {
+        let text = fs::read_to_string(&path).expect("workflow");
+        let name = path.file_name().expect("file name").to_string_lossy().into_owned();
+        offenders.extend(
+            untrusted_branch_reads(&text)
+                .into_iter()
+                .map(|line| format!("{name}: {line}")),
+        );
+    }
+    assert!(
+        offenders.is_empty(),
+        "branch names an attacker chooses, read without a guard:\n{}",
+        offenders.join("\n")
+    );
+}
+
+/// The rule's matcher flags an unguarded head-branch decision in a job `if:`.
+#[test]
+fn an_unguarded_head_ref_condition_is_flagged() {
+    let workflow = "jobs:\n  mutants:\n    if: startsWith(github.head_ref, 'release/')\n    runs-on: ubuntu-latest\n";
+    assert_eq!(
+        untrusted_branch_reads(workflow),
+        vec![
+            "jobs/mutants/if: startsWith(github.head_ref, 'release/') \
+              (pull request head branch read without the head-repository guard)"
+        ]
+    );
+    let label = "jobs:\n  a:\n    steps:\n      - name: S\n        env:\n          L: ${{ github.event.pull_request.head.label }}\n";
+    assert_eq!(untrusted_branch_reads(label).len(), 1);
+    let head_ref = "jobs:\n  a:\n    steps:\n      - with:\n          ref: ${{ github.event.pull_request.head.ref }}\n";
+    assert_eq!(untrusted_branch_reads(head_ref).len(), 1);
+}
+
+/// The guarded form, which yields an empty branch for a fork, passes.
+#[test]
+fn a_head_ref_behind_the_repository_guard_passes() {
+    let workflow = "jobs:\n  a:\n    steps:\n      - name: S\n        env:\n          BRANCH: \
+                    ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}\n";
+    assert_eq!(untrusted_branch_reads(workflow), Vec::<String>::new());
+}
+
+/// The merge queue's branch is set by GitHub, not by the pull request's
+/// author; `merge_group.head_ref` must not count as `github.head_ref`.
+#[test]
+fn the_merge_queue_head_ref_passes() {
+    let workflow = "jobs:\n  a:\n    steps:\n      - name: S\n        env:\n          QUEUE_REF: ${{ github.event.merge_group.head_ref }}\n";
+    assert_eq!(untrusted_branch_reads(workflow), Vec::<String>::new());
+}
+
+/// A `workflow_run` head branch is trusted only behind a push or schedule
+/// event or the head-repository check.
+#[test]
+fn a_workflow_run_head_branch_needs_a_guard() {
+    let guarded = "jobs:\n  a:\n    if: >-\n      github.event.workflow_run.event == 'push'\n      \
+                   && github.event.workflow_run.head_branch == 'main'\n";
+    assert_eq!(untrusted_branch_reads(guarded), Vec::<String>::new());
+    let repository = "jobs:\n  a:\n    if: github.event.workflow_run.head_repository.full_name == github.repository \
+                      && github.event.workflow_run.head_branch == 'main'\n";
+    assert_eq!(untrusted_branch_reads(repository), Vec::<String>::new());
+    let bare = "jobs:\n  a:\n    if: github.event.workflow_run.head_branch == 'main'\n";
+    assert_eq!(
+        untrusted_branch_reads(bare),
+        vec![
+            "jobs/a/if: github.event.workflow_run.head_branch == 'main' \
+              (workflow_run head branch read without a head-repository or push/schedule guard)"
+        ]
+    );
+}
+
+/// A run script reading `$GITHUB_HEAD_REF` cannot carry the guard.
+#[test]
+fn the_head_ref_environment_variable_is_flagged() {
+    let workflow = "jobs:\n  a:\n    steps:\n      - name: S\n        run: |\n          echo start\n          \
+                    cargo xtask pr-rules --branch \"$GITHUB_HEAD_REF\"\n";
+    assert_eq!(
+        untrusted_branch_reads(workflow),
+        vec![
+            "jobs/a/steps[S]/run: cargo xtask pr-rules --branch \"$GITHUB_HEAD_REF\" \
+              (GITHUB_HEAD_REF cannot carry a guard)"
+        ]
+    );
+}
