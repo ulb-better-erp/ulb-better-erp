@@ -296,7 +296,18 @@ pub fn tighten(dir: &std::path::Path, groups: Option<&Groups>) -> std::io::Resul
         let mut touched = false;
         if meta.mode() & 0o777 != access.mode() {
             file.set_permissions(std::fs::Permissions::from_mode(access.mode()))
-                .map_err(|error| std::io::Error::new(error.kind(), format!("{name}: {error}")))?;
+                .map_err(|error| {
+                    // A file restored as another user (root from a backup, say).
+                    let hint = if error.kind() == std::io::ErrorKind::PermissionDenied {
+                        format!(
+                            ", owned by {}: it must belong to the user of `secrets:init`",
+                            meta.uid()
+                        )
+                    } else {
+                        String::new()
+                    };
+                    std::io::Error::new(error.kind(), format!("{name}: {error}{hint}"))
+                })?;
             touched = true;
         }
         if let (Access::Group(reader), Some(groups)) = (access, groups) {
@@ -343,6 +354,20 @@ pub enum InitError {
     Io(#[from] std::io::Error),
 }
 
+/// Gives the file `handle`, just created for `file`, its access and
+/// content; the group is set before any content is written.
+fn fill(mut handle: std::fs::File, file: &SecretFile, access: Access, groups: Option<&Groups>) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    // Past the umask.
+    handle.set_permissions(std::fs::Permissions::from_mode(access.mode()))?;
+    if let (Access::Group(reader), Some(groups)) = (access, groups) {
+        let gid = groups.of(reader);
+        std::os::unix::fs::fchown(&handle, None, Some(gid)).map_err(|error| group_denied(&error, file.name, gid))?;
+    }
+    handle.write_all(file.content.as_bytes())
+}
+
 /// Writes the missing secret files into `dir` (created if needed) with the
 /// mode of their [`access`], [`Access::Group`] files with the group of their
 /// reader when `groups` is given, and returns their names. Existing files are never touched;
@@ -357,8 +382,7 @@ pub fn write_missing(
     database: &Database<'_>,
     groups: Option<&Groups>,
 ) -> Result<Vec<&'static str>, InitError> {
-    use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
     std::fs::create_dir_all(dir)?;
     let mut files =
         missing(|name| dir.join(name).exists(), &random()?, &random()?, database).ok_or(InitError::HalfDatabase)?;
@@ -367,26 +391,38 @@ pub fn write_missing(
         |name| dir.join(name).exists(),
         [&random()?, &random()?, &random()?],
     ));
-    let mut written = Vec::new();
+    let mut written: Vec<&'static str> = Vec::new();
+    // Fail closed and repeatable: no file of this call stays behind, an empty
+    // one or `database_url` without its `db_password` included, which the
+    // next start would take as written or as half a secret.
+    let undo = |created: &[&str]| {
+        for name in created {
+            let _ = std::fs::remove_file(dir.join(name));
+        }
+    };
     for file in files {
-        let access = access(file.name).ok_or_else(|| std::io::Error::other(format!("{} has no access", file.name)))?;
-        let mut handle = std::fs::OpenOptions::new()
+        let Some(access) = access(file.name) else {
+            undo(&written);
+            return Err(std::io::Error::other(format!("{} has no access", file.name)).into());
+        };
+        // A file that appeared meanwhile is not ours: the call fails, the file stays.
+        let handle = match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(access.mode())
-            .open(dir.join(file.name))?;
-        // Past the umask; the group is set before any content is written.
-        handle.set_permissions(std::fs::Permissions::from_mode(access.mode()))?;
-        if let (Access::Group(reader), Some(groups)) = (access, groups) {
-            let gid = groups.of(reader);
-            if let Err(error) = std::os::unix::fs::fchown(&handle, None, Some(gid)) {
-                // No empty file left behind for the next start to take as written.
-                let _ = std::fs::remove_file(dir.join(file.name));
-                return Err(group_denied(&error, file.name, gid).into());
+            .open(dir.join(file.name))
+        {
+            Ok(handle) => handle,
+            Err(error) => {
+                undo(&written);
+                return Err(error.into());
             }
-        }
-        handle.write_all(file.content.as_bytes())?;
+        };
         written.push(file.name);
+        if let Err(error) = fill(handle, &file, access, groups) {
+            undo(&written);
+            return Err(error.into());
+        }
     }
     Ok(written)
 }
@@ -682,6 +718,38 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("group_add"), "{error}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A failed start leaves no file of its own behind: with `database_url`
+    /// kept and `db_password` gone, every later start would refuse the
+    /// installation as half a database secret, the password lost.
+    #[test]
+    fn a_failed_write_leaves_nothing_of_its_own_and_can_be_repeated() {
+        let (uid, supplementary) = process_ids();
+        let dir = fresh_dir("group-denied-clean");
+        let default = default_group(&dir);
+        let foreign = 4_000_000_001;
+        if uid == 0 || supplementary.contains(&foreign) || default == foreign {
+            // Root may hand a file to any group: nothing fails.
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        // Kept from an earlier start: never removed.
+        std::fs::write(dir.join("app_key"), "kept").unwrap();
+        let groups = Groups {
+            db: foreign,
+            live: foreign,
+        };
+        write_missing(&dir, random32, &DB, Some(&groups)).unwrap_err();
+        let left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(left, ["app_key"], "database_url must go with db_password");
+        assert_eq!(std::fs::read_to_string(dir.join("app_key")).unwrap(), "kept");
+        let written = write_missing(&dir, random32, &DB, None).unwrap();
+        assert_eq!(written, &FILES[1..]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
