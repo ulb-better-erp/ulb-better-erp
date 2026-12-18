@@ -104,6 +104,64 @@ pub fn check(okf: &[(String, String)], tests: &[(String, String)]) -> (Vec<Strin
     (problems, summary)
 }
 
+/// One row of the acceptance pages as the coverage report reads it
+/// (`crate::requirement_coverage`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// `WI-07` for a whole requirement, `WI-07.1` for a criterion.
+    pub id: String,
+    /// In the release (`test` or `gap`), and not deferred or out.
+    pub in_release: bool,
+    /// The scope is `test`.
+    pub marked_test: bool,
+    /// The issue a `gap #n` or `later #n` row names.
+    pub issue: Option<u64>,
+    /// The page the row stands on.
+    pub page: String,
+}
+
+/// The rows of every acceptance page among `okf` (problems are left to
+/// [`check`]).
+#[must_use]
+pub fn ledger(okf: &[(String, String)]) -> Vec<Row> {
+    let mut found = Vec::new();
+    for (path, text) in okf {
+        let Ok(doc) = frontmatter::parse(text) else { continue };
+        if doc.fields.get("type").copied() != Some("Requirements Acceptance") {
+            continue;
+        }
+        let mut rows = BTreeMap::new();
+        collect_rows(path, doc.body, &mut rows, &mut Vec::new());
+        for line in doc.body.lines() {
+            let Some(cells) = cells(line) else { continue };
+            let (Some(first), Some(last)) = (cells.first(), cells.last()) else {
+                continue;
+            };
+            let Some((scope, _)) = rows.get(first) else { continue };
+            found.push(Row {
+                id: (*first).to_owned(),
+                in_release: matches!(scope, Scope::Test | Scope::Gap),
+                marked_test: *scope == Scope::Test,
+                issue: issue_of(last),
+                page: path.clone(),
+            });
+        }
+    }
+    found
+}
+
+/// The issue number of a `gap #n` or `later #n` cell.
+fn issue_of(cell: &str) -> Option<u64> {
+    let rest = cell.strip_prefix("gap ").or_else(|| cell.strip_prefix("later "))?;
+    let digits: String = rest
+        .trim_start()
+        .strip_prefix('#')?
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
 /// One row of an acceptance page: its scope and the page it stands on.
 type Rows<'a> = BTreeMap<&'a str, (Scope, &'a str)>;
 

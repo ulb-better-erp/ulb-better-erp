@@ -59,3 +59,16 @@ pub struct MetricsServiceHealth {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// The released report of a unit for a half year or a year (#108): its
+/// services with their metrics as of the release day.
+#[model(table = "metrics_reports")]
+pub struct MetricsReport {
+    pub id: u64,
+    pub org_unit_id: u64,
+    pub period: String,
+    pub services: Json<serde_json::Value>,
+    pub released_by: Option<u64>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
