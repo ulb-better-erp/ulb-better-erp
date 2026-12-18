@@ -1,10 +1,10 @@
 {
     "name": "service-overview",
-    "goal": "A member looks up the services, their SLA categories and their figures.",
+    "goal": "A member looks up the services, their SLA categories, their figures and the released reports.",
     "requirements": ["SVC-09", "TKT-08", "KPI-01"],
     "persona": "staff",
-    "optimalSteps": 3,
-    "pagesNeeded": 4,
+    "optimalSteps": 4,
+    "pagesNeeded": 5,
     "steps": [
         {
             "press": "shell.nav:services"
@@ -28,6 +28,14 @@
         {
             "expect": {
                 "page": "metrics/Index"
+            }
+        },
+        {
+            "press": "shell.nav:service-metrics_2f_reports"
+        },
+        {
+            "expect": {
+                "page": "metrics/Reports"
             }
         }
     ]
