@@ -45,10 +45,10 @@ async fn a_refused_request_gives_back_the_limits_it_passed(_app: Application) {
 #[laravel::test]
 async fn a_late_give_back_never_counts_below_zero(_app: Application) {
     let key = limit("late", 2);
-    let first = reserve(&[key.clone()]).await.expect("first");
-    let second = reserve(&[key.clone()]).await.expect("second");
+    let first = reserve(std::slice::from_ref(&key)).await.expect("first");
+    let second = reserve(std::slice::from_ref(&key)).await.expect("second");
     clear(&key.0, key.1).await.expect("clear");
-    let third = reserve(&[key.clone()]).await.expect("after the clear");
+    let third = reserve(std::slice::from_ref(&key)).await.expect("after the clear");
     first.give_back().await.expect("give back");
     second.give_back().await.expect("give back");
     drop(third);
