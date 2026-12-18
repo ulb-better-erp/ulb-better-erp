@@ -36,7 +36,7 @@ test('the register lists the services of the library', async ({ page }) => {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-// req: SVC-02.2, SVC-08.1
+// req: SVC-01.2, SVC-02.2, SVC-08.1
 test('a new draft names what decision point 1 still needs until it is filled', async ({ page }) => {
     const name = `Scan-Service ${test.info().project.name}-${Date.now()}`;
     await page.goto('/services');

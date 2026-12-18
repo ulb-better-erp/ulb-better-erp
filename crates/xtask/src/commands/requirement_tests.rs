@@ -6,7 +6,8 @@
 //!
 //! `--closed <numbers.txt>` (one closed issue number per line) fails a gap
 //! that names a closed issue; `--log <subjects.txt>` (`git log --format=%s`
-//! of main) warns about gaps of issues with merged code; `--gaps` lists the
+//! of main) fails a whole-requirement gap of an issue with merged code
+//! (split it into criteria) and warns about its gap criteria; `--gaps` lists the
 //! open gaps per issue.
 
 use std::collections::BTreeSet;
@@ -46,11 +47,13 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
         let closed: BTreeSet<u64> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
         problems.extend(requirement_coverage::closed_gaps(&rows, &closed));
     }
+    let built = value("--log")?.map(|text| requirement_coverage::built_issues(&text));
+    if let Some(built) = &built {
+        problems.extend(requirement_coverage::unsplit_built(&rows, built));
+    }
     problems.is_empty().then_some(()).ok_or(problems)?;
-    if let Some(text) = value("--log")? {
-        for warning in requirement_coverage::built_gaps(&rows, &requirement_coverage::built_issues(&text)) {
-            print(&format!("warning: {warning}\n"))?;
-        }
+    for warning in built.iter().flat_map(|built| requirement_coverage::built_gaps(&rows, built)) {
+        print(&format!("warning: {warning}\n"))?;
     }
     print(&requirement_coverage::report(&rows, args.iter().any(|arg| arg == "--gaps")))?;
     print(&format!(

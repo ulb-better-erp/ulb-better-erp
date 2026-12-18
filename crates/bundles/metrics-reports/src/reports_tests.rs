@@ -70,6 +70,7 @@ fn a_period_begins_and_the_recent_ones_are_offered() {
     assert_eq!(keys, ["2027-H1", "2027", "2026-H2", "2026-H1", "2026"]);
 }
 
+// req: KPI-04.1
 #[test]
 fn each_level_sees_reports_at_its_own_rhythm() {
     let tree = tree();
@@ -90,6 +91,7 @@ fn each_level_sees_reports_at_its_own_rhythm() {
     assert_eq!(Level::of(&tree, &both, KEY, DEPARTMENT), Some(Level::Head));
 }
 
+// req: KPI-04.1
 #[test]
 fn each_level_sees_its_periods() {
     let (half, year) = (period("2027-H1"), period("2027"));
@@ -99,6 +101,7 @@ fn each_level_sees_its_periods() {
     assert!(Level::Above.sees_pending(half) && Level::Top.sees_pending(year) && !Level::Top.sees_pending(half));
 }
 
+// req: KPI-05.1
 #[test]
 fn only_the_head_of_the_unit_itself_releases() {
     let tree = tree();
