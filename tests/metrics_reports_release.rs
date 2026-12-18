@@ -25,6 +25,17 @@ spec:
   owner: web
 ";
 
+/// A service owned by the department IT itself: it belongs to the report of
+/// the division above, so the report of IT leaves it out although its head sees it.
+const OTHER: &str = "apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: intranet
+  title: Intranet
+spec:
+  owner: apps
+";
+
 fn command(name: &str) -> &'static Command {
     app::registry::command(name).unwrap_or_else(|| panic!("{name} is registered"))
 }
@@ -78,6 +89,12 @@ async fn org() -> Org {
     values.insert("owning_unit".to_owned(), json!(web.id));
     values.insert("confidentiality_data".to_owned(), json!("V2"));
     meta::store("system:default/portal", &values).await.expect("meta");
+    let others = ulb_bundle_software_catalog::read_file(OTHER).expect("catalog").entities;
+    store_source("demo:reports-other", &others).await.expect("catalog");
+    let mut values = meta::values_of("system:default/intranet").await.expect("meta");
+    values.insert("owning_unit".to_owned(), json!(department.id));
+    values.insert("confidentiality_data".to_owned(), json!("V2"));
+    meta::store("system:default/intranet", &values).await.expect("meta");
     Org {
         director: person(&root, true).await,
         division_head: person(&division, true).await,
@@ -157,6 +174,8 @@ async fn only_the_department_head_releases_and_nobody_above_can_force_it(app: Ap
     assert_eq!(refused_alike(&app, &org.head, bad).await, 422);
     let (status, body) = write(&app, &org.head, input.clone(), true).await;
     assert_eq!(status, 201, "{body}");
+    // Only the services of the department's teams, not one the department owns itself.
+    assert_eq!(body["services"].as_array().map(Vec::len), Some(1), "{body}");
     assert_eq!(body["services"][0]["name"], "portal");
     assert_eq!(body["unit"], "IT");
     assert!(body["services"][0]["dora"].is_object(), "{body}");
@@ -165,7 +184,12 @@ async fn only_the_department_head_releases_and_nobody_above_can_force_it(app: Ap
     // The division head is no head of the department's report, the page offers no release.
     let (_, listing) = both(&app, &org.division_head, "metrics_reports.reports.index", &json!({})).await;
     let offered = listing.to_string();
-    assert!(!offered.contains("\"may_release\":true"), "{offered}");
+    let department = listing["units"]
+        .as_array()
+        .and_then(|units| units.iter().find(|listed| listed["id"] == org.department.id))
+        .cloned()
+        .expect("department listed");
+    assert!(!department.to_string().contains("\"may_release\":true"), "{department}");
     assert!(!offered.contains(&org.head.email), "no person named");
 }
 
@@ -201,6 +225,27 @@ async fn each_level_reads_released_reports_at_its_rhythm(app: Application) {
             .await
             .contains(&(half.clone(), "released".to_owned()))
     );
+    // Each viewer is told its level, and the release day is today.
+    let today = laravel::now().strftime("%Y-%m-%d").to_string();
+    for (user, level) in [
+        (&org.head, "head"),
+        (&org.division_head, "above"),
+        (&org.director, "top"),
+    ] {
+        let (_, body) = both(&app, user, "metrics_reports.reports.index", &json!({})).await;
+        let unit = body["units"]
+            .as_array()
+            .and_then(|units| units.iter().find(|listed| listed["id"] == org.department.id))
+            .cloned()
+            .expect("department listed");
+        assert_eq!(unit["level"], level, "{unit}");
+        let released = unit["periods"]
+            .as_array()
+            .and_then(|periods| periods.iter().find(|listed| listed["period"] == year.as_str()))
+            .cloned()
+            .expect("year listed");
+        assert_eq!(released["released_on"], today.as_str(), "{released}");
+    }
     for (user, id, expected) in [
         (&org.head, half_id, 200),
         (&org.division_head, half_id, 200),
