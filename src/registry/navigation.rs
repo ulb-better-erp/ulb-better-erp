@@ -25,6 +25,23 @@ pub struct NavEntry {
 
 inventory::collect!(NavEntry);
 
+/// What a [`NavGate`] answers: whether the entry is shown to the user.
+pub type GateFuture = std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>;
+
+/// Limits the entry for `path` to the users `visible` says yes to (the
+/// holders of a key, say). An entry without a gate is shown to everyone
+/// signed in. The page itself must refuse the others too: the gate only
+/// spares them a link that leads to a `403`. An error counts as "no".
+#[derive(Debug)]
+pub struct NavGate {
+    /// The page, as in [`NavEntry::path`].
+    pub path: &'static str,
+    /// Whether the user with this id sees the entry.
+    pub visible: fn(u64) -> GateFuture,
+}
+
+inventory::collect!(NavGate);
+
 /// Every registered entry, sorted by text.
 #[must_use]
 pub fn entries() -> Vec<&'static NavEntry> {
@@ -33,17 +50,27 @@ pub fn entries() -> Vec<&'static NavEntry> {
     all
 }
 
-/// The entries of the bundles that are on for the instance, for the
-/// shared prop `navigation`.
+/// The entries of the bundles that are on for the instance and that
+/// `user_id` may see, for the shared prop `navigation`.
 ///
 /// # Errors
 ///
 /// A database error while reading the switches.
-pub async fn shown() -> laravel::Result<Vec<Value>> {
+pub async fn shown(user_id: u64) -> laravel::Result<Vec<Value>> {
     let switches = super::all_switches().await?;
-    Ok(entries()
-        .into_iter()
-        .filter(|entry| rules::is_on(entry.bundle, None, &switches, &super::depends_on))
-        .map(|entry| json!({ "href": entry.path, "label": entry.label, "icon": entry.icon }))
-        .collect())
+    let mut shown = Vec::new();
+    for entry in entries() {
+        if !rules::is_on(entry.bundle, None, &switches, &super::depends_on) {
+            continue;
+        }
+        if let Some(gate) = inventory::iter::<NavGate>
+            .into_iter()
+            .find(|gate| gate.path == entry.path)
+            && !(gate.visible)(user_id).await
+        {
+            continue;
+        }
+        shown.push(json!({ "href": entry.path, "label": entry.label, "icon": entry.icon }));
+    }
+    Ok(shown)
 }

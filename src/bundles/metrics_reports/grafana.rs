@@ -138,8 +138,15 @@ fn reference(service: &Service) -> String {
 pub async fn read(transport: &impl Transport, settings: &Settings) -> laravel::Result<Report> {
     let mut report = Report::default();
     for service in services().await? {
-        report.services += 1;
         let entity_ref = reference(&service);
+        // Per service (#369): not linked, or its data above the clearance
+        // (V3 in zone N): no request, no stored row.
+        if let Some(reason) = crate::outbox::connections::links::held_for(GRAFANA, &entity_ref).await {
+            tracing::debug!(service = %entity_ref, %reason, "grafana read held");
+            report.held += 1;
+            continue;
+        }
+        report.services += 1;
         let now = laravel::now().timestamp();
         match grafana::health(transport, settings, &service.name).await {
             Ok(health) => {
@@ -210,7 +217,12 @@ impl ReadGrafana {
     async fn handle(self) -> laravel::Result<()> {
         match run().await {
             Ok(Some(report)) => {
-                tracing::info!(services = report.services, failed = report.failed.len(), "grafana read")
+                tracing::info!(
+                    services = report.services,
+                    failed = report.failed.len(),
+                    held = report.held,
+                    "grafana read"
+                )
             }
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "grafana read failed"),

@@ -26,6 +26,7 @@
 
 pub mod answers;
 pub mod links;
+mod page;
 
 use laravel::db;
 use laravel::model::model;
@@ -72,15 +73,30 @@ pub fn kind_is_valid(kind: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
-/// The connection kinds the registered handlers send to, sorted, once each.
+/// Every external connection kind declared anywhere, sorted, once each:
+/// outbox handlers, scheduled flows, webhooks and the MCP door. A kind
+/// declared by one inventory only (such as `grafana`, a scheduled flow) is
+/// listed and clearable like the others.
 #[must_use]
 pub fn kinds() -> Vec<&'static str> {
+    let external = |connection: Connection| match connection {
+        Connection::External { kind, .. } => Some(kind),
+        Connection::Internal => None,
+    };
     let mut kinds: Vec<&'static str> = inventory::iter::<OutboxHandler>
         .into_iter()
-        .filter_map(|handler| match handler.connection {
-            Connection::External { kind, .. } => Some(kind),
-            Connection::Internal => None,
-        })
+        .filter_map(|handler| external(handler.connection))
+        .chain(
+            inventory::iter::<ScheduledFlow>
+                .into_iter()
+                .filter_map(|flow| external(flow.connection)),
+        )
+        .chain(
+            inventory::iter::<crate::http::webhooks::Webhook>
+                .into_iter()
+                .filter_map(|hook| external(hook.connection)),
+        )
+        .chain(external(MCP_CLIENT))
         .collect();
     kinds.sort_unstable();
     kinds.dedup();
@@ -99,10 +115,15 @@ async fn row(kind: &str) -> laravel::Result<Option<DataConnection>> {
         .await
 }
 
-/// Kinds the platform sent to before the rule existed (#369), cleared for
+/// Kinds the platform sent to before the rule existed (#369; the AI door
+/// answered intranet data too), cleared for
 /// V2 until someone changes them [V]. No kind may join this list: a new
 /// kind starts at V1 (`a_new_connection_kind_is_closed_until_cleared`).
-pub const START: [(&str, InformationClass); 2] = [("gitlab", InformationClass::V2), ("mail", InformationClass::V2)];
+pub const START: [(&str, InformationClass); 3] = [
+    ("gitlab", InformationClass::V2),
+    ("mail", InformationClass::V2),
+    (MCP_KIND, InformationClass::V2),
+];
 
 /// The clearance of `kind` while it has no row: [`START`], else V1.
 #[must_use]
@@ -151,10 +172,13 @@ pub const MAIL: Connection = Connection::External {
     carries: InformationClass::V2,
 };
 
+/// The kind of the MCP door.
+pub const MCP_KIND: &str = "mcp-client";
+
 /// AI clients over the MCP door (`POST /mcp`), for what an answer carries
 /// (V2 unless the command names the service, `answers::ServiceAnswer`).
 pub const MCP_CLIENT: Connection = Connection::External {
-    kind: "mcp-client",
+    kind: MCP_KIND,
     carries: InformationClass::V2,
 };
 
@@ -325,6 +349,7 @@ fn clear(call: Call) -> CommandFuture {
                 )
                 .update()
                 .await?;
+                links::refresh_kind(kind).await?;
                 Ok(json!({ "kind": kind, "status": "cleared", "cleared_up_to": label }))
             }
             Err(DataAccessError::SecondPersonNeeded) => {

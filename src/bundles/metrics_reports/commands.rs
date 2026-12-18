@@ -4,6 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{KEY, listing, metrics, now_ms, services};
+use crate::outbox::connections::answers::{ServiceAnswer, system_in};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -48,6 +49,9 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "metrics_reports.show", space: SpaceOf::Object(no_space_of_service) } }
+inventory::submit! {
+    ServiceAnswer { command: "metrics_reports.show", service: system_in }
+}
 inventory::submit! {
     ShowsNoPersons {
         command: "metrics_reports.show",
