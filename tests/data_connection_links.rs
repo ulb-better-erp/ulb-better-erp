@@ -875,3 +875,41 @@ fn every_command_about_one_service_names_the_service_for_the_mcp_door() {
         assert_eq!((answer.service)(&Map::new()), None, "{}", answer.command);
     }
 }
+
+/// When and since when a link last changed, as stored.
+async fn stamps(kind: &str, service: &str) -> (Option<i64>, i64) {
+    let row = db::query!("SELECT * FROM data_connection_links WHERE kind = {kind} AND service = {service}")
+        .select_one_as::<app::outbox::connections::links::DataConnectionLink>()
+        .await
+        .unwrap()
+        .expect("the link");
+    (
+        row.suspended_since.map(|since| since.as_second()),
+        row.updated_at.as_second(),
+    )
+}
+
+#[laravel::test]
+async fn a_refresh_that_changes_nothing_writes_nothing(app: Application) {
+    use app::outbox::connections::links::{refresh_kind, refresh_service};
+    let org = org().await;
+    catalog(&org, "V2", "V2").await;
+    link(&app, &org, "gitlab", OPAC).await;
+    clear(&app, &org, "grafana", "V2").await;
+    link(&app, &org, "grafana", PORTAL).await;
+    clear(&app, &org, "grafana", "V1").await;
+    assert_eq!(state(&app, &org, "gitlab", OPAC).await, "linked");
+    assert_eq!(state(&app, &org, "grafana", PORTAL).await, "suspended");
+    let before = [stamps("gitlab", OPAC).await, stamps("grafana", PORTAL).await];
+    assert!(before[1].0.is_some(), "suspended since a time");
+
+    app.travel(120.seconds());
+    for _ in 0..2 {
+        refresh_kind("gitlab").await.unwrap();
+        refresh_kind("grafana").await.unwrap();
+        refresh_service(OPAC, InformationClass::V2).await.unwrap();
+        refresh_service(PORTAL, InformationClass::V2).await.unwrap();
+    }
+    let after = [stamps("gitlab", OPAC).await, stamps("grafana", PORTAL).await];
+    assert_eq!(before, after, "neither the state nor its time moves without a change");
+}
