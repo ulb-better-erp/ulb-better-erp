@@ -9,6 +9,9 @@ sources:
   - id: issue-107
     resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/107
     title: "metrics-reports: DORA and service metrics"
+  - id: issue-108
+    resource: https://github.com/ulb-better-erp/ulb-better-erp/issues/108
+    title: "metrics-reports: Reports with release by the department head"
   - id: gitlab-dora
     resource: https://docs.gitlab.com/user/analytics/dora_metrics/
     title: GitLab, DORA metrics (definitions of the four keys)
@@ -24,7 +27,7 @@ sources:
 | KPI-01 | DORA and service metrics, easy to read | `ulb_bundle_metrics_reports::dora` (the four keys, `Cadence`, `Span`), page `/service-metrics`, `metrics_reports.show` |
 | KPI-02 | Metrics first only for the department head | key `metrics_reports.view` on the owning team; `metrics_reports::visible` |
 | KPI-03 | Grafana's analyses through its API | `ulb_bundle_metrics_reports::grafana`, job `metrics_reports.grafana`, tiles "Service" on `/service-metrics` |
-| KPI-04, KPI-05 | Report rhythm, release only by the department head | open, #108 |
+| KPI-04, KPI-05 | Report rhythm, release only by the department head | `/service-metrics/reports`, `metrics_reports.reports.*`, `ulb_bundle_metrics_reports::reports` |
 
 # Design [V]
 
@@ -67,8 +70,27 @@ Proposed by Claude under the owner's delegation; overridable.
   Team und Abteilungsleitung"), who are also cleared for the service's
   data class (`ulb_core::zone::data_access::may_view`). Everyone else gets
   `404` alike for a hidden and a missing service; the list leaves hidden
-  services out without a count. The release to division and directorate
-  (KPI-04, KPI-05) is #108.
+  services out without a count.
+
+* **Reports (KPI-04, KPI-05, #108):** a report covers the services of one
+  unit: those owned by a team directly below it (the department of the
+  team; a service owned by the root falls to the root's report). Its head
+  releases it for a begun half year (`2027-H1`) or year (`2027`), once per
+  period; the release freezes the services the head sees with their
+  metrics as of that day (DORA over the last 90 days, Grafana's last
+  values), as JSON in `metrics_reports`. Who reads goes by the nearest
+  grant of `metrics_reports.reports` (the role "Leitung" holds it) on the
+  report's unit or above: on the unit itself (the head) every period, on
+  the unit directly above (the division) released half years and years,
+  further up (the directorate) released years only; before the release the
+  division and, for the year, the directorate see "Noch nicht
+  freigegeben". Each frozen service keeps its owner and data class, and a
+  reader sees it only if cleared for that class (`data_access::may_view`).
+  The release needs `metrics_reports.release` granted on the unit itself:
+  a grant on a unit above covers the unit for everything else, but not
+  for this, so nobody above can force a release (KPI-05: "sonst
+  verschwindet das Vertrauen"). The head sees the live metrics at any time
+  on `/service-metrics`. The team's statement before a release is #290.
 
 * **Grafana (KPI-03), recommended option of the owner's decision card
   (open):** availability and response time per service through Grafana's
@@ -98,7 +120,10 @@ Proposed by Claude under the owner's delegation; overridable.
 | M6 | Persons leak through the metrics | Only times are stored; commands declare `ShowsNoPersons` | `a_read_takes_the_production_deliveries_of_the_services_linked_projects` |
 | M8 | A catalog name breaks out of the operator's query and reads other numbers from Grafana | Only plain names (a-z, 0-9, `-`) go in; teams write no query | `only_a_plain_catalog_name_goes_into_a_query` |
 | M9 | Grafana's token leaks or is carried elsewhere | Token only in the header, never in `Debug`; no redirect followed; `https` in production | `settings_are_all_or_none_and_queries_name_the_service_once` |
-| M7 | The division sees a team's metrics before the release | KPI-05 release, #108 | Open, #108 |
+| M7 | The division sees a team's metrics before the release | Reports only after the head's release; levels above read released reports only, at their rhythm; `404` alike for unknown and unseen reports | `each_level_reads_released_reports_at_its_rhythm`, `each_level_sees_reports_at_its_own_rhythm` |
+| M10 | Someone above forces a release, on either door | The release key must be granted on the unit itself; a grant above is refused (`403`) on REST and MCP alike | `only_the_department_head_releases_and_nobody_above_can_force_it`, `only_the_head_of_the_unit_itself_releases` |
+| M11 | A released report shows a service of a class the reader is not cleared for | The data class is frozen per service and checked at every read | `each_level_reads_released_reports_at_its_rhythm` |
+| M12 | A report is rewritten after the release, or released twice | One per unit and period under the organisation lock (`409`); no command changes or deletes a report | `only_the_department_head_releases_and_nobody_above_can_force_it` |
 
 # Demo data
 
@@ -106,4 +131,7 @@ Proposed by Claude under the owner's delegation; overridable.
 (Team 1.1.2) their owning teams and 90 days of deliveries of the demo
 projects 9101 and 9102 (about two deployments a week, and a few incidents,
 for the catalogue; about three a month for the viewer). The lead of
-Abteilung 1.1 (anna.weber) sees both on `/service-metrics`.
+Abteilung 1.1 (anna.weber) sees both on `/service-metrics`. Abteilung 1.1
+has released the report of the second half of last year: the lead of
+Dezernat 1 reads it on `/service-metrics/reports`, the Direktion does not
+(no yearly report yet).

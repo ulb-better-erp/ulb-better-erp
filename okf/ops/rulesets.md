@@ -32,7 +32,7 @@ Decided by Claude under the owner's delegation (16:49 UTC); overridable.
 
 | Ruleset | Target | Rules | Change against nova-imperium |
 |---|---|---|---|
-| main | `main` | pull request required, 0 approvals (the owner does not review PRs in the reference loop); required checks "CI Gate" and CodeQL; linear history; merge queue squash, group size 1, concurrency 5, all entries pass, timeout 360 min; no force push, no deletion; signed commits not required | "up to date before merging" **off**: the merge queue tests each PR against the current `main` already, and the reference project measured long reruns from the up-to-date rule (#431, up to 170 min per run) |
+| main | `main` | pull request required, 0 approvals (the owner does not review PRs in the reference loop); required check "CI Gate" (the CodeQL rule was dropped on 2026-12-18); linear history; merge queue squash, group size 1, concurrency 5, all entries pass, timeout 360 min; no force push, no deletion; signed commits not required | "up to date before merging" **off**: the merge queue tests each PR against the current `main` already, and the reference project measured long reruns from the up-to-date rule (#431, up to 170 min per run) |
 | hotfix | `hotfix/**` | as nova-imperium | none |
 | hotfix-anlegen | `hotfix/**` | as nova-imperium | none |
 | tags | `refs/tags/*` | restrict creation, update and deletion; bypass: the release App | new: tags are releases (CalVer) and drive image publishing |

@@ -12,7 +12,9 @@ import {
     loosenedPaths,
     nodeKey,
     pageComponents,
+    pagesWithoutTask,
     relabelled,
+    scenarioPages,
     signature,
     taskBreaches,
     walk,
@@ -203,4 +205,39 @@ test('a walk cut short by its press limit says so, instead of counting the rest 
     expect((await walk(driver, 'staff', undefined, 10)).problems).toEqual([]);
     const cut = await walk(driver, 'staff', undefined, 1);
     expect(cut.problems).toEqual(['staff: walk stopped after 1 presses; pages behind it count as not reached']);
+});
+
+test('every page is the goal of an active scenario or named with its issue (#778)', () => {
+    // The repository itself: a new page comes with its task scenario.
+    expect(pagesWithoutTask(pageComponents(), scenarioPages(loadScenarios()), budgets)).toEqual([]);
+    const listed = { ...budgets, pagesWithoutTask: { 'okr/Index': '#1', 'gone/Page': '#2', 'wiki/Index': 'later' } };
+    const reached = scenarioPages([
+        { status: 'active', steps: [{ press: 'a.b' }, { expect: { page: 'okr/Index' } }] },
+        { status: 'pending', steps: [{ expect: { page: 'files/Index' } }] },
+    ]);
+    expect(pagesWithoutTask(['Error', 'okr/Index', 'files/Index', 'wiki/Index'], reached, listed)).toEqual([
+        'files/Index: the goal of no active scenario; add a scenario (e2e/scenarios) for its task',
+        'wiki/Index: pagesWithoutTask names an issue (#n)',
+        'okr/Index: has a scenario now, drop it from pagesWithoutTask',
+        'gone/Page: no such page, drop it from pagesWithoutTask',
+    ]);
+});
+
+test('pages not reached are named one by one; a scenario reaches a page too (#778)', () => {
+    const start = visit(0, state('Home', '/', [home]));
+    const components = ['Home', 'Search', 'v4/Index', 'brand/New'];
+    const report = evaluate([walkOf([start])], components, new Set(['Search']));
+    expect(report.notReached).toEqual(['v4/Index', 'brand/New']);
+    const named = { ...budgets, notReached: { 'v4/Index': '#780', 'old/Page': 'reached again' } };
+    expect(breaches(report, named)).toEqual([
+        'notReached brand/New: no click and no active scenario reaches it; link it or add a scenario',
+        'notReached old/Page: reached now, drop its line from e2e/clickpath-budgets.json',
+    ]);
+    // The lists only shrink; a base with the older count compares nothing.
+    const added = { ...budgets, notReached: { ...budgets.notReached, 'brand/New': 'x' } };
+    expect(loosenedPaths(budgets, added)).toEqual(['notReached: brand/New added']);
+    const moreTasks = { ...budgets, pagesWithoutTask: { ...budgets.pagesWithoutTask, 'brand/New': '#1' } };
+    expect(loosenedPaths(budgets, moreTasks)).toEqual(['pagesWithoutTask: brand/New added']);
+    const older = { ...budgets, notReached: 3 as unknown as Record<string, string> };
+    expect(loosenedPaths(older, budgets)).toEqual([]);
 });
