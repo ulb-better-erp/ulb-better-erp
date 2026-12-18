@@ -53,6 +53,25 @@ const texts = {
     projects: 'Gelesene GitLab-Projekte',
     readFailed: 'Zuletzt nicht lesbar: {problem}',
     notRead: 'Nicht gelesen, weil kein Projekt eines mit GitLab verbundenen Teams: {paths}',
+    reports: {
+        title: 'Kennzahlen-Berichte',
+        intro: 'Berichte je Halbjahr und Jahr. Die Leitung einer Einheit sieht die Kennzahlen jederzeit und gibt den Bericht frei; das Dezernat sieht danach Halbjahres- und Jahresberichte, die Direktion nur Jahresberichte. Niemand sonst kann die Freigabe erzwingen.',
+        none: 'Für Sie gibt es keine Kennzahlen-Berichte.',
+        unit: 'Berichte von {unit}',
+        released: 'Freigegeben am {date}',
+        pending: 'Noch nicht freigegeben',
+        open: 'Bericht {label} von {unit} öffnen',
+        release: 'Bericht {label} freigeben',
+        level: {
+            head: 'Sie leiten diese Einheit.',
+            above: 'Sie sehen freigegebene Halbjahres- und Jahresberichte.',
+            top: 'Sie sehen freigegebene Jahresberichte.',
+        },
+        report: 'Bericht {label}: {unit}',
+        asOf: 'Freigegeben am {date}; die Kennzahlen zeigen den Stand dieses Tages.',
+        back: 'Zu allen Berichten',
+        noServices: 'Dieser Bericht enthält keine Services, die Sie sehen dürfen.',
+    },
 } as const;
 
 export default texts;

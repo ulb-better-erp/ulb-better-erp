@@ -24,7 +24,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 | E2E (Playwright) | the built app on a fresh database (two `migrate:safe` at once, a third finds nothing, MIG-05/06); `e2e/tests/` on desktop and phone; no script errors, no request to a foreign host; the scenarios again without a browser (headless host, [headless](/ai-control/headless.md)); the click-path walk on a fresh database with `demo:seed`, budgets in `e2e/clickpath-budgets.json` that only tighten ([UX standards](/ai-control/ux-standards.md)); then the V3 build (`--features zone-v3`) on a fresh database with `ZONE=v3`, which runs only `e2e/tests/*.v3.ts` (zone band behind the second factor, #122) |
 | Migrations (upgrade from the last release) | MIG-05: the binary of the newest CalVer tag migrates and seeds a database, this code's `migrate:safe` upgrades it, a second run finds nothing, seed again, `/up` answers; a notice and nothing else while there is no tag ([migrations](/ops/migrations.md)) |
 | Mutation (changed lines) | merge queue only: `cargo mutants --in-diff` on the Rust lines of the merge group (without `src/zones/`) with the nightly's test selection per mutant; job `mutation-map` (15 minutes) makes the test map of the merge group and sets one shard per 12 mutants, at most 8, then the shards (40 minutes) run with `.github/scripts/mutation-select.sh`, the setup the nightly shares; a missed mutant fails the entry, a timeout does not (`cargo xtask mutants-exit --missed-fails`) |
-| Image | hadolint, Buildx build of the scratch image, `cargo xtask image-check` (CLI entry point, non-root, health check, size budget in `budgets.json`), no shell in the image, Trivy on image and repository, CycloneDX SBOM as artifact, for the zone V3 image (`--build-arg FEATURES=zone-v3`) the same `image-check`, no-shell and Trivy checks (the SBOM covers the N image), `cargo xtask compose-limits`, `cargo xtask compose-zones` and `cargo xtask compose-secrets` on the configuration with both zones, Compose smoke (minimal, demo twice, each with the live smoke through the proxy), zone V3 smoke: N's network reaches nothing of V3, a forged `X-Forwarded-For` gets `403` through the proxy and at the app ([image and Compose](/ops/docker.md)) |
+| Image | hadolint, Buildx build of the scratch image, `cargo xtask image-check` (CLI entry point, non-root, health check, size budget in `budgets.json`), no shell in the image, Trivy on image and repository, CycloneDX SBOM as artifact, for the zone V3 image (`--build-arg FEATURES=zone-v3`) the same `image-check`, no-shell and Trivy checks (the SBOM covers the N image), `cargo xtask compose-limits`, `cargo xtask compose-zones` and `cargo xtask compose-secrets` on the configuration with both zones, `cargo xtask compose-hardening` on every Compose file in every profile, Compose smoke (minimal, demo twice, each with the live smoke through the proxy), zone V3 smoke: N's network reaches nothing of V3, a forged `X-Forwarded-For` gets `403` through the proxy and at the app ([image and Compose](/ops/docker.md)) |
 | Merge conflicts | pull requests only: `cargo xtask conflicts`, pairwise with the other open pull requests ([merge conflicts](/ops/merge-conflicts.md)) |
 | Secrets and dependencies | gitleaks on the PR's own commits (whole history on push), `cargo deny check advisories bans sources licenses`; **[D]** licence policy (#183): only permissive licences in `[licenses] allow` of `deny.toml` (public repository under MIT, the image ships the binary), copyleft only as an exception with its reason (`[[licenses.exceptions]]` for crates, `npm-licenses.txt` for npm) |
 
@@ -70,7 +70,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 * **[E]** The release pull request runs the mutation setup of the reference
   (nova-imperium `mutation.yml`, read 2026-12-08) (owner, 18:19 UTC).
   **[V]** Port to Rust:
-  * Taken over: complete run in parallel shards (32 since 2026-12-11, 24 before), a gate job that merges
+  * Taken over: complete run in parallel shards (sized by the mutant count since 2026-12-18, see below), a gate job that merges
     the shard reports and checks the total score (break below 80 %) and
     every per-file floor of `mutation-floors.txt`; the merged report kept
     30 days as artifact `mutation-report`, the source for raising floors;
@@ -185,6 +185,30 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     the app's test programs execute central files that change daily, so
     only 1 to 11 % of the test time of 2026-12-11 to 2026-12-14 could
     have been skipped, 0 % with `Cargo.lock` in the key).
+  * **[V]** Shards sized by the mutant count (#758, 2026-12-18): the
+    night of 2026-12-18 was cancelled, shard 9 of 24 (416 mutants) ran
+    into its 180 minutes. The 24 shard logs: 22 mutants loop forever and
+    each held cargo-mutants' automatic timeout (5 x baseline, 1,221 s);
+    without them a mutant cost 10 to 21 s, setup and baseline 7 to 11
+    minutes. Since then job `test-map` lists the mutants
+    (`.github/scripts/mutation-shards.sh`) and `cargo xtask
+    mutation-shards` makes one shard per 250 mutants with selection, per
+    60 without (Saturday; 90 s per mutant is an estimate **[U]** until
+    the first such Saturday is measured), more than 256 fails. Every
+    mutating call passes `--timeout 600`. Model in
+    `crates/xtask/src/mutation/shards.rs`, checked by
+    `every_plan_stays_below_the_gate_share_of_the_shard_timeout`: setup
+    12 minutes + mutants at the slowest rate + 2 hangs stay below the
+    gate's 75 %. A growing workspace gets more shards; a slower test
+    suite shows in the gate's 75 % check and is fixed by lowering
+    `per_shard`. Scheduled nights share one concurrency group, so
+    Sunday waits for the day-long Saturday run instead of taking 9 more
+    runners. Tests `every_mutating_call_bounds_the_time_of_a_hanging_mutant`
+    (`crates/xtask/tests/mutation_timeouts.rs`),
+    `no_workflow_takes_a_cancelled_job_for_a_passed_one` and
+    `no_step_output_hides_a_failing_command`
+    (`crates/xtask/tests/failed_or_cancelled.rs`): a job cut off by its
+    timeout ends as cancelled, and the issue job now opens on it.
 * **[V]** In place of mutation on pull requests, a cheap deterministic gate
   (one instrumented test build, no extra compile): `cargo xtask
   coverage-gate` fails a pull request when a Rust file it adds or changes
@@ -273,8 +297,9 @@ refused for it, 2026-12-08). The rules themselves are in
 
 1. Create the ruleset `main` from `.github/rulesets/main.json`
    (Settings → Rules → Rulesets → Import a ruleset): no deletion, no force
-   push, linear history, required check **CI Gate** (GitHub Actions), CodeQL
-   results (errors, security high or higher), merge queue with squash. Taken
+   push, linear history, required check **CI Gate** (GitHub Actions), merge
+   queue with squash. The CodeQL results rule (errors, security high or
+   higher) was dropped by the owner on 2026-12-18 (PR 757). Taken
    from nova-imperium's ruleset `main` (read 2026-12-08); left out: Copilot
    code review and Code Quality (review runs with the code-review skill).
    The repository moved to the organisation `ulb-better-erp` for the merge

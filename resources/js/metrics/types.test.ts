@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { availabilityText, cadenceText, responseText, servicePath, spanText, tenths } from './types';
+import { availabilityText, cadenceText, reportStateText, responseText, servicePath, spanText, tenths } from './types';
 
 // req: KPI-01.2
 describe('metrics in words', () => {
@@ -34,6 +34,23 @@ describe('metrics in words', () => {
     it('links a service by namespace and name', () => {
         expect(servicePath({ namespace: 'default', name: 'katalog suche', title: 'x', team: null })).toBe(
             '/service-metrics?service=default%2Fkatalog%20suche',
+        );
+    });
+});
+
+describe('metrics reports', () => {
+    it('says whether a report is released', () => {
+        const period = {
+            period: '2027-H1',
+            label: '1. Halbjahr 2027',
+            state: 'pending' as const,
+            report_id: null,
+            released_on: null,
+            may_release: false,
+        };
+        expect(reportStateText(period)).toBe('Noch nicht freigegeben');
+        expect(reportStateText({ ...period, state: 'released', report_id: 3, released_on: '2027-07-02' })).toBe(
+            'Freigegeben am 2027-07-02',
         );
     });
 });
