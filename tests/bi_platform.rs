@@ -325,9 +325,8 @@ fn every_semantic_model_of_the_build_reads() {
 }
 
 /// A model is shown only with its dataset: registered and visible.
-// req: BI-09.1
 #[laravel::test]
-async fn a_model_follows_the_gate_of_its_dataset(app: Application) {
+async fn a_model_follows_the_gate_of_its_dataset_req_bi_09_1_28b5(app: Application) {
     let org = org().await;
     let [a, _] = &org.teams;
     let member = person(a, &[], a, &org.root).await;
@@ -348,6 +347,10 @@ async fn a_model_follows_the_gate_of_its_dataset(app: Application) {
         body.get("table").is_none() && !body.to_string().contains("gold_v2"),
         "no table: {body}"
     );
+    let text = body.to_string();
+    for hidden in ["ticket_count", "\"column\"", "SELECT", "sum("] {
+        assert!(!text.contains(hidden), "no column or SQL ({hidden}): {body}");
+    }
     assert_eq!(
         call(&app, &member, "bi_platform.models.show", &model).await.0,
         404,
