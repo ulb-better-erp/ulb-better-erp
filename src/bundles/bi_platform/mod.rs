@@ -19,8 +19,9 @@ mod commands;
 mod datasets;
 mod demo;
 mod models;
-pub mod query;
 pub mod semantic;
+
+pub mod query;
 pub mod warehouse;
 
 use ulb_core::{Classified, InformationClass};
@@ -37,21 +38,15 @@ pub const KEY: &str = ulb_bundle_bi_platform::KEY;
 /// The key that lets an account register datasets.
 pub const MANAGE: &str = "bi_platform.manage";
 
-/// Every read command of the bundle, whatever its method (a tile query is
-/// a `POST`): each answers only through [`visible`]
+/// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 5] = [
+pub const GATED_READS: [&str; 4] = [
     "bi_platform.datasets.index",
     "bi_platform.datasets.show",
     "bi_platform.models.index",
     "bi_platform.models.show",
-    "bi_platform.query",
 ];
-
-/// The commands of the bundle that change something; every other command
-/// is a read and must be in [`GATED_READS`].
-pub const WRITES: [&str; 1] = ["bi_platform.datasets.store"];
 
 inventory::submit! {
     BundleEntry {
@@ -78,3 +73,12 @@ impl Classified for BiDataset {
 inventory::submit! {
     crate::registry::search::NotSearchable { bundle: KEY, reason: "datasets are found on the dashboards that use them (#413)" }
 }
+
+/// Reads of the bundle beside [`GATED_READS`] whose method is not `GET`
+/// (a tile query takes a JSON body): each answers only through [`visible`]
+/// as well (`every_bi_read_command_declares_its_datasets`).
+pub const GATED_POST_READS: [&str; 1] = ["bi_platform.query"];
+
+/// The commands of the bundle that change something; every other command
+/// is a read and must be in [`GATED_READS`] or [`GATED_POST_READS`].
+pub const WRITES: [&str; 1] = ["bi_platform.datasets.store"];

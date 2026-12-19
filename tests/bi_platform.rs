@@ -7,7 +7,7 @@
 
 mod doors;
 
-use app::bundles::bi_platform::{GATED_READS, KEY, WRITES};
+use app::bundles::bi_platform::{GATED_POST_READS, GATED_READS, KEY, WRITES};
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
 use app::registry::{Command, Method, set_switch};
@@ -299,7 +299,7 @@ fn every_bi_read_command_declares_its_datasets() {
         .map(|command| command.name)
         .collect();
     reads.sort_unstable();
-    let mut gated = GATED_READS.to_vec();
+    let mut gated = [GATED_READS.as_slice(), GATED_POST_READS.as_slice()].concat();
     gated.sort_unstable();
     assert_eq!(
         reads, gated,
@@ -307,6 +307,9 @@ fn every_bi_read_command_declares_its_datasets() {
     );
     for write in WRITES {
         assert_ne!(command(write).method, Method::Get, "{write} is listed as a write");
+    }
+    for read in GATED_POST_READS {
+        assert_ne!(command(read).method, Method::Get, "{read} belongs into GATED_READS");
     }
 }
 
