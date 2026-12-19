@@ -204,16 +204,12 @@ pub(super) fn no_space_of_service(call: &Call) -> SpaceFuture<'_> {
     })
 }
 
-/// A new draft lies in no space; an unknown unit answers `404`.
+/// A new draft lies in no space; an unknown or hidden unit answers `404`.
 fn no_space_of_unit(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
-        let unit = call.id("owner_unit_id")?;
-        let hidden = crate::org::hidden_by_flag(call.user.id).await?;
-        if crate::org::load_tree().await?.contains(unit) && !hidden.contains(&unit) {
-            Ok(None)
-        } else {
-            Err(laravel::abort(404))
-        }
+        // Hidden by a flag (#600) answers like unknown.
+        crate::org::require_unit(call.user.id, call.id("owner_unit_id")?).await?;
+        Ok(None)
     })
 }
 
