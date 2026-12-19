@@ -72,11 +72,18 @@ pub fn system_in(input: &Map<String, Value>) -> Option<String> {
 
 /// The reason the MCP door may not carry `command`'s data for `input`, or
 /// `None`.
-async fn held_by_door(command: &Command, input: &Map<String, Value>) -> Option<String> {
-    let service = service_answers()
+/// The service whose data `command` answers for `input`, by the command's
+/// own [`ServiceAnswer`]; `None` for a command that declares none.
+#[must_use]
+pub fn service_of(command: &str, input: &Map<String, Value>) -> Option<String> {
+    service_answers()
         .into_iter()
-        .find(|answer| answer.command == command.name)
-        .and_then(|answer| (answer.service)(input));
+        .find(|answer| answer.command == command)
+        .and_then(|answer| (answer.service)(input))
+}
+
+async fn held_by_door(command: &Command, input: &Map<String, Value>) -> Option<String> {
+    let service = service_of(command.name, input);
     let class = match service {
         // A class that cannot be read is held (V4 passes nowhere).
         Some(reference) => data_class(&reference).await.unwrap_or(InformationClass::V4),
@@ -141,6 +148,32 @@ mod tests {
         assert_eq!(entity_in(&numeric).as_deref(), Some("system:default/1234"));
         assert_eq!(entity_in(&numeric), entity_in(&text));
         assert_eq!(system_in(&numeric).as_deref(), Some("system:default/1234"));
+    }
+
+    /// Each command reads the service by its own declaration, and a command
+    /// without one names none, whatever its input holds.
+    #[test]
+    fn a_command_names_its_service_by_its_own_declaration() {
+        let system = input(json!({ "namespace": "default", "name": "opac" }));
+        let entity = input(json!({ "kind": "component", "namespace": "default", "name": "opac" }));
+        assert_eq!(
+            service_of("metrics_reports.show", &system).as_deref(),
+            Some("system:default/opac")
+        );
+        assert_eq!(
+            service_of("software_catalog.show", &entity).as_deref(),
+            Some("component:default/opac")
+        );
+        assert_eq!(service_of("software_catalog.show", &system), None, "needs its kind");
+        for answer in service_answers() {
+            assert!(
+                service_of(answer.command, &entity).is_some(),
+                "{} names the service of a full entity path",
+                answer.command
+            );
+        }
+        assert_eq!(service_of("software_catalog.index", &entity), None);
+        assert_eq!(service_of("no.such.command", &entity), None);
     }
 
     #[test]

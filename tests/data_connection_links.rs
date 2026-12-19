@@ -913,3 +913,30 @@ async fn a_refresh_that_changes_nothing_writes_nothing(app: Application) {
     let after = [stamps("gitlab", OPAC).await, stamps("grafana", PORTAL).await];
     assert_eq!(before, after, "neither the state nor its time moves without a change");
 }
+
+#[laravel::test]
+async fn a_suspended_link_takes_the_new_reason_and_keeps_its_time(app: Application) {
+    use app::outbox::connections::links::refresh_service;
+    let org = org().await;
+    catalog(&org, "V2", "V2").await;
+    clear(&app, &org, "grafana", "V2").await;
+    link(&app, &org, "grafana", PORTAL).await;
+    clear(&app, &org, "grafana", "V1").await;
+    let reason = listed(&app, &org, "grafana", PORTAL).await["reason"].clone();
+    assert!(reason.as_str().unwrap().contains("V2"), "{reason}");
+    let (since, _) = stamps("grafana", PORTAL).await;
+
+    app.travel(120.seconds());
+    refresh_service(PORTAL, InformationClass::V3).await.unwrap();
+    let row = listed(&app, &org, "grafana", PORTAL).await;
+    assert_eq!(row["state"], "suspended", "{row}");
+    assert!(
+        row["reason"].as_str().unwrap().contains("V3"),
+        "the reason follows the class: {row}"
+    );
+    assert_eq!(
+        stamps("grafana", PORTAL).await.0,
+        since,
+        "still suspended since the first time"
+    );
+}
