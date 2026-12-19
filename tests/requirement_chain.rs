@@ -1,0 +1,475 @@
+//! The chain of a requirement (#73; ANF-02, ANF-03): sections link work
+//! items, whose merge requests and environments come from gitlab-sync; each
+//! section has a stage in plain text, and a new stage sends feedback to the
+//! requirement's readers without anyone sending it. The pure stage rules
+//! are tested in `crates/bundles/requirements/src/chain_tests.rs`.
+
+mod doors;
+
+use app::bundles::gitlab_sync::models::{GitLabEnvironment, GitLabMergeRequest, WorkItem};
+use app::bundles::requirements::chain::RefreshStages;
+use app::models::User;
+use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
+use app::registry::{self, set_switch};
+use app::spaces::Space;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use serde_json::Value;
+use ulb_core::events::{Actor, NewEvent, PLATFORM};
+
+/// Project of the team's work items.
+const PROJECT: u64 = 501;
+
+/// A department with a team and its space; the team's lead (writes
+/// requirements), a member of the team without a role, a member of an
+/// isolated institute (submits from outside) and a work item of each team.
+struct Org {
+    lead: User,
+    member: User,
+    stranger: User,
+    space: Space,
+    item: WorkItem,
+    hidden_item: WorkItem,
+}
+
+async fn kind(key: &str, isolated: bool) -> laravel::Result<OrgUnitKind> {
+    create!(OrgUnitKind {
+        key: key,
+        label: key,
+        isolated: isolated,
+        owns_services: key == "team"
+    })
+    .await
+}
+
+async fn unit(parent: Option<&OrgUnit>, kind: &OrgUnitKind, name: &str) -> laravel::Result<OrgUnit> {
+    create!(OrgUnit {
+        parent_id: parent.map(|p| p.id),
+        kind_id: kind.id,
+        name: name
+    })
+    .await
+}
+
+async fn join(unit: &OrgUnit) -> laravel::Result<User> {
+    let user = User::factory().create().await?;
+    create!(OrgUnitMember {
+        org_unit_id: unit.id,
+        user_id: user.id
+    })
+    .await?;
+    Ok(user)
+}
+
+async fn work_item(unit: &OrgUnit, project: u64, iid: u64, title: &str) -> laravel::Result<WorkItem> {
+    create!(WorkItem {
+        org_unit_id: unit.id,
+        gitlab_project_id: project,
+        gitlab_issue_id: Some(70_000 + iid),
+        gitlab_iid: Some(iid),
+        title: title,
+        state: "opened",
+        web_url: Some(format!("https://git.example.test/projects/{project}/-/issues/{iid}")),
+        sync_state: "synced"
+    })
+    .await
+}
+
+async fn org() -> laravel::Result<Org> {
+    let team_kind = kind("team", false).await?;
+    let root = unit(None, &kind("directorate", false).await?, "Organisation").await?;
+    let department = unit(Some(&root), &kind("department", false).await?, "Department").await?;
+    let team = unit(Some(&department), &team_kind, "Team Discovery").await?;
+    let institute = unit(Some(&root), &kind("institute", true).await?, "Institute").await?;
+    let institute_team = unit(Some(&institute), &team_kind, "Institute team").await?;
+    let lead = join(&team).await?;
+    let not_root_only = |entry: &app::roles::PermissionEntry| !entry.root_only;
+    app::roles::give_root_role(app::roles::LEAD, not_root_only, lead.id, team.id).await?;
+    let space = create!(Space {
+        team_id: team.id,
+        name: "Discovery",
+        class: "V2"
+    })
+    .await?;
+    Ok(Org {
+        member: join(&team).await?,
+        stranger: join(&institute_team).await?,
+        lead,
+        space,
+        item: work_item(&team, PROJECT, 7, "Export als RIS").await?,
+        hidden_item: work_item(&institute_team, 909, 3, "Interne Aufgabe").await?,
+    })
+}
+
+async fn call(app: &Application, user: &User, name: &str, input: &Value) -> (u16, Value) {
+    let command = registry::command(name).unwrap_or_else(|| panic!("no command {name}"));
+    doors::rest(app, user, command, input).await
+}
+
+fn sections() -> Value {
+    json!([
+        { "key": "1", "heading": "Ziel", "text": "Gemerkte Titel lassen sich exportieren." },
+        { "key": "2", "heading": "Formate", "text": "RIS und BibTeX." }
+    ])
+}
+
+/// A requirement of the team's space, written by its lead.
+async fn requirement(app: &Application, org: &Org) -> Value {
+    let input = json!({ "space_id": org.space.id, "title": "Merkliste exportieren", "sections": sections() });
+    let (status, created) = call(app, &org.lead, "requirements.store", &input).await;
+    assert_eq!(status, 201, "{created}");
+    created["id"].clone()
+}
+
+/// A requirement the stranger submitted through the space's intake.
+async fn submitted(app: &Application, org: &Org) -> Value {
+    let input = json!({ "space_id": org.space.id, "name": "Anforderungen an Discovery", "open": true });
+    let (status, intake) = call(app, &org.lead, "requirements.intake.update", &input).await;
+    assert_eq!(status, 200, "{intake}");
+    let input = json!({ "intake_id": intake["id"], "title": "Merkliste exportieren", "sections": sections() });
+    let (status, created) = call(app, &org.stranger, "requirements.submit", &input).await;
+    assert_eq!(status, 201, "{created}");
+    created["id"].clone()
+}
+
+async fn chain(app: &Application, user: &User, id: &Value) -> (u16, Value) {
+    call(app, user, "requirements.chain", &json!({ "requirement_id": id })).await
+}
+
+async fn link(app: &Application, user: &User, id: &Value, section: &str, item: u64) -> (u16, Value) {
+    let input = json!({ "requirement_id": id, "section": section, "work_item_id": item });
+    call(app, user, "requirements.chain.link", &input).await
+}
+
+async fn release(id: &Value) -> laravel::Result<()> {
+    app::bundles::requirements::release(id.as_u64().or_abort(500)?).await
+}
+
+async fn merge_request(item: &WorkItem, iid: u64, state: &str, branch: &str) -> laravel::Result<()> {
+    create!(GitLabMergeRequest {
+        work_item_id: item.id,
+        project_id: item.gitlab_project_id,
+        merge_request_id: 80_000 + iid,
+        iid: iid,
+        title: format!("Export {iid}"),
+        state: state,
+        source_branch: branch,
+        web_url: format!(
+            "https://git.example.test/projects/{}/-/merge_requests/{iid}",
+            item.gitlab_project_id
+        ),
+        pipeline_id: None,
+        pipeline_status: None,
+        pipeline_web_url: None
+    })
+    .await?;
+    Ok(())
+}
+
+async fn environment(project: u64, id: u64, name: &str, tier: &str) -> laravel::Result<()> {
+    create!(GitLabEnvironment {
+        project_id: project,
+        environment_id: id,
+        name: name,
+        state: "available",
+        tier: Some(tier.to_owned()),
+        external_url: Some(format!("https://{id}.example.test"))
+    })
+    .await?;
+    Ok(())
+}
+
+fn section<'a>(chain: &'a Value, key: &str) -> &'a Value {
+    chain["sections"]
+        .as_array()
+        .and_then(|sections| sections.iter().find(|section| section["key"] == key))
+        .unwrap_or_else(|| panic!("no section {key} in {chain}"))
+}
+
+/// The stage label of every section, in order.
+fn stages(chain: &Value) -> Vec<String> {
+    chain["sections"]
+        .as_array()
+        .map(|sections| {
+            sections
+                .iter()
+                .map(|section| section["stage_label"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// ANF-02 ---------------------------------------------------------------------
+
+#[laravel::test]
+async fn a_section_leads_to_its_work_items_merge_requests_and_environments_req_anf_02_1_9a8e(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = requirement(&app, &org).await;
+    merge_request(&org.item, 12, "opened", "export-ris").await?;
+    environment(PROJECT, 1, "production", "production").await?;
+    let (status, linked) = link(&app, &org.lead, &id, "2", org.item.id).await;
+    assert_eq!(status, 201, "{linked}");
+    let (status, seen) = chain(&app, &org.member, &id).await;
+    assert_eq!(status, 200, "{seen}");
+    assert_eq!(section(&seen, "1")["items"], json!([]));
+    let items = &section(&seen, "2")["items"];
+    assert_eq!(items[0]["id"], format!("WI-{}", org.item.id));
+    assert_eq!(items[0]["title"], "Export als RIS");
+    assert_eq!(items[0]["delivery"]["merge_requests"][0]["iid"], 12);
+    assert_eq!(items[0]["delivery"]["environments"][0]["name"], "production");
+    // A second link of the same pair changes nothing.
+    let (status, again) = link(&app, &org.lead, &id, "2", org.item.id).await;
+    assert_eq!(
+        (status, &again["sections"][1]["items"].as_array().map(Vec::len)),
+        (201, &Some(1))
+    );
+    // Only who writes the requirement links, only work items they see, only
+    // to sections of the newest version.
+    assert_eq!(link(&app, &org.member, &id, "1", org.item.id).await.0, 403);
+    assert_eq!(link(&app, &org.lead, &id, "1", org.hidden_item.id).await.0, 404);
+    assert_eq!(link(&app, &org.lead, &id, "1", u64::from(u32::MAX)).await.0, 404);
+    let (status, refused) = link(&app, &org.lead, &id, "9", org.item.id).await;
+    assert_eq!(status, 422, "{refused}");
+    assert_eq!(chain(&app, &org.stranger, &id).await.0, 404);
+    // Unlinking takes the work item off the section.
+    let unlink = json!({ "requirement_id": id, "link_id": items[0]["link_id"] });
+    assert_eq!(
+        call(&app, &org.member, "requirements.chain.unlink", &unlink).await.0,
+        403
+    );
+    let (status, after) = call(&app, &org.lead, "requirements.chain.unlink", &unlink).await;
+    assert_eq!((status, &section(&after, "2")["items"]), (200, &json!([])));
+    assert_eq!(call(&app, &org.lead, "requirements.chain.unlink", &unlink).await.0, 404);
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_chain_shows_every_environment_of_the_repository_also_short_lived_ones_req_anf_02_2_c2d9(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = requirement(&app, &org).await;
+    merge_request(&org.item, 4, "opened", "filter").await?;
+    environment(PROJECT, 1, "production", "production").await?;
+    environment(PROJECT, 2, "staging", "staging").await?;
+    environment(PROJECT, 3, "review/filter", "development").await?;
+    // Another repository's environments are not this work item's.
+    environment(909, 4, "elsewhere", "production").await?;
+    assert_eq!(link(&app, &org.lead, &id, "1", org.item.id).await.0, 201);
+    let (_, seen) = chain(&app, &org.member, &id).await;
+    let delivery = &section(&seen, "1")["items"][0]["delivery"];
+    let names: Vec<&str> = delivery["environments"]
+        .as_array()
+        .or_abort(500)?
+        .iter()
+        .filter_map(|environment| environment["name"].as_str())
+        .collect();
+    assert_eq!(names, ["production", "review/filter", "staging"]);
+    assert_eq!(delivery["environments"][1]["review_app_of"], 4, "{delivery}");
+    assert_eq!(delivery["merge_requests"][0]["review_app"], "review/filter");
+    Ok(())
+}
+
+// ANF-01 ---------------------------------------------------------------------
+
+#[laravel::test]
+async fn a_section_keeps_its_trace_across_versions_req_anf_01_3_013f(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = requirement(&app, &org).await;
+    assert_eq!(link(&app, &org.lead, &id, "2", org.item.id).await.0, 201);
+    // The next version changes section 2 and adds 3: the trace stays with the key.
+    let next = json!([
+        { "key": "1", "heading": "Ziel", "text": "Gemerkte Titel lassen sich exportieren." },
+        { "key": "2", "heading": "Formate", "text": "RIS, BibTeX und CSL-JSON." },
+        { "key": "3", "heading": "Umlaute", "text": "Bleiben erhalten." }
+    ]);
+    let input = json!({ "requirement_id": id, "base_version": 1, "title": "Merkliste exportieren", "sections": next });
+    let (status, saved) = call(&app, &org.lead, "requirements.update", &input).await;
+    assert_eq!(status, 200, "{saved}");
+    let (_, traced) = chain(&app, &org.member, &id).await;
+    let keys: Vec<&str> = traced["sections"]
+        .as_array()
+        .or_abort(500)?
+        .iter()
+        .filter_map(|section| section["key"].as_str())
+        .collect();
+    assert_eq!(keys, ["1", "2", "3"]);
+    assert_eq!(section(&traced, "2")["items"][0]["id"], format!("WI-{}", org.item.id));
+    assert_eq!(section(&traced, "3")["items"], json!([]));
+    // A version without the section drops it from the chain, and it takes no new link.
+    let fewer = json!([{ "key": "1", "heading": "Ziel", "text": "Nur noch das Ziel." }]);
+    let input = json!({ "requirement_id": id, "base_version": 2, "title": "Merkliste exportieren", "sections": fewer });
+    assert_eq!(call(&app, &org.lead, "requirements.update", &input).await.0, 200);
+    let (_, shorter) = chain(&app, &org.member, &id).await;
+    assert_eq!(shorter["sections"].as_array().map(Vec::len), Some(1), "{shorter}");
+    assert_eq!(link(&app, &org.lead, &id, "2", org.item.id).await.0, 422);
+    Ok(())
+}
+
+// ANF-03 ---------------------------------------------------------------------
+
+/// Moves `item` on a board from column `from` (`None`: placed on it) to
+/// `to`, as the board records it.
+async fn moved(user: &User, item: &WorkItem, from: Option<&str>, to: &str) -> laravel::Result<()> {
+    app::bundles::gitlab_sync::items::append(NewEvent {
+        artifact: app::bundles::gitlab_sync::items::ref_id(item.id)?,
+        actor: Actor::Account(user.id),
+        action: "moved".to_owned(),
+        source: PLATFORM.to_owned(),
+        occurred_at_ms: None,
+        external_id: None,
+        before: from.map(|from| json!({ "title": item.title, "state": item.state, "column": from })),
+        after: Some(json!({ "title": item.title, "state": item.state, "column": to })),
+        scope: None,
+    })
+    .await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn progress_shows_also_when_a_step_was_set_by_hand_req_anf_03_1_ed6f(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = submitted(&app, &org).await;
+    assert_eq!(link(&app, &org.lead, &id, "1", org.item.id).await.0, 201);
+    let (_, before) = chain(&app, &org.stranger, &id).await;
+    assert_eq!(stages(&before), ["Eingereicht", "Eingereicht"]);
+    release(&id).await?;
+    let (_, released) = chain(&app, &org.stranger, &id).await;
+    assert_eq!(stages(&released), ["Freigegeben", "Freigegeben"]);
+    // Placed on the board: nothing started yet. Moved on by hand: started,
+    // with no merge request in GitLab.
+    moved(&org.lead, &org.item, None, "Offen").await?;
+    assert_eq!(stages(&chain(&app, &org.stranger, &id).await.1)[0], "Freigegeben");
+    moved(&org.lead, &org.item, Some("Offen"), "In Arbeit").await?;
+    assert_eq!(
+        stages(&chain(&app, &org.stranger, &id).await.1),
+        ["In Umsetzung", "Freigegeben"]
+    );
+    // Closed by hand: live, without a merge or a deployment.
+    let mut item = WorkItem::find(org.item.id).await?.or_abort(500)?;
+    laravel::model::update!(item { state: "closed" }).await?;
+    let (status, live) = chain(&app, &org.stranger, &id).await;
+    assert_eq!(status, 200, "{live}");
+    assert_eq!(stages(&live), ["Live", "Freigegeben"]);
+    // The submitter sees the stages, never the team's work items.
+    assert_eq!(section(&live, "1")["items"], json!([]));
+    assert_eq!(live["may_write"], false);
+    assert_eq!(
+        section(&chain(&app, &org.member, &id).await.1, "1")["items"][0]["stage"],
+        "Live"
+    );
+    Ok(())
+}
+
+async fn run_stage_job() -> laravel::Result<()> {
+    RefreshStages.dispatch_sync().await
+}
+
+#[laravel::test]
+async fn a_new_stage_reaches_the_submitter_without_anyone_sending_it_req_anf_03_2_dfc1(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = submitted(&app, &org).await;
+    release(&id).await?;
+    assert_eq!(link(&app, &org.lead, &id, "2", org.item.id).await.0, 201);
+    // The first stage the job sees is recorded without feedback.
+    run_stage_job().await?;
+    assert_eq!(chain(&app, &org.stranger, &id).await.1["feedback"], json!([]));
+    merge_request(&org.item, 5, "merged", "export").await?;
+    environment(PROJECT, 1, "production", "production").await?;
+    run_stage_job().await?;
+    run_stage_job().await?;
+    let (status, seen) = chain(&app, &org.stranger, &id).await;
+    assert_eq!(status, 200, "{seen}");
+    let feedback = seen["feedback"].as_array().or_abort(500)?;
+    assert_eq!(feedback.len(), 1, "one change, one feedback: {seen}");
+    assert_eq!(feedback[0]["section"], "2");
+    assert_eq!(
+        feedback[0]["text"],
+        "Merkliste exportieren: Abschnitt 2 „Formate“ ist jetzt Live."
+    );
+    // A space whose bundle is off sends nothing more.
+    set_switch("requirements", org.space.id, false).await?;
+    let mut item = WorkItem::find(org.item.id).await?.or_abort(500)?;
+    laravel::model::update!(item { state: "opened" }).await?;
+    GitLabMergeRequest::query()
+        .filter(GitLabMergeRequest::work_item_id.eq(org.item.id))
+        .delete()
+        .await?;
+    run_stage_job().await?;
+    set_switch("requirements", org.space.id, true).await?;
+    assert_eq!(
+        chain(&app, &org.stranger, &id).await.1["feedback"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    Ok(())
+}
+
+// Doors ----------------------------------------------------------------------
+
+const COMMANDS: [&str; 3] = [
+    "requirements.chain",
+    "requirements.chain.link",
+    "requirements.chain.unlink",
+];
+
+async fn door_call(app: &Application, door: usize, user: &User, name: &str, input: &Value) -> (u16, Value) {
+    let command = registry::command(name).unwrap_or_else(|| panic!("no command {name}"));
+    if door == 0 {
+        doors::rest(app, user, command, input).await
+    } else {
+        doors::tool(app, user, command, input).await
+    }
+}
+
+#[laravel::test]
+async fn every_chain_command_answers_alike_through_rest_and_mcp(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = requirement(&app, &org).await;
+    let mut seen = Vec::new();
+    for door in 0..2 {
+        let input = json!({ "requirement_id": id, "section": "1", "work_item_id": org.item.id });
+        let (status, linked) = door_call(&app, door, &org.lead, COMMANDS[1], &input).await;
+        assert_eq!(status, 201, "door {door}: {linked}");
+        let (status, shown) = door_call(&app, door, &org.member, COMMANDS[0], &json!({ "requirement_id": id })).await;
+        assert_eq!(status, 200, "door {door}: {shown}");
+        let link_id = section(&shown, "1")["items"][0]["link_id"].clone();
+        let input = json!({ "requirement_id": id, "link_id": link_id });
+        let (status, unlinked) = door_call(&app, door, &org.lead, COMMANDS[2], &input).await;
+        assert_eq!(status, 200, "door {door}: {unlinked}");
+        let refused = json!({ "requirement_id": id, "section": "1", "work_item_id": org.hidden_item.id });
+        seen.push((
+            door_call(&app, door, &org.lead, COMMANDS[1], &refused).await.0,
+            door_call(&app, door, &org.stranger, COMMANDS[0], &json!({ "requirement_id": id }))
+                .await
+                .0,
+            door_call(&app, door, &org.member, COMMANDS[2], &input).await.0,
+        ));
+    }
+    assert_eq!(seen[0], seen[1], "both doors refuse alike");
+    assert_eq!(seen[0], (404, 404, 403));
+    let mut chain_commands: Vec<&str> = registry::commands()
+        .into_iter()
+        .map(|command| command.name)
+        .filter(|name| name.starts_with("requirements.chain"))
+        .collect();
+    chain_commands.sort_unstable();
+    assert_eq!(chain_commands, COMMANDS.to_vec(), "the list names every chain command");
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_switch_of_the_space_stops_the_chain(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = requirement(&app, &org).await;
+    set_switch("requirements", org.space.id, false).await?;
+    assert_eq!(chain(&app, &org.member, &id).await.0, 403);
+    assert_eq!(link(&app, &org.lead, &id, "1", org.item.id).await.0, 403);
+    assert_eq!(chain(&app, &org.stranger, &id).await.0, 404);
+    Ok(())
+}

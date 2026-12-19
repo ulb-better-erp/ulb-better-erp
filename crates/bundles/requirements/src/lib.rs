@@ -15,6 +15,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+pub mod chain;
+
 #[cfg(test)]
 mod lib_tests;
 
