@@ -29,7 +29,7 @@ its decisions [D] hold here. The agent is a chat author of kind `agent`
 |---|---|---|
 | 1 | The shared tool loop `ulb_core::agent` and the pure rules `ulb_bundle_ai_agent::rules` | Merged (PR 815): loop, rules, bundle registered with `ai_agent.status` (agent off), empty demo set |
 | 2 | Tables, admin configuration (name, provider, model, instructions, allow-list), event log, token limit per person and day | Merged (PR 832), see [Configuration](#configuration-and-limits): settings by the admin, `ai_agent_turns`, tokens per person and day |
-| 3 | Tools as registry commands: `GET` runs with the asker's rights, writes become proposals | Open, #760 |
+| 3 | Tools as registry commands: `GET` runs with the asker's rights, writes become proposals | #824, see [Tools](#tools) |
 | 4 | `@` mention in a space chat or thread, private conversation, answer on the live channel | Open, #760 |
 | 5 | Proposal cards: confirm, reject, expiry, one-time run | Open, #760 |
 | 6 | Hand-over from other bundles (ticket triage, AUT-03, TKT-10) | Open, #760 |
@@ -68,6 +68,28 @@ and neutralises every `tool-output` tag inside it. The BI chat ([bi-platform],
   limit`), so parallel requests never exceed the limit together; a charge
   over the limit answers `429` and charges nothing.
 
+# Tools
+
+* **[D]** `tools::tools_for(user)` is the admin's allow-list intersected
+  with the registered commands the person may run (`registry::may_run`:
+  a read-only account gets `GET` commands only), sorted, without
+  duplicates; empty while the agent is off. Names that no longer exist are
+  skipped. `GET /api/ai-agent/status` shows the caller their tool names.
+* **[D]** `tools::call(user, name, arguments)` runs a `GET` command through
+  `registry::execute` as the asker, so every right, switch, hidden-object
+  `404` and input check is the one of REST and MCP; a refusal comes back as
+  `Outcome::Error` with the REST status. Any other command never runs
+  here: it is `Outcome::Proposal` with the arguments as sent and does not
+  count as a write against the person's limit (slice 5 turns it into a
+  card; the confirming person's rights are checked then). A name that is
+  not offered is `UnknownTool` and runs nothing; arguments that are no JSON
+  object are `422`.
+* **[D]** Every call is one row of `ai_agent_turns` (`tool.call`,
+  `tool.proposed`, `tool.refused`) with the tool name and the kind of
+  outcome, never the arguments' values or the result data.
+* **[U]** Data class gating of results (`disclosure`) needs the provider
+  call of slice 4: results go to the model only through that gate.
+
 # Rules
 
 * Tools are the admin's allow-list intersected with the commands the asking
@@ -92,4 +114,6 @@ and neutralises every `tool-output` tag inside it. The BI chat ([bi-platform],
 | A8 | Someone without the right changes the agent's provider, instructions or tools | Settings need `ai_agent.manage` on the root; the allow-list names only registered commands | `the_settings_need_the_key_on_the_root`, `a_refused_update_changes_nothing` |
 | A9 | The log of the agent's actions is changed afterwards | Append-only table, trigger and runtime role; a save and its log entry in one transaction | `events_are_never_changed_or_deleted`, `a_save_and_its_log_entry_stand_or_fall_together`, `the_runtime_role_holds_exactly_its_rights_on_every_table` |
 | A10 | Parallel requests overshoot a person's daily tokens | One-statement charge; tokens really used are recorded even over the limit | `parallel_charges_never_exceed_the_limit_in_total`, `parallel_charges_of_more_than_half_let_exactly_one_through`, `tokens_really_used_are_always_recorded_and_then_nothing_is_left` |
+| A11 | The agent reads or writes more than the asker may, or runs a command not on the allow-list | Reads go through `registry::execute` as the asker; the tool list is the allow-list intersected with what the person may run; writes never run in the tool | Open, #824 |
+| A12 | A tool call leaks data into the log | The log holds the tool name and the outcome kind only | Open, #824 |
 | A7 | A name that looks like the agent's draws requests to the wrong author | Names are checked; only the admin sets it; mention parsing is exact | `a_name_holds_only_letters_digits_underscore_and_dash`, `a_mention_inside_a_word_or_of_a_longer_name_is_not` |
