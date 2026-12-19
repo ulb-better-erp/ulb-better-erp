@@ -719,6 +719,29 @@ async fn the_read_role_comes_from_its_secret_file(_app: Application) {
     std::fs::remove_file(&file).unwrap();
     let again = pool_of(&roles, "gold_v2").expect("a file read once is not read again");
     assert_eq!(run_on(&again, &count, 5000).await.unwrap(), json!([{ "n": 40 }]));
+    let direct = warehouse.role("v1", &["gold_v1"]).await;
+    direct.close().await;
+    let v1_file = dir.join("v1_url");
+    std::fs::write(&v1_file, warehouse.url("v1")).unwrap();
+    let both = Roles {
+        v1_url_file: path(&v1_file),
+        v2_url_file: path(&file),
+    };
+    let v1 = pool_of(&both, "gold_v1").unwrap();
+    let alive = Compiled {
+        sql: "SELECT '[{\"up\": 1}]'".to_owned(),
+        params: Vec::new(),
+    };
+    assert_eq!(run_on(&v1, &alive, 5000).await.unwrap(), json!([{ "up": 1 }]));
+    let refused = run_on(&v1, &count, 5000).await.unwrap_err();
+    assert_eq!(
+        refused.status().as_u16(),
+        503,
+        "the V1 role reads no V2 table: {refused}"
+    );
+    let v2 = pool_of(&both, "gold_v2").unwrap();
+    assert_eq!(run_on(&v2, &count, 5000).await.unwrap(), json!([{ "n": 40 }]));
+    v1.close().await;
     for v1_url_file in [path(&broken), path(&dir.join("missing"))] {
         let roles = Roles {
             v1_url_file,
@@ -730,5 +753,5 @@ async fn the_read_role_comes_from_its_secret_file(_app: Application) {
     pool.close().await;
     again.close().await;
     std::fs::remove_dir_all(&dir).unwrap();
-    warehouse.drop(&["v2"]).await;
+    warehouse.drop(&["v1", "v2"]).await;
 }
