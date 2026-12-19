@@ -92,7 +92,7 @@ test('a requirement is submitted through the open intake of a space', async ({ p
 });
 
 // Issue #79: a lead links a Penpot design to a requirement; the link opens Penpot, nothing of it is copied.
-test('a lead links a Penpot design to a requirement @ANF-10.1:e246', async ({ page }) => {
+test('a lead links a Penpot design to a requirement', async ({ page }) => {
     const title = `Design ${test.info().project.name} ${Date.now().toString(36)}`;
     await page.goto('/requirements');
     const form = page.locator('form', { has: page.getByRole('heading', { name: 'Neue Anforderung' }) });
