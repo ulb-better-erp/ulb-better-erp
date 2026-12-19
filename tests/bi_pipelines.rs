@@ -701,17 +701,120 @@ async fn one_broken_pipeline_never_stops_the_others(app: Application) {
         let text = file(key, "Test", &[&format!("component:default/{source}")]);
         assert_eq!(import(&app, &author, &text).await.0, 201);
     }
-    assert_eq!(deploy(&app, &deployer, "kept").await.0, 201);
-    assert_eq!(deploy(&app, &deployer, "broken").await.0, 201);
+    let reader = file("reader", "Liest", &["component:default/open"])
+        .replace(
+            "def gold_reader(bronze_reader):",
+            "def gold_reader(bronze_reader, gold_broken):",
+        )
+        .replace("FROM {bronze_reader}", "FROM {bronze_reader}, {gold_broken}");
+    assert_eq!(import(&app, &author, &reader).await.0, 201);
+    for key in ["kept", "broken", "reader"] {
+        assert_eq!(deploy(&app, &deployer, key).await.0, 201, "{key}");
+    }
     service("component:default/gone", "V4", &org.teams[0]).await;
-    let listed: Vec<Value> = deployed(&app, &deployer)
-        .await
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["key"].clone())
-        .collect();
-    assert_eq!(listed, [json!("kept")]);
+    let listed = |list: Value| -> Vec<String> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        listed(deployed(&app, &deployer).await),
+        ["kept"],
+        "broken and its reader are left out"
+    );
     let (status, body) = deploy(&app, &deployer, "later").await;
     assert_eq!(status, 201, "{body}");
+    // The node names of a left-out pipeline stay taken (P8).
+    let twin = file("twin", "Zwilling", &["component:default/open"])
+        .replace("bronze_twin", "bronze_broken")
+        .replace("gold_twin", "gold_broken");
+    assert_eq!(import(&app, &author, &twin).await.0, 201);
+    let (status, body) = deploy(&app, &deployer, "twin").await;
+    assert_eq!(status, 422, "{body}");
+    service("component:default/gone", "V1", &org.teams[0]).await;
+    assert_eq!(
+        listed(deployed(&app, &deployer).await),
+        ["broken", "kept", "later", "reader"]
+    );
+}
+
+/// A second problem in the same version tells a hidden input from a
+/// missing one no more than the input alone (P9).
+#[laravel::test]
+async fn a_second_problem_does_not_tell_hidden_from_missing(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/team-b", "V2", &org.teams[1]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let v1 = person(&org, &[DEPLOY]).await;
+    let v2 = person(&org, &[DEPLOY, READ_V2]).await;
+    for key in ["upper", "taken"] {
+        let source = if key == "upper" { "team-b" } else { "open" };
+        let text = file(key, "Oben", &[&format!("component:default/{source}")]);
+        assert_eq!(import(&app, &author, &text).await.0, 201);
+        assert_eq!(deploy(&app, &v2, key).await.0, 201);
+    }
+    let reads = |key: &str, input: &str| {
+        file(key, "Unten", &["component:default/open"])
+            .replace(
+                &format!("def gold_{key}(bronze_{key}):"),
+                &format!("def gold_{key}(bronze_{key}, {input}):"),
+            )
+            .replace(
+                &format!("FROM {{bronze_{key}}}"),
+                &format!("FROM {{bronze_{key}}}, {{{input}}}"),
+            )
+            + "\n\n@source(api=\"/api/tickets\", services=[\"component:default/open\"])\ndef bronze_taken(): ...\n"
+    };
+    for (key, input) in [("lower", "gold_upper"), ("lonely", "gold_nowhere")] {
+        let (status, body) = import(&app, &author, &reads(key, input)).await;
+        assert_eq!(status, 201, "{body}");
+    }
+    let (status, hidden) = deploy(&app, &v1, "lower").await;
+    assert_eq!(status, 422, "{hidden}");
+    let (status, missing) = deploy(&app, &v1, "lonely").await;
+    assert_eq!(status, 422, "{missing}");
+    assert_eq!(
+        hidden.to_string().replace("lower", "x").replace("gold_upper", "y"),
+        missing.to_string().replace("lonely", "x").replace("gold_nowhere", "y"),
+    );
+    assert!(
+        hidden.to_string().contains("bronze_taken"),
+        "the visible clash is named: {hidden}"
+    );
+}
+
+/// A new version that drops a node a hidden pipeline reads is refused with
+/// a message that names nothing of the hidden pipeline.
+#[laravel::test]
+async fn a_refusal_names_no_node_of_a_hidden_pipeline(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/secret", "V2", &org.teams[1]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let v2 = person(&org, &[DEPLOY]).await;
+    let v3 = person(&org, &[DEPLOY, READ_V2]).await;
+    let upper = file("upper", "Oben", &["component:default/open"]);
+    assert_eq!(import(&app, &author, &upper).await.0, 201);
+    assert_eq!(deploy(&app, &v2, "upper").await.0, 201);
+    let hidden = file("hiddenreader", "Verborgen", &["component:default/secret"])
+        .replace(
+            "def gold_hiddenreader(bronze_hiddenreader):",
+            "def gold_hiddenreader(bronze_hiddenreader, gold_upper):",
+        )
+        .replace("FROM {bronze_hiddenreader}", "FROM {bronze_hiddenreader}, {gold_upper}");
+    assert_eq!(import(&app, &author, &hidden).await.0, 201);
+    assert_eq!(deploy(&app, &v3, "hiddenreader").await.0, 201);
+    assert_eq!(
+        import(&app, &author, &upper.replace("gold_upper", "gold_upper_neu"))
+            .await
+            .0,
+        201
+    );
+    let (status, body) = deploy(&app, &v2, "upper").await;
+    assert_eq!(status, 422, "{body}");
+    assert!(!body.to_string().contains("hiddenreader"), "{body}");
+    assert!(body.to_string().contains("does not fit"), "{body}");
 }

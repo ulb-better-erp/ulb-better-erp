@@ -240,19 +240,14 @@ pub async fn deploy(user_id: u64, key: &str, number: Option<i64>) -> laravel::Re
         ));
     }
     locked(async || {
-        let others: Vec<Spec> = current()
+        let deployed: Vec<Spec> = current()
             .await?
             .iter()
-            .filter(|deployed| deployed.pipeline_id != pipeline.id)
             .map(|deployed| spec_of(&deployed.version))
             .collect::<laravel::Result<_>>()?;
-        let mut classes = classes_of(&others, &tree).await?;
+        let mut classes = classes_of(&deployed, &tree).await?;
         classes.extend(classes_of(std::slice::from_ref(&spec), &tree).await?);
-        let (mut specs, _) = healthy(others, &classes);
-        specs.push(spec.clone());
-        let lineages = pipeline::classes(&specs, |service| classes.get(&service.to_lowercase()).copied())
-            .map_err(|problems| refused(&spec, problems.iter().map(|problem| problem.reason.clone())))?;
-        hidden_inputs(&actor, &tree, &spec, &lineages).await?;
+        fits(&actor, &tree, &spec, deployed, &classes).await?;
         record(pipeline.id, &version, user_id).await
     })
     .await
@@ -277,31 +272,41 @@ fn refused(spec: &Spec, problems: impl Iterator<Item = String>) -> laravel::Erro
     laravel::abort_with(422, kept.join("\n"))
 }
 
-/// An input written by a deployed pipeline whose sources the deployer may
-/// not see is refused with the same words as an input nobody writes.
-async fn hidden_inputs(
+/// Whether `spec` fits in place of its pipeline's deployed version among
+/// the `deployed` ones. First against the pipelines the deployer may see,
+/// with the problems about the new pipeline's own nodes: a hidden pipeline
+/// is not in that graph, so an input it writes answers exactly like one
+/// nobody writes (P2, P9). Then against every deployed pipeline that still
+/// fits today, with one message that names nothing: a node another
+/// pipeline writes, also one left out for a broken source (P8), or a node
+/// that a hidden pipeline reads.
+async fn fits(
     actor: &Actor,
     tree: &OrgTree,
     spec: &Spec,
-    lineages: &BTreeMap<String, pipeline::Lineage>,
+    deployed: Vec<Spec>,
+    classes: &BTreeMap<String, InformationClass>,
 ) -> laravel::Result<()> {
-    let own: BTreeSet<&str> = spec.nodes.iter().map(|node| node.name.as_str()).collect();
-    for node in &spec.nodes {
-        for input in node.inputs.iter().filter(|input| !own.contains(input.as_str())) {
-            let services: Vec<String> = lineages
-                .get(input)
-                .map(|lineage| lineage.services.iter().cloned().collect())
-                .unwrap_or_default();
-            if !visible(actor, tree, &services).await? {
-                return Err(refused(
-                    spec,
-                    std::iter::once(format!(
-                        "node `{}`: input `{input}` is written by no pipeline",
-                        node.name
-                    )),
-                ));
-            }
+    let class_of = |service: &str| classes.get(&service.to_lowercase()).copied();
+    let taken: BTreeSet<String> = deployed
+        .iter()
+        .filter(|other| other.key != spec.key)
+        .flat_map(|other| other.nodes.iter().map(|node| node.name.clone()))
+        .collect();
+    let (mut all, lineages) = healthy(deployed, classes);
+    all.retain(|other| other.key != spec.key);
+    let mut seen = Vec::with_capacity(all.len() + 1);
+    for other in &all {
+        if visible(actor, tree, &upstream(other, &lineages)).await? {
+            seen.push(other.clone());
         }
+    }
+    seen.push(spec.clone());
+    pipeline::classes(&seen, class_of)
+        .map_err(|problems| refused(spec, problems.iter().map(|problem| problem.reason.clone())))?;
+    all.push(spec.clone());
+    if spec.nodes.iter().any(|node| taken.contains(&node.name)) || pipeline::classes(&all, class_of).is_err() {
+        return Err(refused(spec, std::iter::empty()));
     }
     Ok(())
 }
