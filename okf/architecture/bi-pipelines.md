@@ -101,6 +101,25 @@ restricted that the graph is exactly its structure and nothing else.
   `.deploy` (a second person who did not save that version), `.run`
   (#378), `.python` (author Python nodes). Hidden and missing pipelines
   answer the same `404`.
+* **[V]** Deploy (#376, PR 829): `bi_platform.pipelines.deploy` by a
+  second person with the key `.deploy`, never the author of that version;
+  deployments are append-only, the latest one of a pipeline is its
+  deployed version. The new version must fit twice: against the deployed
+  pipelines the deployer may see, with the problems about its own nodes,
+  so an input from a hidden pipeline answers exactly like one nobody
+  writes; then against every deployed pipeline, with one message that
+  names nothing (a node another pipeline writes, also one left out, or a
+  node a hidden pipeline reads). A pipeline counts as seen when the
+  deployer may see every source of every version, every service upstream
+  and every pipeline it reads from. Python nodes are refused until #423.
+* **[V]** `bi_platform.pipelines.deployed` is what the DAG factory reads:
+  version, spec and the target table of every node, gold in the schema of
+  its computed class, only what the caller may see. A deployed pipeline
+  that no longer fits (its service left the catalog or rose to V4) is
+  left out with everything reading it; the others keep running.
+* **[U]** Known gap: when a pipeline's own deployed version is broken,
+  its readers are already left out, so a new version that drops a node
+  they read is not refused (review of PR 829, low).
 * **[V]** Versions are append-only; a deploy pins one version; restore
   saves an old version as a new one (PIPE-10).
 * **[V]** Import is the same command on every door: the web page (upload
@@ -228,12 +247,12 @@ Grammar of the form (everything else is refused):
 | # | Risk | Answer | Test |
 |---|---|---|---|
 | P1 | Code runs on the platform when a file is imported | The file is parsed, never run; no Python in our image | `the_pipeline_module_runs_nothing_and_reads_nothing` |
-| P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer (#376) | `saving_needs_the_clearance_for_every_source_req_pipe_09_2_7787` |
+| P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer, also through other pipelines and their older versions | `saving_needs_the_clearance_for_every_source_req_pipe_09_2_7787`, `an_input_from_a_hidden_pipeline_answers_like_a_missing_one`, `an_older_version_upstream_keeps_its_readers_hidden` |
 | P3 | A gold table lands in a schema below its class | Schema computed from the class, never written | `a_gold_table_is_never_below_the_class_of_a_source_upstream` |
 | P4 | SQL reads a table not declared as an edge | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused: a guard against mistakes only, since SQL can name a table inside a string; the boundary is the pipeline's own role that reads only its inputs (#376) | `every_way_to_name_a_schema_in_sql_is_refused` (text); the role: open, #376 |
-| P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy` | Open, #376 |
+| P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy`, counted per version | `a_version_reaches_airflow_only_after_a_second_person_deploys_it_req_pipe_10_2_a50e`, `four_eyes_count_per_version` |
 | P6 | A Python node reads credentials or calls out | Isolated runner without secrets and network | Open, #423 |
 | P10 | A text of the editor (title, docstring, SQL, code) breaks the file: control characters, line separators, wide characters that shift the formatter's line breaks | Refused by the rules every door shares | `no_character_in_free_text_breaks_the_round_trip`, `a_title_holds_only_characters_of_one_column` |
 | P7 | A huge or deeply nested file exhausts the parser | Size cap 256 KiB, at most 200 nodes, line parser without recursion | `files_beyond_the_limits_are_refused_without_reading_them` |
-| P8 | Two pipelines write the same table | Deploy refuses a table another deployed pipeline writes; across curated files `cargo xtask bi-pipelines` | `classes_refuse_what_cannot_be_classed`, `name_key_and_writers_are_checked_across_files` |
-| P9 | Probing pipelines by key | Hidden and missing answer the same `404`, on reads and on a save over a hidden pipeline | `hidden_and_missing_pipelines_answer_alike_req_pipe_09_3_3373` |
+| P8 | Two pipelines write the same table | Deploy refuses a table another deployed pipeline writes, also one left out for a broken source; across curated files `cargo xtask bi-pipelines` | `classes_refuse_what_cannot_be_classed`, `name_key_and_writers_are_checked_across_files`, `a_table_written_by_another_deployed_pipeline_is_refused`, `one_broken_pipeline_never_stops_the_others` |
+| P9 | Probing pipelines by key | Hidden and missing answer the same `404`, on reads, on a save and a deploy; a deploy refusal names no node of a hidden pipeline | `hidden_and_missing_pipelines_answer_alike_req_pipe_09_3_3373`, `a_second_problem_does_not_tell_hidden_from_missing`, `a_refusal_names_no_node_of_a_hidden_pipeline` |
