@@ -1,0 +1,8 @@
+{
+    "expect": ["tiles: a list of 1 to 24 tiles"],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": []
+    }
+}

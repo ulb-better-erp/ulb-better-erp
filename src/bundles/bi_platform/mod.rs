@@ -19,18 +19,20 @@ mod commands;
 mod datasets;
 mod demo;
 pub mod deploy;
+pub mod llm;
 mod models;
 mod pipeline_commands;
 pub mod pipelines;
 pub mod semantic;
 
+pub mod dashboards;
 pub mod query;
 pub mod warehouse;
 
 use ulb_core::{Classified, InformationClass};
 
 pub use datasets::{DatasetView, index, register, show, store, visible};
-pub use models::{BiDataset, BiPipeline, BiPipelineVersion};
+pub use models::{BiDashboard, BiDashboardVersion, BiDataset, BiLlmProvider, BiPipeline, BiPipelineVersion};
 
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
@@ -40,6 +42,39 @@ pub const KEY: &str = ulb_bundle_bi_platform::KEY;
 
 /// The key that lets an account register datasets.
 pub const MANAGE: &str = "bi_platform.manage";
+
+/// Reads of the dashboards and the spec (#413), gated like
+/// [`GATED_READS`]: each answers only through [`visible`]
+/// (`spec.validate` is a `POST`, it takes the spec as its body).
+pub const DASHBOARD_READS: [&str; 5] = [
+    "bi_platform.dashboards.diff",
+    "bi_platform.dashboards.history",
+    "bi_platform.dashboards.index",
+    "bi_platform.dashboards.show",
+    "bi_platform.spec.validate",
+];
+
+/// Reads that show no data of a dataset, with the reason.
+pub const UNGATED_READS: [(&str, &str); 2] = [
+    (
+        "bi_platform.llm.providers.index",
+        "provider configuration for holders of bi_platform.llm.manage, no data",
+    ),
+    (
+        "bi_platform.spec.schema",
+        "the JSON Schema of the format, the same for everyone",
+    ),
+];
+
+/// The writes of the dashboards and the LLM providers (#413, #415), beside
+/// [`WRITES`].
+pub const DASHBOARD_WRITES: [&str; 5] = [
+    "bi_platform.dashboards.restore",
+    "bi_platform.dashboards.save",
+    "bi_platform.dashboards.store",
+    "bi_platform.llm.providers.save",
+    "bi_platform.llm.providers.test",
+];
 
 /// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
@@ -113,7 +148,43 @@ impl Classified for BiDataset {
 }
 
 inventory::submit! {
-    crate::registry::search::NotSearchable { bundle: KEY, reason: "datasets are found on the dashboards that use them (#413)" }
+    PermissionEntry {
+        key: dashboards::EDIT,
+        root_only: false,
+        description: "Save, restore and version the dashboards in the spaces of a team.",
+    }
+}
+
+/// A dashboard names a title and measures of the semantic layer; filter
+/// values in its spec are values of V2 gold tables at most.
+impl Classified for BiDashboard {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+impl Classified for BiDashboardVersion {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: llm::MANAGE_LLM,
+        root_only: true,
+        description: "Configure the LLM providers of the BI chat: endpoints, models, key files and budgets.",
+    }
+}
+
+/// A provider names an endpoint, models and the path of a key file; the
+/// key itself is never stored [D].
+impl Classified for BiLlmProvider {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+inventory::submit! {
+    crate::outbox::connections::KindSource { bundle: KEY, kinds: || Box::pin(llm::connection_kinds()) }
+}
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "dashboards are listed on the BI page of a space (#414); datasets are found on the dashboards that use them" }
 }
 
 /// Reads of the bundle beside [`GATED_READS`] whose method is not `GET`

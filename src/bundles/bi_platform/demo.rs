@@ -1,8 +1,10 @@
-//! Demo set `bi-platform` (#370): two datasets over services of the demo
+//! Demo set `bi-platform` (#370, #413): two datasets over services of the demo
 //! catalog, registered through the same function as the command. The OPAC
 //! holds V2 data and belongs to Team 1.1.1, so its dataset needs a V2
 //! clearance there; the harvester has no extra information, so it counts
-//! as V2 owned by the root.
+//! as V2 owned by the root. A dashboard over the OPAC model lies in the
+//! space of Team 1.1.1, imported like a certified file. A local LLM
+//! provider (#415) is configured with some usage of today.
 
 use ulb_bundle_bi_platform::{self as rules, DatasetInput};
 
@@ -29,11 +31,55 @@ const DATASETS: [(&str, &str, &str, &[&str]); 2] = [
     ),
 ];
 
+/// The demo dashboard in the space of Team 1.1.1, over the OPAC model.
+fn demo_spec() -> serde_json::Value {
+    serde_json::json!({
+        "spec": "ulb-dashboard/1",
+        "title": "OPAC-Tickets (Demo)",
+        "filters": [{ "dimension": "opac_tickets_per_day.channel", "default": null }],
+        "tiles": [
+            {
+                "id": "summe", "title": "Tickets in 90 Tagen",
+                "query": { "model": "opac_tickets_per_day", "measures": ["tickets"], "time": { "range": "last_90_days" } },
+                "chart": { "kind": "kpi", "y": "tickets" }
+            },
+            {
+                "id": "woche", "title": "Tickets je Woche und Kanal",
+                "query": { "model": "opac_tickets_per_day", "measures": ["tickets"], "dimensions": ["channel"],
+                           "time": { "grain": "week", "range": "last_90_days" } },
+                "chart": { "kind": "line", "x": "time", "y": "tickets", "color": "channel" }
+            },
+            {
+                "id": "zustand", "title": "Tickets je Zustand",
+                "query": { "model": "opac_tickets_per_day", "measures": ["tickets"], "dimensions": ["state"] },
+                "chart": { "kind": "bar", "x": "state", "y": "tickets" }
+            }
+        ]
+    })
+}
+
+async fn seed_dashboard() -> laravel::Result<()> {
+    {
+        let space = crate::spaces::demo_space("Katalogdienste").await?;
+        let spec = demo_spec();
+        let title = spec["title"].as_str().unwrap_or_default().to_owned();
+        if super::BiDashboard::first_where(super::BiDashboard::title.eq(title.as_str()))
+            .await?
+            .is_some()
+        {
+            return Ok(());
+        }
+        let admin = account(ADMIN).await?;
+        super::dashboards::import(space.id, &spec, admin.id, "file").await?;
+        Ok(())
+    }
+}
+
 inventory::submit! {
     DemoSet {
         key: KEY,
-        depends_on: &["core-identity", "core-org", "software-catalog"],
-        description: "Two BI datasets (OPAC tickets per day, V2 data of Team 1.1.1; harvested records per month) and the demo pipeline opac_tickets in two versions, version 2 deployed by a second person",
+        depends_on: &["core-identity", "core-org", "core-spaces", "software-catalog"],
+        description: "Two BI datasets (OPAC tickets per day, V2 data of Team 1.1.1; harvested records per month) the demo pipeline opac_tickets in two versions, version 2 deployed by a second person, and a dashboard of OPAC tickets in the space of Team 1.1.1",
         seed: seed_datasets,
     }
 }
@@ -54,6 +100,8 @@ fn seed_datasets(_: &DemoContext) -> DemoFuture<'_> {
             .map_err(|error| laravel::abort_with(500, format!("demo dataset {key}: {error}")))?;
             register(admin.id, &dataset).await?;
         }
+        seed_dashboard().await?;
+        seed_provider(admin.id).await?;
         seed_pipeline(admin.id).await
     })
 }
@@ -93,4 +141,29 @@ async fn deploy_pipeline() -> laravel::Result<()> {
     let deployer = account(DEPLOYER).await?;
     super::deploy::record(pipeline.id, &version, deployer.id).await?;
     Ok(())
+}
+
+/// A local OpenAI-compatible provider (such as Ollama on its default port)
+/// and some tokens the admin used today; its key file does not exist in a
+/// demo, so the admin page shows it unreadable.
+async fn seed_provider(admin_id: u64) -> laravel::Result<()> {
+    if super::BiLlmProvider::first_where(super::BiLlmProvider::name.eq("lokal"))
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let provider = ulb_bundle_bi_platform::llm::check(&ulb_bundle_bi_platform::llm::ProviderInput {
+        name: "lokal".to_owned(),
+        base_url: "http://localhost:11434/v1".to_owned(),
+        models: vec!["llama3.2".to_owned()],
+        default_model: "llama3.2".to_owned(),
+        key_file: "/run/secrets/llm-lokal".to_owned(),
+        daily_tokens_per_person: 20_000,
+        monthly_tokens: 1_000_000,
+        is_default: true,
+    })
+    .map_err(|error| laravel::abort_with(500, format!("demo provider: {error}")))?;
+    super::llm::store_provider(&provider).await?;
+    super::llm::count("lokal", admin_id, 120).await
 }

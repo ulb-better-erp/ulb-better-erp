@@ -1,0 +1,215 @@
+use serde_json::json;
+
+use super::*;
+
+fn input() -> ProviderInput {
+    ProviderInput {
+        name: "intern".to_owned(),
+        base_url: "https://llm.example.org/v1/".to_owned(),
+        models: vec!["small".to_owned(), "large".to_owned()],
+        default_model: "small".to_owned(),
+        key_file: "/run/secrets/llm-intern".to_owned(),
+        daily_tokens_per_person: 1000,
+        monthly_tokens: 100_000,
+        is_default: true,
+    }
+}
+
+fn refused(cases: Vec<(ProviderInput, ProviderError)>) {
+    for (input, error) in cases {
+        assert_eq!(check(&input), Err(error), "{input:?}");
+    }
+}
+
+/// The valid input changed by `change`.
+fn with(change: impl FnOnce(&mut ProviderInput)) -> ProviderInput {
+    let mut changed = input();
+    change(&mut changed);
+    changed
+}
+
+#[test]
+fn a_provider_is_an_internal_or_https_endpoint_with_a_key_file() {
+    let provider = check(&input()).expect("valid");
+    assert_eq!(provider.base_url, "https://llm.example.org/v1");
+    assert_eq!(kind(&provider.name), "llm-intern");
+    let local = with(|p| p.base_url = "http://10.0.0.5:8000/v1".to_owned());
+    assert!(check(&local).is_ok(), "a model in the own network");
+    assert!(kind_is_short(&kind(&"a".repeat(MAX_NAME))));
+    refused(vec![
+        (with(|p| p.name = "Intern".to_owned()), ProviderError::Name),
+        (with(|p| p.name = "a".repeat(MAX_NAME + 1)), ProviderError::Name),
+        (
+            with(|p| p.base_url = "http://llm.example.org/v1".to_owned()),
+            ProviderError::BaseUrl,
+        ),
+        (
+            with(|p| p.base_url = "https://user:pw@llm.example.org".to_owned()),
+            ProviderError::BaseUrl,
+        ),
+        (with(|p| p.key_file = "secrets/key".to_owned()), ProviderError::KeyFile),
+        (
+            with(|p| p.key_file = "/run/../etc/passwd".to_owned()),
+            ProviderError::KeyFile,
+        ),
+    ]);
+}
+
+#[test]
+fn models_and_budgets_are_checked() {
+    refused(vec![
+        (with(|p| p.models = vec![]), ProviderError::Models),
+        (
+            with(|p| p.models = vec!["small".to_owned(), "small".to_owned()]),
+            ProviderError::Models,
+        ),
+        (
+            with(|p| {
+                p.models = vec!["two words".to_owned()];
+                p.default_model = "two words".to_owned();
+            }),
+            ProviderError::Models,
+        ),
+        (
+            with(|p| p.default_model = "huge".to_owned()),
+            ProviderError::DefaultModel,
+        ),
+        (with(|p| p.monthly_tokens = 0), ProviderError::Budget),
+    ]);
+}
+
+fn kind_is_short(kind: &str) -> bool {
+    kind.len() <= 32
+}
+
+#[test]
+fn a_call_over_either_budget_is_refused() {
+    let provider = check(&input()).expect("valid");
+    assert_eq!(allows(&provider, 999, 99_999), Ok(()));
+    assert_eq!(
+        allows(&provider, 1000, 0),
+        Err(BudgetError::Person {
+            used: 1000,
+            limit: 1000
+        })
+    );
+    assert_eq!(
+        allows(&provider, 0, 100_000),
+        Err(BudgetError::Provider {
+            used: 100_000,
+            limit: 100_000
+        })
+    );
+}
+
+#[test]
+fn a_request_is_an_openai_chat_completion_with_tools() {
+    let request = ChatRequest {
+        model: "small".to_owned(),
+        messages: vec![
+            Message::text(Role::System, "Du baust Dashboards."),
+            Message {
+                role: Role::Assistant,
+                content: None,
+                tool_calls: vec![ToolCall {
+                    id: "c1".to_owned(),
+                    name: "models".to_owned(),
+                    arguments: "{}".to_owned(),
+                }],
+                tool_call_id: None,
+            },
+            Message::tool("c1", "{\"models\":[]}"),
+        ],
+        tools: vec![Tool {
+            name: "models".to_owned(),
+            description: "Modelle".to_owned(),
+            parameters: json!({ "type": "object" }),
+        }],
+        max_tokens: 500,
+    };
+    let body = request_body(&request);
+    assert_eq!(body["model"], "small");
+    assert_eq!(body["stream"], false);
+    assert_eq!(
+        body["messages"][0],
+        json!({ "role": "system", "content": "Du baust Dashboards." })
+    );
+    assert_eq!(body["messages"][1]["tool_calls"][0]["function"]["name"], "models");
+    assert_eq!(body["messages"][2]["tool_call_id"], "c1");
+    assert_eq!(body["tools"][0]["type"], "function");
+    assert!(
+        request_body(&ChatRequest {
+            tools: vec![],
+            ..request
+        })
+        .get("tools")
+        .is_none()
+    );
+}
+
+#[test]
+fn an_answer_with_text_or_tool_calls_is_read() {
+    let answer = parse_answer(&json!({
+        "choices": [{ "message": { "role": "assistant", "content": null, "tool_calls": [
+            { "id": "c1", "type": "function", "function": { "name": "query", "arguments": "{\"model\":\"m\"}" } }
+        ] }, "finish_reason": "tool_calls" }],
+        "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
+    }))
+    .expect("answer");
+    assert_eq!(answer.message.tool_calls[0].name, "query");
+    assert_eq!(answer.finish_reason, "tool_calls");
+    assert_eq!(answer.usage.total(), 17);
+    let text = parse_answer(&json!({ "choices": [{ "message": { "content": "OK" } }] })).expect("answer");
+    assert_eq!(text.message.content.as_deref(), Some("OK"));
+    assert_eq!((text.usage, text.finish_reason.as_str()), (Usage::default(), "stop"));
+    for broken in [
+        json!({}),
+        json!({ "choices": [] }),
+        json!({ "choices": [{}] }),
+        json!({ "choices": [{ "message": { "tool_calls": [{ "function": { "name": "x" } }] } }] }),
+    ] {
+        assert!(parse_answer(&broken).is_err(), "{broken}");
+    }
+}
+
+#[test]
+fn a_secret_is_redacted_from_text_and_tool_calls() {
+    let mut message = Message {
+        role: Role::Assistant,
+        content: Some("key sk-1 here".to_owned()),
+        tool_calls: vec![ToolCall {
+            id: "c".to_owned(),
+            name: "q".to_owned(),
+            arguments: "{\"k\":\"sk-1\"}".to_owned(),
+        }],
+        tool_call_id: None,
+    };
+    redact(&mut message, "");
+    assert_eq!(message.content.as_deref(), Some("key sk-1 here"));
+    redact(&mut message, "sk-1");
+    assert_eq!(message.content.as_deref(), Some("key [redacted] here"));
+    assert_eq!(message.tool_calls[0].arguments, "{\"k\":\"[redacted]\"}");
+}
+
+#[test]
+fn a_name_takes_digits_and_dashes_and_the_model_list_its_limit() {
+    for name in ["llm-2", "a1", "lokal-gpu-1"] {
+        assert!(check(&with(|p| p.name = name.to_owned())).is_ok(), "{name}");
+    }
+    let models = |n: usize| (0..n).map(|i| format!("m{i}")).collect::<Vec<_>>();
+    let full = with(|p| {
+        p.models = models(MAX_MODELS);
+        p.default_model = "m0".to_owned();
+    });
+    assert!(check(&full).is_ok(), "{MAX_MODELS} models");
+    refused(vec![
+        (with(|p| p.name = "llm_2".to_owned()), ProviderError::Name),
+        (
+            with(|p| {
+                p.models = models(MAX_MODELS + 1);
+                p.default_model = "m0".to_owned();
+            }),
+            ProviderError::Models,
+        ),
+    ]);
+}
