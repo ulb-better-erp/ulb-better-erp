@@ -18,7 +18,9 @@ sources:
 
 1. **Release pull request.** Someone with the owner's word starts the
    workflow "Release" by hand on `main` (`workflow_dispatch`). It refuses
-   any other branch and a commit whose "CI Gate" is not green, and skips
+   any other branch, a commit whose "CI Gate" is not green and a release
+   scope with a row that is not `test` (`cargo xtask release-scope`,
+   [acceptance](/requirements/acceptance.md), owner 2026-12-18), and skips
    when `RELEASE_APP_ID` of the environment `release` is empty. As the
    release app it runs `cargo xtask release-prepare`: next version,
    `VERSION`, the new section on top of `CHANGELOG.md`, the consumed
@@ -137,6 +139,10 @@ through `env:`; no job output carries it. Tests:
   release app opened the pull request. In the queue, head branch, author
   and the pull request's own files are read live from the API (a group's
   base..HEAD would also hold the entries ahead of it).
+* A pull request that changes `VERSION` (the release pull request), also
+  in the merge queue: `cargo xtask release-scope` fails while a row of the
+  release scope is not `test`, so a gap that lands after the prepare
+  blocks the merge instead of a half-published release.
 * Tests: `crates/xtask/src/release.rs`, `commands/release_gate.rs`,
   `commands/version_change.rs`; the workflow shape (gate before every
   publishing step, identity token, queue check, creation rulesets for
