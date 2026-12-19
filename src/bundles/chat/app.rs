@@ -5,7 +5,6 @@
 
 use laravel::auth::Authenticate;
 use laravel::inertia::{self, Page};
-use laravel::prelude::Redirect;
 
 use super::KEY;
 use crate::registry::Views;
@@ -16,7 +15,6 @@ inventory::submit! {
         prefix: "/chat-app",
         routes: |route| {
             route.middleware(Authenticate).group(|route| {
-                route.get("/", entry);
                 route.get("/start", show);
             });
         },
@@ -24,14 +22,9 @@ inventory::submit! {
     }
 }
 
-/// `GET /chat-app`: the short address; the app itself lives inside its scope `/chat-app/`, because a
-/// service worker controls only pages whose path starts with its scope (and `/chat-app/` itself is the
-/// directory of the static files).
-async fn entry() -> Redirect {
-    Redirect::to("/chat-app/start")
-}
-
-/// `GET /chat-app/start`: the app's one page and its start address; the spaces come with the shared props.
+/// `GET /chat-app/start`: the app's one page and its start address. It lies inside the app's scope
+/// `/chat-app/` (a service worker controls only pages whose path starts with its scope, and `/chat-app/`
+/// itself is the directory of the static files); the spaces come with the shared props.
 async fn show() -> Page {
     inertia::render("chat-app/Show", ())
 }

@@ -63,7 +63,11 @@ impl inertia::Middleware for HandleInertiaRequests {
 
     /// The chat app (CHT-11) has its own entry and root view; every other page uses `app`.
     fn root_view(&self, page: &inertia::RootPage<'_>) -> laravel::Result<laravel::view::Html> {
-        let view = if page.page().component.starts_with("chat-app/") { "chat-app" } else { "app" };
+        let view = if page.page().component.starts_with("chat-app/") {
+            "chat-app"
+        } else {
+            "app"
+        };
         page.view(view).render()
     }
 

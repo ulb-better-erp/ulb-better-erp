@@ -51,7 +51,10 @@ test('a signed out visitor gets the sign-in, and a signed in person has the sess
     page,
     browser,
 }) => {
-    const signedOut = await browser.newContext({ baseURL: test.info().project.use.baseURL, storageState: { cookies: [], origins: [] } });
+    const signedOut = await browser.newContext({
+        baseURL: test.info().project.use.baseURL,
+        storageState: { cookies: [], origins: [] },
+    });
     const guest = await signedOut.newPage();
     await guest.goto('/chat-app/start');
     await expect(guest).toHaveURL(/\/login/);
@@ -86,7 +89,10 @@ test('the worker caches the apps code only and an offline start shows the offlin
         expect(path === '/chat-app/offline.html' || path.startsWith('/build/assets/'), path).toBe(true);
 
     await context.setOffline(true);
-    await page.goto('/chat-app/start').catch(() => undefined);
+    // Offline the load fails by design; the worker answers with its offline page.
+    await page.goto('/chat-app/start').catch((error: unknown) => {
+        expect(String(error)).toContain('ERR_INTERNET_DISCONNECTED');
+    });
     await expect(page.getByRole('heading', { name: 'Keine Verbindung' })).toBeVisible();
     await context.setOffline(false);
 });
@@ -99,4 +105,15 @@ test('the app has no accessibility violations and is reachable by keyboard', asy
     expect(results.violations).toEqual([]);
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
+});
+
+// req: CHT-11.1
+test('the chat column of the platform offers the chat as an app', async ({ page }) => {
+    await page.goto('/');
+    const column = page.getByRole('complementary', { name: 'Chat' });
+    const expand = column.getByRole('button', { name: 'Chat ausklappen' });
+    if (await expand.isVisible()) await expand.click();
+    await column.getByRole('link', { name: 'Als App öffnen' }).click();
+    await expect(page).toHaveURL(/\/chat-app\/start$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chat');
 });

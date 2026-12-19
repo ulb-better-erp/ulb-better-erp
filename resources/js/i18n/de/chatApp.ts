@@ -4,6 +4,7 @@ const texts = {
     space: 'Raum',
     noSpace: 'Sie sehen noch keinen Raum. Der Chat gehört immer zu einem Raum.',
     openPlatform: 'Plattform im Browser öffnen',
+    openAsApp: 'Als App öffnen',
     notify: 'Benachrichtigungen erlauben',
     notifyOn: 'Benachrichtigungen sind an',
     notifyDenied: 'Benachrichtigungen sind im Browser gesperrt',
