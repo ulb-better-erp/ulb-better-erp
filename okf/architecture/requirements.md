@@ -133,6 +133,27 @@ Decided by Claude under the owner's delegation; overridable.
   it in `requirements.index`; never the team's other requirements. A
   closed intake keeps the submitter's read access.
 
+# Built in #79 [D]
+
+Decided by Claude under the owner's delegation (2026-12-16: decide on the
+basis of earlier decisions, the owner may revise); overridable.
+
+* **Bundle `penpot-link`:** `penpot_links` (requirement, URL, Penpot file
+  ID, title, preview file, creator; one link per design and requirement,
+  at most 20 per requirement). Commands `penpot_link.list|store|destroy`
+  under `/api/requirements/{id}/penpot-links`; the panel "Designs in
+  Penpot" on the requirement's page.
+* **Only our Penpot:** a link must be `https://` on the host of
+  `PENPOT_URL` (default `https://design.penpot.app`), without credentials,
+  with a `file-id` that is a UUID; anything else is refused, so a
+  requirement cannot carry links to other sites dressed as designs.
+* **Title and preview are given by the team** and stored with the link:
+  the platform holds no Penpot token and never calls Penpot, so nothing of
+  Penpot is copied or synchronised (slice decision). The preview is an
+  image file of the requirement's space; a submitter outside the team sees
+  the link without the preview. Fetching the title from Penpot with a
+  token stays possible later without changing the stored link.
+
 # Stakeholder portal [V]
 
 * **Slim view (STK-02, STK-05):** `/portal/requirements` lists the
