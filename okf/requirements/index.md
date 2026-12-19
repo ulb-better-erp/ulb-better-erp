@@ -6,6 +6,7 @@ Every page here has front matter with `title` and `description`. List them with 
 
 * [Anf](/requirements/anf/index.md) - the pages in requirements/anf/
 * [Aut](/requirements/aut/index.md) - the pages in requirements/aut/
+* [Bi](/requirements/bi/index.md) - the pages in requirements/bi/
 * [Brd](/requirements/brd/index.md) - the pages in requirements/brd/
 * [Cht](/requirements/cht/index.md) - the pages in requirements/cht/
 * [Cls](/requirements/cls/index.md) - the pages in requirements/cls/

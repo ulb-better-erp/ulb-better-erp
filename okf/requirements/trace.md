@@ -242,6 +242,7 @@ The issue numbers were read from the titles and bodies of all issues on
 | BI-13 | [BI platform](/requirements/bi-platform.md) | #413, #417 |
 | BI-14 | [BI platform](/requirements/bi-platform.md) | #413 |
 | BI-15 | [BI platform](/requirements/bi-platform.md) | #415, #416 |
+| BI-16 | [BI platform](/requirements/bi-platform.md) | #416 |
 | CLS-01 | [Service lifecycle](/requirements/service-lifecycle.md) | #706, #711 |
 | CLS-02 | [Service lifecycle](/requirements/service-lifecycle.md) | #707, #711 |
 | CLS-03 | [Service lifecycle](/requirements/service-lifecycle.md) | #708, #711 |
