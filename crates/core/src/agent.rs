@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 
 const CLOSE: &str = "</tool-output>";
 
-/// Most tool calls one request may start; the 31st is refused.
+/// Most tool calls one request may start; a reply whose calls would make
+/// it more is refused as a whole.
 pub const MAX_TOOL_STEPS: usize = 30;
 
 /// One tool call the model asks for.
@@ -91,6 +92,8 @@ pub struct Loop {
     tools: BTreeSet<String>,
     token_budget: u64,
     steps: usize,
+    /// Tool rounds that ran nothing (empty, or only tools not offered).
+    idle_rounds: usize,
     tokens: u64,
     stopped: Option<StopReason>,
 }
@@ -104,6 +107,7 @@ impl Loop {
             tools: tools.into_iter().collect(),
             token_budget,
             steps: 0,
+            idle_rounds: 0,
             tokens: 0,
             stopped: None,
         }
@@ -138,6 +142,14 @@ impl Loop {
         if self.steps.saturating_add(run.len()) > MAX_TOOL_STEPS {
             return self.stop(StopReason::StepLimit);
         }
+        if run.is_empty() {
+            // A model that keeps asking for nothing runnable must not keep
+            // the provider busy: as many idle rounds as steps are allowed.
+            self.idle_rounds += 1;
+            if self.idle_rounds > MAX_TOOL_STEPS {
+                return self.stop(StopReason::StepLimit);
+            }
+        }
         self.steps += run.len();
         Action::RunTools { run, unknown }
     }
@@ -160,8 +172,29 @@ impl Loop {
 /// marker inside the output is neutralised so it cannot end the frame early.
 #[must_use]
 pub fn tool_output_frame(tool: &str, output: &str) -> String {
-    let safe = output.replace(CLOSE, "&lt;/tool-output>");
-    format!("<tool-output name=\"{tool}\">\n{safe}\n{CLOSE}")
+    let tool = tool.replace('"', "&quot;");
+    format!("<tool-output name=\"{tool}\">\n{}\n{CLOSE}", neutralise(output))
+}
+
+/// Replaces the `<` of every opening or closing `tool-output` tag, in any
+/// case and with white space after the `<` or the `/`, by `&lt;`.
+fn neutralise(output: &str) -> String {
+    let mut safe = String::with_capacity(output.len());
+    for (at, c) in output.char_indices() {
+        if c == '<' && starts_tag(&output[at + 1..]) {
+            safe.push_str("&lt;");
+        } else {
+            safe.push(c);
+        }
+    }
+    safe
+}
+
+fn starts_tag(after_lt: &str) -> bool {
+    let rest = after_lt.trim_start();
+    let rest = rest.strip_prefix('/').unwrap_or(rest).trim_start();
+    rest.get(.."tool-output".len())
+        .is_some_and(|head| head.eq_ignore_ascii_case("tool-output"))
 }
 
 #[cfg(test)]
