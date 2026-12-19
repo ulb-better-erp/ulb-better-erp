@@ -14,6 +14,7 @@ ulb-core = { path = "../../core" }
 # YAML with limits for the semantic layer's files (#411); the bundle depends
 # on software-catalog anyway (`BundleEntry::depends_on`).
 ulb-bundle-software-catalog = { path = "../software-catalog" }
+ulb-pipeline = { path = "../../pipeline" }
 
 [lints]
 workspace = true

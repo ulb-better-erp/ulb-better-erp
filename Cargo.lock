@@ -4589,6 +4589,7 @@ dependencies = [
  "thiserror",
  "ulb-bundle-software-catalog",
  "ulb-core",
+ "ulb-pipeline",
 ]
 
 [[package]]
