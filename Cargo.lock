@@ -4564,6 +4564,10 @@ dependencies = [
 [[package]]
 name = "ulb-bundle-ai-agent"
 version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "ulb-core",
+]
 
 [[package]]
 name = "ulb-bundle-approvals"
@@ -4585,6 +4589,7 @@ dependencies = [
  "thiserror",
  "ulb-bundle-software-catalog",
  "ulb-core",
+ "ulb-pipeline",
 ]
 
 [[package]]

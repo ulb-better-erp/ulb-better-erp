@@ -3,7 +3,8 @@
 //! (`crate::requirement_results`). Reads the list of tracked files (the
 //! acceptance pages come from it) and the reports of the run: a `.json`
 //! file is a Playwright JSON report, any other file libtest output of the
-//! Rust tests.
+//! Rust tests. Warns about end-to-end tests with nearly the same pages and
+//! calls (duplicate candidates for the nightly review).
 
 use std::collections::BTreeMap;
 
@@ -28,13 +29,21 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
         .filter_map(|path| std::fs::read_to_string(path).ok().map(|text| (path.to_owned(), text)))
         .collect();
     let mut runs = BTreeMap::new();
+    let mut sequences = Vec::new();
     for report in reports {
         let text = read_file(report)?;
         if report.ends_with(".json") {
-            requirement_results::playwright(&text, &mut runs).map_err(|error| vec![format!("{report}: {error}")])?;
+            let error = |error| vec![format!("{report}: {error}")];
+            requirement_results::playwright(&text, &mut runs).map_err(error)?;
+            sequences.extend(requirement_results::sequences(&text).map_err(error)?);
         } else {
             requirement_results::libtest(&text, &mut runs);
         }
+    }
+    // A GitHub annotation shows on the run of main that the nightly review reads.
+    let prefix = if std::env::var_os("GITHUB_ACTIONS").is_some() { "::warning::" } else { "warning: " };
+    for warning in requirement_results::duplicates(&sequences) {
+        print(&format!("{prefix}{warning}\n"))?;
     }
     let rows = requirement_tests::ledger(&okf);
     let problems = requirement_results::check(&rows, &runs);
