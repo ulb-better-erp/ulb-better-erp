@@ -20,5 +20,5 @@ The rule and the scopes are those of the [main page](/requirements/acceptance.md
 | ANF-01.2 | Approvals are given to a version; the workflow records the released version, a newer version waits for its own | test |
 | ANF-01.3 | Traceability from a requirement's sections to work items, merge requests and environments | gap #73 |
 | ANF-07.1 | Images in a requirement's sections carry arrows, circles and rectangles with labels, stored as vectors | test |
-| ANF-10.1 | A requirement links Penpot designs of our instance with URL, title and preview image; Penpot's content is not synchronised | gap #79 |
+| ANF-10.1 | A requirement links Penpot designs of our instance with URL, title and preview image; Penpot's content is not synchronised | test |
 | ANF-11.1 | Accounts outside the team submit a requirement through a space's open intake; the submission enters the requirement's approval workflow | test |

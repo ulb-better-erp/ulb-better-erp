@@ -920,3 +920,168 @@ async fn a_submission_enters_the_approval_workflow_req_anf_11_1_b5ed(app: Applic
         );
     Ok(())
 }
+
+// Penpot links (#79, bundle penpot-link) ------------------------------------
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+const DESIGN: &str = "https://design.penpot.app/#/workspace?team-id=1&file-id=502b4555-3f5f-807a-8008-846dcb0f4417";
+
+async fn link(app: &Application, user: &User, id: &Value, url: &str, preview: Option<u64>) -> (u16, Value) {
+    let input = json!({ "requirement_id": id, "url": url, "title": "Trefferliste", "preview_file_id": preview });
+    call(app, user, "penpot_link.store", &input).await
+}
+
+async fn links(app: &Application, user: &User, id: &Value) -> (u16, Value) {
+    call(app, user, "penpot_link.list", &json!({ "requirement_id": id })).await
+}
+
+#[laravel::test]
+async fn a_requirement_links_penpot_designs_with_title_and_preview_req_anf_10_1_e246(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org(&app).await?;
+    let (_, created) = store(&app, &org.lead, org.space.id, "Trefferliste", sections()).await;
+    let id = created["id"].clone();
+    let image = upload(org.lead.id, org.space.id, "entwurf.png", PNG.to_vec(), Origin::Upload).await?;
+    let text = upload(org.lead.id, org.space.id, "notiz.txt", b"x".to_vec(), Origin::Upload).await?;
+    let foreign = upload(
+        org.admin.id,
+        org.other_space.id,
+        "fremd.png",
+        PNG.to_vec(),
+        Origin::Upload,
+    )
+    .await?;
+    // Only designs of our Penpot, previews only images of the space.
+    let (status, refused) = link(&app, &org.lead, &id, "https://evil.example/?file-id=1", Some(text.id)).await;
+    assert_eq!(status, 422, "{refused}");
+    let message = refused["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("url: ") && message.contains(&format!("preview_file_id: {}", text.id)),
+        "{message}"
+    );
+    assert_eq!(link(&app, &org.lead, &id, DESIGN, Some(foreign.id)).await.0, 422);
+    // Rights: writers link, readers read, strangers learn nothing.
+    assert_eq!(link(&app, &org.member, &id, DESIGN, None).await.0, 403);
+    assert_eq!(link(&app, &org.stranger, &id, DESIGN, None).await.0, 404);
+    let (status, linked) = link(&app, &org.lead, &id, DESIGN, Some(image.id)).await;
+    assert_eq!(status, 201, "{linked}");
+    assert_eq!(
+        linked["links"][0]["preview_url"],
+        format!("/files/spaces/{}/{}", org.space.id, image.id)
+    );
+    assert_eq!(
+        (&linked["may_write"], &linked["host"]),
+        (&json!(true), &json!("design.penpot.app"))
+    );
+    assert_eq!(
+        link(&app, &org.lead, &id, DESIGN, None).await.0,
+        422,
+        "one link per design"
+    );
+    let (status, read) = links(&app, &org.member, &id).await;
+    assert_eq!(
+        (status, &read["links"], &read["may_write"]),
+        (200, &linked["links"], &json!(false))
+    );
+    assert_eq!(links(&app, &org.stranger, &id).await.0, 404);
+    // Removing: writers only, and only links of this requirement.
+    let link_id = linked["links"][0]["id"].clone();
+    let remove = json!({ "requirement_id": id, "link_id": link_id });
+    assert_eq!(call(&app, &org.member, "penpot_link.destroy", &remove).await.0, 403);
+    let (_, other) = store(&app, &org.lead, org.space.id, "Andere", sections()).await;
+    let wrong = json!({ "requirement_id": other["id"], "link_id": link_id });
+    assert_eq!(call(&app, &org.lead, "penpot_link.destroy", &wrong).await.0, 404);
+    let (status, left) = call(&app, &org.lead, "penpot_link.destroy", &remove).await;
+    assert_eq!((status, &left["links"]), (200, &json!([])));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_submitter_reads_the_links_without_the_space_s_files_req_anf_10_1_e246(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org(&app).await?;
+    let intake = open_intake(&app, &org, true).await;
+    let (_, submitted) = submit(&app, &org.stranger, &intake["id"], sections()).await;
+    let id = submitted["id"].clone();
+    let image = upload(org.lead.id, org.space.id, "entwurf.png", PNG.to_vec(), Origin::Upload).await?;
+    assert_eq!(link(&app, &org.lead, &id, DESIGN, Some(image.id)).await.0, 201);
+    let (status, read) = links(&app, &org.stranger, &id).await;
+    assert_eq!(status, 200, "{read}");
+    assert_eq!(read["links"][0]["url"], DESIGN);
+    assert_eq!(
+        (&read["links"][0]["preview_url"], &read["may_write"]),
+        (&Value::Null, &json!(false))
+    );
+    assert_eq!(link(&app, &org.stranger, &id, DESIGN, None).await.0, 404);
+    Ok(())
+}
+
+#[laravel::test]
+async fn every_penpot_command_answers_alike_through_rest_and_mcp(app: Application) -> laravel::Result<()> {
+    let org = org(&app).await?;
+    let (_, created) = store(&app, &org.lead, org.space.id, "Trefferliste", sections()).await;
+    let id = created["id"].clone();
+    let mut called = Vec::new();
+    for door in 0..2 {
+        let url = DESIGN.replace("502b4555", if door == 0 { "602b4555" } else { "702b4555" });
+        let input = json!({ "requirement_id": id, "url": url, "title": "Tür" });
+        let (status, linked) = door_call(&app, door, &org.lead, "penpot_link.store", &input).await;
+        assert_eq!(status, 201, "door {door}: {linked}");
+        let (status, read) = door_call(
+            &app,
+            door,
+            &org.member,
+            "penpot_link.list",
+            &json!({ "requirement_id": id }),
+        )
+        .await;
+        assert_eq!(status, 200, "door {door}: {read}");
+        let last = linked["links"]
+            .as_array()
+            .and_then(|all| all.last())
+            .map(|link| link["id"].clone());
+        let input = json!({ "requirement_id": id, "link_id": last });
+        let (status, left) = door_call(&app, door, &org.lead, "penpot_link.destroy", &input).await;
+        assert_eq!(status, 200, "door {door}: {left}");
+        called.extend(["penpot_link.destroy", "penpot_link.list", "penpot_link.store"]);
+    }
+    let mut names: Vec<&str> = registry::commands()
+        .into_iter()
+        .filter(|command| command.bundle == "penpot-link")
+        .map(|command| command.name)
+        .collect();
+    names.sort_unstable();
+    called.sort_unstable();
+    called.dedup();
+    assert_eq!(names, called, "every command of the bundle ran on both doors");
+    for (user, name, input) in [
+        (
+            &org.member,
+            "penpot_link.store",
+            json!({ "requirement_id": id, "url": DESIGN, "title": "x" }),
+        ),
+        (
+            &org.lead,
+            "penpot_link.store",
+            json!({ "requirement_id": id, "url": "", "title": "" }),
+        ),
+        (&org.stranger, "penpot_link.list", json!({ "requirement_id": id })),
+        (
+            &org.lead,
+            "penpot_link.destroy",
+            json!({ "requirement_id": id, "link_id": 999_999 }),
+        ),
+    ] {
+        let rest = door_call(&app, 0, user, name, &input).await;
+        let mcp = door_call(&app, 1, user, name, &input).await;
+        assert!(rest.0 >= 400, "{name} {input}: {rest:?}");
+        assert_eq!(
+            (rest.0, &rest.1["message"]),
+            (mcp.0, &mcp.1["message"]),
+            "{name} {input}"
+        );
+    }
+    Ok(())
+}

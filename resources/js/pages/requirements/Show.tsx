@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 
 import Panel from '../../approvals/Panel';
+import PenpotLinks from '../../requirements/PenpotLinks';
 import { t } from '../../i18n';
 import Editor from '../../requirements/Editor';
 import Marked from '../../requirements/Marked';
@@ -140,7 +141,10 @@ export default function Show({ requirement, limits }: Props) {
                         ))}
                     </ol>
                 </div>
-                {requirement.sees_space && <Panel artifact={requirement.ref} />}
+                <div className="self-start">
+                    {requirement.sees_space && <Panel artifact={requirement.ref} />}
+                    <PenpotLinks requirementId={requirement.id} sections={shown.sections} />
+                </div>
             </div>
         </Page>
     );

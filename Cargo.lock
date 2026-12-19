@@ -4685,6 +4685,9 @@ dependencies = [
 [[package]]
 name = "ulb-bundle-penpot-link"
 version = "0.0.0"
+dependencies = [
+ "ulb-core",
+]
 
 [[package]]
 name = "ulb-bundle-personnel"
