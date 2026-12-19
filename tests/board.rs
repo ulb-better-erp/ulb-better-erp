@@ -171,9 +171,10 @@ async fn move_card(app: &Application, user: &User, item: &WorkItem, column: u64,
     .await
 }
 
-// req: BRD-05.3, BRD-03.1
 #[laravel::test]
-async fn each_space_has_one_board_with_ready_in_progress_and_done(app: Application) -> laravel::Result<()> {
+async fn each_space_has_one_board_with_ready_in_progress_and_done_req_brd_05_3_79e2(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     for (position, done) in [(0, true), (1, false)] {
         create!(app::bundles::work_items::ChecklistEntry {
@@ -240,9 +241,10 @@ async fn each_space_has_one_board_with_ready_in_progress_and_done(app: Applicati
     Ok(())
 }
 
-// req: BRD-03.1, BRD-05.4
 #[laravel::test]
-async fn a_card_moves_through_the_sub_columns_and_closes_its_issue_when_done(app: Application) -> laravel::Result<()> {
+async fn a_card_moves_through_the_sub_columns_and_closes_its_issue_when_done_req_brd_05_4_fa17(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let shown = board(&app, &org.lead, &org.space).await;
     let (progress, done) = (column_id(&shown, "In Arbeit"), column_id(&shown, "Erledigt"));
@@ -305,9 +307,8 @@ async fn a_card_moves_through_the_sub_columns_and_closes_its_issue_when_done(app
     Ok(())
 }
 
-// req: BRD-05.4
 #[laravel::test]
-async fn moving_needs_the_write_right_a_known_column_and_gitlab_for_a_state_change(
+async fn moving_needs_the_write_right_a_known_column_and_gitlab_for_a_state_change_req_brd_05_4_fa17(
     app: Application,
 ) -> laravel::Result<()> {
     let org = org().await?;
@@ -372,9 +373,10 @@ async fn moving_needs_the_write_right_a_known_column_and_gitlab_for_a_state_chan
     Ok(())
 }
 
-// req: BRD-04.1, BRD-04.2
 #[laravel::test]
-async fn the_wip_limit_stands_in_the_header_and_refuses_a_drop_over_it(app: Application) -> laravel::Result<()> {
+async fn the_wip_limit_stands_in_the_header_and_refuses_a_drop_over_it_req_brd_04_1_588e(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let shown = board(&app, &org.lead, &org.space).await;
     let ids: Vec<u64> = ["Bereit", "In Arbeit", "Erledigt"]

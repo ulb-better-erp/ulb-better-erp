@@ -21,8 +21,9 @@ function overlap(a: { x: number; y: number; width: number; height: number }, b: 
     return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-// req: UX-03.1
-test('the search is in the top bar on every page, "Mir zugewiesen" is the first entry', async ({ page }) => {
+test('the search is in the top bar on every page, "Mir zugewiesen" is the first entry @UX-03.1:27b6', async ({
+    page,
+}) => {
     await page.goto('/');
     // The search needs no open menu, on a phone neither (DS-NAV-01).
     const search = page.getByRole('banner').getByRole('searchbox', { name: 'Suche' });
@@ -47,8 +48,10 @@ test('the search is in the top bar on every page, "Mir zugewiesen" is the first 
     await expect(page.getByText('Keine Treffer für „Antrag“.')).toBeVisible();
 });
 
-// req: UX-02.1
-test('light by default, ignores the system mode, switch to dark persists', async ({ browser, baseURL }) => {
+test('light by default, ignores the system mode, switch to dark persists @UX-02.1:8b53', async ({
+    browser,
+    baseURL,
+}) => {
     const context = await browser.newContext({ baseURL, colorScheme: 'dark' });
     const page = await context.newPage();
     await page.goto('/');
@@ -80,8 +83,7 @@ test('light by default, ignores the system mode, switch to dark persists', async
     await context.close();
 });
 
-// req: UX-06.1
-test('all texts are German and the page language is German', async ({ page }) => {
+test('all texts are German and the page language is German @UX-06.1:3849', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     for (const [path, title] of [
@@ -110,8 +112,7 @@ test('all texts are German and the page language is German', async ({ page }) =>
     }
 });
 
-// req: WI-02.1, CHT-02.1
-test('the chat column on the right is never covered and can be collapsed', async ({ page }) => {
+test('the chat column on the right is never covered and can be collapsed @WI-02.1:bb36', async ({ page }) => {
     await page.goto('/');
     const chat = page.getByRole('complementary', { name: 'Chat' });
     const main = page.getByRole('main');

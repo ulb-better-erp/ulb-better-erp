@@ -215,9 +215,10 @@ fn titles(pages: &Value) -> Vec<String> {
 
 // Criterion 1: a two-way link between a work item and a wiki page. ---------
 
-// req: CHT-06.1
 #[laravel::test]
-async fn a_link_shows_on_the_page_and_on_the_work_item_on_both_doors(app: Application) -> laravel::Result<()> {
+async fn a_link_shows_on_the_page_and_on_the_work_item_on_both_doors_req_cht_06_1_817c(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let (status, linked) = both(&app, &org.lead, "wiki.links.store", &link_input(&org.page, &org.item)).await;
     // REST linked, MCP linked the same pair again: no error, one link.
@@ -364,9 +365,10 @@ async fn a_page_links_at_most_fifty_work_items_and_a_work_item_at_most_fifty_pag
 // Criterion 2: files attached to a linked page appear on the work item and
 // vice versa, one level deep. ----------------------------------------------
 
-// req: CHT-06.2
 #[laravel::test]
-async fn files_of_each_side_show_on_the_other_one_level_deep(app: Application) -> laravel::Result<()> {
+async fn files_of_each_side_show_on_the_other_one_level_deep_req_cht_06_2_96ad(
+    app: Application,
+) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
     let (status, file) = both(&app, &org.lead, "wiki.files.store", &page_file(&org.page, "ablauf.txt")).await;

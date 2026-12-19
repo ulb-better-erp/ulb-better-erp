@@ -143,9 +143,8 @@ async fn update(app: &Application, user: &User, values: Value, mcp: bool) -> (u1
     }
 }
 
-// req: CAT-04.1
 #[laravel::test]
-async fn the_fields_come_from_the_definition(app: Application) {
+async fn the_fields_come_from_the_definition_req_cat_04_1_c47e(app: Application) {
     let org = org().await;
     portal(&org.web).await;
     let (status, body) = show(&app, &org.member).await;
@@ -452,12 +451,11 @@ async fn the_page_offers_the_form_only_to_who_may_edit(app: Application) {
 #[path = "../database/migrations/2026_12_13_180000_split_catalog_confidentiality_classes.rs"]
 mod split_classes;
 
-// req: CAT-04.2
 /// Values stored before the split (one `information_class`) become the
 /// three confidentiality classes, so every zone shows what it showed; the
 /// result passes the current definition.
 #[laravel::test]
-async fn a_stored_information_class_becomes_three_confidentiality_classes(_app: Application) {
+async fn a_stored_information_class_becomes_three_confidentiality_classes_req_cat_04_2_e7e0(_app: Application) {
     use app::bundles::software_catalog::meta;
     let legacy = |value: Value| value.as_object().cloned().expect("map");
     meta::store(
@@ -513,9 +511,8 @@ inventory::submit! {
     app::bundles::software_catalog::data_class::DataClassListener { key: "test.hear", on_change: hear }
 }
 
-// req: CAT-04.2
 #[laravel::test]
-async fn the_data_class_governs_data_and_a_change_is_announced(app: Application) {
+async fn the_data_class_governs_data_and_a_change_is_announced_req_cat_04_2_e7e0(app: Application) {
     use app::bundles::software_catalog::data_class::data_class;
     use ulb_core::InformationClass;
 

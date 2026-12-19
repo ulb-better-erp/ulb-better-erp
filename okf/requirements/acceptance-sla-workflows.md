@@ -18,8 +18,8 @@ The rule and the scopes are those of the [main page](/requirements/acceptance.md
 |---|---|---|
 | TKT-05.4 | The SLA sets the deadline, counted in service hours with holidays and summer time | test |
 | TKT-07.1 | A category names its flow and its SLA | gap #783 |
-| TKT-07.2 | A ticket's category picks the flow it starts on (a guest's VPN access without the test step) | test |
+| TKT-07.2 | A ticket's category picks the flow it starts on (a guest's VPN access without the test step) | gap #783 |
 | TKT-07.3 | The team sets a ticket's category on its page; the requester never reads it | test |
 | TKT-08.1 | One central catalog that only holders of its role on the root unit edit; everyone reads it | test |
 | TKT-08.2 | The catalog's form reads service hours and holidays as people type them | gap #783 |
-| TKT-08.3 | The catalog page adds, changes and removes categories | test |
+| TKT-08.3 | The catalog page adds, changes and removes categories | gap #783 |

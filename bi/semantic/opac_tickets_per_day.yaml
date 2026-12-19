@@ -1,0 +1,26 @@
+# Semantic model (okf/architecture/bi-platform.md, #411): metadata only.
+# The gold table and its logic come from the pipeline; here only names,
+# descriptions for the LLM and plain aggregates.
+model: opac_tickets_per_day
+dataset: opac_tickets_per_day
+table: gold_v2.opac_tickets_per_day
+description: Eingegangene und gelöste Tickets des OPAC je Tag (Demo)
+time: { column: day, grains: [day, week, month, quarter, year] }
+dimensions:
+    state:
+        column: state
+        description: Zustand des Tickets am Tag, offen oder gelöst
+        synonyms: [Status, Zustand]
+    channel:
+        column: channel
+        description: Eingangskanal, etwa Mail oder Portal
+        synonyms: [Kanal, Eingang]
+measures:
+    tickets:
+        aggregate: sum
+        column: ticket_count
+        description: Anzahl der Tickets
+        synonyms: [Tickets, Anzahl, Menge]
+    days_with_tickets:
+        aggregate: count
+        description: Anzahl der Tage mit mindestens einem Ticket

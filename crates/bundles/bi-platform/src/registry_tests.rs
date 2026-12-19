@@ -9,7 +9,6 @@ fn input(key: &str, sources: &[&str]) -> DatasetInput {
     }
 }
 
-// req: BI-06.1
 #[test]
 fn a_dataset_without_a_source_is_refused() {
     assert_eq!(check(&input("lead_time", &[])), Err(DatasetError::NoSource));
@@ -71,4 +70,29 @@ fn texts_and_sources_have_limits() {
     let refs: Vec<&str> = many.iter().map(String::as_str).collect();
     assert_eq!(check(&input("lead_time", &refs)), Err(DatasetError::TooManySources));
     assert!(check(&input("lead_time", &refs[..MAX_SOURCES])).is_ok());
+}
+
+#[test]
+fn the_sources_of_a_pipeline_are_the_services_of_its_source_nodes() {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../bi/pipelines/opac_tickets.py"
+    ))
+    .expect("the demo pipeline");
+    let mut spec = pipeline::parse(&text).expect("valid");
+    assert_eq!(pipeline_sources(&spec), ["component:default/opac"]);
+    let mut second = spec.nodes[0].clone();
+    second.name = "bronze_more".to_owned();
+    second.kind = pipeline::Kind::Source {
+        api: "/api/more".to_owned(),
+        services: vec!["Component:Default/OPAC".to_owned(), "component:default/a".to_owned()],
+    };
+    spec.nodes.push(second);
+    assert_eq!(
+        pipeline_sources(&spec),
+        ["component:default/a", "component:default/opac"]
+    );
+    spec.nodes
+        .retain(|node| !matches!(node.kind, pipeline::Kind::Source { .. }));
+    assert_eq!(pipeline_sources(&spec), Vec::<String>::new());
 }

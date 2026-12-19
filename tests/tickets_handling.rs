@@ -29,9 +29,8 @@ fn from_now(seconds: i64) -> Timestamp {
     Timestamp::from_second(laravel::now().timestamp().as_second() + seconds).unwrap()
 }
 
-// req: TKT-05.5
 #[laravel::test]
-async fn the_team_sets_the_status_by_hand(app: Application) -> laravel::Result<()> {
+async fn the_team_sets_the_status_by_hand_req_tkt_05_5_a82c(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     open_desk(&app, &f).await;
     let id = ticket_id(&app, &f.requester, &f.space, "Drucker streikt").await;
@@ -79,9 +78,8 @@ async fn the_team_sets_the_status_by_hand(app: Application) -> laravel::Result<(
     Ok(())
 }
 
-// req: TKT-05.3
 #[laravel::test]
-async fn a_deadline_comes_from_the_sla_or_is_set_by_hand(app: Application) -> laravel::Result<()> {
+async fn a_deadline_comes_from_the_sla_or_is_set_by_hand_req_tkt_05_3_e585(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     open_desk(&app, &f).await;
     let id = ticket_id(&app, &f.requester, &f.space, "Frist").await;
@@ -172,9 +170,8 @@ async fn a_deadline_comes_from_the_sla_or_is_set_by_hand(app: Application) -> la
     Ok(())
 }
 
-// req: TKT-05.2
 #[laravel::test]
-async fn internal_notes_never_reach_the_requester(app: Application) -> laravel::Result<()> {
+async fn internal_notes_never_reach_the_requester_req_tkt_05_2_070e(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     open_desk(&app, &f).await;
     let id = ticket_id(&app, &f.requester, &f.space, "Notiz").await;
@@ -336,9 +333,8 @@ async fn text_blocks_are_kept_by_who_manages_the_space(app: Application) -> lara
     Ok(())
 }
 
-// req: TKT-05.1
 #[laravel::test]
-async fn text_blocks_are_filled_in_for_a_ticket(app: Application) -> laravel::Result<()> {
+async fn text_blocks_are_filled_in_for_a_ticket_req_tkt_05_1_807d(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     open_desk(&app, &f).await;
     let id = ticket_id(&app, &f.requester, &f.space, "Drucker streikt").await;

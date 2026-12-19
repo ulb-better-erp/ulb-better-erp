@@ -78,7 +78,6 @@ fn the_two_tier_organisation_has_one_root() {
     assert_eq!(tree.path_to_root(99), Vec::<UnitId>::new());
 }
 
-// req: STR-02.1
 #[test]
 fn levels_are_data_so_any_names_work() {
     let kinds = vec![
@@ -289,7 +288,6 @@ fn several_memberships_add_up() {
 
 // Editing ----------------------------------------------------------------
 
-// req: ORG-01.2
 #[test]
 fn central_and_decentral_editing() {
     let tree = tree(vec![]);
@@ -334,7 +332,6 @@ fn moves_keep_the_tree_a_tree() {
     assert_eq!(tree.check_move(TEAM_A, 99), Err(OrgError::UnknownUnit(99)));
 }
 
-// req: GRD-11.1
 #[test]
 fn only_units_of_a_service_owning_kind_own_a_service() {
     let tree = tree(vec![]);

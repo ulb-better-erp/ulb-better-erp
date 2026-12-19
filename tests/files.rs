@@ -322,9 +322,8 @@ async fn uploaders_are_named_only_to_who_sees_them(app: Application) -> laravel:
 
 // List order and origin -------------------------------------------------------
 
-// req: CHT-07.1
 #[laravel::test]
-async fn the_list_sorts_by_name_newest_or_largest(app: Application) -> laravel::Result<()> {
+async fn the_list_sorts_by_name_newest_or_largest_req_cht_07_1_4c5b(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
     put(&app, &org.lead, &org.space, "b.txt", b"bb").await.assert_created();
@@ -351,9 +350,8 @@ async fn the_list_sorts_by_name_newest_or_largest(app: Application) -> laravel::
     Ok(())
 }
 
-// req: CHT-07.2
 #[laravel::test]
-async fn files_of_other_bundles_carry_their_origin(_app: Application) -> laravel::Result<()> {
+async fn files_of_other_bundles_carry_their_origin_req_cht_07_2_2c87(_app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
     let file = app::bundles::files::upload(

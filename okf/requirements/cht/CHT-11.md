@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-18T09:45:00Z }
 x-ulb-issue: 762
 x-ulb-origin: conversation
 x-ulb-system: chat
+x-ulb-aspects: a6b74244d6cdfa50
 sources:
   - id: owner
     resource: project thread "Add chat agent and desktop chat client", 2026-12-18 09:34 UTC

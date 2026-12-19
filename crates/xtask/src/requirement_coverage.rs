@@ -91,7 +91,7 @@ pub fn built_gaps(rows: &[Row], built: &BTreeSet<u64>) -> Vec<String> {
         .into_iter()
         .map(|(issue, ids)| {
             format!(
-                "#{issue} has merged code, but no test names {}: mark its tests with `// req:` and flip the rows",
+                "#{issue} has merged code, but no test names {}: tag its tests and flip the rows",
                 ids.join(", ")
             )
         })
@@ -191,6 +191,26 @@ pub fn report(rows: &[Row], gaps: bool) -> String {
         }
     }
     text
+}
+
+/// Problems of a release: every criterion and requirement of the release
+/// scope is `test` (owner 2026-12-18, "klingt sehr gut": a release goes only
+/// when every criterion of its scope is on `test`, so each gap gets a tagged
+/// test at the latest then). One line per issue with its open rows; `later`
+/// rows are deferred and do not count.
+#[must_use]
+pub fn release_gaps(rows: &[Row]) -> Vec<String> {
+    let mut by_issue: BTreeMap<Option<u64>, Vec<&str>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| row.in_release && !row.marked_test) {
+        by_issue.entry(row.issue).or_default().push(&row.id);
+    }
+    by_issue
+        .into_iter()
+        .map(|(issue, ids)| {
+            let issue = issue.map_or_else(|| "no issue".to_owned(), |issue| format!("#{issue}"));
+            format!("release scope: {issue} has gaps: {}", ids.join(", "))
+        })
+        .collect()
 }
 
 #[cfg(test)]

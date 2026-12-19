@@ -90,8 +90,8 @@ fn gap_criteria_of_a_built_issue_are_warned_per_issue() {
     assert_eq!(
         built_gaps(&rows(), &built),
         vec![
-            "#12 has merged code, but no test names WI-03.1: mark its tests with `// req:` and flip the rows",
-            "#98 has merged code, but no test names STR-01.2: mark its tests with `// req:` and flip the rows",
+            "#12 has merged code, but no test names WI-03.1: tag its tests and flip the rows",
+            "#98 has merged code, but no test names STR-01.2: tag its tests and flip the rows",
         ]
     );
 }
@@ -185,89 +185,19 @@ fn an_id_is_partly_tested_only_between_none_and_all_of_its_rows() {
 }
 
 #[test]
-fn every_aspect_of_a_requirement_needs_a_test_of_its_own() {
-    let okf = vec![
-        (
-            "okf/requirements/source.md".to_owned(),
-            "---\ntype: Requirements Source\n---\n\n### WI-01 A\n\n### UX-01 B\n\n### KPI-01 C\n".to_owned(),
-        ),
-        (
-            "okf/requirements/acceptance.md".to_owned(),
-            "---\ntype: Requirements Acceptance\n---\n\n| ID | C | R |\n|---|---|---|\n\
-             | WI-01.1 | a | test |\n| WI-01.2 | b | test |\n| WI-01.3 | c | test |\n\
-             | UX-01.1 | d | test |\n| KPI-01.1 | e | test |\n| KPI-01.2 | f | gap #3 |\n"
-                .to_owned(),
-        ),
-    ];
-    let test = |marker: &str| format!("// req: {marker}\n#[test]\nfn t() {{}}\n");
-    let tests = vec![
-        // WI-01.1 and .2 share their only test; .3 has one of its own. Other
-        // requirements in one marker do not count; a requirement with one
-        // criterion is its own aspect.
-        ("tests/a.rs".to_owned(), test("WI-01.1, WI-01.2, UX-01.1")),
-        ("tests/b.rs".to_owned(), test("WI-01.3, KPI-01.1")),
-        (
-            "tests/c.rs".to_owned(),
-            format!("// req: WI-01.2\nfn helper() {{}}\n{}", test("UX-01.1")),
-        ),
-    ];
-    let problems = crate::requirement_tests::check(&okf, &tests).0;
-    let own: Vec<&String> = problems
-        .iter()
-        .filter(|problem| problem.contains("of its own"))
-        .collect();
+fn a_release_needs_every_row_of_its_scope_on_test() {
     assert_eq!(
-        own,
+        release_gaps(&rows()),
         [
-            "okf/requirements/acceptance.md: WI-01.1 has no test of its own: every test naming it names another \
-             criterion of WI-01 too; give this aspect its own test",
-            "okf/requirements/acceptance.md: WI-01.2 has no test of its own: every test naming it names another \
-             criterion of WI-01 too; give this aspect its own test",
+            "release scope: #12 has gaps: WI-03.1".to_owned(),
+            "release scope: #98 has gaps: STR-01.2".to_owned(),
+            "release scope: #99 has gaps: STR-03".to_owned(),
         ]
     );
-}
-
-#[test]
-fn only_end_to_end_feature_and_integration_tests_prove_a_criterion() {
-    let okf = vec![
-        (
-            "okf/requirements/source.md".to_owned(),
-            "---\ntype: Requirements Source\n---\n\n### WI-01 A\n".to_owned(),
-        ),
-        (
-            "okf/requirements/acceptance.md".to_owned(),
-            "---\ntype: Requirements Acceptance\n---\n\n| ID | C | R |\n|---|---|---|\n| WI-01.1 | a | test |\n"
-                .to_owned(),
-        ),
-    ];
-    let rust = "// req: WI-01.1\n#[test]\nfn t() {}\n";
-    let script = "// req: WI-01.1\nit('x', () => {});\n";
-    for path in [
-        "tests/a.rs",
-        "crates/loadtest/tests/run.rs",
-        "crates/bundles/board/tests/a.rs",
-    ] {
-        let tests = vec![(path.to_owned(), rust.to_owned())];
-        assert_eq!(
-            crate::requirement_tests::check(&okf, &tests).0,
-            Vec::<String>::new(),
-            "{path}"
-        );
-    }
-    let e2e = vec![("e2e/tests/a.spec.ts".to_owned(), script.replace("it(", "test("))];
-    assert_eq!(crate::requirement_tests::check(&okf, &e2e).0, Vec::<String>::new());
-    for (path, text) in [
-        ("crates/bundles/x/src/a_tests.rs", rust),
-        ("src/a.rs", rust),
-        ("resources/js/a.test.ts", script),
-        ("resources/js/tests/a.test.ts", script),
-        ("crates/core/src/tests/a.rs", rust),
-    ] {
-        let tests = vec![(path.to_owned(), text.to_owned())];
-        assert_eq!(
-            crate::requirement_tests::check(&okf, &tests).0,
-            ["okf/requirements/acceptance.md: WI-01.1 is marked test, but no test names it"],
-            "{path}"
-        );
-    }
+    let tested = ledger(&page(&[
+        "| STR-01.1 | a | test |",
+        "| WI-01 | e | later #7 |",
+        "| WI-02 | f | replaced |",
+    ]));
+    assert_eq!(release_gaps(&tested), Vec::<String>::new());
 }

@@ -19,11 +19,14 @@ mod commands;
 mod datasets;
 mod demo;
 mod models;
+mod pipeline_commands;
+pub mod pipelines;
+pub mod semantic;
 
 use ulb_core::{Classified, InformationClass};
 
 pub use datasets::{DatasetView, index, register, show, store, visible};
-pub use models::BiDataset;
+pub use models::{BiDataset, BiPipeline, BiPipelineVersion};
 
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
@@ -37,7 +40,16 @@ pub const MANAGE: &str = "bi_platform.manage";
 /// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 2] = ["bi_platform.datasets.index", "bi_platform.datasets.show"];
+pub const GATED_READS: [&str; 8] = [
+    "bi_platform.datasets.index",
+    "bi_platform.datasets.show",
+    "bi_platform.models.index",
+    "bi_platform.models.show",
+    "bi_platform.pipelines.index",
+    "bi_platform.pipelines.show",
+    "bi_platform.pipelines.export",
+    "bi_platform.pipelines.versions",
+];
 
 inventory::submit! {
     BundleEntry {
@@ -53,6 +65,32 @@ inventory::submit! {
         root_only: true,
         description: "Register datasets of the BI platform and the services they come from.",
     }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: pipelines::VIEW,
+        root_only: true,
+        description: "See the warehouse pipelines whose source services are within the clearance (PIPE-09).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: pipelines::AUTHOR,
+        root_only: true,
+        description: "Save versions of warehouse pipelines whose source services are within the clearance (PIPE-09).",
+    }
+}
+
+/// A pipeline names nodes, SQL and catalog services, never a person [D].
+impl Classified for BiPipeline {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// A version holds the file of a pipeline and its author's account id.
+impl Classified for BiPipelineVersion {
+    const CLASS: InformationClass = InformationClass::V2;
 }
 
 /// A dataset names a title and catalog services, never a person; its rows

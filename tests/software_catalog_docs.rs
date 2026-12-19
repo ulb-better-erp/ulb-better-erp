@@ -51,9 +51,8 @@ async fn docs(app: &Application, user: &User, reference: &str, page: Option<&str
     rest
 }
 
-// req: CAT-01.1
 #[laravel::test]
-async fn the_demo_docs_show_with_their_navigation(app: Application) {
+async fn the_demo_docs_show_with_their_navigation_req_cat_01_1_8a8d(app: Application) {
     demo(&app).await;
     let user = User::factory().create().await.expect("account");
     let (status, body) = docs(&app, &user, "component:default/opac", None).await;
@@ -253,9 +252,8 @@ async fn without_an_answer_and_without_a_list_the_docs_cannot_show(app: Applicat
     );
 }
 
-// req: CAT-01.2
 #[laravel::test]
-async fn a_prebuilt_site_is_linked_and_a_wrong_annotation_named(app: Application) {
+async fn a_prebuilt_site_is_linked_and_a_wrong_annotation_named_req_cat_01_2_3fb6(app: Application) {
     let user = User::factory().create().await.expect("account");
     for (name, annotation) in [("site", "url:https://docs.example.org/site"), ("kaputt", "dir:../raus")] {
         let text = FILE
