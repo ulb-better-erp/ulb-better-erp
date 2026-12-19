@@ -80,6 +80,7 @@ export default function Show() {
  */
 function Notifications() {
     const [permission, setPermission] = useState(() => permissionOf(api()));
+    const [asked, setAsked] = useState(false);
     const known = useRef<Set<number> | null>(null);
     const poll = useCallback(() => {
         loadMentions().then(
@@ -108,17 +109,24 @@ function Notifications() {
 
     if (permission === 'unsupported') return null;
     if (permission === 'granted') return <span className="text-sm">{t('chatApp.notifyOn')}</span>;
-    if (permission === 'denied') return <span className="text-sm">{t('chatApp.notifyDenied')}</span>;
+    // Where the browser blocks them the button stays (a blocked site can only be freed in the browser's
+    // settings); the state of the page is the same in every browser, so it is a text after the press.
     return (
-        <ActionButton
-            uiId="chat-app.notify"
-            label={t('chatApp.notify')}
-            onPress={() => {
-                void api()
-                    ?.requestPermission()
-                    .then(() => setPermission(permissionOf(api())));
-            }}
-            className="inline-flex items-center rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600"
-        />
+        <>
+            <ActionButton
+                uiId="chat-app.notify"
+                label={t('chatApp.notify')}
+                onPress={() => {
+                    void api()
+                        ?.requestPermission()
+                        .then(() => {
+                            setAsked(true);
+                            setPermission(permissionOf(api()));
+                        });
+                }}
+                className="inline-flex items-center rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600"
+            />
+            {asked && permission === 'denied' && <span className="text-sm">{t('chatApp.notifyDenied')}</span>}
+        </>
     );
 }

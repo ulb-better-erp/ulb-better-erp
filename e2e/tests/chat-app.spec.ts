@@ -66,9 +66,20 @@ test('a signed out visitor gets the sign-in, and a signed in person has the sess
 
 // req: CHT-11.4
 test('the app asks for notifications only on a button and does not raise any before', async ({ page }) => {
+    await page.addInitScript(() => {
+        const raised: string[] = [];
+        (window as unknown as { raised: string[] }).raised = raised;
+        const Original = window.Notification;
+        window.Notification = class extends Original {
+            constructor(title: string, options?: NotificationOptions) {
+                super(title, options);
+                raised.push(title);
+            }
+        };
+    });
     await page.goto('/chat-app/start');
     await expect(page.getByRole('button', { name: 'Benachrichtigungen erlauben' })).toBeVisible();
-    expect(await page.evaluate(() => Notification.permission)).toBe('default');
+    expect(await page.evaluate(() => (window as unknown as { raised: string[] }).raised)).toEqual([]);
 });
 
 // req: CHT-11.1
