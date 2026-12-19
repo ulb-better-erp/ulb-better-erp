@@ -91,7 +91,7 @@ fn update_schema() -> Value {
 
 /// The space of the requirement in the input; `404` alike for an unknown
 /// one and one the caller may not see, before the switch check.
-fn requirement_space(call: &Call) -> SpaceFuture<'_> {
+pub(super) fn requirement_space(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
         let (_, space) = visible(call.user.id, call.id("requirement_id")?).await?;
         Ok(Some(space.id))
@@ -99,7 +99,7 @@ fn requirement_space(call: &Call) -> SpaceFuture<'_> {
 }
 
 /// The space of the requirement for whoever sees it or submitted it (#74).
-fn readable_requirement_space(call: &Call) -> SpaceFuture<'_> {
+pub(super) fn readable_requirement_space(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move { Ok(Some(readable_space(call.user.id, call.id("requirement_id")?).await?)) })
 }
 

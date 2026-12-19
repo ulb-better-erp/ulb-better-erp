@@ -1,6 +1,9 @@
 approval_methods 1
 approval_rules 1
+requirement_feedback 2
 requirement_intakes 1
+requirement_section_items 2
+requirement_section_stages 4
 requirement_submissions 1
 requirement_versions 4
 requirements 3

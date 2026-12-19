@@ -8,5 +8,6 @@
 37 * * * * metrics_reports.grafana -
 * * * * * outbox.deliver 10
 * * * * * wiki.pull -
+* * * * * requirements.stages -
 */15 * * * * software_catalog.sync -
 0 * * * * app inspire -

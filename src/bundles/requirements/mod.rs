@@ -21,6 +21,7 @@
 //!   are stored in the version and drawn by the client.
 
 mod artifact;
+pub mod chain;
 mod commands;
 mod demo;
 mod intake;
@@ -37,7 +38,10 @@ use ulb_bundle_requirements::{self as rules, Changes, Section};
 use ulb_core::{Classified, InformationClass};
 
 pub use intake::{IntakeView, intake_of, open_intakes, submit, update_intake};
-pub use models::{Requirement, RequirementIntake, RequirementSubmission, RequirementVersion};
+pub use models::{
+    Requirement, RequirementFeedback, RequirementIntake, RequirementSectionItem, RequirementSectionStage,
+    RequirementSubmission, RequirementVersion,
+};
 
 use crate::bundles::approvals::Approval;
 use crate::bundles::files::SpaceFile;
@@ -118,14 +122,14 @@ pub async fn visible(user_id: u64, id: u64) -> laravel::Result<(Requirement, Spa
 
 /// How a reader sees a requirement: as one who sees its space, or only as
 /// its submitter (#74), who sees the intake's name instead of the space's.
-enum Reader {
+pub(crate) enum Reader {
     Space(Space),
     Submitter { space_id: u64, intake: String },
 }
 
 /// Requirement `id` for whoever sees its space or submitted it, else
 /// `404`.
-async fn readable(user_id: u64, id: u64) -> laravel::Result<(Requirement, Reader)> {
+pub(crate) async fn readable(user_id: u64, id: u64) -> laravel::Result<(Requirement, Reader)> {
     let requirement = Requirement::find(id).await?.ok_or_else(not_found)?;
     crate::v4_flags::ensure_visible(user_id, PREFIX, requirement.id).await?;
     if let Some(space) = crate::spaces::find_visible(user_id, requirement.space_id).await? {
@@ -173,7 +177,7 @@ pub async fn may_write(user_id: u64, space: &Space) -> laravel::Result<bool> {
         .is_ok())
 }
 
-async fn require_write(user_id: u64, space: &Space) -> laravel::Result<()> {
+pub(crate) async fn require_write(user_id: u64, space: &Space) -> laravel::Result<()> {
     let tree = crate::org::load_tree().await?;
     crate::roles::require(user_id, &tree, WRITE, space.team_id).await?;
     Ok(())
@@ -352,11 +356,11 @@ async fn version(id: u64, number: i32) -> laravel::Result<RequirementVersion> {
 
 /// The sections of a stored version; a row the rules refuse now (stored
 /// under older rules) shows no section rather than half of one.
-fn read_sections(version: &RequirementVersion) -> Vec<Section> {
+pub(crate) fn read_sections(version: &RequirementVersion) -> Vec<Section> {
     rules::check_content(&version.sections.0).unwrap_or_default()
 }
 
-fn rfc3339(at: laravel::time::Timestamp) -> String {
+pub(crate) fn rfc3339(at: laravel::time::Timestamp) -> String {
     at.to_string()
 }
 
