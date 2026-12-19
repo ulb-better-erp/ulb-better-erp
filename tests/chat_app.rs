@@ -14,7 +14,6 @@ fn manifest() -> Value {
     serde_json::from_str(&text).expect("the manifest is JSON")
 }
 
-// req: CHT-11.1
 #[test]
 fn the_manifest_makes_the_app_installable_in_its_own_window_with_its_own_start_address() {
     let manifest = manifest();
@@ -50,7 +49,6 @@ fn the_manifest_makes_the_app_installable_in_its_own_window_with_its_own_start_a
     }
 }
 
-// req: CHT-11.1
 #[laravel::test]
 async fn the_static_files_of_the_app_are_served_to_a_signed_out_browser(app: Application) {
     // A browser fetches manifest, icons and worker without a session.
@@ -64,7 +62,6 @@ async fn the_static_files_of_the_app_are_served_to_a_signed_out_browser(app: App
     app.get("/chat-app/sw.js").await.assert_ok().assert_see("chat-app-code");
 }
 
-// req: CHT-11.3
 #[laravel::test]
 async fn signed_out_the_app_shows_only_the_sign_in_and_signed_in_it_opens_with_the_persons_rights(app: Application) {
     app.get("/chat-app/start").await.assert_redirect_to("/login");
@@ -77,7 +74,6 @@ async fn signed_out_the_app_shows_only_the_sign_in_and_signed_in_it_opens_with_t
         .component("chat-app/Show");
 }
 
-// req: CHT-11.2
 #[laravel::test]
 async fn the_app_has_its_own_entry_and_does_not_load_the_platforms_pages(app: Application) {
     let user = User::factory().create().await.unwrap();

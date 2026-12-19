@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { WORKER_URL, registerWorker } from './register';
 
 describe('chat app service worker registration (CHT-11.1)', () => {
-    // req: CHT-11.1
     it('registers the worker of the app with the scope of the app only', () => {
         const register = vi.fn().mockResolvedValue(undefined);
         registerWorker({ serviceWorker: { register } as unknown as ServiceWorkerContainer });

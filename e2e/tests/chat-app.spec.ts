@@ -13,8 +13,7 @@ test.beforeAll(() => {
     cli(['org:join', account().email, 'Team 1.1.1', '--manages']);
 });
 
-// req: CHT-11.1
-test('the app offers a manifest with its own start address and registers its worker for its scope', async ({
+test('the app offers a manifest with its own start address and registers its worker for its scope @CHT-11.1:7e12', async ({
     page,
 }) => {
     await page.goto('/chat-app/start');
@@ -27,8 +26,7 @@ test('the app offers a manifest with its own start address and registers its wor
     expect(new URL(scope).pathname).toBe('/chat-app/');
 });
 
-// req: CHT-11.2
-test('the app shows only the chat of the persons spaces, and a link to the platform opens in the browser', async ({
+test('the app shows only the chat of the persons spaces, and a link to the platform opens in the browser @CHT-11.2:bf33', async ({
     page,
 }) => {
     await page.goto('/chat-app/start');
@@ -46,8 +44,7 @@ test('the app shows only the chat of the persons spaces, and a link to the platf
     await expect(platform).toHaveAttribute('target', '_blank');
 });
 
-// req: CHT-11.3
-test('a signed out visitor gets the sign-in, and a signed in person has the session of the platform', async ({
+test('a signed out visitor gets the sign-in, and a signed in person has the session of the platform @CHT-11.3:7811', async ({
     page,
     browser,
 }) => {
@@ -64,8 +61,9 @@ test('a signed out visitor gets the sign-in, and a signed in person has the sess
     expect((await page.request.get('/api/spaces')).status()).toBe(200);
 });
 
-// req: CHT-11.4
-test('the app asks for notifications only on a button and does not raise any before', async ({ page }) => {
+test('the app asks for notifications only on a button and does not raise any before @CHT-11.4:797e', async ({
+    page,
+}) => {
     await page.addInitScript(() => {
         const raised: string[] = [];
         (window as unknown as { raised: string[] }).raised = raised;
@@ -82,7 +80,6 @@ test('the app asks for notifications only on a button and does not raise any bef
     expect(await page.evaluate(() => (window as unknown as { raised: string[] }).raised)).toEqual([]);
 });
 
-// req: CHT-11.1
 test('the worker caches the apps code only and an offline start shows the offline page', async ({ page, context }) => {
     await page.goto('/chat-app/start');
     await page.evaluate(async () => void (await navigator.serviceWorker.ready));
@@ -108,8 +105,7 @@ test('the worker caches the apps code only and an offline start shows the offlin
     await context.setOffline(false);
 });
 
-// req: CHT-11.5
-test('the app has no accessibility violations and is reachable by keyboard', async ({ page }) => {
+test('the app has no accessibility violations and is reachable by keyboard @CHT-11.5:9509', async ({ page }) => {
     await page.goto('/chat-app/start');
     await expect(page.getByRole('textbox', { name: 'Nachricht' })).toBeVisible();
     const results = await new AxeBuilder({ page }).analyze();
@@ -118,7 +114,6 @@ test('the app has no accessibility violations and is reachable by keyboard', asy
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
 });
 
-// req: CHT-11.1
 test('the chat column of the platform offers the chat as an app', async ({ page }) => {
     await page.goto('/');
     const column = page.getByRole('complementary', { name: 'Chat' });
@@ -129,7 +124,6 @@ test('the chat column of the platform offers the chat as an app', async ({ page 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chat');
 });
 
-// req: CHT-11.2
 test('a link to a page of the platform opens in the browser and leaves the app where it is', async ({ page }) => {
     await page.goto('/chat-app/start');
     const popup = page.waitForEvent('popup');

@@ -62,7 +62,6 @@ function request(url: string, init: { mode?: RequestMode; method?: string } = {}
 }
 
 describe('chat app service worker (CHT-11 decision: caches code only)', () => {
-    // req: CHT-11.1
     it('caches built code and the offline page, and nothing of a conversation', async () => {
         const w = worker();
         await w.install();
@@ -86,7 +85,6 @@ describe('chat app service worker (CHT-11 decision: caches code only)', () => {
         expect(w.stored.size).toBe(2);
     });
 
-    // req: CHT-11.1
     it('never stores a page it fetched, only code', async () => {
         const w = worker();
         await w.install();
@@ -94,7 +92,6 @@ describe('chat app service worker (CHT-11 decision: caches code only)', () => {
         expect([...w.stored.keys()]).toEqual(['/chat-app/offline.html']);
     });
 
-    // req: CHT-11.1
     it('answers a page load offline with the offline page, and serves code again from its cache', async () => {
         const w = worker();
         await w.install();

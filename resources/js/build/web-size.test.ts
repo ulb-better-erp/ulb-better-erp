@@ -52,7 +52,6 @@ describe('web size (DS-PERF-01)', () => {
         expect(ratchetProblems({ web_entry_js_gzip_bytes: 90, web_css_gzip_bytes: 50 }, {})).toEqual([]);
     });
 
-    // req: CHT-11.5
     it('holds the chat app, its own entry, to its own JavaScript budget and the same CSS budget', () => {
         const chat: Manifest = {
             ...manifest,

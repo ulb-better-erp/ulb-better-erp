@@ -8,7 +8,6 @@ function mention(id: number, read = false): Mention {
 }
 
 describe('chat app notifications (CHT-11.4)', () => {
-    // req: CHT-11.4
     it('raises one only for an unread mention that arrived after the app opened', () => {
         // The first load only remembers: opening the app is quiet.
         expect(fresh(null, [mention(1), mention(2)])).toEqual([]);

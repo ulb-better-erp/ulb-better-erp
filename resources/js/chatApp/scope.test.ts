@@ -5,7 +5,6 @@ import { APP_PATH, inChatApp } from './scope';
 const origin = 'https://erp.example';
 
 describe('chat app scope (CHT-11.2)', () => {
-    // req: CHT-11.2
     it('keeps only the chat app inside the window; the platform and other sites open in the browser', () => {
         expect(inChatApp('/chat-app', origin)).toBe(true);
         expect(inChatApp('/chat-app/', origin)).toBe(true);
