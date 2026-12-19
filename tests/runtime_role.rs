@@ -12,6 +12,7 @@ use laravel::testing::prelude::*;
 fn expected(table: &str) -> &'static str {
     match table {
         "artifact_events" => "SI",
+        "ai_agent_turns" => "SI",
         "bi_pipeline_versions" => "SI",
         "migrations" => "S",
         _ => "SIUD",

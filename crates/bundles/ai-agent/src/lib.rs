@@ -3,3 +3,4 @@
 //! proposal a person confirms (`okf/requirements/cht/CHT-09.md`).
 
 pub mod rules;
+pub mod settings;
