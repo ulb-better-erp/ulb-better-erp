@@ -593,7 +593,7 @@ async fn deployments_are_never_changed_or_deleted(app: Application) {
 async fn a_pipeline_with_a_python_node_is_not_deployed_yet(app: Application) {
     let org = org().await;
     service("component:default/open", "V1", &org.teams[0]).await;
-    let author = person(&org, &[AUTHOR]).await;
+    let author = person(&org, &[AUTHOR, app::bundles::bi_platform::pipelines::PYTHON]).await;
     let second = person(&org, &[DEPLOY]).await;
     let text = file("snake", "Python", &["component:default/open"]).replace("source, sql", "python, source, sql")
         + "\n\n@python(layer=\"gold\")\ndef gold_rows(bronze_snake):\n    \"\"\"Rows.\"\"\"\n    return list(bronze_snake)\n";

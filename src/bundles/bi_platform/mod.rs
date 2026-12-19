@@ -16,6 +16,7 @@
 //! `crate::bundles::software_catalog::data_class` (#368).
 
 mod commands;
+mod console;
 mod datasets;
 mod demo;
 pub mod deploy;
@@ -41,7 +42,7 @@ pub const MANAGE: &str = "bi_platform.manage";
 /// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 9] = [
+pub const GATED_READS: [&str; 10] = [
     "bi_platform.datasets.index",
     "bi_platform.datasets.show",
     "bi_platform.models.index",
@@ -51,6 +52,7 @@ pub const GATED_READS: [&str; 9] = [
     "bi_platform.pipelines.export",
     "bi_platform.pipelines.versions",
     "bi_platform.pipelines.deployed",
+    "bi_platform.pipelines.diff",
 ];
 
 inventory::submit! {
@@ -82,6 +84,14 @@ inventory::submit! {
         key: pipelines::AUTHOR,
         root_only: true,
         description: "Save versions of warehouse pipelines whose source services are within the clearance (PIPE-09).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: pipelines::PYTHON,
+        root_only: true,
+        description: "Save pipeline versions with Python nodes, in addition to authoring (PIPE-11).",
     }
 }
 
