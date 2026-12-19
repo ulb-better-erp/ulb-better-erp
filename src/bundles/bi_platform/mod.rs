@@ -133,8 +133,9 @@ pub const GATED_POST_READS: [&str; 1] = ["bi_platform.query"];
 
 /// The commands of the bundle that change something; every other command
 /// is a read and must be in [`GATED_READS`] or [`GATED_POST_READS`].
-pub const WRITES: [&str; 3] = [
+pub const WRITES: [&str; 4] = [
     "bi_platform.datasets.store",
     "bi_platform.pipelines.import",
     "bi_platform.pipelines.deploy",
+    "bi_platform.pipelines.restore",
 ];
