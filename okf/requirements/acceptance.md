@@ -97,6 +97,19 @@ are `gap #783` until a test of their own carries their tag.
   tag that ran green; a red tagged test fails; a skipped test proves
   nothing.
 
+**Duplicate candidates are warned about [E]** (owner 2026-12-18: "kriegt
+man das irgendwie raus, dass zwei tests dasselbe testen?"). A test
+written twice, because the first lost its tag, would pass unnoticed.
+Every end-to-end test records the pages and calls it makes to the
+application (`e2e/tests/fixtures.ts`, method and path with ids as `:n`).
+`requirement-results` warns about a tagged test and another test with
+nearly the same sequence: at least four steps each and nine tenths of
+their step pairs shared (two untagged tests, such as the walks over every
+page, are no candidates). The warning is a candidate, not a failure: a
+GitHub annotation on the run, also on `main`, where the nightly review
+reads it, looks at both tests and merges them or adds the missing tag. Finding duplicates through the
+mutants a test kills comes after release 1 (#789).
+
 **Each aspect its own criterion and its own test [E]** (owner 2026-12-18:
 "wenn die Anforderungen verschiedene Aspekte haben, sollten das eben auch
 verschiedene Tests prüfen"). A requirement is split into one criterion row
