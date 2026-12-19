@@ -92,3 +92,14 @@ fn the_local_runner_refuses_a_file_without_a_pipeline() {
     assert!(!out.status.success(), "a broken file must fail");
     assert!(out.stdout.is_empty(), "no SQL for a broken file");
 }
+
+/// The DAG factory's own tests (`bi/dags/test_ulb_dags.py`): names, order,
+/// cycles, records, one broken pipeline, redirects (#376 review).
+#[test]
+fn the_dag_factory_passes_its_own_tests() {
+    let out = std::process::Command::new("python3")
+        .args(["-I", "-B", &format!("{ROOT}/bi/dags/test_ulb_dags.py")])
+        .output()
+        .expect("python3 runs");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}

@@ -1,0 +1,273 @@
+"""Tests of the DAG factory and its plan (#376 review), run by
+``tests/bi_pipelines_local.rs``: python3 -I -B bi/dags/test_ulb_dags.py.
+Airflow is not needed: its two classes are stand-ins."""
+
+import http.server
+import importlib
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import threading
+import types
+import typing
+import unittest
+import urllib.error
+
+DAGS = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(DAGS))
+os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost"
+
+import ulb_plan
+
+
+def pipeline(key, nodes, targets):
+    return {
+        "key": key,
+        "version": 1,
+        "spec": {"title": key, "schedule": "@daily", "nodes": nodes},
+        "targets": [
+            {"node": node, "schema": schema, "table": node}
+            for node, schema in targets.items()
+        ],
+    }
+
+
+SOURCE = {"name": "raw", "inputs": [], "kind": "source", "api": "/api/x"}
+SILVER = {
+    "name": "clean",
+    "inputs": ["raw"],
+    "kind": "sql",
+    "sql": "SELECT doc\nFROM {raw}",
+}
+GOLD = {
+    "name": "per_day",
+    "inputs": ["clean"],
+    "kind": "sql",
+    "sql": "SELECT 1 AS n\nFROM {clean}",
+}
+GOOD = pipeline(
+    "good",
+    [GOLD, SILVER, SOURCE],
+    {"raw": "bronze", "clean": "silver", "per_day": "gold_v2"},
+)
+PYTHON = {"name": "py", "inputs": [], "kind": "python", "code": "return []"}
+BROKEN = pipeline("broken", [PYTHON], {"py": "silver"})
+
+
+class Plan(unittest.TestCase):
+    def test_literal_never_ends_inside_the_text(self):
+        for text in ["", "a", "$ulb$", "$ulb$ $ulb_$", "x$ulb_$y"]:
+            quoted = ulb_plan.literal(text)
+            tag = quoted[: quoted.index("$", 1) + 1]
+            self.assertTrue(quoted.startswith(tag) and quoted.endswith(tag))
+            self.assertEqual(quoted[len(tag) : -len(tag)], text)
+            self.assertNotIn(tag, text)
+
+    def test_ident_takes_plain_names_only(self):
+        self.assertEqual(ulb_plan.ident("gold_v2"), "gold_v2")
+        for bad in ["", "1a", "_a", "a-b", "a;b", "a b", 'a"', "a.b"]:
+            with self.assertRaises(ValueError, msg=bad):
+                ulb_plan.ident(bad)
+
+    def test_nodes_and_dags_run_after_what_they_read(self):
+        dag = ulb_plan.plan([GOOD])[0]
+        self.assertEqual(
+            [t["task_id"] for t in dag["tasks"]], ["raw", "clean", "per_day"]
+        )
+        reader = pipeline(
+            "reader",
+            [
+                {
+                    "name": "more",
+                    "inputs": ["per_day"],
+                    "kind": "sql",
+                    "sql": "SELECT n\nFROM {per_day}",
+                }
+            ],
+            {"more": "gold_v2"},
+        )
+        dags = ulb_plan.plan([reader, GOOD])
+        self.assertEqual(
+            [d["dag_id"] for d in ulb_plan.by_reads(dags)], ["ulb_good", "ulb_reader"]
+        )
+
+    def test_a_cycle_is_refused(self):
+        a = {"name": "a", "inputs": ["b"], "kind": "sql", "sql": "SELECT 1\nFROM {b}"}
+        b = {"name": "b", "inputs": ["a"], "kind": "sql", "sql": "SELECT 1\nFROM {a}"}
+        with self.assertRaises(ValueError):
+            ulb_plan.ordered([a, b])
+        one = pipeline("one", [dict(a, inputs=["b"])], {"a": "silver"})
+        two = pipeline("two", [dict(b, inputs=["a"])], {"b": "silver"})
+        with self.assertRaises(ValueError):
+            ulb_plan.by_reads(ulb_plan.plan([one, two]))
+
+    def test_only_bronze_and_silver_are_lake_tables(self):
+        statements = "\n".join(
+            s for t in ulb_plan.plan([GOOD])[0]["tasks"] for s in t["statements"]
+        )
+        self.assertIn(
+            "CREATE TABLE bronze.raw (doc json NOT NULL) USING ducklake;", statements
+        )
+        self.assertIn("CREATE TABLE silver.clean USING ducklake AS", statements)
+        self.assertIn("CREATE TABLE gold_v2.per_day AS", statements)
+        plain = ulb_plan.plan([GOOD], ducklake=False)[0]
+        self.assertNotIn("ducklake", json.dumps(plain))
+
+    def test_python_nodes_are_refused(self):
+        with self.assertRaises(ValueError):
+            ulb_plan.plan([BROKEN])
+
+    def test_records_hold_no_nan(self):
+        self.assertIn(
+            "json_array_elements", ulb_plan.insert_rows("bronze.raw", [{"a": 1}])
+        )
+        for bad in [float("nan"), float("inf")]:
+            with self.assertRaises(ValueError):
+                ulb_plan.insert_rows("bronze.raw", [{"a": bad}])
+
+
+class Stand:
+    """A stand-in for Airflow's DAG and operator."""
+
+    made: typing.ClassVar[list] = []
+
+    def __init__(self, **kwargs):
+        self.__dict__.update(kwargs)
+        self.after = []
+        Stand.made.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def __rshift__(self, other):
+        other.after.append(self.task_id)
+        return other
+
+
+def factory():
+    for name in [
+        "airflow",
+        "airflow.sdk",
+        "airflow.providers",
+        "airflow.providers.standard",
+    ]:
+        sys.modules.setdefault(name, types.ModuleType(name))
+    operators = types.ModuleType("airflow.providers.standard.operators.python")
+    operators.PythonOperator = Stand
+    sys.modules["airflow.providers.standard.operators"] = types.ModuleType("x")
+    sys.modules["airflow.providers.standard.operators.python"] = operators
+    sys.modules["airflow.sdk"].DAG = Stand
+    sys.modules.pop("ulb_factory", None)
+    Stand.made.clear()
+    return importlib.import_module("ulb_factory")
+
+
+class Factory(unittest.TestCase):
+    def test_without_address_or_token_there_are_no_dags(self):
+        f = factory()
+        self.assertEqual(f.deployed(), [])
+
+    def test_one_broken_pipeline_never_stops_the_others(self):
+        f = factory()
+        f.deployed = lambda: [BROKEN, GOOD]
+        f.build()
+        self.assertIn("ulb_good", vars(f))
+        self.assertNotIn("ulb_broken", vars(f))
+        tasks = {s.task_id: s.after for s in Stand.made if hasattr(s, "task_id")}
+        self.assertEqual(tasks["per_day"], ["clean"])
+
+    def test_records_are_one_list(self):
+        f = factory()
+        self.assertEqual(f.rows_of([1]), [1])
+        self.assertEqual(f.rows_of({"total": 1, "rows": [1]}), [1])
+        for bad in [{"a": [1], "b": [2]}, {"a": 1}, "text", 3]:
+            with self.assertRaises(ValueError, msg=bad):
+                f.rows_of(bad)
+
+    def test_the_token_never_follows_a_redirect(self):
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                if self.path == "/api/away":
+                    self.send_response(302)
+                    self.send_header("Location", "/elsewhere")
+                    self.end_headers()
+                    return
+                body = b'{"a": NaN}' if self.path == "/api/nan" else b"[1]"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with tempfile.TemporaryDirectory() as secrets:
+            pathlib.Path(secrets, "ulb_api_token").write_text("t0ken\n")
+            f = factory()
+            f.SECRETS = pathlib.Path(secrets)
+            f.API = f"http://127.0.0.1:{server.server_port}"
+            self.assertEqual(f.get("/api/ok"), [1])
+            with self.assertRaises(urllib.error.HTTPError):
+                f.get("/api/away")
+            with self.assertRaises(ValueError):
+                f.get("/api/nan")
+        server.shutdown()
+        server.server_close()
+        self.assertEqual(seen[0], ("/api/ok", "Bearer t0ken"))
+        self.assertNotIn("/elsewhere", [path for path, _ in seen])
+
+    def test_a_node_runs_in_one_transaction_and_closes_its_connection(self):
+        f = factory()
+        log = []
+
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def execute(self, statement):
+                if "boom" in statement:
+                    raise RuntimeError(statement)
+                log.append(statement.split()[0])
+
+        class Connection:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, kind, *_):
+                log.append("rollback" if kind else "commit")
+
+            def cursor(self):
+                return Cursor()
+
+            def close(self):
+                log.append("close")
+
+        psycopg2 = types.ModuleType("psycopg2")
+        psycopg2.connect = lambda _url: Connection()
+        sys.modules["psycopg2"] = psycopg2
+        f.get = lambda _path: {"rows": [{"a": 1}]}
+        source = ulb_plan.plan([GOOD])[0]["tasks"][0]
+        f.run_task(source)
+        self.assertEqual(log, ["DROP", "CREATE", "INSERT", "commit", "close"])
+        log.clear()
+        with self.assertRaises(RuntimeError):
+            f.run_task({"kind": "sql", "statements": ["DROP x;", "boom"]})
+        self.assertEqual(log, ["DROP", "rollback", "close"])
+
+
+if __name__ == "__main__":
+    unittest.main()

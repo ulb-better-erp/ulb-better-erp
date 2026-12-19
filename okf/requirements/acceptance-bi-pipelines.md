@@ -27,7 +27,7 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-04.1 | Code and nodes are two views of one file: write then read gives the pipeline back | gap #783 |
 | PIPE-05.1 | Airflow runs every deployed pipeline through one DAG factory | gap #376 |
 | PIPE-06.1 | The warehouse has the layers bronze, silver and gold; each data class reads gold only through its own reader | gap #376 |
-| PIPE-06.2 | A pipeline written as code fills a layer | gap #376 |
+| PIPE-06.2 | A pipeline written as code fills a layer | test |
 | PIPE-06.3 | A pipeline built with nodes fills a layer | gap #422 |
 | PIPE-07.1 | The platform writes one canonical form a formatter leaves unchanged | gap #783 |
 | PIPE-08.1 | Reading a file runs nothing | gap #783 |

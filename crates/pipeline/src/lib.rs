@@ -20,6 +20,7 @@
 //! `write(&parse(text)?)` is `text` for every canonical file, and
 //! `parse(&write(&spec))` is `spec` for every valid spec.
 
+mod calls;
 mod classes;
 mod lex;
 mod parse;
@@ -219,6 +220,10 @@ mod format_tests;
 #[cfg(test)]
 #[path = "rules_tests.rs"]
 mod rules_tests;
+
+#[cfg(test)]
+#[path = "calls_tests.rs"]
+mod calls_tests;
 
 #[cfg(test)]
 #[path = "edge_tests.rs"]

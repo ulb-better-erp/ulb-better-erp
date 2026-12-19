@@ -860,3 +860,101 @@ async fn an_older_version_upstream_keeps_its_readers_hidden(app: Application) {
     assert_eq!(deployed(&app, &v1).await, json!([]), "neither former nor its reader");
     assert_eq!(deployed(&app, &v2).await.as_array().unwrap().len(), 2);
 }
+
+/// The DAG factory's plan (`bi/dags/ulb_plan.py`) runs every deployed
+/// pipeline from the platform's list: on plain PostgreSQL the demo
+/// pipeline fills its gold table in the schema of its class, and on the
+/// warehouse only bronze and silver are DuckLake tables (B4). The script
+/// runs in a second session inside a transaction that is rolled back.
+#[laravel::test]
+async fn the_dag_factory_fills_the_gold_table_of_the_class_req_pipe_06_2_01ce(app: Application) {
+    use laravel::db::sqlx::Connection as _;
+    let org = org().await;
+    service("component:default/opac", "V2", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let second = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    let text = std::fs::read_to_string("bi/pipelines/opac_tickets.py").unwrap();
+    assert_eq!(import(&app, &author, &text).await.0, 201);
+    assert_eq!(deploy(&app, &second, "opac_tickets").await.0, 201);
+    let list = deployed(&app, &second).await;
+    let path = std::env::temp_dir().join(format!("ulb-deployed-{}.json", std::process::id()));
+    std::fs::write(&path, list.to_string()).unwrap();
+    let plan = |extra: &[&str]| {
+        let out = std::process::Command::new("python3")
+            .args(["-I", "-B", "bi/dags/ulb_plan.py", path.to_str().unwrap()])
+            .args(extra)
+            .output()
+            .expect("python3 runs");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let warehouse = plan(&[]);
+    assert!(
+        warehouse.contains("CREATE TABLE bronze.tickets (doc json NOT NULL) USING ducklake;"),
+        "{warehouse}"
+    );
+    assert!(
+        warehouse.contains("CREATE TABLE gold_v2.opac_tickets_per_day AS"),
+        "gold stays a heap table: {warehouse}"
+    );
+    let sql = plan(&["--plain", "--fixtures", "bi/pipelines/fixtures/opac_tickets"]);
+    std::fs::remove_file(&path).unwrap();
+    assert!(!sql.contains("ducklake"), "{sql}");
+
+    let database: String = db::query!("SELECT current_database()").scalar().await.unwrap().unwrap();
+    let config = laravel::config();
+    let laravel::config::database::Source::Url(url) = &config.database.connections[&config.database.default].source
+    else {
+        panic!("the test database is configured by URL");
+    };
+    let options: db::sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+    let mut session = db::sqlx::postgres::PgConnection::connect_with(&options.database(&database))
+        .await
+        .unwrap();
+    let mut tx = session.begin().await.unwrap();
+    db::sqlx::raw_sql(db::sqlx::AssertSqlSafe(sql))
+        .execute(&mut *tx)
+        .await
+        .expect("the plan runs");
+    let rows: Vec<(String, String, String, i64)> = db::sqlx::query_as(
+        "SELECT day::text, state, channel, ticket_count FROM gold_v2.opac_tickets_per_day ORDER BY day, state, channel",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .expect("the gold table of class V2");
+    tx.rollback().await.unwrap();
+    let expected: Vec<(String, String, String, i64)> = [
+        ("2026-12-14", "closed", "portal", 1),
+        ("2026-12-14", "open", "mail", 2),
+        ("2026-12-15", "open", "portal", 1),
+    ]
+    .iter()
+    .map(|(d, s, c, n)| ((*d).to_owned(), (*s).to_owned(), (*c).to_owned(), *n))
+    .collect();
+    assert_eq!(rows, expected);
+}
+
+/// The factory runs a query as the warehouse's pipeline login, which holds
+/// the server's file roles: a query calling a function off the allowlist,
+/// or naming a keyword that writes, is refused before it is saved (P4,
+/// #376 review).
+#[laravel::test]
+async fn a_query_reaching_files_settings_or_writes_is_refused_before_saving(app: Application) {
+    let org = org().await;
+    let author = person(&org, &[AUTHOR]).await;
+    let clean = file("reach", "Greift zu", &["component:default/opac"]);
+    for (call, name) in [
+        ("pg_read_file('/etc/passwd')", "pg_read_file"),
+        ("pg_catalog.lo_export(1, '/tmp/x')", "pg_catalog"),
+        ("('/etc/hostname'::text).lo_export", "field"),
+        ("set_config('role', 'none', false)", "set_config"),
+        ("1 INTO TABLE x", "into"),
+    ] {
+        let text = clean.replace("count(*)", call);
+        assert_ne!(text, clean);
+        let (status, body) = import(&app, &author, &text).await;
+        assert_eq!(status, 422, "{call}: {body}");
+        assert!(body.to_string().contains(name), "{body}");
+    }
+    assert_eq!(listed(&app, &author).await, Vec::<String>::new(), "nothing saved");
+}
