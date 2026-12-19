@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T00:00:00Z }
 x-ulb-issue: 528
 x-ulb-origin: source-2026-12-08
 x-ulb-system: strategy-okr
+x-ulb-aspects: 5c55a101376a41fb
 sources:
   - id: source
     resource: /requirements/source-2026-12-08.md

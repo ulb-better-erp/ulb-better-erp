@@ -105,6 +105,19 @@ per aspect of the owner's text; the split is judged by reading the text
 aspect gets its own `gap` row with the requirement's issue). A new
 requirement file without a row fails at once ("no row for ...").
 
+**The judged split is recorded [D]** (#779). Every requirement file
+carries `x-ulb-aspects`: `open` while its row here is whole, then the
+fingerprint (16 hex digits, FNV-1a) of its text before `## Criteria`
+together with the ID and wording fingerprint of each criterion row. The
+reviewer sets it after checking that each aspect is a criterion of its
+own; `cargo xtask requirement-tests` prints the value to set. When the
+text or a criterion's wording changes, the value is stale and the check
+fails until someone judges the split again, so a new aspect of a changed
+requirement cannot slip past. `open` on a split requirement, a value on a
+whole one and a missing field fail too (`crate::requirement_aspects`).
+First stamps 2026-12-19: 86 split requirements, reviewed on 2026-12-18
+by two threads; 102 are `open`.
+
 On success it prints the coverage, the metric of this page: per requirement group
 and in total, the tested criteria with their share and the requirement IDs
 tested fully, partly or not at all; `--gaps` adds the open gaps per issue.
