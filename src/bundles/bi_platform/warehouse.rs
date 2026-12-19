@@ -29,7 +29,7 @@ pub struct Warehouse {
     pub v2_url_file: Option<String>,
 }
 
-/// One pool per schema, opened on first use.
+/// One pool per secret file, opened on first use.
 static POOLS: LazyLock<Mutex<BTreeMap<String, PgPool>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 fn unavailable(problem: &str) -> laravel::Error {
@@ -43,17 +43,28 @@ fn unavailable(problem: &str) -> laravel::Error {
 /// `503` when no role is configured for `schema` or its file does not
 /// hold a Postgres URL.
 pub fn pool(schema: &str) -> laravel::Result<PgPool> {
-    if let Some(pool) = POOLS.lock().map_err(|_| unavailable("lock"))?.get(schema) {
-        return Ok(pool.clone());
-    }
     let config = laravel::config();
     let section = config.section::<Warehouse>();
+    pool_of(section, schema)
+}
+
+/// The pool of the read role of `schema` as `section` configures it; a
+/// file read once is not read again.
+///
+/// # Errors
+///
+/// `503` when `section` names no file for `schema`, the file cannot be
+/// read or does not hold a Postgres URL.
+pub fn pool_of(section: &Warehouse, schema: &str) -> laravel::Result<PgPool> {
     let file = match schema {
         "gold_v1" => section.v1_url_file.clone(),
         "gold_v2" => section.v2_url_file.clone(),
         _ => None,
     }
     .ok_or_else(|| unavailable(&format!("no read role configured for {schema}")))?;
+    if let Some(pool) = POOLS.lock().map_err(|_| unavailable("lock"))?.get(&file) {
+        return Ok(pool.clone());
+    }
     let url = std::fs::read_to_string(&file).map_err(|error| unavailable(&format!("{}", error.kind())))?;
     let pool = PgPoolOptions::new()
         .max_connections(4)
@@ -62,7 +73,7 @@ pub fn pool(schema: &str) -> laravel::Result<PgPool> {
     POOLS
         .lock()
         .map_err(|_| unavailable("lock"))?
-        .insert(schema.to_owned(), pool.clone());
+        .insert(file, pool.clone());
     Ok(pool)
 }
 

@@ -604,6 +604,17 @@ impl Warehouse {
             )
     }
 
+    /// The URL of the login role of `class`.
+    fn url(&self, class: &str) -> String {
+        format!(
+            "postgres://{}_{class}:read@{}:{}/{}",
+            self.name,
+            self.options.get_host(),
+            self.options.get_port(),
+            self.name
+        )
+    }
+
     async fn drop(self, classes: &[&str]) {
         use laravel::db::sqlx::Connection as _;
         self.admin.close().await.unwrap();
@@ -671,4 +682,53 @@ async fn without_a_read_role_the_warehouse_is_unavailable(_app: Application) {
         let error = app::bundles::bi_platform::warehouse::pool(schema).unwrap_err();
         assert_eq!(error.status().as_u16(), 503, "{schema}: {error}");
     }
+}
+
+/// The read role's URL comes from its secret file, which is read once:
+/// a role of one class never answers for the other, and a missing file
+/// or one without a Postgres URL answers 503.
+#[laravel::test]
+async fn the_read_role_comes_from_its_secret_file(_app: Application) {
+    use app::bundles::bi_platform::warehouse::{Warehouse as Roles, pool_of, run_on};
+    use ulb_bundle_bi_platform::query::Compiled;
+    let mut warehouse = Warehouse::open().await;
+    let direct = warehouse.role("v2", &["gold_v1", "gold_v2"]).await;
+    direct.close().await;
+    let dir = std::env::temp_dir().join(&warehouse.name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("v2_url");
+    std::fs::write(&file, format!("{}\n", warehouse.url("v2"))).unwrap();
+    let broken = dir.join("broken_url");
+    std::fs::write(&broken, "no url").unwrap();
+    let path = |file: &std::path::Path| Some(file.to_string_lossy().into_owned());
+    let roles = Roles {
+        v1_url_file: None,
+        v2_url_file: path(&file),
+    };
+    let count = Compiled {
+        sql: "SELECT json_agg(json_build_object('n', n))::text FROM (SELECT count(*) AS n FROM gold_v2.opac_tickets_per_day) c"
+            .to_owned(),
+        params: Vec::new(),
+    };
+    let pool = pool_of(&roles, "gold_v2").unwrap();
+    assert_eq!(run_on(&pool, &count, 5000).await.unwrap(), json!([{ "n": 40 }]));
+    for schema in ["gold_v1", "silver"] {
+        let error = pool_of(&roles, schema).unwrap_err();
+        assert_eq!(error.status().as_u16(), 503, "{schema}: {error}");
+    }
+    std::fs::remove_file(&file).unwrap();
+    let again = pool_of(&roles, "gold_v2").expect("a file read once is not read again");
+    assert_eq!(run_on(&again, &count, 5000).await.unwrap(), json!([{ "n": 40 }]));
+    for v1_url_file in [path(&broken), path(&dir.join("missing"))] {
+        let roles = Roles {
+            v1_url_file,
+            v2_url_file: None,
+        };
+        let error = pool_of(&roles, "gold_v1").unwrap_err();
+        assert_eq!(error.status().as_u16(), 503, "{error}");
+    }
+    pool.close().await;
+    again.close().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+    warehouse.drop(&["v2"]).await;
 }
