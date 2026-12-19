@@ -83,8 +83,10 @@ no jargon (UX-04).
 
 Requirements served: UX-01 (as simple as Businessmap: few steps per task),
 UX-05 (switch quickly between artifacts: shallow click depth). **[U]** The
-`// req:` markers of the acceptance list (PR 392) do not yet scan the e2e
-specs; once they do, `clickpaths.spec.ts` names UX-01 and UX-05.
+requirement tags of the acceptance list (`@UX-01.1:<fingerprint>` in a
+Playwright title, [acceptance](/requirements/acceptance.md)) can name
+UX-01 and UX-05 on `clickpaths.spec.ts` once their criteria ask for the
+walk.
 
 # Budgets and ratchet
 
