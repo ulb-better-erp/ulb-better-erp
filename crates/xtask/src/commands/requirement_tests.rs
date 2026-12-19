@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{print, read_file, requirement_coverage, requirement_tests};
+use crate::{print, read_file, requirement_aspects, requirement_coverage, requirement_tests};
 
 pub const USAGE: &str = "<files.txt> [--closed <numbers.txt>] [--log <subjects.txt>] [--gaps] [--tags]";
 
@@ -46,6 +46,7 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
         return print(&requirement_tests::tags(&rows));
     }
     let (mut problems, summary) = requirement_tests::check(&okf, &tests);
+    problems.extend(requirement_aspects::check(&okf));
     if let Some(text) = value("--closed")? {
         let closed: BTreeSet<u64> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
         problems.extend(requirement_coverage::closed_gaps(&rows, &closed));
