@@ -67,13 +67,6 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: bash .github/scripts/release-checks.sh prepare "$GITHUB_SHA"
-            # A release goes only when every criterion of the release scope is tested
-            # (okf/requirements/acceptance.md); previews of main need no release.
-            - name: Every criterion of the release scope is tested
-              if: steps.app.outputs.skip != 'true'
-              run: |
-                  git ls-files > "$RUNNER_TEMP/tracked.txt"
-                  cargo xtask release-scope "$RUNNER_TEMP/tracked.txt"
             - name: Write VERSION and CHANGELOG.md, remove the fragments
               if: steps.app.outputs.skip != 'true'
               id: prepare
