@@ -818,3 +818,45 @@ async fn a_refusal_names_no_node_of_a_hidden_pipeline(app: Application) {
     assert!(!body.to_string().contains("hiddenreader"), "{body}");
     assert!(body.to_string().contains("does not fit"), "{body}");
 }
+
+/// A pipeline whose older version read a service above the deployer's
+/// clearance stays hidden after it dropped it, and so does every pipeline
+/// reading from it: inputs from it answer like missing ones (P2, P9).
+#[laravel::test]
+async fn an_older_version_upstream_keeps_its_readers_hidden(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/team-b", "V2", &org.teams[1]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let v1 = person(&org, &[DEPLOY, VIEW]).await;
+    let v2 = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    let first = file("former", "Früher", &["component:default/team-b"]);
+    assert_eq!(import(&app, &author, &first).await.0, 201);
+    let now = file("former", "Jetzt", &["component:default/open"]);
+    assert_eq!(import(&app, &author, &now).await.0, 201);
+    assert_eq!(deploy(&app, &v2, "former").await.0, 201);
+    let reads = |key: &str, input: &str| {
+        file(key, "Liest", &["component:default/open"])
+            .replace(
+                &format!("def gold_{key}(bronze_{key}):"),
+                &format!("def gold_{key}(bronze_{key}, {input}):"),
+            )
+            .replace(
+                &format!("FROM {{bronze_{key}}}"),
+                &format!("FROM {{bronze_{key}}}, {{{input}}}"),
+            )
+    };
+    for (key, input) in [("reader", "gold_former"), ("lonely", "gold_nowhere")] {
+        assert_eq!(import(&app, &author, &reads(key, input)).await.0, 201);
+    }
+    let (status, hidden) = deploy(&app, &v1, "reader").await;
+    let (_, missing) = deploy(&app, &v1, "lonely").await;
+    assert_eq!(status, 422, "{hidden}");
+    assert_eq!(
+        hidden.to_string().replace("reader", "x").replace("gold_former", "y"),
+        missing.to_string().replace("lonely", "x").replace("gold_nowhere", "y"),
+    );
+    assert_eq!(deploy(&app, &v2, "reader").await.0, 201);
+    assert_eq!(deployed(&app, &v1).await, json!([]), "neither former nor its reader");
+    assert_eq!(deployed(&app, &v2).await.as_array().unwrap().len(), 2);
+}

@@ -240,14 +240,14 @@ pub async fn deploy(user_id: u64, key: &str, number: Option<i64>) -> laravel::Re
         ));
     }
     locked(async || {
-        let deployed: Vec<Spec> = current()
-            .await?
+        let currents = current().await?;
+        let deployed: Vec<Spec> = currents
             .iter()
             .map(|deployed| spec_of(&deployed.version))
             .collect::<laravel::Result<_>>()?;
         let mut classes = classes_of(&deployed, &tree).await?;
         classes.extend(classes_of(std::slice::from_ref(&spec), &tree).await?);
-        fits(&actor, &tree, &spec, deployed, &classes).await?;
+        fits(&actor, &tree, &spec, &currents, &classes).await?;
         record(pipeline.id, &version, user_id).await
     })
     .await
@@ -284,9 +284,13 @@ async fn fits(
     actor: &Actor,
     tree: &OrgTree,
     spec: &Spec,
-    deployed: Vec<Spec>,
+    currents: &[Current],
     classes: &BTreeMap<String, InformationClass>,
 ) -> laravel::Result<()> {
+    let deployed: Vec<Spec> = currents
+        .iter()
+        .map(|current| spec_of(&current.version))
+        .collect::<laravel::Result<_>>()?;
     let class_of = |service: &str| classes.get(&service.to_lowercase()).copied();
     let taken: BTreeSet<String> = deployed
         .iter()
@@ -294,13 +298,9 @@ async fn fits(
         .flat_map(|other| other.nodes.iter().map(|node| node.name.clone()))
         .collect();
     let (mut all, lineages) = healthy(deployed, classes);
+    let shown = seen_keys(actor, tree, currents, &all, &lineages).await?;
     all.retain(|other| other.key != spec.key);
-    let mut seen = Vec::with_capacity(all.len() + 1);
-    for other in &all {
-        if visible(actor, tree, &upstream(other, &lineages)).await? {
-            seen.push(other.clone());
-        }
-    }
+    let mut seen: Vec<Spec> = all.iter().filter(|other| shown.contains(&other.key)).cloned().collect();
     seen.push(spec.clone());
     pipeline::classes(&seen, class_of)
         .map_err(|problems| refused(spec, problems.iter().map(|problem| problem.reason.clone())))?;
@@ -372,8 +372,8 @@ pub(crate) async fn record(pipeline_id: u64, version: &BiPipelineVersion, user_i
 /// The deployed pipelines the caller may see, by key, with the table of
 /// every node: what the DAG factory runs. Needs [`VIEW`], [`AUTHOR`] or
 /// [`DEPLOY`] on the root; a pipeline is listed only when the caller may
-/// see every source of every version and every service upstream of its
-/// nodes, also through other pipelines. A pipeline that no longer fits
+/// see every source of every version, every service upstream of its
+/// nodes and every pipeline it reads from. A pipeline that no longer fits
 /// the graph (a service left the catalog) is left out, the others stay.
 ///
 /// # Errors
@@ -391,14 +391,13 @@ pub async fn deployed(user_id: u64) -> laravel::Result<Vec<Deployed>> {
         .collect::<laravel::Result<_>>()?;
     let classes = classes_of(&specs, &tree).await?;
     let (specs, lineages) = healthy(specs, &classes);
+    let seen = seen_keys(&actor, &tree, &all, &specs, &lineages).await?;
     let mut shown = Vec::new();
     for current in all {
         let Some(spec) = specs.iter().find(|spec| spec.key == current.key) else {
             continue;
         };
-        if sees_every_version(&actor, &tree, current.pipeline_id).await?
-            && visible(&actor, &tree, &upstream(spec, &lineages)).await?
-        {
+        if seen.contains(&current.key) {
             shown.push(Deployed {
                 key: current.key,
                 version: current.version.number,
@@ -421,4 +420,56 @@ async fn sees_every_version(actor: &Actor, tree: &OrgTree, pipeline_id: u64) -> 
     sources.sort_unstable();
     sources.dedup();
     visible(actor, tree, &sources).await
+}
+
+/// The keys of the deployed `specs` the actor may see: every source of
+/// every version of the pipeline, every service upstream of its nodes,
+/// and every pipeline it reads from seen too (an older version of an
+/// upstream pipeline can name a service a newer one dropped).
+async fn seen_keys(
+    actor: &Actor,
+    tree: &OrgTree,
+    currents: &[Current],
+    specs: &[Spec],
+    lineages: &BTreeMap<String, pipeline::Lineage>,
+) -> laravel::Result<BTreeSet<String>> {
+    let mut seen = BTreeSet::new();
+    for spec in specs {
+        let Some(current) = currents.iter().find(|current| current.key == spec.key) else {
+            continue;
+        };
+        if sees_every_version(actor, tree, current.pipeline_id).await?
+            && visible(actor, tree, &upstream(spec, lineages)).await?
+        {
+            seen.insert(spec.key.clone());
+        }
+    }
+    let writer: BTreeMap<&str, &str> = specs
+        .iter()
+        .flat_map(|spec| {
+            spec.nodes
+                .iter()
+                .map(move |node| (node.name.as_str(), spec.key.as_str()))
+        })
+        .collect();
+    loop {
+        let hidden: Vec<String> = specs
+            .iter()
+            .filter(|spec| seen.contains(&spec.key))
+            .filter(|spec| {
+                spec.nodes.iter().flat_map(|node| &node.inputs).any(|input| {
+                    writer
+                        .get(input.as_str())
+                        .is_some_and(|key| *key != spec.key && !seen.contains(*key))
+                })
+            })
+            .map(|spec| spec.key.clone())
+            .collect();
+        if hidden.is_empty() {
+            return Ok(seen);
+        }
+        for key in hidden {
+            seen.remove(&key);
+        }
+    }
 }
