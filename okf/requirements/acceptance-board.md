@@ -18,7 +18,8 @@ on [Board](/architecture/board.md).
 
 | Criterion | What is checked | Release 1 |
 |---|---|---|
-| BRD-01 | Kanban mit Swimlanes und verbundenen Zellen | gap #284 |
+| BRD-01.1 | A board has lanes (swimlanes) set up by its managers; fields merge into cells horizontally (one lane over several columns) and vertically (one column over several lanes), not over open and done columns together | test |
+| BRD-01.2 | A merged cell has its own WIP limit; its cards stand in it together and a drop over its limit is refused with the reason | test |
 | BRD-02 | Prioritäten-Queue als Lane | gap #28 |
 | BRD-03.1 | A column can be split into the sub-columns "in Arbeit" and "fertig"; a card moves between them | test |
 | BRD-04.1 | The WIP limit stands in the column header; a column over it is marked | test |

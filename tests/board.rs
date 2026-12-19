@@ -126,14 +126,32 @@ async fn board(app: &Application, user: &User, space: &Space) -> Value {
     shown
 }
 
-/// Column name, then the card ids of each part.
+/// The card ids of each part of `parts`.
+fn card_ids(parts: &Value) -> Vec<Vec<u64>> {
+    parts
+        .as_array()
+        .expect("parts")
+        .iter()
+        .map(|part| {
+            part["cards"]
+                .as_array()
+                .expect("cards")
+                .iter()
+                .filter_map(|card| card["id"].as_u64())
+                .collect()
+        })
+        .collect()
+}
+
+/// Column name, then the card ids of each part in the first lane.
 fn layout(board: &Value) -> Vec<(String, Vec<Vec<u64>>)> {
     board["columns"]
         .as_array()
         .expect("columns")
         .iter()
-        .map(|column| {
-            let parts = column["parts"]
+        .zip(board["lanes"][0]["fields"].as_array().expect("fields"))
+        .map(|(column, field)| {
+            let parts = field["parts"]
                 .as_array()
                 .expect("parts")
                 .iter()
@@ -188,7 +206,7 @@ async fn each_space_has_one_board_with_ready_in_progress_and_done_req_brd_05_3_7
     }
     let shown = board(&app, &org.member, &org.space).await;
     // Cards carry their checklist progress for the normal density (#284).
-    let cards = &shown["columns"][0]["parts"][0]["cards"];
+    let cards = &shown["lanes"][0]["fields"][0]["parts"][0]["cards"];
     assert_eq!(
         (cards[1]["id"].as_u64(), &cards[1]["checklist"]),
         (Some(org.open.id), &json!([1, 2]))
@@ -223,6 +241,13 @@ async fn each_space_has_one_board_with_ready_in_progress_and_done_req_brd_05_3_7
     board(&app, &org.lead, &org.space).await;
     assert_eq!(Board::query().count().await?, 1);
     assert_eq!(BoardColumn::query().count().await?, 3);
+    assert_eq!(
+        (
+            shown["lanes"][0]["name"].as_str(),
+            shown["lanes"].as_array().map(Vec::len)
+        ),
+        (Some("Alle Karten"), Some(1))
+    );
     app.get(format!("/board/spaces/{}", org.space.id))
         .acting_as(&org.lead)
         .await
@@ -519,5 +544,201 @@ async fn managers_set_up_columns_and_cards_of_kept_columns_stay(app: Application
         assert_eq!(status, 422);
     }
     assert_eq!(layout(&board(&app, &org.lead, &org.space).await).len(), 2);
+    Ok(())
+}
+
+fn lane_id(board: &Value, name: &str) -> u64 {
+    board["lanes"]
+        .as_array()
+        .expect("lanes")
+        .iter()
+        .find(|lane| lane["name"] == name)
+        .and_then(|lane| lane["id"].as_u64())
+        .unwrap_or_else(|| panic!("lane {name}"))
+}
+
+async fn place(app: &Application, user: &User, item: &WorkItem, column: u64, lane: u64) -> (u16, Value) {
+    doors::rest(
+        app,
+        user,
+        command("board.cards.move"),
+        &json!({ "item_id": item.id, "column_id": column, "lane_id": lane }),
+    )
+    .await
+}
+
+// req: BRD-01.1
+#[laravel::test]
+async fn managers_add_lanes_and_merge_cells_in_both_directions(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let shown = board(&app, &org.lead, &org.space).await;
+    let all = lane_id(&shown, "Alle Karten");
+    let lanes = json!({ "space_id": org.space.id, "lanes": [
+        { "id": all, "name": "Geplant" },
+        { "name": "Dringend" },
+    ] });
+    for (user, expected) in [(&org.member, 403), (&org.stranger, 404)] {
+        let (status, _) = both(&app, user, "board.lanes.update", &lanes).await;
+        assert_eq!(status, expected);
+    }
+    let (status, shown) = doors::rest(&app, &org.lead, command("board.lanes.update"), &lanes).await;
+    assert_eq!(status, 200, "{shown}");
+    let urgent = lane_id(&shown, "Dringend");
+    assert_eq!(lane_id(&shown, "Geplant"), all, "a kept lane keeps its id");
+    let ids: Vec<u64> = ["Bereit", "In Arbeit", "Erledigt"]
+        .iter()
+        .map(|name| column_id(&shown, name))
+        .collect();
+    // Horizontal: a queue over "Bereit" and "In Arbeit" in the urgent lane;
+    // vertical: "Erledigt" over both lanes.
+    let cells = json!({ "space_id": org.space.id, "cells": [
+        { "name": "Queue", "lane_from_id": urgent, "lane_to_id": urgent,
+          "column_from_id": ids[1], "column_to_id": ids[0], "wip_limit": 1 },
+        { "lane_from_id": urgent, "lane_to_id": all, "column_from_id": ids[2], "column_to_id": ids[2] },
+    ] });
+    for (user, expected) in [(&org.member, 403), (&org.stranger, 404)] {
+        let (status, _) = both(&app, user, "board.cells.update", &cells).await;
+        assert_eq!(status, expected);
+    }
+    let (status, shown) = doors::tool(&app, &org.lead, command("board.cells.update"), &cells).await;
+    assert_eq!(status, 200, "{shown}");
+    let queue = &shown["cells"][0];
+    assert_eq!(
+        (&queue["name"], &queue["lanes"], &queue["columns"], &queue["wip"]),
+        (&json!("Queue"), &json!([1, 1]), &json!([0, 1]), &json!("0 von 1"))
+    );
+    assert_eq!(
+        (&shown["cells"][1]["lanes"], &shown["cells"][1]["columns"]),
+        (&json!([0, 1]), &json!([2, 2]))
+    );
+    // The fields under a merged cell point at it; the closed card stands in the vertical one.
+    let fields = |lane: usize| -> Vec<Value> {
+        shown["lanes"][lane]["fields"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .map(|field| field["cell"].clone())
+            .collect()
+    };
+    assert_eq!(fields(0), [Value::Null, Value::Null, json!(1)]);
+    assert_eq!(fields(1), [json!(0), json!(0), json!(1)]);
+    assert_eq!(card_ids(&shown["cells"][1]["parts"]), vec![vec![org.closed.id]]);
+    // Refused cell definitions change nothing.
+    for (cells, message) in [
+        (
+            json!([
+                { "lane_from_id": all, "lane_to_id": urgent, "column_from_id": ids[0], "column_to_id": ids[1] },
+                { "lane_from_id": urgent, "lane_to_id": urgent, "column_from_id": ids[1], "column_to_id": ids[1] },
+            ]),
+            "Eine verbundene Zelle umfasst mindestens zwei Felder.",
+        ),
+        (
+            json!([{ "lane_from_id": all, "lane_to_id": all, "column_from_id": ids[1], "column_to_id": ids[2] }]),
+            "Eine verbundene Zelle verbindet keine offenen mit erledigten Spalten.",
+        ),
+        (
+            json!([{ "lane_from_id": 999_999, "lane_to_id": all, "column_from_id": ids[0], "column_to_id": ids[1] }]),
+            "Diese Zeile oder Spalte gibt es auf dem Board nicht.",
+        ),
+    ] {
+        let (status, answer) = both(
+            &app,
+            &org.lead,
+            "board.cells.update",
+            &json!({ "space_id": org.space.id, "cells": cells }),
+        )
+        .await;
+        assert_eq!((status, answer["message"].as_str()), (422, Some(message)), "{answer}");
+    }
+    assert_eq!(
+        board(&app, &org.lead, &org.space).await["cells"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+    // Removing the urgent lane removes the cells that no longer fit.
+    let (status, shown) = both(
+        &app,
+        &org.lead,
+        "board.lanes.update",
+        &json!({ "space_id": org.space.id, "lanes": [{ "id": all, "name": "Geplant" }] }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    assert_eq!(shown["cells"], json!([]));
+    assert_eq!(app::bundles::board::BoardCell::query().count().await?, 0);
+    let (status, answer) = both(
+        &app,
+        &org.lead,
+        "board.lanes.update",
+        &json!({ "space_id": org.space.id, "lanes": [{ "name": "A" }, { "name": " a" }] }),
+    )
+    .await;
+    assert_eq!(
+        (status, answer["message"].as_str()),
+        (422, Some("Die Zeile „a“ gibt es zweimal."))
+    );
+    Ok(())
+}
+
+// req: BRD-01.2
+#[laravel::test]
+async fn cards_in_a_merged_cell_stand_together_under_its_own_limit(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let shown = board(&app, &org.lead, &org.space).await;
+    let all = lane_id(&shown, "Alle Karten");
+    let (_, shown) = doors::rest(
+        &app,
+        &org.lead,
+        command("board.lanes.update"),
+        &json!({ "space_id": org.space.id, "lanes": [{ "id": all, "name": "Geplant" }, { "name": "Dringend" }] }),
+    )
+    .await;
+    let urgent = lane_id(&shown, "Dringend");
+    let (ready, progress) = (column_id(&shown, "Bereit"), column_id(&shown, "In Arbeit"));
+    let (status, _) = both(
+        &app,
+        &org.lead,
+        "board.cells.update",
+        &json!({ "space_id": org.space.id, "cells": [{ "name": "Queue", "lane_from_id": urgent,
+            "lane_to_id": urgent, "column_from_id": ready, "column_to_id": progress, "wip_limit": 1 }] }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    // Dropped on any field of the cell, the card stands at its first column.
+    let (status, moved) = place(&app, &org.lead, &org.open, progress, urgent).await;
+    assert_eq!(status, 200, "{moved}");
+    assert_eq!(
+        (moved["column_id"].as_u64(), moved["lane_id"].as_u64()),
+        (Some(ready), Some(urgent))
+    );
+    let shown = board(&app, &org.lead, &org.space).await;
+    assert_eq!(card_ids(&shown["cells"][0]["parts"]), vec![vec![org.open.id]]);
+    assert_eq!(
+        (shown["cells"][0]["wip"].as_str(), shown["lanes"][1]["count"].as_u64()),
+        (Some("1 von 1"), Some(1))
+    );
+    // The cell is full; the column beside it in the other lane is not.
+    let (status, answer) = both(
+        &app,
+        &org.lead,
+        "board.cards.move",
+        &json!({ "item_id": org.second.id, "column_id": ready, "lane_id": urgent }),
+    )
+    .await;
+    assert_eq!(
+        (status, answer["message"].as_str()),
+        (409, Some("Die verbundene Zelle „Queue“ ist voll: WIP-Grenze 1."))
+    );
+    let (status, _) = place(&app, &org.lead, &org.second, progress, all).await;
+    assert_eq!(status, 200);
+    // Without a lane the card keeps its lane; a lane of another board is refused.
+    let (status, moved) = move_card(&app, &org.lead, &org.open, ready, "doing").await;
+    assert_eq!((status, moved["lane_id"].as_u64()), (200, Some(urgent)));
+    let (status, answer) = place(&app, &org.lead, &org.open, ready, 999_999).await;
+    assert_eq!(
+        (status, answer["message"].as_str()),
+        (422, Some("Diese Zeile gibt es auf dem Board nicht."))
+    );
     Ok(())
 }
