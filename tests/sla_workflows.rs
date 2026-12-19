@@ -67,9 +67,8 @@ async fn workflow(user: &User, key: &str, states: &[&str]) -> u64 {
         .id
 }
 
-// req: TKT-08.1
 #[laravel::test]
-async fn only_a_holder_of_the_central_role_edits_the_catalog(app: Application) {
+async fn only_a_holder_of_the_central_role_edits_the_catalog_req_tkt_08_1_7aa7(app: Application) {
     let f = fixture().await.unwrap();
     let keeper = keeper(&f).await;
     let store = command("sla_workflows.categories.store");
@@ -150,9 +149,8 @@ async fn states_of(app: &Application, user: &User, ticket: u64) -> Vec<String> {
         .collect()
 }
 
-// req: TKT-05.4, TKT-07.2
 #[laravel::test]
-async fn a_category_sets_the_sla_deadline_and_the_flow_of_a_ticket(app: Application) {
+async fn a_category_sets_the_sla_deadline_and_the_flow_of_a_ticket_req_tkt_05_4_32ee(app: Application) {
     let f = fixture().await.unwrap();
     let keeper = keeper(&f).await;
     let tested = workflow(&keeper, "vpn", &["neu", "einrichtung", "test", "erledigt"]).await;
@@ -208,9 +206,8 @@ async fn a_category_sets_the_sla_deadline_and_the_flow_of_a_ticket(app: Applicat
     );
 }
 
-// req: TKT-08.1
 #[laravel::test]
-async fn the_catalog_page_offers_workflows_only_to_its_keepers(app: Application) {
+async fn the_catalog_page_offers_workflows_only_to_its_keepers_req_tkt_08_1_7aa7(app: Application) {
     let f = fixture().await.unwrap();
     let keeper = keeper(&f).await;
     let id = workflow(&keeper, "vpn", &["neu", "fertig"]).await;
@@ -236,9 +233,8 @@ async fn the_catalog_page_offers_workflows_only_to_its_keepers(app: Application)
     app.get("/sla-categories").await.assert_redirect();
 }
 
-// req: TKT-08.1
 #[laravel::test]
-async fn the_keeper_chooses_from_every_workflow_by_name(app: Application) {
+async fn the_keeper_chooses_from_every_workflow_by_name_req_tkt_08_1_7aa7(app: Application) {
     let f = fixture().await.unwrap();
     let keeper = keeper(&f).await;
     let vpn = workflow(&keeper, "vpn", &["neu", "fertig"]).await;

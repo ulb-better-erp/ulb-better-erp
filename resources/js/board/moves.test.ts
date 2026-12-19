@@ -60,7 +60,6 @@ function card(id: number) {
 }
 
 describe('moving cards on the board (#26)', () => {
-    // req: BRD-03.1
     it('names a part of a split column with the column, a plain column by its name', () => {
         expect(partLabel(board.columns[1], board.columns[1].parts[1])).toBe('In Arbeit · fertig');
         expect(partLabel(board.columns[0], board.columns[0].parts[0])).toBe('Bereit');

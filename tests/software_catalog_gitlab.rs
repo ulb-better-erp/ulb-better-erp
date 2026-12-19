@@ -127,9 +127,8 @@ fn blob_requests(gitlab: &fake_gitlab::FakeGitLab) -> usize {
         .count()
 }
 
-// req: GRD-01.3, CAT-02.2
 #[laravel::test(app = with_gitlab)]
-async fn three_projects_give_their_entities_and_problems(app: Application) {
+async fn three_projects_give_their_entities_and_problems_req_grd_01_3_c390(app: Application) {
     org().await;
     let operator = operator().await;
     let report = sync(&app, &operator).await;

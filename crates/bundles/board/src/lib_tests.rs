@@ -28,7 +28,6 @@ fn parts_have_keys_labels_and_board_order() {
     assert_eq!(Part::parse("Done"), None);
 }
 
-// req: BRD-03.1
 #[test]
 fn only_a_split_column_has_both_sub_columns() {
     let split = column("In Arbeit", None, true, false);
@@ -140,7 +139,6 @@ fn only_closed_is_closed() {
     assert!(!is_closed("reopened"));
 }
 
-// req: BRD-05.4
 #[test]
 fn a_card_stands_where_it_was_put_while_its_state_agrees() {
     let columns = default_columns();
@@ -169,7 +167,6 @@ fn a_card_stands_where_it_was_put_while_its_state_agrees() {
     assert_eq!(place(&[Column::plain("Fertig", true)], "opened", None), None);
 }
 
-// req: BRD-04.1
 #[test]
 fn the_header_shows_count_and_limit_and_marks_a_column_over_it() {
     let at = Wip {
@@ -188,7 +185,6 @@ fn the_header_shows_count_and_limit_and_marks_a_column_over_it() {
     assert!(!free.over());
 }
 
-// req: BRD-04.2
 #[test]
 fn a_drop_into_a_full_column_is_refused() {
     let doing = column("In Arbeit", Some(2), true, false);
@@ -209,7 +205,6 @@ fn a_drop_into_a_full_column_is_refused() {
     );
 }
 
-// req: BRD-05.4
 #[test]
 fn a_move_into_or_out_of_a_done_column_changes_the_gitlab_state() {
     let open = Column::plain("Bereit", false);

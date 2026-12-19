@@ -22,7 +22,6 @@ fn incident(opened_days_ago: i64, open_hours: Option<i64>) -> Incident {
     }
 }
 
-// req: KPI-01.1
 #[test]
 fn the_four_keys_follow_gitlabs_definitions() {
     let deployments = [
@@ -64,7 +63,6 @@ fn the_four_keys_follow_gitlabs_definitions() {
     assert_eq!((restore.millis, restore.count), (5 * HOUR, 3));
 }
 
-// req: KPI-01.1
 #[test]
 fn a_key_without_data_is_absent_not_zero() {
     let none = compute(NOW, &[], &[incident(2, None)]);
@@ -127,7 +125,6 @@ fn deployments_fall_into_weeks_the_last_ending_now() {
     assert_eq!(weekly.iter().sum::<usize>(), 4);
 }
 
-// req: KPI-01.2
 #[test]
 fn a_frequency_reads_as_a_cadence() {
     let cases = [
@@ -151,7 +148,6 @@ fn a_frequency_reads_as_a_cadence() {
     assert_eq!(read, expected);
 }
 
-// req: KPI-01.2
 #[test]
 fn a_duration_reads_as_minutes_hours_or_days() {
     let cases = [

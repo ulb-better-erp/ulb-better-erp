@@ -1,6 +1,6 @@
 //! `cargo xtask requirement-tests`: every acceptance criterion of the
-//! release has a test that names it with `// req: ID.n`
-//! (`crate::requirement_tests`). Reads the list of tracked files; the OKF
+//! release has a test tagged with it and the fingerprint of its wording
+//! (`@WI-07.1:3f9a`, `fn name_req_wi_07_1_3f9a`; `crate::requirement_tests`). Reads the list of tracked files; the OKF
 //! pages and the Rust, Playwright and Vitest sources come from it. Prints the
 //! coverage per requirement group (`crate::requirement_coverage`).
 //!
@@ -8,13 +8,13 @@
 //! that names a closed issue; `--log <subjects.txt>` (`git log --format=%s`
 //! of main) fails a whole-requirement gap of an issue with merged code
 //! (split it into criteria) and warns about its gap criteria; `--gaps` lists the
-//! open gaps per issue.
+//! open gaps per issue; `--tags` prints the current tag of every criterion.
 
 use std::collections::BTreeSet;
 
 use crate::{print, read_file, requirement_coverage, requirement_tests};
 
-pub const USAGE: &str = "<files.txt> [--closed <numbers.txt>] [--log <subjects.txt>] [--gaps]";
+pub const USAGE: &str = "<files.txt> [--closed <numbers.txt>] [--log <subjects.txt>] [--gaps] [--tags]";
 
 #[expect(
     clippy::case_sensitive_file_extension_comparisons,
@@ -41,8 +41,11 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
             || (path.starts_with("e2e/") && path.ends_with(".ts"))
             || (path.starts_with("resources/js/") && (path.ends_with(".test.ts") || path.ends_with(".test.tsx")))
     });
-    let (mut problems, summary) = requirement_tests::check(&okf, &tests);
     let rows = requirement_tests::ledger(&okf);
+    if args.iter().any(|arg| arg == "--tags") {
+        return print(&requirement_tests::tags(&rows));
+    }
+    let (mut problems, summary) = requirement_tests::check(&okf, &tests);
     if let Some(text) = value("--closed")? {
         let closed: BTreeSet<u64> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
         problems.extend(requirement_coverage::closed_gaps(&rows, &closed));

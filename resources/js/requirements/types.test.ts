@@ -22,7 +22,6 @@ describe('requirement helpers', () => {
         expect(nextKey([section('9')])).toBe('10');
     });
 
-    // req: ANF-01.1
     it('names the sections a version added, changed and removed', () => {
         expect(changedKeys({ added: ['2.3'], changed: ['2.1', '2.2'], removed: [] })).toEqual({
             added: '2.3',

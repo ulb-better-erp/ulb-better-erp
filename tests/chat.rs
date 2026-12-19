@@ -107,9 +107,8 @@ fn shape(timeline: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-// req: CHT-01.1
 #[laravel::test]
-async fn members_of_a_space_write_and_read_its_chat(app: Application) -> laravel::Result<()> {
+async fn members_of_a_space_write_and_read_its_chat_req_cht_01_1_0bce(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     post(&app, &f.member, &f.space, json!({ "body": "  Guten Morgen  " }))
         .await
@@ -133,9 +132,8 @@ async fn members_of_a_space_write_and_read_its_chat(app: Application) -> laravel
     Ok(())
 }
 
-// req: CHT-03.2
 #[laravel::test]
-async fn threads_are_blocks_at_their_latest_message(app: Application) -> laravel::Result<()> {
+async fn threads_are_blocks_at_their_latest_message_req_cht_03_2_446f(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     let artifact = format!("ORG-{}", f.team.id);
     for (body, thread) in [
@@ -199,9 +197,8 @@ async fn threads_are_blocks_at_their_latest_message(app: Application) -> laravel
     Ok(())
 }
 
-// req: CHT-03.1
 #[laravel::test]
-async fn a_thread_needs_an_artifact_the_writer_sees(app: Application) -> laravel::Result<()> {
+async fn a_thread_needs_an_artifact_the_writer_sees_req_cht_03_1_0c1e(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     post(
         &app,

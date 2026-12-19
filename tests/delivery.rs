@@ -148,9 +148,8 @@ async fn merge_requests_of(item: u64) -> usize {
         .len()
 }
 
-// req: WI-10.2
 #[laravel::test(app = with_gitlab)]
-async fn a_work_item_shows_its_merge_requests_pipelines_and_environments(app: Application) {
+async fn a_work_item_shows_its_merge_requests_pipelines_and_environments_req_wi_10_2_537a(app: Application) {
     let item = web_item(7).await;
     let reader = admission::member().await;
     let (status, empty) = delivery(&app, &reader, item.id).await;
@@ -207,9 +206,8 @@ async fn a_work_item_shows_its_merge_requests_pipelines_and_environments(app: Ap
     assert_eq!(delivery(&app, &reader, item.id + 1000).await.0, 404);
 }
 
-// req: GRD-08.2
 #[laravel::test(app = with_gitlab)]
-async fn a_merge_request_webhook_refreshes_the_work_items_it_names(app: Application) {
+async fn a_merge_request_webhook_refreshes_the_work_items_it_names_req_grd_08_2_bff0(app: Application) {
     let gitlab = fake_gitlab::current();
     let named = web_item(7).await;
     let other = web_item(8).await;

@@ -43,8 +43,7 @@ async function openDesk(page: Page): Promise<number> {
     return spaceId;
 }
 
-// req: TKT-02.1, TKT-03.1, TKT-11.1
-test('a request written in the portal reaches the team, who answers in the ticket', async ({ page }) => {
+test('a request written in the portal reaches the team, who answers in the ticket @TKT-02.1:a356', async ({ page }) => {
     const spaceId = await openDesk(page);
     const subject = unique('Drucker streikt');
 

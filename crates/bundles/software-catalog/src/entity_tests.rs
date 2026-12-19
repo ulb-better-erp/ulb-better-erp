@@ -21,7 +21,6 @@ fn reference(text: &str) -> EntityRef {
     EntityRef::parse_full(text).expect("a full reference")
 }
 
-// req: CAT-02.1
 #[test]
 fn every_example_of_backstages_descriptor_page_is_accepted() {
     let read = read_file(EXAMPLES).expect("readable");

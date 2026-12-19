@@ -225,7 +225,6 @@ mod tests {
         assert_eq!(json["thresholds"]["max_p95_ms"], 500.0);
     }
 
-    // req: TKT-04.1
     #[test]
     fn every_violation_is_named() {
         let report = Report::new(

@@ -1,8 +1,8 @@
-# syntax=ghcr.io/ulb-better-erp/mirror/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# syntax=mirror.gcr.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Image of ULB-BETTER-ERP: one static binary on `scratch` (okf/ops/docker.md).
 # Base images are pinned by digest through Renovate (docker:pinDigests).
 
-FROM ghcr.io/ulb-better-erp/mirror/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS client
+FROM mirror.gcr.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS client
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -11,13 +11,13 @@ COPY resources ./resources
 COPY public ./public
 RUN npm run build
 
-FROM ghcr.io/ulb-better-erp/mirror/library/alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS tzdata
+FROM mirror.gcr.io/library/alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS tzdata
 # Always the newest zone data; the base image is pinned by digest through Renovate.
 # hadolint ignore=DL3018
 RUN apk add --no-cache tzdata
 
 # The official image already has gcc, musl-dev and ca-certificates.
-FROM ghcr.io/ulb-better-erp/mirror/library/rust:1.99-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS server
+FROM mirror.gcr.io/library/rust:1.99-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS server
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 # cargo-auditable embeds the dependency list in the binary, so Trivy and the
 # SBOM see the Rust crates of a `scratch` image (okf/ops/docker.md).

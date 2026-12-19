@@ -35,8 +35,7 @@ async function openDesk(page: Page): Promise<void> {
     expect(response.ok(), await response.text()).toBe(true);
 }
 
-// req: TKT-08.3, TKT-07.3
-test('the catalog keeps categories and a ticket takes its deadline from its category', async ({
+test('the catalog keeps categories and a ticket takes its deadline from its category @TKT-07.3:6fd5', async ({
     page,
     browser,
     baseURL,

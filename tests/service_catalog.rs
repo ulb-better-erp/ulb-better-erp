@@ -118,9 +118,8 @@ fn named(name: &str) -> Value {
     json!({ "name": name, "shortDescription": format!("{name} in einem Satz.") })
 }
 
-// req: SVC-02.3, SVC-06.2, SVC-09.1
 #[laravel::test]
-async fn a_draft_feeds_the_register_and_the_api_sends_the_data_sets_labels(app: Application) {
+async fn a_draft_feeds_the_register_and_the_api_sends_the_data_sets_labels_req_svc_02_3_725f(app: Application) {
     let org = org().await;
     let id = draft(&app, &org, named("Fernleihe")).await;
     let (status, body) = both(&app, &org.member, "service_catalog.show", &json!({ "service": id })).await;
@@ -156,9 +155,8 @@ async fn a_draft_feeds_the_register_and_the_api_sends_the_data_sets_labels(app: 
     assert_eq!((status, body["version"].clone()), (200, json!("2.4")));
 }
 
-// req: SVC-02.2
 #[laravel::test]
-async fn only_a_manager_of_a_service_owning_unit_creates_and_edits(app: Application) {
+async fn only_a_manager_of_a_service_owning_unit_creates_and_edits_req_svc_02_2_9249(app: Application) {
     let org = org().await;
     let store = command("service_catalog.store");
     let cases = [
@@ -223,9 +221,8 @@ async fn only_a_manager_of_a_service_owning_unit_creates_and_edits(app: Applicat
     assert_eq!(body["record"]["name"], json!("Fernleihe"), "fields not named stay");
 }
 
-// req: SVC-10.2
 #[laravel::test]
-async fn the_catalog_is_read_only_inside_the_library_by_visibility(app: Application) {
+async fn the_catalog_is_read_only_inside_the_library_by_visibility_req_svc_10_2_17da(app: Application) {
     let org = org().await;
     let private = draft(&app, &org, named("Privat")).await;
     let mut local = named("Lokal");
@@ -270,9 +267,8 @@ async fn the_catalog_is_read_only_inside_the_library_by_visibility(app: Applicat
     assert_eq!(missing.0, 404, "missing and hidden answer alike");
 }
 
-// req: SVC-01.3
 #[laravel::test]
-async fn an_edit_never_empties_a_field_a_passed_decision_point_needed(app: Application) {
+async fn an_edit_never_empties_a_field_a_passed_decision_point_needed_req_svc_01_3_d941(app: Application) {
     let org = org().await;
     let mut values = named("Fernleihe");
     values["mediumDescription"] = json!("Bücher aus anderen Bibliotheken.");
@@ -368,9 +364,8 @@ async fn approvals_of(id: u64) -> usize {
         .len()
 }
 
-// req: SVC-03.2
 #[laravel::test]
-async fn only_a_filled_draft_is_marked_ready_and_stays_filled(app: Application) {
+async fn only_a_filled_draft_is_marked_ready_and_stays_filled_req_svc_03_2_6209(app: Application) {
     let org = org().await;
     let id = draft(&app, &org, named("Fernleihe")).await;
     let service = json!({ "service": id });
@@ -425,9 +420,8 @@ async fn only_a_filled_draft_is_marked_ready_and_stays_filled(app: Application) 
     );
 }
 
-// req: SVC-01.4, SVC-04.2
 #[laravel::test]
-async fn the_last_approval_of_someone_who_did_not_write_it_moves_the_draft_on(app: Application) {
+async fn the_last_approval_of_someone_who_did_not_write_it_moves_the_draft_on_req_svc_01_4_8f91(app: Application) {
     let org = org().await;
     decision_rule(&org).await;
     let id = draft(&app, &org, concrete("Fernleihe")).await;
@@ -474,9 +468,8 @@ async fn the_last_approval_of_someone_who_did_not_write_it_moves_the_draft_on(ap
     );
 }
 
-// req: SVC-03.3
 #[laravel::test]
-async fn sending_a_ready_draft_back_withdraws_its_approvals(app: Application) {
+async fn sending_a_ready_draft_back_withdraws_its_approvals_req_svc_03_3_fdc7(app: Application) {
     let org = org().await;
     decision_rule(&org).await;
     let second = create!(app::roles::Role {
@@ -528,9 +521,8 @@ fn indicators() -> Value {
     ])
 }
 
-// req: SVC-11.2
 #[laravel::test]
-async fn only_holders_of_the_health_key_see_and_record_the_health_metrics(app: Application) {
+async fn only_holders_of_the_health_key_see_and_record_the_health_metrics_req_svc_11_2_6cfe(app: Application) {
     let org = org().await;
     let id = draft(&app, &org, named("Fernleihe")).await;
     let keeper = join(&org.lending).await;
@@ -600,9 +592,8 @@ async fn only_holders_of_the_health_key_see_and_record_the_health_metrics(app: A
 /// No read of the catalog other than `service_catalog.health.show` carries
 /// a health metric, not even for a holder of the key: register, record,
 /// page and search (generic over the GET commands of the bundle).
-// req: SVC-11.3
 #[laravel::test]
-async fn health_metrics_appear_only_when_asked_for(app: Application) {
+async fn health_metrics_appear_only_when_asked_for_req_svc_11_3_e07e(app: Application) {
     let org = org().await;
     let id = draft(&app, &org, named("Fernleihe")).await;
     let record = json!({ "service": id, "indicators": indicators() });

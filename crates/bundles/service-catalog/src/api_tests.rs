@@ -8,7 +8,6 @@ fn object(value: &Value) -> Map<String, Value> {
     value.as_object().unwrap().clone()
 }
 
-// req: SVC-10.1
 #[test]
 fn only_the_library_reads_the_catalog_and_integrations_only_public_entries() {
     use Reader::{Institution, Integration, Member, Outsider};
@@ -63,7 +62,6 @@ fn sample() -> Map<String, Value> {
     object(&json!({ "name": "Fernleihe", "maintainer": ["Team 1.1.1"], "keywords": [], "price": " " }))
 }
 
-// req: SVC-02.3
 #[test]
 fn the_record_holds_every_label_with_id_and_status_from_the_platform() {
     let definition = bundled().unwrap();
