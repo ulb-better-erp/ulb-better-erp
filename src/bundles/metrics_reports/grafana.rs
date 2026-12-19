@@ -225,12 +225,7 @@ impl ReadGrafana {
     async fn handle(self) -> laravel::Result<()> {
         match run().await {
             Ok(Some(report)) => {
-                tracing::info!(
-                    services = report.services,
-                    failed = report.failed.len(),
-                    held = report.held,
-                    "grafana read"
-                )
+                tracing::info!(services = report.services, failed = report.failed.len(), "grafana read")
             }
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "grafana read failed"),

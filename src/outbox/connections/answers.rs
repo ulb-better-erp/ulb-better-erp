@@ -121,3 +121,37 @@ fn refuse_write<'a>(command: &'a Command, call: &'a Call) -> BeforeRunFuture<'a>
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn input(value: Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap_or_default()
+    }
+
+    /// A name given as a number names the same service as its text: else a
+    /// numeric name would leave the answer without its service's class.
+    #[test]
+    fn a_number_names_the_service_like_its_text() {
+        let numeric = input(json!({ "kind": "System", "namespace": "default", "name": 1234 }));
+        let text = input(json!({ "kind": "system", "namespace": "default", "name": "1234" }));
+        assert_eq!(entity_in(&numeric).as_deref(), Some("system:default/1234"));
+        assert_eq!(entity_in(&numeric), entity_in(&text));
+        assert_eq!(system_in(&numeric).as_deref(), Some("system:default/1234"));
+    }
+
+    #[test]
+    fn blank_missing_or_other_values_name_no_service() {
+        for value in [
+            json!({ "namespace": "default", "name": "opac" }),
+            json!({ "kind": "system", "namespace": " ", "name": "opac" }),
+            json!({ "kind": "system", "namespace": "default", "name": true }),
+            json!({ "kind": "system", "namespace": "default", "name": ["opac"] }),
+        ] {
+            assert_eq!(entity_in(&input(value.clone())), None, "{value}");
+        }
+    }
+}
