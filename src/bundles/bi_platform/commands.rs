@@ -189,3 +189,64 @@ fn run_store(call: Call) -> CommandFuture {
         )
     })
 }
+
+fn query_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "model": { "type": "string", "description": "A model of bi_platform.models.index" },
+            "measures": {
+                "type": "array", "minItems": 1, "items": { "type": "string" },
+                "description": "Measures of the model; each is aggregated as the model says"
+            },
+            "dimensions": { "type": "array", "items": { "type": "string" }, "description": "Dimensions to group by" },
+            "time": {
+                "type": "object",
+                "properties": {
+                    "grain": { "type": "string", "description": "A time grain of the model, such as week" },
+                    "range": {
+                        "type": "string",
+                        "enum": ["last_7_days", "last_30_days", "last_90_days", "last_365_days", "last_730_days", "all"]
+                    }
+                },
+                "additionalProperties": false
+            },
+            "where": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "dimension": { "type": "string" },
+                        "op": { "type": "string", "enum": ["in", "not_in"] },
+                        "values": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+                    },
+                    "required": ["dimension", "op", "values"],
+                    "additionalProperties": false
+                }
+            },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 5000 }
+        },
+        "required": ["model", "measures"],
+        "additionalProperties": false,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "bi_platform.query", method: Method::Post, path: "/api/bi/query", status: 200,
+        description: "Answers a question on the gold layer: measures of one semantic model, grouped by its \
+            dimensions and time grain, filtered by dimension values and a time range. No SQL: the server \
+            compiles bound SQL from the model and runs it with the read role of the model's data class. 404 \
+            when the model is missing or its dataset is hidden from the caller; 422 names the path and rule \
+            the input breaks.",
+        input_schema: query_schema, run: run_query,
+    }
+}
+inventory::submit! { CommandSpace { command: "bi_platform.query", space: SpaceOf::Instance } }
+
+fn run_query(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input = call.input.clone();
+        to_json(super::query::run(call.user.id, &input).await?)
+    })
+}
