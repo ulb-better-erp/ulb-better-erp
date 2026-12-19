@@ -446,6 +446,14 @@ pub async fn refresh_all() -> laravel::Result<()> {
     Ok(())
 }
 
+// Reads only this database; its mails leave through the outbox.
+inventory::submit! {
+    crate::outbox::connections::ScheduledFlow {
+        job: "requirements.stages",
+        connection: crate::outbox::Connection::Internal,
+    }
+}
+
 /// The stage job.
 #[derive(Debug, Queueable)]
 pub struct RefreshStages;
