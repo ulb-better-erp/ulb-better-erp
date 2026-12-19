@@ -3,5 +3,6 @@
     "compose_memory_limit_bytes": 8589934592,
     "web_entry_js_gzip_bytes": 140154,
     "web_css_gzip_bytes": 5757,
+    "chat_app_entry_js_gzip_bytes": 109500,
     "compose_bi_memory_limit_bytes": 6442450944
 }

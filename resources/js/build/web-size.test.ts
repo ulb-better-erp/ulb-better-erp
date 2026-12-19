@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { budgetProblems, entryFiles, gzipBytes, type Manifest, ratchetProblems } from './web-size';
+import {
+    CHAT_APP_ENTRY,
+    CHAT_APP_KEYS,
+    budgetProblems,
+    entryFiles,
+    gzipBytes,
+    type Manifest,
+    ratchetProblems,
+} from './web-size';
 
 const manifest: Manifest = {
     'resources/js/app.tsx': { file: 'assets/app.js', isEntry: true, imports: ['_vendor.js'], css: ['assets/app.css'] },
@@ -42,5 +50,36 @@ describe('web size (DS-PERF-01)', () => {
         ]);
         expect(ratchetProblems({ web_entry_js_gzip_bytes: 90, web_css_gzip_bytes: 50 }, base)).toEqual([]);
         expect(ratchetProblems({ web_entry_js_gzip_bytes: 90, web_css_gzip_bytes: 50 }, {})).toEqual([]);
+    });
+
+    it('holds the chat app, its own entry, to its own JavaScript budget and the same CSS budget', () => {
+        const chat: Manifest = {
+            ...manifest,
+            [CHAT_APP_ENTRY]: {
+                file: 'assets/chat-app.js',
+                isEntry: true,
+                imports: ['_vendor.js'],
+                css: ['assets/app.css'],
+            },
+            'resources/js/pages/chat-app/Show.tsx': { file: 'assets/ChatShow.js', imports: ['_vendor.js'] },
+        };
+        // The app does not carry the platform's pages, and the platform's entry does not carry the app.
+        expect(entryFiles(chat, CHAT_APP_ENTRY).js).toEqual([
+            'assets/chat-app.js',
+            'assets/vendor.js',
+            'assets/shared.js',
+        ]);
+        expect(entryFiles(chat).js).not.toContain('assets/chat-app.js');
+        const budgets = { chat_app_entry_js_gzip_bytes: 100, web_css_gzip_bytes: 50 };
+        expect(budgetProblems({ js: 100, css: 50 }, budgets, CHAT_APP_KEYS)).toEqual([]);
+        expect(budgetProblems({ js: 101, css: 50 }, budgets, CHAT_APP_KEYS)).toEqual([
+            'DS-PERF-01: entry JavaScript is 101 bytes gzip, budget 100 (chat_app_entry_js_gzip_bytes)',
+        ]);
+        expect(budgetProblems({ js: 1, css: 1 }, { web_css_gzip_bytes: 50 }, CHAT_APP_KEYS)).toEqual([
+            'budgets.json: `chat_app_entry_js_gzip_bytes` must be a positive whole number',
+        ]);
+        expect(
+            ratchetProblems({ chat_app_entry_js_gzip_bytes: 101 }, { chat_app_entry_js_gzip_bytes: 100 }),
+        ).toHaveLength(1);
     });
 });

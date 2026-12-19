@@ -1,0 +1,18 @@
+{
+    "name": "chat-app",
+    "goal": "A team member opens the chat as an app of its own, to keep it beside other work.",
+    "requirements": ["CHT-11"],
+    "persona": "staff",
+    "optimalSteps": 1,
+    "pagesNeeded": 2,
+    "steps": [
+        {
+            "press": "chat.app"
+        },
+        {
+            "expect": {
+                "page": "chat-app/Show"
+            }
+        }
+    ]
+}

@@ -21,6 +21,10 @@ const SHELL_LINKS: &[(&str, &str)] = &[
     ("/barrierefreiheit", "AccessibilityLink.tsx"),
     ("/datenschutz", "LegalLinks.tsx"),
     ("/impressum", "LegalLinks.tsx"),
+    (
+        "/chat-app/start",
+        "the chat column of Shell.tsx offers the chat as an app",
+    ),
 ];
 
 /// Pages without parameters that need no navigation entry, with the reason.

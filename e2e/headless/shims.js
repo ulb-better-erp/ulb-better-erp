@@ -17,4 +17,14 @@
     const FRAME_MS = 16;
     window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), FRAME_MS);
     window.cancelAnimationFrame = (handle) => clearTimeout(handle);
+    // Desktop notifications (the chat app, CHT-11.4): happy-dom has no Notification, a browser has one
+    // that asks before it allows, so the app shows its button to allow them in both.
+    if (typeof window.Notification === 'undefined') {
+        window.Notification = class Notification {
+            static permission = 'default';
+            static requestPermission() {
+                return Promise.resolve(Notification.permission);
+            }
+        };
+    }
 })();
