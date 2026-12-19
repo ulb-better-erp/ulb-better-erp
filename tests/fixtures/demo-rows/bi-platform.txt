@@ -1,3 +1,4 @@
 bi_datasets 2
+bi_pipeline_deployments 1
 bi_pipeline_versions 2
 bi_pipelines 1
