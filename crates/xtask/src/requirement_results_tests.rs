@@ -147,3 +147,78 @@ fn a_test_row_needs_a_green_run_and_no_red_one() {
         ]
     );
 }
+
+fn sequence(name: &str, tagged: bool, steps: &str) -> Sequence {
+    Sequence {
+        name: name.to_owned(),
+        tagged,
+        steps: steps.split(' ').map(str::to_owned).collect(),
+    }
+}
+
+#[test]
+fn sequences_come_from_the_first_test_of_each_spec_that_ran() {
+    let json = r#"{"suites": [{"title": "a.spec.ts", "specs": [
+        {"title": "one @WI-01.1:cd20", "tests": [
+            {"status": "skipped", "annotations": [{"type": "request-sequence", "description": "GET /skipped"}]},
+            {"status": "expected", "annotations": [{"type": "other", "description": "x"},
+                             {"type": "request-sequence", "description": "GET /a > POST /b/:n"}]},
+            {"status": "expected", "annotations": [{"type": "request-sequence", "description": "GET /phone"}]}]},
+        {"title": "none", "tests": [{"status": "expected", "annotations": []}]},
+        {"title": "no tests", "tests": []}
+    ], "suites": [{"title": "signed in", "specs": [
+        {"title": "deep", "tags": ["UX-01.1:cd20"], "tests": [{"status": "expected", "annotations": [],
+            "results": [{"annotations": [{"type": "request-sequence", "description": ""}]}]}]},
+        {"title": "untagged", "tests": [{"status": "unexpected",
+            "results": [{"annotations": [{"type": "request-sequence", "description": "GET /c"}]}]}]}
+    ]}]}]}"#;
+    assert_eq!(
+        sequences(json).unwrap(),
+        [
+            Sequence {
+                name: "a.spec.ts > one @WI-01.1:cd20".to_owned(),
+                tagged: true,
+                steps: vec!["GET /a".to_owned(), "POST /b/:n".to_owned()],
+            },
+            Sequence {
+                name: "a.spec.ts > signed in > deep".to_owned(),
+                tagged: true,
+                steps: vec![],
+            },
+            Sequence {
+                name: "a.spec.ts > signed in > untagged".to_owned(),
+                tagged: false,
+                steps: vec!["GET /c".to_owned()],
+            },
+        ]
+    );
+    assert!(sequences("{").is_err());
+}
+
+#[test]
+fn a_tagged_test_and_one_with_nearly_the_same_pages_and_calls_are_duplicate_candidates() {
+    let ten = "a b c d e f g h i j k";
+    let found = duplicates(&[
+        sequence("x: one", true, ten),
+        // Ten of eleven step pairs shared: a candidate.
+        sequence("x: two", false, &format!("{ten} l")),
+        // Eight of eleven shared: different enough.
+        sequence("x: three", false, "a b c d e f g h i z y"),
+        // Too short to say anything, even when equal.
+        sequence("x: short", true, "a b c"),
+        sequence("x: short too", true, "a b c"),
+        // The same test in the N and the V3 report is no duplicate.
+        sequence("x: one", true, ten),
+        // Two untagged tests (walks over every page) are no candidates.
+        sequence("y: walk", false, "p q r s t"),
+        sequence("y: walk again", false, "p q r s t"),
+    ]);
+    assert_eq!(
+        found,
+        ["possible duplicate tests, same pages and calls: x: one and x: two"]
+    );
+    assert_eq!(
+        duplicates(&[sequence("y: a", false, "a b c d"), sequence("y: b", true, "a b c d")]),
+        ["possible duplicate tests, same pages and calls: y: a and y: b"]
+    );
+}
