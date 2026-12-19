@@ -25,6 +25,9 @@ mod pipeline_commands;
 pub mod pipelines;
 pub mod semantic;
 
+pub mod query;
+pub mod warehouse;
+
 use ulb_core::{Classified, InformationClass};
 
 pub use datasets::{DatasetView, index, register, show, store, visible};
@@ -122,3 +125,16 @@ impl Classified for BiDataset {
 inventory::submit! {
     crate::registry::search::NotSearchable { bundle: KEY, reason: "datasets are found on the dashboards that use them (#413)" }
 }
+
+/// Reads of the bundle beside [`GATED_READS`] whose method is not `GET`
+/// (a tile query takes a JSON body): each answers only through [`visible`]
+/// as well (`every_bi_read_command_declares_its_datasets`).
+pub const GATED_POST_READS: [&str; 1] = ["bi_platform.query"];
+
+/// The commands of the bundle that change something; every other command
+/// is a read and must be in [`GATED_READS`] or [`GATED_POST_READS`].
+pub const WRITES: [&str; 3] = [
+    "bi_platform.datasets.store",
+    "bi_platform.pipelines.import",
+    "bi_platform.pipelines.deploy",
+];

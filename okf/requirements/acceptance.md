@@ -228,8 +228,6 @@ page that defines its ID.
 | CHT-07.2 | Each file carries a badge of its origin | test |
 | CHT-07.3 | Details show on hover | test |
 | CHT-08.1 | The wiki lives with the team's space, in the team's GitLab group | test |
-| ANF-02 | Nachverfolgung bis in die Umgebungen | gap #289 |
-| ANF-03 | Fortschritt ohne Vollautomatisierung | gap #289 |
 | ANF-04.1 | Approvals are given by roles that are defined at run time | test |
 | ANF-05.1 | Approval rules bind to a document type, a space or both | test |
 | ANF-06.1 | RACI and DACI name the parts; only the approving part gates | test |

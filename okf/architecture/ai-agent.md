@@ -28,7 +28,7 @@ its decisions [D] hold here. The agent is a chat author of kind `agent`
 | Slice | What | State |
 |---|---|---|
 | 1 | The shared tool loop `ulb_core::agent` and the pure rules `ulb_bundle_ai_agent::rules` | Merged (PR 815): loop, rules, bundle registered with `ai_agent.status` (agent off), empty demo set |
-| 2 | Tables, admin configuration (name, provider, model, instructions, allow-list), event log, token limit per person and day | #823, see [Configuration](#configuration-and-limits) |
+| 2 | Tables, admin configuration (name, provider, model, instructions, allow-list), event log, token limit per person and day | Merged (PR 832), see [Configuration](#configuration-and-limits): settings by the admin, `ai_agent_turns`, tokens per person and day |
 | 3 | Tools as registry commands: `GET` runs with the asker's rights, writes become proposals | Open, #760 |
 | 4 | `@` mention in a space chat or thread, private conversation, answer on the live channel | Open, #760 |
 | 5 | Proposal cards: confirm, reject, expiry, one-time run | Open, #760 |
@@ -89,7 +89,7 @@ and neutralises every `tool-output` tag inside it. The BI chat ([bi-platform],
 | A4 | The agent sees more than the asker may see | Tools run with the asker's rights, intersected with the allow-list | `tools_are_the_sorted_intersection_for_every_combination`; running with the asker's rights Open, #760 |
 | A5 | Data above the provider's cleared class leaves the platform | Counts and field names only above the class; V4 never | `disclosure_follows_the_clearance_and_v4_is_never_shown` |
 | A6 | A runaway loop or a flood of requests burns tokens | 30 tool steps, idle rounds capped, tokens per person and day | `thirty_steps_in_one_reply_run_the_thirty_first_stops`, `rounds_that_run_nothing_end_after_as_many_as_steps_are_allowed`, `a_budget_equal_to_the_use_is_allowed_one_more_token_stops`; the per-day limit Open, #760 |
-| A8 | Someone without the right changes the agent's provider, instructions or tools | Settings need `ai_agent.manage` on the root; the allow-list names only registered commands | Open, #823 |
-| A9 | The log of the agent's actions is changed afterwards | Append-only table, trigger and runtime role | Open, #823 |
-| A10 | Parallel requests overshoot a person's daily tokens | One-statement charge | Open, #823 |
+| A8 | Someone without the right changes the agent's provider, instructions or tools | Settings need `ai_agent.manage` on the root; the allow-list names only registered commands | `the_settings_need_the_key_on_the_root`, `a_refused_update_changes_nothing` |
+| A9 | The log of the agent's actions is changed afterwards | Append-only table, trigger and runtime role; a save and its log entry in one transaction | `events_are_never_changed_or_deleted`, `a_save_and_its_log_entry_stand_or_fall_together`, `the_runtime_role_holds_exactly_its_rights_on_every_table` |
+| A10 | Parallel requests overshoot a person's daily tokens | One-statement charge; tokens really used are recorded even over the limit | `parallel_charges_never_exceed_the_limit_in_total`, `parallel_charges_of_more_than_half_let_exactly_one_through`, `tokens_really_used_are_always_recorded_and_then_nothing_is_left` |
 | A7 | A name that looks like the agent's draws requests to the wrong author | Names are checked; only the admin sets it; mention parsing is exact | `a_name_holds_only_letters_digits_underscore_and_dash`, `a_mention_inside_a_word_or_of_a_longer_name_is_not` |

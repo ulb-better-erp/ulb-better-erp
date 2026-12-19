@@ -142,6 +142,7 @@ pub fn check(input: &DatasetInput) -> Result<Dataset, DatasetError> {
     })
 }
 
+pub mod query;
 pub mod semantic;
 
 /// Most pipelines of one installation [V].
