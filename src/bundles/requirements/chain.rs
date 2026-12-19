@@ -83,8 +83,12 @@ pub struct ChainSection {
     pub heading: String,
     /// `submitted`, `released`, `in_progress`, `on_test` or `live`.
     pub stage: Stage,
-    /// The stage in plain text (STK-04).
+    /// The stage in plain text (STK-04); "Stand unvollständig" for a
+    /// submitter while the chain is broken.
     pub stage_label: &'static str,
+    /// The section links no work item while others are under way (#289);
+    /// always `false` for a submitter, who reads it in `stage_label`.
+    pub incomplete: bool,
     /// The linked work items the viewer sees; empty for a submitter.
     pub items: Vec<ChainItem>,
 }
@@ -189,15 +193,19 @@ async fn linked(id: u64) -> laravel::Result<(Vec<RequirementSectionItem>, BTreeM
     Ok((links, facts))
 }
 
+/// One section of the newest version with its stage, the work items it
+/// links and whether its chain is broken.
+struct Row {
+    section: ulb_bundle_requirements::Section,
+    stage: Stage,
+    incomplete: bool,
+}
+
 /// Every section of the newest version of `requirement` with its stage
 /// and its links.
 async fn sections_of(
     requirement: &Requirement,
-) -> laravel::Result<(
-    Vec<(ulb_bundle_requirements::Section, Stage, Vec<u64>)>,
-    Vec<RequirementSectionItem>,
-    BTreeMap<u64, Facts>,
-)> {
+) -> laravel::Result<(Vec<Row>, Vec<RequirementSectionItem>, BTreeMap<u64, Facts>)> {
     let version = RequirementVersion::query()
         .filter(
             RequirementVersion::requirement_id.eq(requirement.id)
@@ -208,18 +216,32 @@ async fn sections_of(
     let sections = version.as_ref().map(read_sections).unwrap_or_default();
     let (links, facts) = linked(requirement.id).await?;
     let released = requirement.released_version.is_some();
-    let rows = sections
+    let staged: Vec<(ulb_bundle_requirements::Section, Stage, usize)> = sections
         .into_iter()
         .map(|section| {
-            let numbers: Vec<u64> = links
+            let stages: Vec<Stage> = links
                 .iter()
                 .filter(|link| link.section_key == section.key)
-                .map(|link| link.work_item_id)
-                .filter(|number| facts.contains_key(number))
+                .filter_map(|link| facts.get(&link.work_item_id))
+                .map(|facts| facts.stage)
                 .collect();
-            let stages: Vec<Stage> = numbers.iter().map(|number| facts[number].stage).collect();
             let stage = rules::section_stage(released, &stages);
-            (section, stage, numbers)
+            (section, stage, stages.len())
+        })
+        .collect();
+    let rows = staged
+        .iter()
+        .enumerate()
+        .map(|(index, (section, stage, linked))| {
+            let others_started = staged
+                .iter()
+                .enumerate()
+                .any(|(other, (_, stage, _))| other != index && *stage > Stage::Released);
+            Row {
+                section: section.clone(),
+                stage: *stage,
+                incomplete: rules::incomplete(released, *linked, others_started),
+            }
         })
         .collect();
     Ok((rows, links, facts))
@@ -238,7 +260,13 @@ pub async fn show(user: &User, id: u64) -> laravel::Result<Chain> {
         Reader::Submitter { .. } => false,
     };
     let mut sections = Vec::with_capacity(rows.len());
-    for (section, stage, _) in rows {
+    let submitter = matches!(reader, Reader::Submitter { .. });
+    for Row {
+        section,
+        stage,
+        incomplete,
+    } in rows
+    {
         let mut items = Vec::new();
         if matches!(reader, Reader::Space(_)) {
             for link in links.iter().filter(|link| link.section_key == section.key) {
@@ -265,7 +293,13 @@ pub async fn show(user: &User, id: u64) -> laravel::Result<Chain> {
             key: section.key,
             heading: section.heading,
             stage,
-            stage_label: stage.label(),
+            stage_label: if submitter && incomplete {
+                rules::INCOMPLETE
+            } else {
+                stage.label()
+            },
+            // The team reads the marker; a submitter only the plain words.
+            incomplete: incomplete && !submitter,
             items,
         });
     }
@@ -301,7 +335,7 @@ pub async fn link(user: &User, id: u64, key: &str, work_item_id: u64) -> laravel
     require_write(user.id, &space).await?;
     visible_item(user, work_item_id).await?;
     let (rows, links, _) = sections_of(&requirement).await?;
-    if !rows.iter().any(|(section, _, _)| section.key == key) {
+    if !rows.iter().any(|row| row.section.key == key) {
         return Err(laravel::abort_with(
             422,
             format!("section: Die neueste Version hat keinen Abschnitt {key}."),
@@ -366,7 +400,7 @@ pub async fn refresh_stages(requirement: &Requirement) -> laravel::Result<()> {
         .map(|row| (row.section_key.clone(), row))
         .collect();
     let id = requirement.id;
-    for (section, stage, _) in rows {
+    for Row { section, stage, .. } in rows {
         let now_stage = stage.as_str();
         let (now, key) = (laravel::now().timestamp(), section.key.as_str());
         match stored.get(key) {
@@ -470,6 +504,45 @@ fn schedule(schedule: &mut Schedule) {
     schedule.job(RefreshStages).every_minute();
 }
 
+/// A section whose chain is broken, as the team's list shows it (#289).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Gap {
+    /// `REQ-<n>`.
+    pub requirement: String,
+    pub title: String,
+    pub section: String,
+    pub heading: String,
+    /// The requirement's page.
+    pub url: String,
+}
+
+/// The broken chains of the requirements of space `space_id`, for whoever
+/// sees the space: released sections without a work item while other
+/// sections of the same requirement are under way. Stakeholders outside
+/// the team never get this list, only the marker on the stage.
+///
+/// # Errors
+///
+/// `404` for a space the caller does not see; a database error.
+pub async fn gaps(user_id: u64, space_id: u64) -> laravel::Result<Vec<Gap>> {
+    let mut found = Vec::new();
+    for summary in super::index(user_id, Some(space_id)).await? {
+        let Some(requirement) = Requirement::find(summary.id).await? else {
+            continue;
+        };
+        let (rows, _, _) = sections_of(&requirement).await?;
+        found.extend(rows.into_iter().filter(|row| row.incomplete).map(|row| Gap {
+            requirement: summary.r#ref.clone(),
+            title: summary.title.clone(),
+            section: row.section.key,
+            heading: row.section.heading,
+            url: summary.url.clone(),
+        }));
+    }
+    found.sort_by(|a, b| (&a.requirement, &a.section).cmp(&(&b.requirement, &b.section)));
+    Ok(found)
+}
+
 fn id_schema() -> serde_json::Value {
     json!({ "type": "integer", "minimum": 1 })
 }
@@ -536,6 +609,28 @@ inventory::submit! {
 }
 inventory::submit! {
     CommandSpace { command: "requirements.chain.unlink", space: SpaceOf::Object(requirement_space) }
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "requirements.chain.gaps", method: Method::Get,
+        path: "/api/spaces/{space_id}/requirement-gaps", status: 200,
+        description: "Where the chain of the space's requirements is broken (#289): released sections that link no \
+                      work item while other sections of the same requirement are under way, so their stage would be \
+                      a guess. For the team; stakeholders only see \"Stand unvollständig\" on the stage.",
+        input_schema: || json!({
+            "type": "object",
+            "properties": { "space_id": id_schema() },
+            "required": ["space_id"],
+        }),
+        run: run_gaps,
+    }
+}
+inventory::submit! { CommandSpace { command: "requirements.chain.gaps", space: SpaceOf::Path } }
+inventory::submit! { ShowsNoPersons { command: "requirements.chain.gaps", reason: NO_PERSONS } }
+
+fn run_gaps(call: Call) -> CommandFuture {
+    Box::pin(async move { to_json(gaps(call.user.id, call.id("space_id")?).await?) })
 }
 
 fn run_show(call: Call) -> CommandFuture {

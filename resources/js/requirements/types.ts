@@ -198,6 +198,8 @@ export interface ChainSection {
     heading: string;
     stage: Stage;
     stage_label: string;
+    /** Released, no work item linked, while other sections are under way (issue 289). */
+    incomplete: boolean;
     items: ChainItem[];
 }
 
