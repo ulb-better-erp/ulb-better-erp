@@ -41,3 +41,9 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-12 | The editor works by keyboard and screen reader | gap #422 |
 | PIPE-13 | Pipelines in a GitLab repository | gap #424 |
 | PIPE-14.1 | The local runner fills the demo gold table from fixtures on plain PostgreSQL | test |
+| PIPE-15 | Neuer Import: Rohdaten per Wizard nach Bronze (whole requirement, split into criteria when its slice is built) | gap #766 |
+| PIPE-16 | Secrets für Importe sicher per UI verwalten (whole requirement, split into criteria when its slice is built) | gap #767 |
+| PIPE-17 | Zielstrukturen für Silver vorab im UI festlegen (whole requirement, split into criteria when its slice is built) | gap #768 |
+| PIPE-18 | Klick-Mapping: Wert anklicken, Pfad wird gefunden (whole requirement, split into criteria when its slice is built) | gap #769 |
+| PIPE-19 | „Geht nicht“ und „Ist super“: Pfad wird verbessert bis er passt (whole requirement, split into criteria when its slice is built) | gap #770 |
+| PIPE-20 | Wizards Neue Verarbeitung und Neue Analyse mit Semantic Layer (whole requirement, split into criteria when its slice is built) | gap #771 |
