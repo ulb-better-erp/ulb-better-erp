@@ -653,7 +653,8 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
     );
     let names: Vec<&str> = registry::commands()
         .into_iter()
-        .filter(|command| command.bundle == "requirements")
+        // The chain's commands answer alike in tests/requirement_chain.rs.
+        .filter(|command| command.bundle == "requirements" && !command.name.starts_with("requirements.chain"))
         .map(|command| command.name)
         .collect();
     let mut sorted = names.clone();
