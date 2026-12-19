@@ -12,7 +12,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::{print, read_file, requirement_aspects, requirement_coverage, requirement_tests};
+use crate::{print, read_file, requirement_coverage, requirement_tests};
+// The review of each requirement's split into aspects (`x-ulb-aspects`).
+use crate::requirement_aspects;
 
 pub const USAGE: &str = "<files.txt> [--closed <numbers.txt>] [--log <subjects.txt>] [--gaps] [--tags]";
 
