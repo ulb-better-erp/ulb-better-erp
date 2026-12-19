@@ -18,6 +18,7 @@
 mod commands;
 mod datasets;
 mod demo;
+pub mod deploy;
 mod models;
 mod pipeline_commands;
 pub mod pipelines;
@@ -40,7 +41,7 @@ pub const MANAGE: &str = "bi_platform.manage";
 /// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 8] = [
+pub const GATED_READS: [&str; 9] = [
     "bi_platform.datasets.index",
     "bi_platform.datasets.show",
     "bi_platform.models.index",
@@ -49,6 +50,7 @@ pub const GATED_READS: [&str; 8] = [
     "bi_platform.pipelines.show",
     "bi_platform.pipelines.export",
     "bi_platform.pipelines.versions",
+    "bi_platform.pipelines.deployed",
 ];
 
 inventory::submit! {
@@ -80,6 +82,14 @@ inventory::submit! {
         key: pipelines::AUTHOR,
         root_only: true,
         description: "Save versions of warehouse pipelines whose source services are within the clearance (PIPE-09).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: deploy::DEPLOY,
+        root_only: true,
+        description: "Deploy versions of warehouse pipelines that someone else saved (four eyes, PIPE-10).",
     }
 }
 

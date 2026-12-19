@@ -35,7 +35,7 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-09.2 | Authoring needs its right and the clearance of every source | test |
 | PIPE-09.3 | A pipeline is shown only to who may see every source of every version; hidden answers like missing | test |
 | PIPE-10.1 | Every save is a new version with history, diff and restore | gap #421 |
-| PIPE-10.2 | A version reaches Airflow only after a second person deploys it | gap #376 |
+| PIPE-10.2 | A version reaches Airflow only after a second person deploys it | test |
 | PIPE-10.3 | A saved version is never changed or deleted | test |
 | PIPE-11 | Python nodes run isolated | gap #423 |
 | PIPE-12 | The editor works by keyboard and screen reader | gap #422 |

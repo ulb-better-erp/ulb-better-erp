@@ -13,6 +13,7 @@ fn expected(table: &str) -> &'static str {
     match table {
         "artifact_events" => "SI",
         "bi_pipeline_versions" => "SI",
+        "bi_pipeline_deployments" => "SI",
         "migrations" => "S",
         _ => "SIUD",
     }
