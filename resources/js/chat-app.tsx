@@ -19,7 +19,10 @@ router.on('before', (event) => {
     const target = event.detail.visit.url;
     if (inChatApp(target, window.location.origin)) return;
     event.preventDefault();
-    window.open(target.toString(), '_blank', 'noopener');
+    // Only a plain page of the platform opens; never a script or data address, never a write.
+    const url = new URL(target.toString(), window.location.origin);
+    if (event.detail.visit.method === 'get' && (url.protocol === 'https:' || url.protocol === 'http:'))
+        window.open(url.href, '_blank', 'noopener');
 });
 
 registerWorker(navigator);
@@ -31,7 +34,12 @@ void createInertiaApp({
     progress: { includeCSS: false },
     resolve: async (name) => {
         const load = pages[`./pages/${name}.tsx`];
-        if (load === undefined) throw new Error(`The chat app has no page ${name}`);
+        if (load === undefined) {
+            // A page of the platform (an error page, the sign-in after an expired session): a full load
+            // brings its own entry.
+            window.location.reload();
+            return new Promise<never>(() => undefined);
+        }
         return (await load()).default;
     },
 });

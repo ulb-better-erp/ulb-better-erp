@@ -117,3 +117,12 @@ test('the chat column of the platform offers the chat as an app', async ({ page 
     await expect(page).toHaveURL(/\/chat-app\/start$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chat');
 });
+
+// req: CHT-11.2
+test('a link to a page of the platform opens in the browser and leaves the app where it is', async ({ page }) => {
+    await page.goto('/chat-app/start');
+    const popup = page.waitForEvent('popup');
+    await page.getByRole('link', { name: 'Datenschutz' }).click();
+    expect(new URL((await popup).url()).pathname).toBe('/datenschutz');
+    await expect(page).toHaveURL(/\/chat-app\/start$/);
+});

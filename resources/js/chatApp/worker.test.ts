@@ -87,6 +87,14 @@ describe('chat app service worker (CHT-11 decision: caches code only)', () => {
     });
 
     // req: CHT-11.1
+    it('never stores a page it fetched, only code', async () => {
+        const w = worker();
+        await w.install();
+        await w.respond(request('https://erp.example/chat-app/start', { mode: 'navigate' }));
+        expect([...w.stored.keys()]).toEqual(['/chat-app/offline.html']);
+    });
+
+    // req: CHT-11.1
     it('answers a page load offline with the offline page, and serves code again from its cache', async () => {
         const w = worker();
         await w.install();

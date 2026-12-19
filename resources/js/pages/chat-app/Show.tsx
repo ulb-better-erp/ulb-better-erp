@@ -93,7 +93,8 @@ function Notifications() {
                             author: mention.message.author ?? t('chat.someone'),
                             space: mention.space,
                         }),
-                        { body: mention.message.body, tag: `mention-${mention.id}` },
+                        // No message text: the system keeps notifications after the app closes (V2 data on shared desktops).
+                        { tag: `mention-${mention.id}` },
                     );
             },
             () => undefined,
