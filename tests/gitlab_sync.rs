@@ -5,7 +5,6 @@
 //! crate's contract tests use: no live GitLab in CI. The server answers
 //! `401` to any request without the token of the token file.
 
-use std::net::TcpListener;
 use std::sync::OnceLock;
 
 use app::bundles::gitlab_sync::models::GitLabGroupLink;
@@ -65,12 +64,11 @@ fn with_a_missing_token_file() -> Application {
 
 /// Nothing listens on the port of a closed listener.
 fn with_gitlab_down() -> Application {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|addr| addr.port())
-        .expect("port");
+    // Port 1 is privileged: no test (and no unprivileged process) can
+    // listen there. A freed ephemeral port was taken again by a parallel
+    // test's fake GitLab, which then answered "ok" (CI of #764).
     app::testing::configure()
-        .with_env("GITLAB_URL", format!("http://127.0.0.1:{port}"))
+        .with_env("GITLAB_URL", "http://127.0.0.1:1")
         .with_env("GITLAB_TOKEN_FILE", &healthy().token_file)
         .with_env("GITLAB_ROOT_GROUP", "ulb/it")
         .create()
@@ -141,9 +139,8 @@ async fn half_the_settings_are_misconfigured(app: Application) {
     app.command("gitlab:health").await.assert_exit_code(1);
 }
 
-// req: GRD-03.1
 #[laravel::test(app = with_healthy_gitlab)]
-async fn a_healthy_gitlab_shows_version_and_edition_never_the_token(app: Application) {
+async fn a_healthy_gitlab_shows_version_and_edition_never_the_token_req_grd_03_1_eb9f(app: Application) {
     let operator = operator().await;
     let server = healthy();
     let (status, health) = both(&app, &operator, "gitlab_sync.health", &json!({})).await;
@@ -173,9 +170,8 @@ async fn a_healthy_gitlab_shows_version_and_edition_never_the_token(app: Applica
         .assert_error_output_contains("(version 18.6.1-ee): Ok");
 }
 
-// req: GRD-03.1
 #[laravel::test(app = with_community_gitlab)]
-async fn a_community_edition_is_degraded(app: Application) {
+async fn a_community_edition_is_degraded_req_grd_03_1_eb9f(app: Application) {
     let operator = operator().await;
     let (_, health) = both(&app, &operator, "gitlab_sync.health", &json!({})).await;
     assert_eq!(health["state"], "degraded");
@@ -245,9 +241,8 @@ fn teams(structure: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
-// req: GRD-10.1
 #[laravel::test(app = with_healthy_gitlab)]
-async fn groups_map_to_department_teams_and_projects(app: Application) {
+async fn groups_map_to_department_teams_and_projects_req_grd_10_1_199f(app: Application) {
     let operator = operator().await;
     let root = admission::root().await;
     let department = unit(&root, "IT").await;

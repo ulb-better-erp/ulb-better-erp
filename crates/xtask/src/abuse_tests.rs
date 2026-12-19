@@ -20,6 +20,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::requirement_tests::rust_tag;
+
 /// Lines of the abuse sections of `text`: (1-based line number, line).
 fn abuse_sections(text: &str) -> Vec<(usize, &str)> {
     let mut inside = false;
@@ -53,7 +55,10 @@ fn is_open(cell: &str) -> bool {
         .is_some_and(|rest| rest.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
 }
 
-/// The names of the functions declared in `text` (`fn name`).
+/// The names of the functions declared in `text` (`fn name`). A test
+/// tagged with its requirement criterion (`fn name_req_wi_07_1`,
+/// `crate::requirement_tests`) is known by its name without the tag too,
+/// so that a page naming it stays valid when the tag changes.
 #[must_use]
 pub fn functions(text: &str) -> BTreeSet<String> {
     text.split("fn ")
@@ -64,6 +69,12 @@ pub fn functions(text: &str) -> BTreeSet<String> {
                 .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
                 .collect();
             (!name.is_empty()).then_some(name)
+        })
+        .flat_map(|name| {
+            let untagged = rust_tag(&name)
+                .and(name.rsplit_once("_req_"))
+                .map(|(untagged, _)| untagged.to_owned());
+            std::iter::once(name).chain(untagged)
         })
         .collect()
 }
@@ -245,6 +256,14 @@ mod tests {
         assert_eq!(
             functions("async fn a_test(app: App) {}\npub fn b<T>() {}\nfn \n// fn c_d\n"),
             set(&["a_test", "b", "c_d"])
+        );
+    }
+
+    #[test]
+    fn a_test_tagged_with_its_criterion_is_known_without_the_tag_too() {
+        assert_eq!(
+            functions("fn a_test_req_wi_07_1() {}\nfn b__c() {}\nfn d_req_wi_07() {}\n"),
+            set(&["a_test_req_wi_07_1", "a_test", "b__c", "d_req_wi_07"])
         );
     }
 

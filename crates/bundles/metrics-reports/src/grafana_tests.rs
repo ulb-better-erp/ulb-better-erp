@@ -104,7 +104,6 @@ fn a_query_must_name_the_service_once_and_the_source_be_a_uid() {
     assert!(check(uid, true).unwrap_err().contains("GRAFANA_DATASOURCE_UID"));
 }
 
-// req: KPI-03.1
 #[test]
 fn only_a_plain_catalog_name_goes_into_a_query() {
     assert_eq!(
@@ -133,7 +132,6 @@ fn a_prometheus_answer_gives_its_first_value() {
     assert_eq!(value_of(&matrix), None);
 }
 
-// req: KPI-03.1
 #[test]
 fn health_asks_grafana_for_availability_and_response_time() {
     let fake = Fake::new(&[

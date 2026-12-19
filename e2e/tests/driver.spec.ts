@@ -45,8 +45,9 @@ type Structured = Record<string, unknown> & {
     actions?: { id: string; visible: boolean }[];
 };
 
-// req: GRD-14.2
-test('Claude signs in, reads the state, presses and sees the result over MCP', async ({ baseURL }, testInfo) => {
+test('Claude signs in, reads the state, presses and sees the result over MCP @GRD-14.2:be0e', async ({
+    baseURL,
+}, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'one browser of its own per run is enough');
     const driver = new Driver(baseURL, `test-${testInfo.testId}`);
     const mcp = await connect(driver);

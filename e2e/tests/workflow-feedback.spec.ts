@@ -8,8 +8,7 @@ import { expect, test } from './fixtures';
 // requesters, which the preview names. Delivery to the requester (answer and mail, manual and automatic
 // transitions) is tested in tests/workflow_feedback.rs.
 
-// req: TKT-06.1
-test('a transition gets a feedback text to the requesters', async ({ browser, baseURL }) => {
+test('a transition gets a feedback text to the requesters @TKT-06.1:4146', async ({ browser, baseURL }) => {
     const account = newAccount('Rueckmeldung');
     cli(['db:seed', 'organisation', '--force']);
     cli(['roles:bootstrap', account.email]);

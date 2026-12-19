@@ -32,6 +32,8 @@ mod queue;
 mod ratchet;
 mod release;
 mod renovate;
+mod requirement_coverage;
+mod requirement_results;
 mod requirement_tests;
 mod requirement_trace;
 mod requirements;

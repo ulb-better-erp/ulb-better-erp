@@ -15,7 +15,10 @@ function ownPeriod(): string {
     return `${year}-Q${1 + Math.floor(Math.random() * 4)}`;
 }
 
-test('the department head writes the OKR and the division releases them', async ({ browser, baseURL }) => {
+test('the department head writes the OKR and the division releases them @STR-06.1:c6dc', async ({
+    browser,
+    baseURL,
+}) => {
     const period = ownPeriod();
     const head = newAccount('OkrLeitung');
     cli(['org:join', head.email, 'Abteilung 1.1', '--manages']);
@@ -57,7 +60,7 @@ test('the department head writes the OKR and the division releases them', async 
     await expect(below).toContainText('Freigegeben am');
 });
 
-test('everyone reads the strategy and how the units contribute to it', async ({ browser, baseURL }) => {
+test('everyone reads the strategy and how the units contribute to it @STR-03.1:40b7', async ({ browser, baseURL }) => {
     cli(['demo:seed', '--only', 'strategy-okr']);
     const member = newAccount('OkrMitglied');
     cli(['org:join', member.email, 'Team 1.1.1']);
@@ -76,7 +79,7 @@ test('everyone reads the strategy and how the units contribute to it', async ({ 
     await expect(page.getByRole('button', { name: 'Ziel hinzufügen' })).toHaveCount(0);
 });
 
-test('the team checks in together and the report shows it', async ({ browser, baseURL }) => {
+test('the team checks in together and the report shows it @STR-08.1:2eb8', async ({ browser, baseURL }) => {
     const period = ownPeriod();
     const head = newAccount('OkrBerichtLeitung');
     cli(['org:join', head.email, 'Abteilung 1.1', '--manages']);
@@ -118,7 +121,10 @@ test('the team checks in together and the report shows it', async ({ browser, ba
     expect((await new AxeBuilder({ page: team }).analyze()).violations).toEqual([]);
 });
 
-test('the roadmap shows measures by quarter with work items as numbers', async ({ browser, baseURL }) => {
+test('the roadmap shows measures by quarter with work items as numbers @STR-10.1:52ba', async ({
+    browser,
+    baseURL,
+}) => {
     cli(['demo:seed', '--only', 'strategy-okr']);
     const member = newAccount('OkrRoadmap');
     cli(['org:join', member.email, 'Team 1.1.1']);

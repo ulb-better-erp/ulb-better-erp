@@ -4581,7 +4581,9 @@ version = "0.0.0"
 name = "ulb-bundle-bi-platform"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
  "thiserror",
+ "ulb-bundle-software-catalog",
  "ulb-core",
  "ulb-pipeline",
 ]
@@ -4670,6 +4672,7 @@ version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "ulb-bundle-gitlab-sync",
  "ulb-core",

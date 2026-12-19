@@ -150,9 +150,8 @@ async fn listed(app: &Application, user: &User) -> Vec<String> {
         .collect()
 }
 
-// req: PIPE-03.2
 #[laravel::test]
-async fn a_file_is_imported_versioned_and_exported_on_both_doors(app: Application) {
+async fn a_file_is_imported_versioned_and_exported_on_both_doors_req_pipe_03_3_b509(app: Application) {
     let org = org().await;
     service("component:default/opac", "V1", &org.teams[0]).await;
     let author = person(&org, &[AUTHOR]).await;
@@ -255,9 +254,8 @@ async fn a_refused_file_names_each_problem_with_its_line(app: Application) {
 
 /// Every combination of a source's class and the author's clearance: a
 /// version is saved only within the clearance, never with V3 in zone N (P2).
-// req: PIPE-09.2
 #[laravel::test]
-async fn saving_needs_the_clearance_for_every_source(app: Application) {
+async fn saving_needs_the_clearance_for_every_source_req_pipe_09_2_7787(app: Application) {
     let org = org().await;
     for class in ["V1", "V2", "V3"] {
         service(
@@ -308,9 +306,8 @@ async fn saving_needs_the_clearance_for_every_source(app: Application) {
     assert_eq!(import(&app, author_v2, &unknown).await.0, 201);
 }
 
-// req: PIPE-09.3
 #[laravel::test]
-async fn hidden_and_missing_pipelines_answer_alike(app: Application) {
+async fn hidden_and_missing_pipelines_answer_alike_req_pipe_09_3_3373(app: Application) {
     let org = org().await;
     service("component:default/open", "V1", &org.teams[0]).await;
     service("component:default/team-b", "V2", &org.teams[1]).await;
@@ -378,9 +375,8 @@ async fn hidden_and_missing_pipelines_answer_alike(app: Application) {
     assert_eq!(status, 404);
 }
 
-// req: PIPE-10.1
 #[laravel::test]
-async fn versions_are_never_changed_or_deleted(app: Application) {
+async fn versions_are_never_changed_or_deleted_req_pipe_10_3_f55a(app: Application) {
     let org = org().await;
     service("component:default/open", "V1", &org.teams[0]).await;
     let author = person(&org, &[AUTHOR]).await;

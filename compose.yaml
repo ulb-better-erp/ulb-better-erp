@@ -9,6 +9,8 @@
 # the label `ulb.zone`; `cargo xtask compose-zones` checks that no service
 # crosses a zone, that only the proxies publish ports, and that each zone
 # trusts exactly its proxy's address (TRUSTED_PROXIES).
+# `cargo xtask compose-hardening` checks every service of every Compose file
+# (no privileges, no host namespaces, only allowed read-only binds).
 
 name: ulb
 
@@ -72,7 +74,7 @@ x-app: &app
         - /app/storage/logs:uid=65532,gid=65532
 
 x-proxy: &proxy
-    image: ghcr.io/ulb-better-erp/mirror/library/caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    image: mirror.gcr.io/library/caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     read_only: true
     user: '65532:65532'
     cap_drop: [ALL]
@@ -127,7 +129,9 @@ x-app-v3: &app-v3
 services:
     secrets:
         <<: *app
-        command: [secrets:init, --dir, /run/ulb-secrets, --db-host, db, --db-name, ulb]
+        command: [secrets:init, --dir, /run/ulb-secrets, --db-host, db, --db-name, ulb, --groups]
+        # Hands each reader's files to its group (#598): 65531 the database, 65533 redis and live.
+        group_add: ['65531', '65533']
         volumes:
             - secrets:/run/ulb-secrets
         # Writes only its secret files, never the storage disk (`cargo xtask compose-limits`).
@@ -139,7 +143,11 @@ services:
         deploy: { resources: { limits: { memory: 64m } } }
 
     db:
-        image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+        image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+        # The alpine postgres user: started as it, the entrypoint skips gosu and keeps
+        # `group_add`, which reads the password file of group 65531 (#598).
+        user: '70:70'
+        group_add: ['65531']
         environment:
             POSTGRES_USER: ulb
             POSTGRES_DB: ulb
@@ -148,6 +156,8 @@ services:
             - secrets:/run/ulb-secrets:ro
             - db:/var/lib/postgresql
         labels: { ulb.zone: n }
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
         healthcheck:
             test: [CMD, pg_isready, -U, ulb, -d, ulb]
             interval: 2s
@@ -204,9 +214,10 @@ services:
     # Redis for the live server, which scales over it (Q14): several `live`
     # replicas share channels and presence through it. Nothing is stored.
     redis:
-        image: ghcr.io/ulb-better-erp/mirror/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+        image: mirror.gcr.io/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         labels: { ulb.zone: n }
         user: '999:1000'
+        group_add: ['65533']
         read_only: true
         cap_drop: [ALL]
         security_opt: [no-new-privileges:true]
@@ -235,6 +246,7 @@ services:
     live:
         image: ghcr.io/sockudo/sockudo:5.3.0@sha256:e8b49d8390c834a5522cc81245ff3970c8aec62b864c097e9f5cdf0aae221d3c
         labels: { ulb.zone: n }
+        group_add: ['65533']
         read_only: true
         cap_drop: [ALL]
         security_opt: [no-new-privileges:true]
@@ -299,7 +311,9 @@ services:
 
     secrets-v3:
         <<: *app-v3
-        command: [secrets:init, --dir, /run/ulb-secrets, --db-host, db-v3, --db-name, ulb]
+        command: [secrets:init, --dir, /run/ulb-secrets, --db-host, db-v3, --db-name, ulb, --groups]
+        # Hands each reader's files to its group (#598): 65531 the database, 65533 redis and live.
+        group_add: ['65531', '65533']
         volumes:
             - secrets-v3:/run/ulb-secrets
         # Writes only its secret files, never the storage disk (`cargo xtask compose-limits`).
@@ -311,9 +325,15 @@ services:
         deploy: { resources: { limits: { memory: 64m } } }
 
     db-v3:
-        image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+        image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
+        # The alpine postgres user: started as it, the entrypoint skips gosu and keeps
+        # `group_add`, which reads the password file of group 65531 (#598).
+        user: '70:70'
+        group_add: ['65531']
         profiles: [v3]
         labels: { ulb.zone: v3 }
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
         environment:
             POSTGRES_USER: ulb
             POSTGRES_DB: ulb

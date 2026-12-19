@@ -1,15 +1,19 @@
 [package]
 name = "ulb-bundle-bi-platform"
 version = "0.0.0"
-description = "Bundle bi-platform: dataset registry rules, free of the web framework (okf/architecture/bi-platform.md)."
+description = "Bundle bi-platform: dataset registry rules and the semantic layer, free of the web framework (okf/architecture/bi-platform.md)."
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 thiserror.workspace = true
 ulb-core = { path = "../../core" }
+# YAML with limits for the semantic layer's files (#411); the bundle depends
+# on software-catalog anyway (`BundleEntry::depends_on`).
+ulb-bundle-software-catalog = { path = "../software-catalog" }
 ulb-pipeline = { path = "../../pipeline" }
 
 [lints]

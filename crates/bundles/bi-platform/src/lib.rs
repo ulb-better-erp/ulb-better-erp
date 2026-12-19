@@ -142,6 +142,8 @@ pub fn check(input: &DatasetInput) -> Result<Dataset, DatasetError> {
     })
 }
 
+pub mod semantic;
+
 /// Most pipelines of one installation [V].
 pub const MAX_PIPELINES: usize = 500;
 

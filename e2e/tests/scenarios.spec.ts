@@ -30,10 +30,14 @@ test('the schema refuses selectors, an unknown step and a scenario that does not
 test.describe('runs', () => {
     test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
-    // req: UX-01.2
-    test('parallel runs give the same verdicts as serial runs, and all succeed', async ({ baseURL }, testInfo) => {
+    test('parallel runs give the same verdicts as serial runs, and all succeed @UX-01.2:291c', async ({
+        baseURL,
+    }, testInfo) => {
         test.skip(testInfo.project.name !== 'desktop', 'the runner opens its own browser');
         const scenarios = runnable(loadScenarios());
+        // The budget grows with the scenarios: every page gets its task scenario (#778), and a fixed
+        // 120 s ran out once the set grew from 7 to 13 active scenarios (one serial and two parallel runs each).
+        test.setTimeout(60_000 + scenarios.length * 10_000);
         const driver = new Driver(baseURL, `test-scenarios-${testInfo.testId}`);
         try {
             const serial = await runAll(driver, scenarios, 1, 1);

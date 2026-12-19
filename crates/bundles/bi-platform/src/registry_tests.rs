@@ -9,7 +9,6 @@ fn input(key: &str, sources: &[&str]) -> DatasetInput {
     }
 }
 
-// req: BI-06.1
 #[test]
 fn a_dataset_without_a_source_is_refused() {
     assert_eq!(check(&input("lead_time", &[])), Err(DatasetError::NoSource));

@@ -39,7 +39,6 @@ fn with_sql(sql: &str) -> Spec {
     spec
 }
 
-// req: PIPE-07.1
 #[test]
 fn every_way_to_name_a_schema_in_sql_is_refused() {
     let forms = [
