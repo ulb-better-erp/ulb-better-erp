@@ -16,7 +16,6 @@ fn only_resolved_and_closed_are_done() {
     assert_eq!(done, [Status::Resolved, Status::Closed]);
 }
 
-// req: TKT-05.3
 #[test]
 fn a_deadline_set_by_hand_wins_over_the_sla() {
     assert_eq!(deadline(None, None), None);

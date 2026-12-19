@@ -5,7 +5,6 @@ use serde_json::json;
 
 use crate::health::{Direction, MAX_INDICATORS, Rating, check, rating};
 
-// req: SVC-11.1
 #[test]
 fn an_indicator_is_on_target_only_on_the_good_side_of_it() {
     assert_eq!(rating(99.9, Some(99.5), Direction::Higher), Rating::OnTarget);

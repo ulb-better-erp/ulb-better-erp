@@ -157,9 +157,10 @@ async fn move_card(app: &Application, user: &User, item: &WorkItem, column: u64,
     .await
 }
 
-// req: BRD-05.3, BRD-03.1
 #[laravel::test]
-async fn a_card_shows_where_gitlab_puts_it_and_counts_only_its_own_checklist(app: Application) -> laravel::Result<()> {
+async fn a_card_shows_where_gitlab_puts_it_and_counts_only_its_own_checklist_req_brd_05_3_79e2(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let shown = board(&app, &org.lead, &org.space).await;
     let start = shown["version"].as_i64().expect("version");

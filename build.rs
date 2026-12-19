@@ -5,6 +5,35 @@ fn main() {
     println!("cargo::rerun-if-changed=database/migrations");
     println!("cargo::rerun-if-changed=database/schema");
     changelog();
+    embed_dir("bi/semantic", ".yaml", "bi_semantic.rs", "SEMANTIC_MODELS");
+}
+
+/// Embeds every `*<suffix>` file of `dir` as `pub const <name>: &[(file,
+/// text)]` in `OUT_DIR/<out>`, sorted by file name: the scratch image has no
+/// files to read, and a new file needs no hand-kept list (BI semantic
+/// layer, #411).
+fn embed_dir(dir: &str, suffix: &str, out: &str, name: &str) {
+    println!("cargo::rerun-if-changed={dir}");
+    let root = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let root = Path::new(&root);
+    let mut files: Vec<String> = std::fs::read_dir(root.join(dir))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|file| file.ends_with(suffix))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    let mut text = format!("pub const {name}: &[(&str, &str)] = &[\n");
+    for file in &files {
+        let path = root.join(dir).join(file);
+        let _ = writeln!(text, "    ({file:?}, include_str!({:?})),", path.display().to_string());
+    }
+    text.push_str("];\n");
+    let target = Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR")).join(out);
+    std::fs::write(target, text).expect("write embedded files");
 }
 
 /// Embeds `CHANGELOG.md`, `VERSION` and the fragments of `changes/` for the

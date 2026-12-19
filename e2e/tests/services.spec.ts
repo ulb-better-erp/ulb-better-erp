@@ -19,8 +19,7 @@ test.beforeAll(() => {
     cli(['org:join', account().email, 'Team 1.1.1', '--manages']);
 });
 
-// req: SVC-06.2, SVC-09.1
-test('the register lists the services of the library', async ({ page }) => {
+test('the register lists the services of the library @SVC-06.2:d607', async ({ page }) => {
     await page.goto('/services');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Servicekatalog');
     const list = page.getByRole('list', { name: 'Service Register' });
@@ -36,8 +35,7 @@ test('the register lists the services of the library', async ({ page }) => {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-// req: SVC-02.2, SVC-08.1
-test('a new draft names what decision point 1 still needs until it is filled', async ({ page }) => {
+test('a new draft names what decision point 1 still needs until it is filled @SVC-01.2:0b72', async ({ page }) => {
     const name = `Scan-Service ${test.info().project.name}-${Date.now()}`;
     await page.goto('/services');
     const create = page.getByRole('form', { name: 'Neuer Serviceentwurf' });
@@ -59,8 +57,7 @@ test('a new draft names what decision point 1 still needs until it is filled', a
     await expect(page.getByRole('region', { name: 'Akteure' })).toContainText('Forschende, Gäste');
 });
 
-// req: SVC-03.4
-test('a filled draft marked ready waits on the board for its decision point', async ({ page }) => {
+test('a filled draft marked ready waits on the board for its decision point @SVC-03.4:f87b', async ({ page }) => {
     const name = `Ausleihe-Service ${test.info().project.name}-${Date.now()}`;
     await page.goto('/services');
     const create = page.getByRole('form', { name: 'Neuer Serviceentwurf' });
@@ -91,8 +88,7 @@ test('a filled draft marked ready waits on the board for its decision point', as
     await expect(decision.getByRole('button', { name: 'Bereit für Entscheidungspunkt 1' })).toBeVisible();
 });
 
-// req: SVC-11.5
-test('health metrics show only when asked for, each rating in words', async ({ page }) => {
+test('health metrics show only when asked for, each rating in words @SVC-11.5:1d6d', async ({ page }) => {
     await page.goto('/services');
     await page.getByRole('link', { name: 'Fernleihe öffnen' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fernleihe');

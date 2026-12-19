@@ -29,12 +29,65 @@ sources:
    request is still open (fragments landed on `main` meanwhile, or a fix
    for the release pull request's checks), it replaces `release/<version>`
    with a fresh prepare from `main` and reuses the open pull request.
+   Two jobs ([token jobs](#token-jobs-d)): `prepare` runs cargo and hands
+   the release commit over as a git bundle; `pull-request` checks the
+   bundle (one commit, only `VERSION`, `CHANGELOG.md` and `changes/`,
+   `VERSION` equal to the version), then makes the token and pushes.
 2. **Publish.** The green CI push run of a commit on `main` that changed
    `VERSION` starts the second job: image `ghcr.io/ulb-better-erp/ulb-better-erp:<version>`
    and `:latest`, CycloneDX SBOM and Trivy report (JSON) of that image,
    then as the release app the tag `<version>` on exactly that commit and
    the GitHub release with the changelog section as notes, the image
    reference and both reports attached. An existing tag is never moved.
+   Three jobs: `release-app` only reads the release app's slug; `publish` builds the image, SBOM, report and notes (and decides
+   the version in the release gate); `release` makes the token and only tags
+   and creates the release.
+
+3. **Release gate (issue #592).** Before the image, `cargo xtask
+   release-gate` must pass, else the publish job fails: `VERSION` is CalVer
+   and nothing else; the merged pull request of the commit came from
+   `release/<VERSION>` in this repository and was opened by the release
+   app (`release::RELEASE_APP_LOGIN`, `ube-release-app[bot]`, as on release
+   pull request 385); the app that `RELEASE_APP_ID` names (its slug, from a
+   token that the job `release-app` mints with nothing but `metadata: read`
+   and no build code) is that same app; the
+   release commit changes only `VERSION`, `CHANGELOG.md` and `changes/`;
+   and a green complete mutation run covers it (mutation.yml on the
+   parent, or the release pull request's own mutation jobs). The author is
+   the pull request's opener from the API, never the actor who merged or
+   re-ran something.
+
+# Token jobs [D]
+
+Issue #593: the release app token is never made in a job that runs build
+code. A `build.rs` or proc-macro of a dependency (patch and minor updates
+merge automatically) runs as the runner user and could keep hooks,
+`$GITHUB_ENV` entries or processes that read the token or the private key
+later. So:
+
+* the token is made in a job of its own (`pull-request`, `release`, and
+  `release-app` for the slug alone) that
+  runs only `git`, `gh` and shell; cargo, npm and docker build run in
+  `prepare` and `publish`, which hold no token;
+* the token has only the permissions of its job: `contents` and
+  `pull-requests` write for the release pull request, `contents` write for
+  tag and release (`permission-*` inputs);
+* nothing is persisted in `.git/config`; the push passes the credential
+  through `GIT_CONFIG_*` of that one step;
+* the release commit comes from the build job as data and is checked before
+  the token exists (`git diff --no-renames`, so a rename cannot hide a
+  change).
+
+`cargo xtask workflow-tokens` (CI job "Fragments and OKF log") enforces
+this for every workflow, not only this one: each
+`actions/create-github-app-token` step sets a non-empty `permission-*`
+input; no step of that job runs a build tool or build action (cargo, npm,
+make, docker build, scripts, `./` actions, and so on); checkout neither gets
+the token nor persists credentials; the token goes into a script only
+through `env:`; no job output carries it. Tests:
+`crates/xtask/src/workflow_tokens_tests.rs`, and
+`every_publishing_step_waits_for_the_release_gate` in
+`crates/xtask/tests/workflows.rs` for the job split.
 
 # Version [D]
 
@@ -62,6 +115,8 @@ sources:
     release app;
   * `hotfix-create.json`: creating a `hotfix/**` branch only by the release
     app or a repository admin;
+  * `release-create.json`: creating or updating a `release/**` branch only
+    by the release app, no admin bypass (issue #592);
   * `hotfix.json`: changes to `hotfix/**` only through a pull request with
     a green "CI Gate", no deletion, no force push, no bypass;
   * `main.json`: unchanged, no bypass for anyone.
@@ -76,6 +131,16 @@ sources:
 
 * Every pull request: `cargo xtask release-prepare --dry-run` prints the
   section the next release would get (passes without fragments).
+* Every pull request and every merge-queue entry: `cargo xtask
+  version-change` refuses a change of `VERSION` or `CHANGELOG.md` unless
+  the head branch is `release/<VERSION>` of this repository and the
+  release app opened the pull request. In the queue, head branch, author
+  and the pull request's own files are read live from the API (a group's
+  base..HEAD would also hold the entries ahead of it).
+* Tests: `crates/xtask/src/release.rs`, `commands/release_gate.rs`,
+  `commands/version_change.rs`; the workflow shape (gate before every
+  publishing step, identity token, queue check, creation rulesets for
+  `release/**` and `hotfix/**`) in `crates/xtask/tests/workflows.rs`.
 
 # Open
 

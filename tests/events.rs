@@ -135,9 +135,8 @@ async fn mcp_tool(app: &Application, user: &User, arguments: Value) -> Value {
     response.json()["result"].clone()
 }
 
-// req: WI-04.2
 #[laravel::test]
-async fn the_history_tells_who_what_when_before_and_after(app: Application) {
+async fn the_history_tells_who_what_when_before_and_after_req_wi_04_2_fea4(app: Application) {
     let editor = user().await;
     append(change(
         "EV-1",
@@ -175,9 +174,8 @@ async fn the_history_tells_who_what_when_before_and_after(app: Application) {
     assert_eq!(body["next"], Value::Null);
 }
 
-// req: WI-04.1
 #[laravel::test]
-async fn a_gitlab_change_keeps_the_time_stamp_of_gitlab(app: Application) {
+async fn a_gitlab_change_keeps_the_time_stamp_of_gitlab_req_wi_04_1_b76a(app: Application) {
     let viewer = user().await;
     let recorded = laravel::now().timestamp();
     let in_gitlab = recorded.as_millisecond() - 3 * 24 * 60 * 60 * 1000;

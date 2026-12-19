@@ -33,10 +33,12 @@ jobs:
         permissions:
             contents: read
             packages: write
+        outputs:
+            digest: ${{ steps.build.outputs.digest }}
         steps:
             # main itself, never a ref from the event: a run whose commit is no
             # longer the head of main builds nothing (the newer run does).
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   ref: main
                   persist-credentials: false
@@ -49,17 +51,18 @@ jobs:
                     echo "::notice::main has moved on from $SHA; its own run builds the image."
                     echo "skip=true" >> "$GITHUB_OUTPUT"
                   fi
-            - if: steps.head.outputs.skip != 'true'
-              uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-              with:
-                  # BuildKit from the mirror, not Docker Hub (tests/image_sources.rs).
-                  driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
-            - name: Log in to ghcr.io
+            - name: Log in to ghcr.io (own image)
               if: steps.head.outputs.skip != 'true'
               env:
                   GH_TOKEN: ${{ github.token }}
               run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            - name: Build and push sha-<commit>
+            - if: steps.head.outputs.skip != 'true'
+              uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+              with:
+                  # BuildKit from the mirror, not Docker Hub (tests/image_sources.rs).
+                  driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+            - id: build
+              name: Build and push sha-<commit>
               if: steps.head.outputs.skip != 'true'
               uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
@@ -84,3 +87,28 @@ jobs:
                     echo "::notice::main is at $head now; :main stays where it is."; exit 0
                   fi
                   docker buildx imagetools create -t "$IMAGE:main" "$IMAGE:sha-$SHA"
+
+    # The OIDC token signs the attestation (#594): a job of its own, without
+    # build code.
+    attest:
+        name: Attest the preview image
+        needs: image
+        if: needs.image.outputs.digest != ''
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        permissions:
+            contents: read
+            packages: write
+            id-token: write
+            attestations: write
+            artifact-metadata: write
+        steps:
+            - name: Log in to ghcr.io
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+              with:
+                  subject-name: ${{ env.IMAGE }}
+                  subject-digest: ${{ needs.image.outputs.digest }}
+                  push-to-registry: true

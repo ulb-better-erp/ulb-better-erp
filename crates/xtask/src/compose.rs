@@ -16,6 +16,9 @@ pub mod storage;
 #[path = "compose_bi.rs"]
 pub mod bi;
 
+#[path = "compose_hardening.rs"]
+pub mod hardening;
+
 /// The memory limit budget in bytes, from `budgets.json`
 /// (`compose_memory_limit_bytes`).
 ///

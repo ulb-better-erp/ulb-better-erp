@@ -123,7 +123,6 @@ mod tests {
         value.as_object().cloned().unwrap_or_default()
     }
 
-    // req: CAT-04.2
     #[test]
     fn no_value_counts_as_v2_and_the_data_field_decides() {
         assert_eq!(class_in(&Map::new()), InformationClass::V2);

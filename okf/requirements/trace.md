@@ -236,3 +236,36 @@ The issue numbers were read from the titles and bodies of all issues on
 | BI-13 | [BI platform](/requirements/bi-platform.md) | #413, #417 |
 | BI-14 | [BI platform](/requirements/bi-platform.md) | #413 |
 | BI-15 | [BI platform](/requirements/bi-platform.md) | #415, #416 |
+| CLS-01 | [Service lifecycle](/requirements/service-lifecycle.md) | #706, #711 |
+| CLS-02 | [Service lifecycle](/requirements/service-lifecycle.md) | #707, #711 |
+| CLS-03 | [Service lifecycle](/requirements/service-lifecycle.md) | #708, #711 |
+| DOC-01 | [Service lifecycle](/requirements/service-lifecycle.md) | #672, #711 |
+| DOC-02 | [Service lifecycle](/requirements/service-lifecycle.md) | #673, #711 |
+| DOC-03 | [Service lifecycle](/requirements/service-lifecycle.md) | #674, #711 |
+| DOC-04 | [Service lifecycle](/requirements/service-lifecycle.md) | #675, #711 |
+| DOC-05 | [Service lifecycle](/requirements/service-lifecycle.md) | #676, #711 |
+| DOC-06 | [Service lifecycle](/requirements/service-lifecycle.md) | #677, #711 |
+| DOC-07 | [Service lifecycle](/requirements/service-lifecycle.md) | #695, #711 |
+| DOC-08 | [Service lifecycle](/requirements/service-lifecycle.md) | #696, #711 |
+| DOC-09 | [Service lifecycle](/requirements/service-lifecycle.md) | #697, #711 |
+| KNW-01 | [Service lifecycle](/requirements/service-lifecycle.md) | #687, #711 |
+| KNW-02 | [Service lifecycle](/requirements/service-lifecycle.md) | #688, #711 |
+| KNW-03 | [Service lifecycle](/requirements/service-lifecycle.md) | #689, #711 |
+| KNW-04 | [Service lifecycle](/requirements/service-lifecycle.md) | #690, #711 |
+| KNW-05 | [Service lifecycle](/requirements/service-lifecycle.md) | #691, #711 |
+| KNW-06 | [Service lifecycle](/requirements/service-lifecycle.md) | #692, #711 |
+| KNW-07 | [Service lifecycle](/requirements/service-lifecycle.md) | #693, #711 |
+| KNW-08 | [Service lifecycle](/requirements/service-lifecycle.md) | #694, #711 |
+| KNW-09 | [Service lifecycle](/requirements/service-lifecycle.md) | #710, #711 |
+| SLC-01 | [Service lifecycle](/requirements/service-lifecycle.md) | #679, #711 |
+| SLC-02 | [Service lifecycle](/requirements/service-lifecycle.md) | #680, #711 |
+| SLC-03 | [Service lifecycle](/requirements/service-lifecycle.md) | #681, #711 |
+| SLC-04 | [Service lifecycle](/requirements/service-lifecycle.md) | #682, #711 |
+| SLC-05 | [Service lifecycle](/requirements/service-lifecycle.md) | #683, #711 |
+| SLC-06 | [Service lifecycle](/requirements/service-lifecycle.md) | #684, #711 |
+| SLC-07 | [Service lifecycle](/requirements/service-lifecycle.md) | #685, #711 |
+| SLC-08 | [Service lifecycle](/requirements/service-lifecycle.md) | #686, #711 |
+| SLC-09 | [Service lifecycle](/requirements/service-lifecycle.md) | #709, #711 |
+| CHT-09 | [Chat agent and chat app](/requirements/chat-agent.md) | #760 |
+| CHT-10 | [Chat agent and chat app](/requirements/chat-agent.md) | #761 |
+| CHT-11 | [Chat agent and chat app](/requirements/chat-agent.md) | #762 |

@@ -1,16 +1,8 @@
 import type { ReactNode } from 'react';
 
 import { t } from '../../i18n';
-import {
-    availabilityText,
-    cadenceText,
-    responseText,
-    servicePath,
-    spanText,
-    type Median,
-    type Metrics,
-    type ServiceView,
-} from '../../metrics/types';
+import { DoraTiles, HealthTiles } from '../../metrics/Tiles';
+import { servicePath, type Metrics, type ServiceView } from '../../metrics/types';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { uiKey } from '../../ui/registry';
@@ -26,59 +18,13 @@ const chipOn = `${chip} border-sky-700 font-semibold`;
 const chipOff = `${chip} border-zinc-300 dark:border-zinc-600`;
 const muted = 'text-sm text-zinc-600 dark:text-zinc-400';
 
-/** One metric: its name, its value in words, and what it rests on. */
-function Tile({ title, value, basis }: { title: string; value: string; basis: string | null }) {
-    return (
-        <li className="flex flex-col gap-2 rounded-md border border-zinc-300 p-3 dark:border-zinc-700">
-            <h3 className="font-semibold">{title}</h3>
-            <p className="text-2xl font-semibold">{value}</p>
-            {basis !== null && <p className={muted}>{basis}</p>}
-        </li>
-    );
-}
-
-function median(value: Median | null, basis: (count: string) => string): { value: string; basis: string | null } {
-    return value === null
-        ? { value: t('metrics.noData'), basis: null }
-        : { value: spanText(value.span), basis: basis(String(value.count)) };
-}
-
 function Delivery({ metrics }: { metrics: Metrics }) {
-    const { dora } = metrics;
-    const days = String(dora.window_days);
-    const lead = median(dora.lead_time, (count) => t('metrics.leadTime.basis', { count }));
-    const restore = median(dora.time_to_restore, (count) => t('metrics.restore.basis', { count }));
-    const failure = dora.change_failure;
     return (
         <section aria-labelledby="metrics-delivery">
             <h2 id="metrics-delivery" className="mt-6 mb-2 text-lg font-semibold">
                 {t('metrics.delivery')}
             </h2>
-            <ul className="flex flex-col gap-2">
-                <Tile
-                    title={t('metrics.frequency.title')}
-                    value={cadenceText(dora.frequency.cadence)}
-                    basis={t('metrics.frequency.basis', { days, count: String(dora.frequency.deployments) })}
-                />
-                <Tile title={t('metrics.leadTime.title')} {...lead} />
-                <Tile
-                    title={t('metrics.changeFailure.title')}
-                    value={
-                        failure === null
-                            ? t('metrics.noData')
-                            : t('metrics.changeFailure.value', { percent: String(failure.percent) })
-                    }
-                    basis={
-                        failure === null
-                            ? null
-                            : t('metrics.changeFailure.basis', {
-                                  incidents: String(failure.incidents),
-                                  deployments: String(failure.deployments),
-                              })
-                    }
-                />
-                <Tile title={t('metrics.restore.title')} {...restore} />
-            </ul>
+            <DoraTiles dora={metrics.dora} />
         </section>
     );
 }
@@ -87,27 +33,12 @@ function Delivery({ metrics }: { metrics: Metrics }) {
 function ServiceHealth({ metrics }: { metrics: Metrics }) {
     const { health, dashboard } = metrics;
     if (health === null && dashboard === null) return null;
-    const value = (shown: number | null | undefined, text: (value: number) => string) =>
-        shown === null || shown === undefined ? t('metrics.noData') : text(shown);
     return (
         <section aria-labelledby="metrics-service">
             <h2 id="metrics-service" className="mt-6 mb-2 text-lg font-semibold">
                 {t('metrics.service')}
             </h2>
-            {health !== null && (
-                <ul className="flex flex-col gap-2">
-                    <Tile
-                        title={t('metrics.availability.title')}
-                        value={value(health.availability_permille, availabilityText)}
-                        basis={t('metrics.fromGrafana')}
-                    />
-                    <Tile
-                        title={t('metrics.responseTime.title')}
-                        value={value(health.response_ms, responseText)}
-                        basis={t('metrics.fromGrafana')}
-                    />
-                </ul>
-            )}
+            {health !== null && <HealthTiles health={health} />}
             {health?.problem != null && (
                 <p className={`${muted} mt-2`}>{t('metrics.grafanaFailed', { problem: health.problem })}</p>
             )}

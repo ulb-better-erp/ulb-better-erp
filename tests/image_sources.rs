@@ -205,3 +205,110 @@ fn the_scan_finds_every_kind_of_reference() {
         assert!(!from_docker_hub(other), "{other}");
     }
 }
+
+/// Only the project's own images are published to its ghcr.io namespace.
+/// Third-party images stay at their publisher (or `mirror.gcr.io`): copying
+/// them into `ghcr.io/ulb-better-erp/` makes the project the distributor of
+/// code it did not build (owner decision 2026-12-18 after PR 718, which
+/// mirrored eleven foreign images there and was reverted).
+const OWN_IMAGES: [&str; 1] = ["ulb-better-erp"];
+
+/// Tools that copy an image between registries.
+const COPY_TOOLS: [&str; 5] = [
+    "crane copy",
+    "crane cp ",
+    "skopeo copy",
+    "regctl image copy",
+    "imagetools create",
+];
+
+/// Does a line copy an image between registries with a source or target
+/// other than the project's own image (`$IMAGE`, `ghcr.io/ulb-better-erp/ulb-better-erp`)?
+/// Retagging the own image (`imagetools create -t "$IMAGE:main" "$IMAGE:sha-..."`) is fine.
+fn copies_foreign_image(line: &str) -> bool {
+    let Some(tool) = COPY_TOOLS.iter().find(|tool| line.contains(*tool)) else {
+        return false;
+    };
+    let after = line.split_once(tool).map_or("", |(_, rest)| rest);
+    after
+        .split_whitespace()
+        .map(|word| word.trim_matches(['"', '\'']))
+        .filter(|word| !word.starts_with('-') && !word.is_empty())
+        .any(|word| {
+            !(word.starts_with("$IMAGE")
+                || word.starts_with("${IMAGE")
+                || word.starts_with("ghcr.io/ulb-better-erp/ulb-better-erp"))
+        })
+}
+
+#[test]
+fn copying_finds_foreign_images_only() {
+    for foreign in [
+        "crane copy \"$name@$digest\" \"$target\"",
+        "skopeo copy --all docker://mirror.gcr.io/library/postgres:18 docker://ghcr.io/x/y:18",
+        "docker buildx imagetools create -t ghcr.io/ulb-better-erp/ulb-better-erp:pg postgres:18",
+    ] {
+        assert!(copies_foreign_image(foreign), "{foreign}");
+    }
+    for own in [
+        "docker buildx imagetools create -t \"$IMAGE:main\" \"$IMAGE:sha-$SHA\"",
+        "docker run --rm ghcr.io/hadolint/hadolint:v2 hadolint",
+    ] {
+        assert!(!copies_foreign_image(own), "{own}");
+    }
+}
+
+#[test]
+fn only_own_images_live_under_the_projects_ghcr_namespace() {
+    let mut files = sources();
+    let root = env!("CARGO_MANIFEST_DIR");
+    for dir in ["deploy", ".github/scripts"] {
+        let Ok(entries) = std::fs::read_dir(format!("{root}/{dir}")) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                for inner in std::fs::read_dir(&path).unwrap().flatten() {
+                    files.push(format!(
+                        "{dir}/{}/{}",
+                        entry.file_name().to_string_lossy(),
+                        inner.file_name().to_string_lossy()
+                    ));
+                }
+            } else {
+                files.push(format!("{dir}/{}", entry.file_name().to_string_lossy()));
+            }
+        }
+    }
+    let mut foreign = Vec::new();
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(format!("{root}/{file}")) else {
+            continue;
+        };
+        for (at, line) in text.lines().enumerate() {
+            for (start, _) in line.match_indices("ghcr.io/ulb-better-erp/") {
+                let rest = &line[start + "ghcr.io/ulb-better-erp/".len()..];
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+                    .collect();
+                if !OWN_IMAGES.contains(&name.as_str()) {
+                    foreign.push(format!("{file}:{}: ghcr.io/ulb-better-erp/{name}", at + 1));
+                }
+            }
+            if file.starts_with(".github/") && copies_foreign_image(line) {
+                foreign.push(format!(
+                    "{file}:{}: copies an image between registries: {}",
+                    at + 1,
+                    line.trim()
+                ));
+            }
+        }
+    }
+    assert!(
+        foreign.is_empty(),
+        "only the project's own images ({OWN_IMAGES:?}) belong under ghcr.io/ulb-better-erp; \
+         third-party images stay at their publisher: {foreign:#?}"
+    );
+}

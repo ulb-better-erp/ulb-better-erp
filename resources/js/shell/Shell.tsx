@@ -10,7 +10,7 @@ import Palette from './Palette';
 import { ActionAnchor, ActionButton, ActionLink, Field } from '../ui/controls';
 import Icon from '../ui/Icon';
 import { canvas, panel } from '../ui/surfaces';
-import { navigation } from './navigation';
+import { currentHref, navId, navigation } from './navigation';
 import { appliedTheme, applyTheme, storeTheme, type Theme } from './theme';
 import DemoSwitch from './DemoSwitch';
 import { bundleEntriesOf, demoAccountsOf, spacesOf, userId, userName, zoneLinkOf, zoneOf } from './props';
@@ -208,11 +208,16 @@ function Navigation() {
                 );
             })}
             {bundleEntries.map((entry) => {
-                const current = path === entry.href || path.startsWith(`${entry.href}/`);
+                const current =
+                    entry.href ===
+                    currentHref(
+                        path,
+                        bundleEntries.map((other) => other.href),
+                    );
                 return (
                     <ActionLink
                         key={entry.href}
-                        uiId={`shell.nav:${entry.href.slice(1)}`}
+                        uiId={navId(entry.href)}
                         label={entry.label}
                         href={entry.href}
                         aria-current={current ? 'page' : undefined}

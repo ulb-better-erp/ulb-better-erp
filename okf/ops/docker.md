@@ -35,6 +35,16 @@ sources:
   zone data, `rust:1.99-alpine` for the binary; a build fails when `ldd`
   shows a shared library. Base images are pinned by digest through
   Renovate.
+* **[E]** Own images only on `ghcr.io`: the project publishes its own
+  images (`ghcr.io/ulb-better-erp/ulb-better-erp`) to `ghcr.io` and
+  nowhere else. Third-party images are never copied into the project's
+  namespace; they stay at their publisher. Owner decision 2026-12-18
+  ("Images nur von GHCR" means our own images; copying foreign images is a
+  security risk), after PR 718 had mirrored eleven third-party images to
+  `ghcr.io/ulb-better-erp/mirror/` and PR 756 reverted it.
+  `tests/image_sources.rs` allows nothing but the own image under
+  `ghcr.io/ulb-better-erp/` and no workflow that copies a foreign image
+  between registries.
 * **[D]** Image sources: no image comes from Docker Hub directly. Docker
   Hub images go through `mirror.gcr.io` (`mirror.gcr.io/library/postgres`,
   `mirror.gcr.io/apache/airflow`; Google's mirror, same digests, no
@@ -71,14 +81,20 @@ sources:
 * **[D]** `ulb secrets:init --dir DIR` writes the missing secret files of a
   single host (application key, database password, database URL, and since
   #147 the runtime login's `runtime_db_password` and `runtime_database_url`),
-  mode 0444 because the PostgreSQL image reads them as another user; it never
+  per consumer (#598): owner-only (0400) for the app image's user 65532,
+  `db_password` 0440 with group 65531 (PostgreSQL runs as `70:70` with that
+  `group_add`), `live_app_key`, `live_app_secret` and `redis_password` 0440
+  with group 65533 (redis, live); nothing is world-readable, and each start
+  resets mode and group of existing files (`--groups`). It never
   overwrites and refuses when only one of a password and its URL exists. An
   installation from before #147 gets only the two runtime files. Since #277
   also the live server's `live_app_key` (public, 16 bytes) and
   `live_app_secret` and `redis_password`; each stands alone, an existing
   installation gets just these three. `cargo xtask compose-secrets` refuses
   a service that reads any other file of the volume
-  (`ulb_core::secrets::FILES`).
+  (`ulb_core::secrets::FILES`), a reader outside the app image that reads a
+  file the table `READERS` does not grant it or lacks its group, and a
+  reader that holds another reader's group.
 
 # Compose, single host (DEP-01, DEP-05, DEP-06, DEP-07)
 
@@ -265,6 +281,27 @@ sources:
   `environment`, which `config` accepts and `up` refuses (#277);
   `cargo xtask compose-zones` and `cargo xtask compose-secrets` on the
   same configuration (see Labels and Secrets as files).
+* `cargo xtask compose-hardening` (#597,
+  `crates/xtask/src/compose_hardening.rs`) on `compose.yaml` alone and
+  with each `compose.*.yaml`, all profiles (`--profile '*'`), rendered
+  with `--no-env-resolution` and the values of `demo.env` and
+  `production.env.example`. **[V]** Every service of every file, because
+  the preview host deploys `main` every 5 minutes: a merged service with
+  host access is root on that host. Each service drops all capabilities,
+  sets `no-new-privileges:true` and adds back only `CHOWN`,
+  `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID` (what an entrypoint needs
+  that starts as root and hands files to its user, as Postgres does); no
+  `privileged`, no host or foreign-container namespace, no devices, no
+  `security_opt` beyond an allow-list, no Docker socket, no `provider`
+  service, no privileged build or hook. Host paths (read-only binds,
+  config and secret files, `env_file`, build contexts) only from the
+  `BINDS` allow-list in that file, also with links resolved; volumes and
+  networks never reach the host (`driver_opts`, `external`, a driver
+  other than `local` or `bridge`). A new bind is a new line in that
+  list. No Compose file uses `include` or `extends.file`, since a pull
+  request that changes only `okf/` skips the job "Image"
+  (`crates/xtask/tests/compose_hardening_workflow.rs`, which also fails
+  for a Compose file that the step's glob does not render).
 * Compose smoke on the built image: minimal `up`, then demo `up` twice on
   the same volumes; `cargo xtask compose-state` until every container is
   running and healthy or exited with code 0, `/up` answers 200, the live

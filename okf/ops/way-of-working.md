@@ -82,7 +82,8 @@ sources:
   `draft`, or `gap #`, `in arbeit`, `abgenommen`, `abgelehnt` in the text),
   or, with a GitHub token, when the issue's first paragraph does not link
   the file or the issue lacks `anforderung`.
-* **[D]** `requirement-tests` keeps the `// req: WI-07.1` markers. The
+* **[D]** `requirement-tests` keeps the requirement tags of the tests
+  (since 2026-12-18 `@WI-07.1:3f9a` in the test name, [acceptance](/requirements/acceptance.md)). The
   criteria are copied into the requirement files; `acceptance.md` keeps its
   scope column and stays the input of `requirement-tests` until that check
   reads the files and the issue labels (a criterion of a requirement whose
@@ -99,9 +100,9 @@ sources:
   requirement plus issue and not built at once; the main task comes first
   ([owner-update]). **[D]** The file of such a requirement carries
   `x-ulb-origin: conversation` and its issue the label `gespräch`, which
-  the queue reads for level 1; the main task here is release 1, the whole
-  requirements file of 2026-12-08 ([release scope](/requirements/acceptance.md)),
-  whose files carry `x-ulb-origin: source-2026-12-08`.
+  the queue reads for level 1; the main task is release 1: the file of
+  2026-12-08 (`source-2026-12-08`) and, since 2026-12-17, the [service
+  lifecycle](/requirements/service-lifecycle.md) ([scope](/requirements/acceptance.md)).
 
 # Prioritisation
 
@@ -137,7 +138,7 @@ sources:
 | Full run daily (mutants, CodeQL, load and failover run), by hand too | Mutants nightly 21:23 UTC; CodeQL on every pull request and queue entry; load only as smoke and as recurring task | One nightly at 0:13 Berlin |
 | Release only after a green full run on the commit; red opens an issue and the loop starts nothing new | Release pull request runs its own mutation run; red night opens an issue | Release refused unless the last nightly is green |
 | Ratchets on cost per request, run time, runner minutes (first text only) | Image, bundle and memory budgets; mutation shard time | Three new ratchets |
-| Images only from GHCR, not Docker Hub | No Docker Hub since PR 431, but `mirror.gcr.io` and one `docker.io` exception | Mirror to `ghcr.io` |
+| Images only from GHCR, not Docker Hub | Own images only on `ghcr.io`; third-party images from their publisher, no Docker Hub since PR 431 except one `docker.io` image | none (owner 2026-12-18: means our own images) |
 | Patch and minor automatically, grouped, through the queue; major by hand | Renovate merges nothing | `automerge` for patch and minor |
 
 * **[D]** Docs and code apart: a pull request that changes `okf/` and also
@@ -149,7 +150,7 @@ sources:
   `okf/requirements/acceptance.md` and `acceptance-<area>.md` may change
   together with code. Their `test` / `gap #n` column is tracking data, not
   prose: `cargo xtask requirement-tests` fails a `gap` row that has a
-  `// req:` test and a `test` row without one, so the row and its test can
+  tagged test and a `test` row without one, so the row and its test can
   only land in the same pull request. Requirement files and every other
   `okf/` page stay docs-only. The exception goes away once
   `requirement-tests` reads the criteria from the requirement files and
@@ -159,18 +160,18 @@ sources:
   in the queue does not count. The check runs on `pull_request` only;
   lock files, `okf/` and generated fixtures do not count towards 1,500
   lines, which is only a warning.
-* **[D]** Changed-line mutants: the merge group runs `cargo mutants
-  --in-diff` against its base with the test selection of the nightly; a
-  missed mutant fails the entry. Time limit as the nightly shards.
+* **[D]** Changed-line mutants: the merge group runs `cargo mutants --in-diff`
+  with the nightly's test selection; a missed mutant fails the entry. Map and
+  shards stay below the queue's 60-minute check timeout (15 + 40, PR 712).
 * **[D]** The nightly is `mutation.yml` at 23:13 UTC: 0:13 in Berlin in
   winter, 1:13 in summer (the time of the owner's first text). One cron
   instead of a Berlin clock check, because a skipped summer run would end
   green and hide a red night from the queue. It runs the mutants (Saturday
   without selection, as before) and CodeQL; a red CodeQL fails the night.
-* **[D]** CodeQL stays on pull requests and the queue for now: the code
-  scanning rule of the ruleset `main` waits for CodeQL results on every
-  pull request, so removing the runs first would block every merge. When
-  the owner drops that rule, CodeQL leaves pull requests.
+* **[D]** CodeQL still runs on pull requests; the owner dropped the code
+  scanning rule of `main` on 2026-12-18 (it blocked every pull request).
+  **[E]** Owner focus since 2026-12-18 (label `fokus`, BI and chat):
+  [queue](/ops/queue.md).
 * **[U]** The load run with failover is not part of the nightly yet: it
   needs a release build with demo data in the nightly and, for failover,
   the HA setup; until then the smoke in the job "E2E" and the recurring task
@@ -191,11 +192,11 @@ sources:
   wall clock of the CI Gate; runner minutes are the sum over the jobs of one
   pull request run. Each is a number in `budgets.json` that may only fall;
   raising it needs the label `owner-review`.
-* **[U]** Images: the nightly copies every external image pinned in the
-  repository to `ghcr.io/ulb-better-erp/mirror/…` (same digest);
-  `tests/image_sources.rs` then accepts only `ghcr.io`. Not built yet;
-  until then `mirror.gcr.io` and the one `docker.io` exception of
-  [image and Compose](/ops/docker.md) stay.
+* **[E]** Images: "Images nur von GHCR" means the project's own images
+  are published only to `ghcr.io`. Third-party images are not copied
+  there; they stay at their publisher (owner 2026-12-18, after the
+  mirror of PR 718 was reverted by PR 756; see
+  [image and Compose](/ops/docker.md)).
 * **[D]** Renovate: patch and minor at 1.0 and above with
   `automerge: true`, `platformAutomerge: true` (through the queue), grouped
   per manager; a minor below 1.0 (laravel-rust) and every major wait for the

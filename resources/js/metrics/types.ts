@@ -103,3 +103,47 @@ export function availabilityText(permille: number): string {
 export function responseText(ms: number): string {
     return ms >= 1000 ? `${tenths(Math.round(ms / 100))} s` : `${ms} ms`;
 }
+
+/** A period of a unit's reports (issue 108, KPI-04). */
+export interface ReportPeriod {
+    period: string;
+    label: string;
+    state: 'released' | 'pending';
+    report_id: number | null;
+    released_on: string | null;
+    may_release: boolean;
+}
+
+/** A unit whose reports the viewer reads, at the viewer's level. */
+export interface UnitReports {
+    id: number;
+    name: string;
+    level: 'head' | 'above' | 'top';
+    periods: ReportPeriod[];
+}
+
+/** A service as frozen in a released report. */
+export interface ReportService {
+    namespace: string;
+    name: string;
+    title: string;
+    team: string | null;
+    dora: Dora;
+    health: HealthView | null;
+}
+
+export interface Report {
+    id: number;
+    unit: string;
+    period: string;
+    label: string;
+    released_on: string;
+    services: ReportService[];
+}
+
+/** The state of a report period in words (KPI-04, KPI-05). */
+export function reportStateText(period: ReportPeriod): string {
+    return period.state === 'released' && period.released_on !== null
+        ? t('metrics.reports.released', { date: period.released_on })
+        : t('metrics.reports.pending');
+}

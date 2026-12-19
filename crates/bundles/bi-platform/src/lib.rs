@@ -140,6 +140,8 @@ pub fn check(input: &DatasetInput) -> Result<Dataset, DatasetError> {
     })
 }
 
+pub mod semantic;
+
 #[cfg(test)]
 #[path = "registry_tests.rs"]
 mod tests;

@@ -8,7 +8,7 @@ use crate::models::User;
 use crate::registry::search::{Access, CANDIDATES, Hit, HitsFuture, SearchSource};
 use crate::spaces::Space;
 
-fn find<'a>(_user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> {
+fn find<'a>(user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> {
     Box::pin(async move {
         let spaces: Vec<u64> = seen.iter().map(|space| space.id).collect();
         let candidates = Requirement::query()
@@ -17,6 +17,7 @@ fn find<'a>(_user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a>
             .limit(CANDIDATES)
             .get()
             .await?;
+        let candidates = crate::v4_flags::retain_visible(user.id, super::PREFIX, candidates, |row| row.id).await?;
         Ok(candidates
             .into_iter()
             .map(|requirement| Hit {
