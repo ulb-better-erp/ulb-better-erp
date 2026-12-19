@@ -18,6 +18,7 @@ Every page here has front matter with `title` and `description`. List them with 
 * [Knw](/requirements/knw/index.md) - the pages in requirements/knw/
 * [Kpi](/requirements/kpi/index.md) - the pages in requirements/kpi/
 * [Pip](/requirements/pip/index.md) - the pages in requirements/pip/
+* [Pipe](/requirements/pipe/index.md) - the pages in requirements/pipe/
 * [Rch](/requirements/rch/index.md) - the pages in requirements/rch/
 * [Slc](/requirements/slc/index.md) - the pages in requirements/slc/
 * [Stk](/requirements/stk/index.md) - the pages in requirements/stk/
