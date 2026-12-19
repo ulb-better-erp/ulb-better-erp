@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::KEY;
+use super::deploy::{deploy, deployed};
 use super::pipelines::{export, import, index, show, versions};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
@@ -115,6 +116,32 @@ inventory::submit! {
 }
 inventory::submit! { CommandSpace { command: "bi_platform.pipelines.import", space: SpaceOf::Instance } }
 
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "bi_platform.pipelines.deploy", method: Method::Post,
+        path: "/api/bi/pipelines/{key}/deployments", status: 201,
+        description: "Deploys a pipeline version (the latest when no version is given) so that Airflow runs it. \
+            Needs bi_platform.pipelines.deploy on the root and is refused for the version's own author (four \
+            eyes). 422 when the deployed pipelines would no longer form one graph: a table written by two \
+            pipelines, an input no deployed pipeline writes, a Python node. 404 when missing or hidden.",
+        input_schema: export_schema, run: run_deploy,
+    }
+}
+inventory::submit! { CommandSpace { command: "bi_platform.pipelines.deploy", space: SpaceOf::Object(no_space_of_pipeline) } }
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "bi_platform.pipelines.deployed", method: Method::Get, path: "/api/bi/deployed-pipelines",
+        status: 200,
+        description: "Lists the deployed pipelines the caller may see, each with its deployed version, spec and \
+            the table every node writes (gold in the schema of its computed class). The DAG factory of Airflow \
+            reads this with its technical account.",
+        input_schema: no_input, run: run_deployed,
+    }
+}
+inventory::submit! { CommandSpace { command: "bi_platform.pipelines.deployed", space: SpaceOf::Instance } }
+inventory::submit! { ShowsNoPersons { command: "bi_platform.pipelines.deployed", reason: NO_PERSONS } }
+
 fn key_of(call: &Call) -> laravel::Result<String> {
     call.input
         .get("key")
@@ -167,4 +194,15 @@ fn run_import(call: Call) -> CommandFuture {
         let input: ImportInput = call.input()?;
         to_json(import(call.user.id, &input.file).await?)
     })
+}
+
+fn run_deploy(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: ExportInput = call.input()?;
+        to_json(deploy(call.user.id, &input.key, input.version).await?)
+    })
+}
+
+fn run_deployed(call: Call) -> CommandFuture {
+    Box::pin(async move { Ok(json!({ "pipelines": to_json(deployed(call.user.id).await?)? })) })
 }

@@ -1,7 +1,7 @@
 //! Pipelines of the warehouse and their versions (#421, PIPE-03, PIPE-09,
 //! PIPE-10, `okf/architecture/bi-pipelines.md`).
 //!
-//! * **See a pipeline:** [`VIEW`] (or [`AUTHOR`]) on the root, and
+//! * **See a pipeline:** [`VIEW`] (or [`AUTHOR`], [`DEPLOY`]) on the root, and
 //!   [`visible`](super::visible) over the source services of every version:
 //!   an old version can name a service a newer one dropped, and its file is
 //!   still readable. Hidden and missing pipelines answer the same `404`;
@@ -21,6 +21,7 @@ use ulb_core::org::OrgTree;
 use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access as access;
 
+use super::deploy::DEPLOY;
 use super::{BiPipeline, BiPipelineVersion, visible};
 use crate::bundles::software_catalog::data_class;
 use crate::org::load_tree;
@@ -98,7 +99,7 @@ async fn sees_all(actor: &Actor, tree: &OrgTree, versions: &[BiPipelineVersion])
 /// The pipeline `key` with its versions, oldest first; `404` when it is
 /// missing, or hidden from `user_id`.
 async fn readable(user_id: u64, key: &str) -> laravel::Result<(BiPipeline, Vec<BiPipelineVersion>, OrgTree)> {
-    let (actor, tree, holds) = actor_holding(user_id, &[VIEW, AUTHOR]).await?;
+    let (actor, tree, holds) = actor_holding(user_id, &[VIEW, AUTHOR, DEPLOY]).await?;
     if !holds {
         return Err(laravel::abort(404));
     }
@@ -140,7 +141,7 @@ async fn view(pipeline: &BiPipeline, latest: &BiPipelineVersion, tree: &OrgTree)
 ///
 /// A database error.
 pub async fn index(user_id: u64) -> laravel::Result<Vec<PipelineView>> {
-    let (actor, tree, holds) = actor_holding(user_id, &[VIEW, AUTHOR]).await?;
+    let (actor, tree, holds) = actor_holding(user_id, &[VIEW, AUTHOR, DEPLOY]).await?;
     let mut shown = Vec::new();
     if !holds {
         return Ok(shown);

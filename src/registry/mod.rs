@@ -21,6 +21,7 @@ pub mod navigation;
 pub mod reader;
 mod rest;
 pub mod search;
+pub mod status;
 mod switches;
 
 use std::future::Future;
@@ -476,6 +477,27 @@ fn view_param_problems(views: &[&'static Views]) -> Vec<String> {
 ///
 /// The refusal, the hook's `404`, or the command's own error.
 pub async fn execute(command: &'static Command, user: User, input: Map<String, Value>) -> laravel::Result<Value> {
+    execute_checked(command, user, input, None).await
+}
+
+/// A check a door adds just before the command runs, after every other one
+/// (the MCP door's clearance for a write, #369); an error stops the call.
+pub type BeforeRun = for<'a> fn(&'a Command, &'a Call) -> BeforeRunFuture<'a>;
+
+/// What a [`BeforeRun`] returns.
+pub type BeforeRunFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = laravel::Result<()>> + Send + 'a>>;
+
+/// [`execute`] with a door's own check before the command runs.
+///
+/// # Errors
+///
+/// As [`execute`], or the check's refusal.
+pub async fn execute_checked(
+    command: &'static Command,
+    user: User,
+    input: Map<String, Value>,
+    before: Option<BeforeRun>,
+) -> laravel::Result<Value> {
     if !may_run(&user, command) {
         return Err(read_only(command));
     }
@@ -507,6 +529,9 @@ pub async fn execute(command: &'static Command, user: User, input: Map<String, V
         if let Some(off) = rules::first_off(command.bundle, space, &switches, &depends_on) {
             return Err(space_switched_off(command.bundle, &off, call.user.id, space).await);
         }
+    }
+    if let Some(before) = before {
+        before(command, &call).await?;
     }
     (command.run)(call).await
 }

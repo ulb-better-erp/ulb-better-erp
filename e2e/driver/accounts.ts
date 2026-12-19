@@ -16,7 +16,11 @@ export interface Account {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-export function createAccount(prefix = 'actor'): Account {
+/**
+ * `administrator` makes the account the root administrator (`roles:bootstrap`, role "Administration"):
+ * the persona org-admin. It needs the organisation's root unit (the seeder `organisation`).
+ */
+export function createAccount(prefix = 'actor', administrator = false): Account {
     const account = {
         email: `${prefix}-${randomBytes(6).toString('hex')}@example.test`,
         password: randomBytes(18).toString('hex'),
@@ -30,6 +34,7 @@ export function createAccount(prefix = 'actor'): Account {
             cwd: root,
             stdio: 'pipe',
         });
+        if (administrator) execFileSync(bin, ['roles:bootstrap', account.email], { cwd: root, stdio: 'pipe' });
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

@@ -17,6 +17,7 @@ use ulb_core::zone::data_access::{READ_V2, READ_V3};
 
 const VIEW: &str = app::bundles::bi_platform::pipelines::VIEW;
 const AUTHOR: &str = app::bundles::bi_platform::pipelines::AUTHOR;
+const DEPLOY: &str = app::bundles::bi_platform::deploy::DEPLOY;
 
 struct Org {
     root: OrgUnit,
@@ -403,4 +404,459 @@ async fn versions_are_never_changed_or_deleted_req_pipe_10_3_f55a(app: Applicati
     )
     .await;
     assert_eq!(history["versions"].as_array().unwrap().len(), 1);
+}
+
+async fn deploy(app: &Application, user: &User, key: &str) -> (u16, Value) {
+    doors::rest(
+        app,
+        user,
+        command("bi_platform.pipelines.deploy"),
+        &json!({ "key": key }),
+    )
+    .await
+}
+
+async fn deployed(app: &Application, user: &User) -> Value {
+    let (status, body) = read(app, user, "bi_platform.pipelines.deployed", &json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    body["pipelines"].clone()
+}
+
+/// Airflow reads only deployed versions, and a version is deployed only by
+/// a second person who may see the pipeline (four eyes, P5).
+#[laravel::test]
+async fn a_version_reaches_airflow_only_after_a_second_person_deploys_it_req_pipe_10_2_a50e(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/team-b", "V2", &org.teams[1]).await;
+    let author = person(&org, &[AUTHOR, DEPLOY]).await;
+    let second = person(&org, &[AUTHOR, DEPLOY, READ_V2]).await;
+    let airflow = person(&org, &[VIEW]).await;
+    let author_only = person(&org, &[AUTHOR, READ_V2]).await;
+    assert_eq!(
+        import(&app, &author, &file("daily", "Täglich", &["component:default/open"]))
+            .await
+            .0,
+        201
+    );
+    assert_eq!(deployed(&app, &airflow).await, json!([]), "saved is not deployed");
+    let (status, body) = deploy(&app, &author, "daily").await;
+    assert_eq!(status, 403, "the author deploys no own version: {body}");
+    assert_eq!(deploy(&app, &airflow, "daily").await.0, 403, "view is not deploy");
+    assert_eq!(deploy(&app, &author_only, "daily").await.0, 403, "author is not deploy");
+    assert_eq!(deploy(&app, &second, "missing").await.0, 404);
+    let (status, body) = deploy(&app, &second, "daily").await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        (body["key"].as_str(), body["version"].as_i64()),
+        (Some("daily"), Some(1))
+    );
+    let now = laravel::now().timestamp().as_second();
+    let at = body["deployed_at"].as_i64().unwrap();
+    assert!((now - 60..=now + 60).contains(&at), "deployed at {at}, now {now}");
+
+    let listed = deployed(&app, &airflow).await;
+    assert_eq!(listed[0]["key"], "daily");
+    assert_eq!(listed[0]["version"], 1);
+    assert_eq!(listed[0]["spec"]["format"], "ulb-pipeline/1");
+    assert_eq!(
+        listed[0]["targets"],
+        json!([
+            { "node": "bronze_daily", "schema": "bronze", "table": "daily" },
+            { "node": "gold_daily", "schema": "gold_v1", "table": "daily" },
+        ])
+    );
+
+    // A new version stays undeployed until a second person deploys it.
+    assert_eq!(
+        import(&app, &author, &file("daily", "Neu", &["component:default/open"]))
+            .await
+            .0,
+        201
+    );
+    assert_eq!(deployed(&app, &airflow).await[0]["version"], 1);
+    assert_eq!(deploy(&app, &second, "daily").await.0, 201);
+    assert_eq!(deployed(&app, &airflow).await[0]["version"], 2);
+    // An older version is deployed by its number, a missing one is not.
+    let (status, body) = doors::tool(
+        &app,
+        &second,
+        command("bi_platform.pipelines.deploy"),
+        &json!({ "key": "daily", "version": 1 }),
+    )
+    .await;
+    assert_eq!((status, body["version"].as_i64()), (201, Some(1)), "{body}");
+    assert_eq!(deployed(&app, &airflow).await[0]["version"], 1);
+    let (status, _) = doors::rest(
+        &app,
+        &second,
+        command("bi_platform.pipelines.deploy"),
+        &json!({ "key": "daily", "version": 9 }),
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    // A V2 pipeline is deployed, but a V1 account neither deploys nor sees it.
+    assert_eq!(
+        import(&app, &second, &file("closed", "Zu", &["component:default/team-b"]))
+            .await
+            .0,
+        201
+    );
+    assert_eq!(
+        deploy(&app, &author, "closed").await.0,
+        404,
+        "hidden answers like missing"
+    );
+    // The function itself hides it too, not only the door's space check.
+    let direct = app::bundles::bi_platform::deploy::deploy(author.id, "closed", None).await;
+    assert_eq!(
+        direct.map(|d| d.version).map_err(|e| e.to_string()),
+        Err(laravel::abort(404).to_string())
+    );
+    let v2_reader = person(&org, &[AUTHOR, DEPLOY, READ_V2]).await;
+    assert_eq!(deploy(&app, &v2_reader, "closed").await.0, 201);
+    let keys = |list: Value| -> Vec<String> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(keys(deployed(&app, &airflow).await), ["daily"]);
+    assert_eq!(keys(deployed(&app, &v2_reader).await), ["closed", "daily"]);
+    let nobody = person(&org, &[]).await;
+    assert_eq!(deployed(&app, &nobody).await, json!([]), "the view key is needed");
+}
+
+/// The deployed pipelines stay one graph: a table that another deployed
+/// pipeline writes is refused (P8), and nothing changes.
+#[laravel::test]
+async fn a_table_written_by_another_deployed_pipeline_is_refused(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR]).await;
+    let second = person(&org, &[DEPLOY]).await;
+    assert_eq!(
+        import(&app, &author, &file("first", "Erste", &["component:default/open"]))
+            .await
+            .0,
+        201
+    );
+    let clash = file("clash", "Gleicher Name", &["component:default/open"])
+        .replace("bronze_clash", "bronze_first")
+        .replace("gold_clash", "gold_first");
+    let (status, body) = import(&app, &author, &clash).await;
+    assert_eq!(status, 201, "saving alone is fine: {body}");
+    assert_eq!(deploy(&app, &second, "first").await.0, 201);
+    let (status, body) = deploy(&app, &second, "clash").await;
+    assert_eq!(status, 422, "{body}");
+    assert!(body.to_string().contains("written by two pipelines"), "{body}");
+    let keys: Vec<Value> = deployed(&app, &second)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["key"].clone())
+        .collect();
+    assert_eq!(keys, [json!("first")]);
+    // Deploying the first pipeline again is no clash with itself.
+    assert_eq!(deploy(&app, &second, "first").await.0, 201);
+}
+
+#[laravel::test]
+async fn deployments_are_never_changed_or_deleted(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR]).await;
+    let second = person(&org, &[DEPLOY]).await;
+    assert_eq!(
+        import(&app, &author, &file("kept", "Bleibt", &["component:default/open"]))
+            .await
+            .0,
+        201
+    );
+    assert_eq!(deploy(&app, &second, "kept").await.0, 201);
+    for statement in [
+        "UPDATE bi_pipeline_deployments SET deployed_by = deployed_by",
+        "DELETE FROM bi_pipeline_deployments",
+        "TRUNCATE bi_pipeline_deployments CASCADE",
+    ] {
+        let result = db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(statement)).statement().await).await;
+        let error = result.expect_err("refused");
+        assert!(error.to_string().contains("append-only"), "{statement}: {error}");
+    }
+}
+
+/// Python nodes wait for the isolated runner (#423): saved, never deployed.
+#[laravel::test]
+async fn a_pipeline_with_a_python_node_is_not_deployed_yet(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR]).await;
+    let second = person(&org, &[DEPLOY]).await;
+    let text = file("snake", "Python", &["component:default/open"]).replace("source, sql", "python, source, sql")
+        + "\n\n@python(layer=\"gold\")\ndef gold_rows(bronze_snake):\n    \"\"\"Rows.\"\"\"\n    return list(bronze_snake)\n";
+    let (status, body) = import(&app, &author, &text).await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = deploy(&app, &second, "snake").await;
+    assert_eq!(status, 422, "{body}");
+    assert!(body.to_string().contains("#423"), "{body}");
+    assert_eq!(deployed(&app, &second).await, json!([]));
+}
+
+/// Four eyes count per version, not per pipeline: whoever saved a version
+/// may deploy the other one's.
+#[laravel::test]
+async fn four_eyes_count_per_version(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    let first = person(&org, &[AUTHOR, DEPLOY]).await;
+    let second = person(&org, &[AUTHOR, DEPLOY]).await;
+    let text = file("shared", "Gemeinsam", &["component:default/open"]);
+    assert_eq!(import(&app, &first, &text).await.0, 201);
+    assert_eq!(import(&app, &second, &text.replace("Gemeinsam", "Zwei")).await.0, 201);
+    assert_eq!(deploy(&app, &second, "shared").await.0, 403, "second saved version 2");
+    assert_eq!(
+        deploy(&app, &first, "shared").await.0,
+        201,
+        "first may deploy version 2"
+    );
+    let one = json!({ "key": "shared", "version": 1 });
+    let command = command("bi_platform.pipelines.deploy");
+    assert_eq!(doors::rest(&app, &first, command, &one).await.0, 403);
+    assert_eq!(doors::rest(&app, &second, command, &one).await.0, 201);
+}
+
+/// A pipeline that reads another pipeline's table needs the clearance for
+/// the services upstream of it too (P2); an input the deployer may not see
+/// answers like one nobody writes (P9), and `deployed` hides the reader.
+#[laravel::test]
+async fn an_input_from_a_hidden_pipeline_answers_like_a_missing_one(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/team-b", "V2", &org.teams[1]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let v1 = person(&org, &[DEPLOY, VIEW]).await;
+    let v2 = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    assert_eq!(
+        import(&app, &author, &file("upper", "Oben", &["component:default/team-b"]))
+            .await
+            .0,
+        201
+    );
+    assert_eq!(deploy(&app, &v2, "upper").await.0, 201);
+    let reads = |key: &str, input: &str| {
+        file(key, "Unten", &["component:default/open"])
+            .replace(
+                &format!("def gold_{key}(bronze_{key}):"),
+                &format!("def gold_{key}(bronze_{key}, {input}):"),
+            )
+            .replace(
+                &format!("FROM {{bronze_{key}}}"),
+                &format!("FROM {{bronze_{key}}}, {{{input}}}"),
+            )
+    };
+    for (key, input) in [("lower", "gold_upper"), ("lonely", "gold_nowhere")] {
+        let (status, body) = import(&app, &author, &reads(key, input)).await;
+        assert_eq!(status, 201, "{body}");
+    }
+    let (status, hidden) = deploy(&app, &v1, "lower").await;
+    assert_eq!(status, 422, "{hidden}");
+    let (status, missing) = deploy(&app, &v1, "lonely").await;
+    assert_eq!(status, 422, "{missing}");
+    assert_eq!(
+        hidden.to_string().replace("lower", "x").replace("gold_upper", "y"),
+        missing.to_string().replace("lonely", "x").replace("gold_nowhere", "y"),
+        "hidden and missing inputs answer alike"
+    );
+    assert!(!hidden.to_string().contains("team-b"), "{hidden}");
+    assert_eq!(deploy(&app, &v2, "lower").await.0, 201);
+    let keys = |list: Value| -> Vec<String> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        keys(deployed(&app, &v1).await),
+        Vec::<String>::new(),
+        "lower reads V2 upstream"
+    );
+    assert_eq!(keys(deployed(&app, &v2).await), ["lower", "upper"]);
+}
+
+/// One deployed pipeline that no longer fits the graph (its service rose
+/// to V4) is left out with what reads it; the others keep running and new
+/// deploys still work.
+#[laravel::test]
+async fn one_broken_pipeline_never_stops_the_others(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/gone", "V1", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR]).await;
+    let deployer = person(&org, &[DEPLOY, VIEW]).await;
+    for (key, source) in [("kept", "open"), ("broken", "gone"), ("later", "open")] {
+        let text = file(key, "Test", &[&format!("component:default/{source}")]);
+        assert_eq!(import(&app, &author, &text).await.0, 201);
+    }
+    let reader = file("reader", "Liest", &["component:default/open"])
+        .replace(
+            "def gold_reader(bronze_reader):",
+            "def gold_reader(bronze_reader, gold_broken):",
+        )
+        .replace("FROM {bronze_reader}", "FROM {bronze_reader}, {gold_broken}");
+    assert_eq!(import(&app, &author, &reader).await.0, 201);
+    for key in ["kept", "broken", "reader"] {
+        assert_eq!(deploy(&app, &deployer, key).await.0, 201, "{key}");
+    }
+    service("component:default/gone", "V4", &org.teams[0]).await;
+    let listed = |list: Value| -> Vec<String> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        listed(deployed(&app, &deployer).await),
+        ["kept"],
+        "broken and its reader are left out"
+    );
+    let (status, body) = deploy(&app, &deployer, "later").await;
+    assert_eq!(status, 201, "{body}");
+    // The node names of a left-out pipeline stay taken (P8).
+    let twin = file("twin", "Zwilling", &["component:default/open"])
+        .replace("bronze_twin", "bronze_broken")
+        .replace("gold_twin", "gold_broken");
+    assert_eq!(import(&app, &author, &twin).await.0, 201);
+    let (status, body) = deploy(&app, &deployer, "twin").await;
+    assert_eq!(status, 422, "{body}");
+    service("component:default/gone", "V1", &org.teams[0]).await;
+    assert_eq!(
+        listed(deployed(&app, &deployer).await),
+        ["broken", "kept", "later", "reader"]
+    );
+}
+
+/// A second problem in the same version tells a hidden input from a
+/// missing one no more than the input alone (P9).
+#[laravel::test]
+async fn a_second_problem_does_not_tell_hidden_from_missing(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/team-b", "V2", &org.teams[1]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let v1 = person(&org, &[DEPLOY]).await;
+    let v2 = person(&org, &[DEPLOY, READ_V2]).await;
+    for key in ["upper", "taken"] {
+        let source = if key == "upper" { "team-b" } else { "open" };
+        let text = file(key, "Oben", &[&format!("component:default/{source}")]);
+        assert_eq!(import(&app, &author, &text).await.0, 201);
+        assert_eq!(deploy(&app, &v2, key).await.0, 201);
+    }
+    let reads = |key: &str, input: &str| {
+        file(key, "Unten", &["component:default/open"])
+            .replace(
+                &format!("def gold_{key}(bronze_{key}):"),
+                &format!("def gold_{key}(bronze_{key}, {input}):"),
+            )
+            .replace(
+                &format!("FROM {{bronze_{key}}}"),
+                &format!("FROM {{bronze_{key}}}, {{{input}}}"),
+            )
+            + "\n\n@source(api=\"/api/tickets\", services=[\"component:default/open\"])\ndef bronze_taken(): ...\n"
+    };
+    for (key, input) in [("lower", "gold_upper"), ("lonely", "gold_nowhere")] {
+        let (status, body) = import(&app, &author, &reads(key, input)).await;
+        assert_eq!(status, 201, "{body}");
+    }
+    let (status, hidden) = deploy(&app, &v1, "lower").await;
+    assert_eq!(status, 422, "{hidden}");
+    let (status, missing) = deploy(&app, &v1, "lonely").await;
+    assert_eq!(status, 422, "{missing}");
+    assert_eq!(
+        hidden.to_string().replace("lower", "x").replace("gold_upper", "y"),
+        missing.to_string().replace("lonely", "x").replace("gold_nowhere", "y"),
+    );
+    assert!(
+        hidden.to_string().contains("bronze_taken"),
+        "the visible clash is named: {hidden}"
+    );
+}
+
+/// A new version that drops a node a hidden pipeline reads is refused with
+/// a message that names nothing of the hidden pipeline.
+#[laravel::test]
+async fn a_refusal_names_no_node_of_a_hidden_pipeline(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/secret", "V2", &org.teams[1]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let v2 = person(&org, &[DEPLOY]).await;
+    let v3 = person(&org, &[DEPLOY, READ_V2]).await;
+    let upper = file("upper", "Oben", &["component:default/open"]);
+    assert_eq!(import(&app, &author, &upper).await.0, 201);
+    assert_eq!(deploy(&app, &v2, "upper").await.0, 201);
+    let hidden = file("hiddenreader", "Verborgen", &["component:default/secret"])
+        .replace(
+            "def gold_hiddenreader(bronze_hiddenreader):",
+            "def gold_hiddenreader(bronze_hiddenreader, gold_upper):",
+        )
+        .replace("FROM {bronze_hiddenreader}", "FROM {bronze_hiddenreader}, {gold_upper}");
+    assert_eq!(import(&app, &author, &hidden).await.0, 201);
+    assert_eq!(deploy(&app, &v3, "hiddenreader").await.0, 201);
+    assert_eq!(
+        import(&app, &author, &upper.replace("gold_upper", "gold_upper_neu"))
+            .await
+            .0,
+        201
+    );
+    let (status, body) = deploy(&app, &v2, "upper").await;
+    assert_eq!(status, 422, "{body}");
+    assert!(!body.to_string().contains("hiddenreader"), "{body}");
+    assert!(body.to_string().contains("does not fit"), "{body}");
+}
+
+/// A pipeline whose older version read a service above the deployer's
+/// clearance stays hidden after it dropped it, and so does every pipeline
+/// reading from it: inputs from it answer like missing ones (P2, P9).
+#[laravel::test]
+async fn an_older_version_upstream_keeps_its_readers_hidden(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/team-b", "V2", &org.teams[1]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let v1 = person(&org, &[DEPLOY, VIEW]).await;
+    let v2 = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    let first = file("former", "Früher", &["component:default/team-b"]);
+    assert_eq!(import(&app, &author, &first).await.0, 201);
+    let now = file("former", "Jetzt", &["component:default/open"]);
+    assert_eq!(import(&app, &author, &now).await.0, 201);
+    assert_eq!(deploy(&app, &v2, "former").await.0, 201);
+    let reads = |key: &str, input: &str| {
+        file(key, "Liest", &["component:default/open"])
+            .replace(
+                &format!("def gold_{key}(bronze_{key}):"),
+                &format!("def gold_{key}(bronze_{key}, {input}):"),
+            )
+            .replace(
+                &format!("FROM {{bronze_{key}}}"),
+                &format!("FROM {{bronze_{key}}}, {{{input}}}"),
+            )
+    };
+    for (key, input) in [("reader", "gold_former"), ("lonely", "gold_nowhere")] {
+        assert_eq!(import(&app, &author, &reads(key, input)).await.0, 201);
+    }
+    let (status, hidden) = deploy(&app, &v1, "reader").await;
+    let (_, missing) = deploy(&app, &v1, "lonely").await;
+    assert_eq!(status, 422, "{hidden}");
+    assert_eq!(
+        hidden.to_string().replace("reader", "x").replace("gold_former", "y"),
+        missing.to_string().replace("lonely", "x").replace("gold_nowhere", "y"),
+    );
+    assert_eq!(deploy(&app, &v2, "reader").await.0, 201);
+    assert_eq!(deployed(&app, &v1).await, json!([]), "neither former nor its reader");
+    assert_eq!(deployed(&app, &v2).await.as_array().unwrap().len(), 2);
 }

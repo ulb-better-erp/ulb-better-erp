@@ -22,6 +22,10 @@ exclude_globs = [
     "crates/pipeline/src/sample.rs",
 ]
 exclude_re = [
+    # Equivalent: the navigation gate's pre-check only spares the full rule's
+    # queries; answering yes falls through to that rule, which decides alone
+    # (tests/navigation_gates.rs). Only the time of a page differs.
+    "replace holds_key_somewhere -> laravel::Result<bool> with Ok\\(true\\)",
     # Equivalent: an empty leaked Vec is the same empty slice as the default.
     "replace Bundle::depends_on -> &\\[BundleKey\\] with Vec::leak",
     # Equivalent: the shifted bytes never share a bit, so | and ^ agree.
