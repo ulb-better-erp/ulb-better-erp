@@ -23,6 +23,11 @@ pub mod usage;
 
 pub use models::AgentSettings;
 
+/// The agent's instructions and allow-list are internal, never public.
+impl ulb_core::Classified for AgentSettings {
+    const CLASS: ulb_core::InformationClass = ulb_core::InformationClass::V2;
+}
+
 /// The bundle's key.
 pub const KEY: &str = "ai-agent";
 
