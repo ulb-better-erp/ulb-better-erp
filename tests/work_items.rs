@@ -184,9 +184,8 @@ fn store_input(unit: &OrgUnit, project: u64, title: &str) -> Value {
     json!({ "org_unit_id": unit.id, "project_id": project, "title": title })
 }
 
-// req: GRD-01.1
 #[laravel::test(app = with_gitlab)]
-async fn a_work_item_created_in_the_platform_becomes_a_gitlab_issue(app: Application) {
+async fn a_work_item_created_in_the_platform_becomes_a_gitlab_issue_req_grd_01_1_d16d(app: Application) {
     let gitlab = fake_gitlab::current();
     let org = org().await;
     let writer = admission::lead().await;
@@ -272,9 +271,8 @@ async fn a_work_item_created_in_the_platform_becomes_a_gitlab_issue(app: Applica
     assert_eq!(list, json!({ "items": [] }));
 }
 
-// req: GRD-15.1, WI-10.1
 #[laravel::test(app = with_gitlab)]
-async fn a_change_in_the_platform_goes_to_gitlab_and_into_the_history(app: Application) {
+async fn a_change_in_the_platform_goes_to_gitlab_and_into_the_history_req_grd_15_1_1147(app: Application) {
     let gitlab = fake_gitlab::current();
     let org = org().await;
     let writer = admission::lead().await;
@@ -523,9 +521,8 @@ async fn only_writers_of_the_unit_create_and_change_and_only_who_sees_it_reads(a
     assert_eq!(hidden.len(), 0, "an invisible work item resolves like a missing one");
 }
 
-// req: GRD-09.1
 #[laravel::test(app = with_gitlab)]
-async fn a_work_item_lives_in_a_project_of_its_team(app: Application) {
+async fn a_work_item_lives_in_a_project_of_its_team_req_grd_09_1_c629(app: Application) {
     let org = org().await;
     let writer = admission::lead().await;
     let store = command("gitlab_sync.items.store");
@@ -562,9 +559,8 @@ async fn a_work_item_lives_in_a_project_of_its_team(app: Application) {
     assert_eq!(OutboxEntry::query().get().await.expect("entries").len(), 1);
 }
 
-// req: GRD-07.1, GRD-08.1
 #[laravel::test(app = with_recorded_issues)]
-async fn work_in_gitlab_shows_up_in_the_platform(app: Application) {
+async fn work_in_gitlab_shows_up_in_the_platform_req_grd_08_1_7751(app: Application) {
     let org = org().await;
     let operator = operator().await;
     let sync = command("gitlab_sync.sync");

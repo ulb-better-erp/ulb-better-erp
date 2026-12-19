@@ -35,26 +35,30 @@ sources:
   zone data, `rust:1.99-alpine` for the binary; a build fails when `ldd`
   shows a shared library. Base images are pinned by digest through
   Renovate.
-* **[D]** Image sources: every image comes from `ghcr.io` (owner rule
-  of 2026-12-16 "Images nur von GHCR", #595). Images published
-  elsewhere (Docker Hub via `mirror.gcr.io`, `docker.io/pgducklake`) are
-  listed with tag and digest in `.github/mirror-images.txt`; the first
-  CI job (`changes`) copies each digest the mirror lacks with `crane`
-  (manifest bytes unchanged, digest checked after the copy) to
-  `ghcr.io/ulb-better-erp/mirror/<path without host>:<tag>`, and every
-  workflow, the `Dockerfile` and every `compose*.yaml` reference that
-  copy with the same digest. Publishers on `ghcr.io` (hadolint,
-  gitleaks, sockudo, Trivy) are used directly. A new or bumped image
-  changes its list line and its references in the same pull request.
-  The mirror packages are private (created by the workflow token): service
-  containers carry `credentials:`, a job runs `docker login ghcr.io`
-  before buildx, `docker build` or `docker compose up`, workflows that
-  pull have `packages: read`, and a server running the Compose files logs
-  in to `ghcr.io` (as for the app image). `tests/image_sources.rs`
-  enforces all of this. Reason: on 2026-12-16 every Docker Hub pull
-  failed (`429`) and failed every pull request at once; `mirror.gcr.io`
-  only serves what it caches. Renovate does not see the upstream of a
-  mirrored reference yet (#721). Decided by Claude under the owner's
+* **[E]** Own images only on `ghcr.io`: the project publishes its own
+  images (`ghcr.io/ulb-better-erp/ulb-better-erp`) to `ghcr.io` and
+  nowhere else. Third-party images are never copied into the project's
+  namespace; they stay at their publisher. Owner decision 2026-12-18
+  ("Images nur von GHCR" means our own images; copying foreign images is a
+  security risk), after PR 718 had mirrored eleven third-party images to
+  `ghcr.io/ulb-better-erp/mirror/` and PR 756 reverted it.
+  `tests/image_sources.rs` allows nothing but the own image under
+  `ghcr.io/ulb-better-erp/` and no workflow that copies a foreign image
+  between registries.
+* **[D]** Image sources: no image comes from Docker Hub directly. Docker
+  Hub images go through `mirror.gcr.io` (`mirror.gcr.io/library/postgres`,
+  `mirror.gcr.io/apache/airflow`; Google's mirror, same digests, no
+  account), others come from their publisher's registry (`ghcr.io` for
+  hadolint, gitleaks, sockudo, Trivy); BuildKit (`driver-opts` of
+  `setup-buildx-action`) and the Dockerfile frontend (`# syntax=`) too.
+  Exception: `docker.io/pgducklake/pgducklake` (BI warehouse), which
+  `mirror.gcr.io` does not cache and no other registry has; it is listed
+  with its reason in the test. Reason: on 2026-12-16 from about
+  20:15 UTC every CI pull from Docker Hub failed (`429 Too Many Requests`
+  on `auth.docker.io`, `authentication required`) and failed every pull
+  request at once. `tests/image_sources.rs` reads the workflows, the
+  `Dockerfile` and every `compose*.yaml` and fails on a reference without
+  a registry host or with `docker.io`. Decided by Claude under the owner's
   delegation.
 
 # Secrets as files
@@ -77,14 +81,20 @@ sources:
 * **[D]** `ulb secrets:init --dir DIR` writes the missing secret files of a
   single host (application key, database password, database URL, and since
   #147 the runtime login's `runtime_db_password` and `runtime_database_url`),
-  mode 0444 because the PostgreSQL image reads them as another user; it never
+  per consumer (#598): owner-only (0400) for the app image's user 65532,
+  `db_password` 0440 with group 65531 (PostgreSQL runs as `70:70` with that
+  `group_add`), `live_app_key`, `live_app_secret` and `redis_password` 0440
+  with group 65533 (redis, live); nothing is world-readable, and each start
+  resets mode and group of existing files (`--groups`). It never
   overwrites and refuses when only one of a password and its URL exists. An
   installation from before #147 gets only the two runtime files. Since #277
   also the live server's `live_app_key` (public, 16 bytes) and
   `live_app_secret` and `redis_password`; each stands alone, an existing
   installation gets just these three. `cargo xtask compose-secrets` refuses
   a service that reads any other file of the volume
-  (`ulb_core::secrets::FILES`).
+  (`ulb_core::secrets::FILES`), a reader outside the app image that reads a
+  file the table `READERS` does not grant it or lacks its group, and a
+  reader that holds another reader's group.
 
 # Compose, single host (DEP-01, DEP-05, DEP-06, DEP-07)
 

@@ -182,9 +182,8 @@ async fn routing(app: &Application, user: &User, id: u64) -> TestResponse {
     app.get(format!("/api/tickets/{id}/routing")).acting_as(user).await
 }
 
-// req: TKT-10.1
 #[laravel::test]
-async fn the_team_pulls_the_oldest_free_ticket(app: Application) -> laravel::Result<()> {
+async fn the_team_pulls_the_oldest_free_ticket_req_tkt_10_1_68aa(app: Application) -> laravel::Result<()> {
     let f = fixture(&app).await?;
     let first = ticket(&app, &f, "Erstes").await;
     let second = ticket(&app, &f, "Zweites").await;
@@ -236,9 +235,10 @@ async fn two_pulls_at_once_take_two_tickets(app: Application) -> laravel::Result
     Ok(())
 }
 
-// req: TKT-10.3
 #[laravel::test]
-async fn a_member_assigns_themselves_and_nobody_takes_it_over(app: Application) -> laravel::Result<()> {
+async fn a_member_assigns_themselves_and_nobody_takes_it_over_req_tkt_10_3_5ab5(
+    app: Application,
+) -> laravel::Result<()> {
     let f = fixture(&app).await?;
     let id = ticket(&app, &f, "Drucker").await;
     let assigned = assign(&app, &f.ada, id).await.assert_ok().json();
@@ -283,9 +283,10 @@ async fn the_holder_or_the_head_gives_a_ticket_back(app: Application) -> laravel
     Ok(())
 }
 
-// req: TKT-10.2
 #[laravel::test]
-async fn the_department_head_pushes_a_ticket_to_another_team(app: Application) -> laravel::Result<()> {
+async fn the_department_head_pushes_a_ticket_to_another_team_req_tkt_10_2_398d(
+    app: Application,
+) -> laravel::Result<()> {
     let f = fixture(&app).await?;
     let id = ticket(&app, &f, "Falsches Team").await;
     assign(&app, &f.ada, id).await.assert_ok();

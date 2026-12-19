@@ -139,9 +139,10 @@ fn kinds(listed: &Value) -> Vec<(String, String)> {
 
 // Links (WI-05) ---------------------------------------------------------------
 
-// req: WI-05.1
 #[laravel::test]
-async fn links_read_from_both_sides_and_a_blocked_card_shows_it(app: Application) -> laravel::Result<()> {
+async fn links_read_from_both_sides_and_a_blocked_card_shows_it_req_wi_05_1_8379(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     // The open item blocks the closed one: the closed one is blocked.
     let (status, created) = doors::rest(
@@ -204,9 +205,8 @@ async fn links_read_from_both_sides_and_a_blocked_card_shows_it(app: Application
     Ok(())
 }
 
-// req: WI-05.2
 #[laravel::test]
-async fn a_closed_blocker_blocks_no_more(app: Application) -> laravel::Result<()> {
+async fn a_closed_blocker_blocks_no_more_req_wi_05_2_048e(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     let (status, _) = doors::tool(
         &app,
@@ -335,9 +335,8 @@ async fn changing_links_needs_the_write_key_and_hides_hidden_items(app: Applicat
 
 // Checklists (WI-04) ----------------------------------------------------------
 
-// req: WI-07.1
 #[laravel::test]
-async fn a_lead_keeps_a_checklist_that_members_read(app: Application) -> laravel::Result<()> {
+async fn a_lead_keeps_a_checklist_that_members_read_req_wi_07_1_2bd8(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     let artifact = format!("WI-{}", org.item.id);
     for text in ["Tests schreiben", "  Doku  "] {
@@ -456,9 +455,8 @@ async fn checklists_refuse_bad_texts_strangers_and_foreign_entries(app: Applicat
 
 // Flow (WI-07) ----------------------------------------------------------------
 
-// req: WI-04.3
 #[laravel::test]
-async fn the_flow_counts_time_per_state_from_the_history(app: Application) -> laravel::Result<()> {
+async fn the_flow_counts_time_per_state_from_the_history_req_wi_04_3_9f9f(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     let opened = json!({ "title": "Suchindex", "state": "opened" });
     let renamed = json!({ "title": "Suchindex neu", "state": "opened" });

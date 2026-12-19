@@ -8,8 +8,7 @@ import { expect, test } from './fixtures';
 // its RACI part and the state of each person the viewer may see. Rules, the four-eyes rule, DACI, persons
 // (RCH-02) and REST/MCP parity are tested in tests/approvals.rs and tests/approval_doors.rs.
 
-// req: ANF-06.1, ANF-08.1
-test('the approval panel shows the RACI parts and who approved', async ({ browser, baseURL }) => {
+test('the approval panel shows the RACI parts and who approved @ANF-08.1:01be', async ({ browser, baseURL }) => {
     // The demo: tickets on RACI, Leitung approves (A) and is informed in Katalogdienste (I); the lead of
     // Abteilung 1.1 approved the ticket "Titel doppelt im Katalog".
     cli(['demo:seed', '--only', 'approvals']);

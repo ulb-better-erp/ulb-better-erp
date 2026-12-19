@@ -20,7 +20,6 @@ describe('detail mode of work item cards (WI-11)', () => {
         expect(detailModeOf(undefined)).toBe('quick');
     });
 
-    // req: WI-08.1
     it('remembers every mode', () => {
         for (const mode of DETAIL_MODES) {
             const store = memoryStore();

@@ -13,7 +13,6 @@ fn input(name: &str) -> Input {
     .unwrap()
 }
 
-// req: TKT-07.1
 #[test]
 fn a_category_names_its_flow_and_its_sla() {
     let checked = check(input("  VPN-Zugang für Gast ")).unwrap();

@@ -82,8 +82,7 @@ async function writeRequest(page: Page, subject: string): Promise<string> {
     return new URL(page.url()).pathname;
 }
 
-// req: TKT-05.1
-test('the team answers with a text block, writes a note and sets status and deadline', async ({
+test('the team answers with a text block, writes a note and sets status and deadline @TKT-05.1:807d', async ({
     page,
     browser,
     baseURL,
@@ -164,8 +163,11 @@ test('text blocks and the team view of a ticket pass axe', async ({ page }) => {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-// req: WI-07.2
-test('the team keeps a checklist on a ticket that the requester never sees', async ({ page, browser, baseURL }) => {
+test('the team keeps a checklist on a ticket that the requester never sees @WI-07.2:b16b', async ({
+    page,
+    browser,
+    baseURL,
+}) => {
     await openDesk(page);
     const rita = await requester(browser, baseURL);
     const ticketPath = await writeRequest(rita, unique('Checkliste'));

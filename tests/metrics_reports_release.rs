@@ -158,9 +158,8 @@ async fn periods(app: &Application, user: &User, unit: &OrgUnit) -> Vec<(String,
         .collect()
 }
 
-// req: KPI-05.1
 #[laravel::test]
-async fn only_the_department_head_releases_and_nobody_above_can_force_it(app: Application) {
+async fn only_the_department_head_releases_and_nobody_above_can_force_it_req_kpi_05_1_5c28(app: Application) {
     let org = org().await;
     let input = json!({ "unit_id": org.department.id, "period": year() });
     // Neither the division nor the directorate, though their role covers the department.
@@ -194,9 +193,8 @@ async fn only_the_department_head_releases_and_nobody_above_can_force_it(app: Ap
     assert!(!offered.contains(&org.head.email), "no person named");
 }
 
-// req: KPI-04.2
 #[laravel::test]
-async fn each_level_reads_released_reports_at_its_rhythm(app: Application) {
+async fn each_level_reads_released_reports_at_its_rhythm_req_kpi_04_2_f509(app: Application) {
     let org = org().await;
     let (year, half) = (year(), format!("{}-H1", year()));
     // Before the release: the division sees "noch nicht freigegeben" for halves and the year, the

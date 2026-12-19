@@ -137,7 +137,7 @@ sources:
 | Full run daily (mutants, CodeQL, load and failover run), by hand too | Mutants nightly 21:23 UTC; CodeQL on every pull request and queue entry; load only as smoke and as recurring task | One nightly at 0:13 Berlin |
 | Release only after a green full run on the commit; red opens an issue and the loop starts nothing new | Release pull request runs its own mutation run; red night opens an issue | Release refused unless the last nightly is green |
 | Ratchets on cost per request, run time, runner minutes (first text only) | Image, bundle and memory budgets; mutation shard time | Three new ratchets |
-| Images only from GHCR, not Docker Hub | No Docker Hub since PR 431, but `mirror.gcr.io` and one `docker.io` exception | Mirror to `ghcr.io` |
+| Images only from GHCR, not Docker Hub | Own images only on `ghcr.io`; third-party images from their publisher, no Docker Hub since PR 431 except one `docker.io` image | none (owner 2026-12-18: means our own images) |
 | Patch and minor automatically, grouped, through the queue; major by hand | Renovate merges nothing | `automerge` for patch and minor |
 
 * **[D]** Docs and code apart: a pull request that changes `okf/` and also
@@ -191,11 +191,11 @@ sources:
   wall clock of the CI Gate; runner minutes are the sum over the jobs of one
   pull request run. Each is a number in `budgets.json` that may only fall;
   raising it needs the label `owner-review`.
-* **[U]** Images: the nightly copies every external image pinned in the
-  repository to `ghcr.io/ulb-better-erp/mirror/…` (same digest);
-  `tests/image_sources.rs` then accepts only `ghcr.io`. Not built yet;
-  until then `mirror.gcr.io` and the one `docker.io` exception of
-  [image and Compose](/ops/docker.md) stay.
+* **[E]** Images: "Images nur von GHCR" means the project's own images
+  are published only to `ghcr.io`. Third-party images are not copied
+  there; they stay at their publisher (owner 2026-12-18, after the
+  mirror of PR 718 was reverted by PR 756; see
+  [image and Compose](/ops/docker.md)).
 * **[D]** Renovate: patch and minor at 1.0 and above with
   `automerge: true`, `platformAutomerge: true` (through the queue), grouped
   per manager; a minor below 1.0 (laravel-rust) and every major wait for the

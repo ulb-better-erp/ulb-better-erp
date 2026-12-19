@@ -91,7 +91,7 @@ pub fn built_gaps(rows: &[Row], built: &BTreeSet<u64>) -> Vec<String> {
         .into_iter()
         .map(|(issue, ids)| {
             format!(
-                "#{issue} has merged code, but no test names {}: mark its tests with `// req:` and flip the rows",
+                "#{issue} has merged code, but no test names {}: tag its tests and flip the rows",
                 ids.join(", ")
             )
         })

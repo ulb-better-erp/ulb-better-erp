@@ -56,7 +56,6 @@ fn with(change: impl FnOnce(&mut Value)) -> Vec<String> {
     check(&config, BUDGET, &dockerfiles())
 }
 
-// req: BI-02.1, BI-04.1
 #[test]
 fn the_bi_stack_as_designed_passes() {
     assert_eq!(check(&config(), BUDGET, &dockerfiles()), Vec::<String>::new());
@@ -213,7 +212,6 @@ fn repository_services() -> Vec<&'static str> {
         .collect()
 }
 
-// req: BI-02.1, BI-04.1, BI-07.1
 #[test]
 fn the_repository_stack_runs_a_ducklake_warehouse_and_airflow_and_no_superset() {
     let text = include_str!("../../../compose.bi.yaml");
@@ -239,7 +237,6 @@ fn the_repository_stack_runs_a_ducklake_warehouse_and_airflow_and_no_superset() 
     }
 }
 
-// req: BI-07.1
 #[test]
 fn a_replaced_component_cannot_come_back() {
     for (name, image) in [

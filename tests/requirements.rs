@@ -176,9 +176,10 @@ async fn show(app: &Application, user: &User, id: &Value) -> (u16, Value) {
 
 // Versions -------------------------------------------------------------------
 
-// req: ANF-01.1
 #[laravel::test]
-async fn a_requirement_is_written_in_versions_that_never_change(app: Application) -> laravel::Result<()> {
+async fn a_requirement_is_written_in_versions_that_never_change_req_anf_01_1_61da(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (status, created) = store(&app, &org.lead, org.space.id, " Merkliste exportieren ", sections()).await;
     assert_eq!(status, 201, "{created}");
@@ -242,9 +243,8 @@ async fn a_requirement_is_written_in_versions_that_never_change(app: Application
     Ok(())
 }
 
-// req: ANF-01.1
 #[laravel::test]
-async fn every_problem_of_a_version_is_named_at_once(app: Application) -> laravel::Result<()> {
+async fn every_problem_of_a_version_is_named_at_once_req_anf_01_1_61da(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (status, body) = store(
         &app,
@@ -279,9 +279,10 @@ async fn every_problem_of_a_version_is_named_at_once(app: Application) -> larave
 
 // Rights ---------------------------------------------------------------------
 
-// req: ANF-01.1
 #[laravel::test]
-async fn only_writers_of_the_space_write_and_only_who_sees_it_reads(app: Application) -> laravel::Result<()> {
+async fn only_writers_of_the_space_write_and_only_who_sees_it_reads_req_anf_01_1_61da(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (_, created) = store(&app, &org.lead, org.space.id, "Merkliste exportieren", sections()).await;
     let id = created["id"].clone();
@@ -340,9 +341,8 @@ async fn only_writers_of_the_space_write_and_only_who_sees_it_reads(app: Applica
     Ok(())
 }
 
-// req: ANF-01.1
 #[laravel::test]
-async fn the_switch_of_a_space_stops_its_requirements(app: Application) -> laravel::Result<()> {
+async fn the_switch_of_a_space_stops_its_requirements_req_anf_01_1_61da(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (_, created) = store(&app, &org.lead, org.space.id, "Merkliste exportieren", sections()).await;
     let id = created["id"].clone();
@@ -402,9 +402,8 @@ async fn approved(app: &Application, user: &User, artifact: &str) -> Value {
         .clone()
 }
 
-// req: ANF-01.2
 #[laravel::test]
-async fn approvals_are_given_to_a_version_and_release_it(app: Application) -> laravel::Result<()> {
+async fn approvals_are_given_to_a_version_and_release_it_req_anf_01_2_93d7(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (_, created) = store(&app, &org.lead, org.space.id, "Merkliste exportieren", sections()).await;
     let id = created["id"].clone();
@@ -450,9 +449,8 @@ async fn approvals_are_given_to_a_version_and_release_it(app: Application) -> la
     Ok(())
 }
 
-// req: ANF-01.2
 #[laravel::test]
-async fn every_author_of_a_version_is_a_writer(app: Application) -> laravel::Result<()> {
+async fn every_author_of_a_version_is_a_writer_req_anf_01_2_93d7(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (_, created) = store(&app, &org.lead, org.space.id, "Merkliste exportieren", sections()).await;
     let id = created["id"].clone();
@@ -485,9 +483,8 @@ fn with_image(file: u64) -> Value {
         ] }] }])
 }
 
-// req: ANF-07.1
 #[laravel::test]
-async fn images_are_files_of_the_space_and_carry_markers(app: Application) -> laravel::Result<()> {
+async fn images_are_files_of_the_space_and_carry_markers_req_anf_07_1_1dec(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
     let png = b"\x89PNG\r\n\x1a\n".to_vec();
     let file = upload(
@@ -553,9 +550,10 @@ async fn images_are_files_of_the_space_and_carry_markers(app: Application) -> la
 
 // Badges and search ----------------------------------------------------------
 
-// req: ANF-01.1
 #[laravel::test]
-async fn a_requirement_is_a_badge_and_a_search_hit_for_who_sees_it(app: Application) -> laravel::Result<()> {
+async fn a_requirement_is_a_badge_and_a_search_hit_for_who_sees_it_req_anf_01_1_61da(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (_, created) = store(&app, &org.lead, org.space.id, "Merkliste exportieren", sections()).await;
     let reference = created["ref"].as_str().or_abort(500)?.to_owned();
@@ -720,9 +718,10 @@ async fn every_command_answers_alike_through_rest_and_mcp(app: Application) -> l
     Ok(())
 }
 
-// req: ANF-01.1
 #[laravel::test]
-async fn the_page_shows_any_version_and_refuses_an_unknown_one(app: Application) -> laravel::Result<()> {
+async fn the_page_shows_any_version_and_refuses_an_unknown_one_req_anf_01_1_61da(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (_, created) = store(&app, &org.lead, org.space.id, "Merkliste exportieren", sections()).await;
     let id = created["id"].clone();
@@ -793,9 +792,10 @@ async fn intakes(app: &Application, user: &User) -> Value {
     call(app, user, "requirements.intakes.list", &json!({})).await.1["intakes"].clone()
 }
 
-// req: ANF-11.1
 #[laravel::test]
-async fn whoever_is_not_in_the_team_submits_through_an_open_intake(app: Application) -> laravel::Result<()> {
+async fn whoever_is_not_in_the_team_submits_through_an_open_intake_req_anf_11_1_b5ed(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (_, team_only) = store(&app, &org.lead, org.space.id, "Nur fürs Team", sections()).await;
     assert_eq!(intakes(&app, &org.stranger).await, json!([]));
@@ -867,9 +867,10 @@ async fn whoever_is_not_in_the_team_submits_through_an_open_intake(app: Applicat
     Ok(())
 }
 
-// req: ANF-11.1
 #[laravel::test]
-async fn the_switch_of_the_intakes_space_refuses_a_submission_at_the_door(app: Application) -> laravel::Result<()> {
+async fn the_switch_of_the_intakes_space_refuses_a_submission_at_the_door_req_anf_11_1_b5ed(
+    app: Application,
+) -> laravel::Result<()> {
     // The intake's own space, not the first space: who sees a switched-off
     // space hears `403` from the door, everyone else the `404` of the intake.
     let org = org(&app).await?;
@@ -884,9 +885,8 @@ async fn the_switch_of_the_intakes_space_refuses_a_submission_at_the_door(app: A
     Ok(())
 }
 
-// req: ANF-11.1
 #[laravel::test]
-async fn a_submission_enters_the_approval_workflow(app: Application) -> laravel::Result<()> {
+async fn a_submission_enters_the_approval_workflow_req_anf_11_1_b5ed(app: Application) -> laravel::Result<()> {
     let org = org(&app).await?;
     let intake = open_intake(&app, &org, true).await;
     let (_, submitted) = submit(&app, &org.stranger, &intake["id"], sections()).await;
