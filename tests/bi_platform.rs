@@ -305,3 +305,65 @@ fn every_bi_read_command_declares_its_datasets() {
         "a read command of bi-platform must answer through `visible` and be listed in GATED_READS"
     );
 }
+
+/// Every model file of the build reads and the layer keeps its rules; a
+/// file that does not read, or a layer that breaks a rule, is reported.
+#[test]
+fn every_semantic_model_of_the_build_reads() {
+    use app::bundles::bi_platform::semantic::{files, problems};
+    assert!(
+        files()
+            .iter()
+            .any(|(file, _)| file.ends_with("opac_tickets_per_day.yaml"))
+    );
+    assert_eq!(problems(files()), Vec::<String>::new());
+    let mut broken = files().to_vec();
+    broken.push(("broken.yaml", "model: [unclosed"));
+    assert_eq!(problems(&broken).len(), 1, "{:?}", problems(&broken));
+    let twice = [files()[0], files()[0]];
+    assert!(problems(&twice).iter().any(|problem| problem.contains("defined twice")));
+}
+
+/// A model is shown only with its dataset: registered and visible.
+#[laravel::test]
+async fn a_model_follows_the_gate_of_its_dataset_req_bi_09_1_28b5(app: Application) {
+    let org = org().await;
+    let [a, _] = &org.teams;
+    let member = person(a, &[], a, &org.root).await;
+    let reader = person(a, &[READ_V2], a, &org.root).await;
+    let model = json!({ "name": "opac_tickets_per_day" });
+    assert_eq!(
+        call(&app, &reader, "bi_platform.models.show", &model).await.0,
+        404,
+        "no dataset registered"
+    );
+    service("component:default/opac", "V2", a).await;
+    dataset("opac_tickets_per_day", &["component:default/opac"]).await;
+    let (status, body) = call(&app, &reader, "bi_platform.models.show", &model).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["measures"][1]["name"], "tickets");
+    assert_eq!(body["measures"][1]["aggregate"], "sum");
+    assert!(
+        body.get("table").is_none() && !body.to_string().contains("gold_v2"),
+        "no table: {body}"
+    );
+    let text = body.to_string();
+    for hidden in ["ticket_count", "\"column\"", "SELECT", "sum("] {
+        assert!(!text.contains(hidden), "no column or SQL ({hidden}): {body}");
+    }
+    assert_eq!(
+        call(&app, &member, "bi_platform.models.show", &model).await.0,
+        404,
+        "V2 data, V1 clearance"
+    );
+    let (_, listed) = call(&app, &member, "bi_platform.models.index", &json!({})).await;
+    assert_eq!(listed["models"], json!([]));
+    let (_, listed) = call(&app, &reader, "bi_platform.models.index", &json!({})).await;
+    assert_eq!(listed["models"][0]["name"], "opac_tickets_per_day");
+    assert_eq!(
+        call(&app, &reader, "bi_platform.models.show", &json!({ "name": "missing" }))
+            .await
+            .0,
+        404
+    );
+}
