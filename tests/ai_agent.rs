@@ -433,3 +433,40 @@ async fn parallel_charges_never_exceed_the_limit_in_total(_app: Application) {
     assert_eq!(left, [0, quarter, 2 * quarter, 3 * quarter]);
     refused_with(usage::charge(user.id, 1).await, 429, "all of it is used");
 }
+
+#[laravel::test]
+async fn a_save_and_its_log_entry_stand_or_fall_together(app: Application) {
+    let org = org().await;
+    let admin = person(&org.root, &[MANAGE], &org.root, &org.root).await;
+    assert_eq!(put(&app, &admin, &input()).await.0, 200);
+    for statement in [
+        "CREATE FUNCTION refuse_log() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no log'; END $$",
+        "CREATE TRIGGER refuse_log BEFORE INSERT ON ai_agent_turns FOR EACH ROW EXECUTE FUNCTION refuse_log()",
+    ] {
+        db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(statement)).statement().await)
+            .await
+            .expect("trigger");
+    }
+    let (code, _) = put(&app, &admin, &changed("name", json!("Zweiter"))).await;
+    assert_ne!(code, 200, "a save that cannot be logged is refused");
+    let (_, stored) = get(&app, &admin, SETTINGS).await;
+    assert_eq!(stored["name"], "Robo", "the refused save changed nothing");
+}
+
+#[laravel::test]
+async fn tokens_really_used_are_always_recorded_and_then_nothing_is_left(app: Application) {
+    let user = User::factory().create().await.unwrap();
+    assert_eq!(
+        usage::charge(user.id, DEFAULT_DAILY_TOKENS - 3).await.expect("within"),
+        3
+    );
+    assert_eq!(usage::record(user.id, 5_000).await.expect("spent already"), 0);
+    assert_eq!(status(&app, &user).await["tokens_left_today"], 0);
+    refused_with(usage::charge(user.id, 1).await, 429, "the next request is refused");
+    assert_eq!(usage::record(user.id, 0).await.expect("nothing more"), 0);
+    let other = User::factory().create().await.unwrap();
+    assert_eq!(
+        usage::record(other.id, 10).await.expect("own budget"),
+        DEFAULT_DAILY_TOKENS - 10
+    );
+}

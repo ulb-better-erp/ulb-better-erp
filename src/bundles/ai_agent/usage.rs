@@ -54,3 +54,23 @@ pub async fn left(user_id: u64) -> laravel::Result<u64> {
             .await?;
     Ok(tokens_left(limit, u64::try_from(used.unwrap_or(0)).unwrap_or(0)))
 }
+
+/// Records the tokens a provider reply really used: always added, because
+/// they are spent already; the result is the tokens left today (zero when
+/// the reply took more than was left, so the next request is refused).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn record(user_id: u64, tokens: u64) -> laravel::Result<u64> {
+    let limit = super::settings::load().await?.daily_tokens;
+    let (day, add) = (today(), to_i64(tokens));
+    let used: Option<i64> = laravel::db::query!(
+        "INSERT INTO ai_agent_usage (user_id, day, tokens) VALUES ({user_id}, {day}, {add})
+         ON CONFLICT (user_id, day) DO UPDATE SET tokens = LEAST(ai_agent_usage.tokens + EXCLUDED.tokens, 9000000000000000000)
+         RETURNING tokens"
+    )
+    .scalar()
+    .await?;
+    Ok(tokens_left(limit, u64::try_from(used.unwrap_or(0)).unwrap_or(0)))
+}

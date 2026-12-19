@@ -195,8 +195,11 @@ fn seed_agent(_: &DemoContext) -> DemoFuture<'_> {
             daily_tokens: ulb_bundle_ai_agent::settings::DEFAULT_DAILY_TOKENS,
         })
         .map_err(|error| laravel::abort_with(500, error.to_string()))?;
-        settings::persist(admin.id, &demo).await?;
-        usage::charge(admin.id, 1_200).await?;
-        Ok(())
+        laravel::db::transaction(async |_| {
+            settings::persist(admin.id, &demo).await?;
+            usage::charge(admin.id, 1_200).await?;
+            Ok::<_, laravel::Error>(())
+        })
+        .await
     })
 }
