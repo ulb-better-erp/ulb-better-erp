@@ -22,7 +22,7 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-02.1 | A pipeline's nodes and edges are the functions and parameters of one Python file | gap #783 |
 | PIPE-02.2 | Nodes are built visually in the platform | gap #422 |
 | PIPE-03.1 | A file written in an IDE is read as it was written, or refused with line and reason | gap #783 |
-| PIPE-03.2 | A file is imported into the platform on every door | gap #421 |
+| PIPE-03.2 | A file is imported into the platform on every door | test |
 | PIPE-03.3 | A file is imported, versioned and exported on REST and MCP alike | test |
 | PIPE-04.1 | Code and nodes are two views of one file: write then read gives the pipeline back | gap #783 |
 | PIPE-05.1 | Airflow runs every deployed pipeline through one DAG factory | gap #376 |
@@ -34,7 +34,7 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-09.1 | A gold table lands in the schema of its computed class | gap #783 |
 | PIPE-09.2 | Authoring needs its right and the clearance of every source | test |
 | PIPE-09.3 | A pipeline is shown only to who may see every source of every version; hidden answers like missing | test |
-| PIPE-10.1 | Every save is a new version with history, diff and restore | gap #421 |
+| PIPE-10.1 | Every save is a new version with history, diff and restore | test |
 | PIPE-10.2 | A version reaches Airflow only after a second person deploys it | test |
 | PIPE-10.3 | A saved version is never changed or deleted | test |
 | PIPE-11 | Python nodes run isolated | gap #423 |
