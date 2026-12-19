@@ -33,8 +33,8 @@ export const Step = z.union([
 ]);
 export type Step = z.infer<typeof Step>;
 
-/** Personas the runner can create now; the others need seeded roles and are only allowed while pending. */
-export const RUNNABLE_PERSONAS = ['guest', 'staff'] as const;
+/** Personas the runner can create now (org-admin: `roles:bootstrap`); the others need seeded roles and are only allowed while pending. */
+export const RUNNABLE_PERSONAS = ['guest', 'staff', 'org-admin'] as const;
 
 export const Scenario = z
     .object({
@@ -54,7 +54,6 @@ export const Scenario = z
             'department-head',
             'hr-officer',
             'flow-admin',
-            'org-admin',
         ]),
         zone: z.enum(['n', 'v3']).default('n'),
         device: z.enum(['desktop', 'phone']).default('desktop'),
