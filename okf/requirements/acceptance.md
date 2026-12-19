@@ -392,11 +392,3 @@ page that defines its ID.
 | BI-05.1 | Airflow's processing view in the platform | gap #378 |
 | BI-06.1 | What a viewer sees is decided by the data class of the source services | test |
 | BI-07.1 | No Superset in the BI stack; the checks refuse it | gap #783 |
-| BI-07.2 | Dashboards render natively in the platform | gap #414 |
-| BI-08 | Dashboards built by chat on the gold layer | gap #416 |
-| BI-10 | Schema-validated dashboard spec | gap #413 |
-| BI-11 | LLM providers configured by the admin, OpenAI-compatible | gap #415 |
-| BI-12 | Manual builder without LLM | gap #414 |
-| BI-13 | Versioned and certified dashboards | gap #413 |
-| BI-14 | Sharing per space with the data-class gate | gap #413 |
-| BI-15 | LLM sees only allowed data; audit; budgets | gap #416 |

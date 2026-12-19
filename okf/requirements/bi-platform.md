@@ -24,6 +24,9 @@ sources:
   - id: owner-llm
     resource: owner message in the project thread
     title: Message of the owner in the project, 2026-12-16 15:59 UTC (LLM providers configured by the admin)
+  - id: owner-rights
+    resource: owner message in the project thread
+    title: Message of the owner in the project, 2026-12-16 16:21 UTC (no privilege escalation through the LLM)
   - id: basedash
     resource: https://www.basedash.com/data-sources
     title: Basedash, data sources and AI features (link of the owner, read 2026-12-16)
@@ -71,13 +74,14 @@ earlier decisions, the owner may revise); see
 |---|---|---|---|
 | BI-07 | Dashboards are native in the platform and built by ourselves; no Superset: "gerne wird es nativ integriert und wir machen es selbst" | [E] | - |
 | BI-08 | A person builds dashboards on the gold layer by language chat with an LLM: "via sprachchat seine dashboards erarbeiten" | [E] | Spoken input later; text chat first [V] |
-| BI-09 | A semantic layer (measures, dimensions, descriptions) over gold is what the LLM and the builder work on; the LLM never writes SQL | [V] | - |
-| BI-10 | Dashboards are a declarative, schema-validated spec an LLM configures easily: "frameworks ..., damit ein llm diese dashboards leicht konfigurieren kann" | [E] | Format `ulb-dashboard/1` with Vega-Lite charts [V] |
+| BI-09 | A semantic layer (measures, dimensions, descriptions) over gold is what the LLM and the builder work on; the LLM never writes SQL. Logic (joins, cleaning, history, derived figures) lives only in the gold SQL; a measure is one plain aggregate of one column (owner question 2026-12-16 16:27 UTC) | [V] | - |
+| BI-10 | Dashboards are a declarative, schema-validated spec an LLM configures easily: "frameworks ..., damit ein llm diese dashboards leicht konfigurieren kann" | [E] | Format `ulb-dashboard/1`, chart block after Vega-Lite's encodings [V] |
 | BI-11 | LLM providers and models are configured centrally by the admin, several possible, always OpenAI-compatible endpoints ([owner-llm]) | [E] | - |
 | BI-12 | Dashboards can be built and read without any LLM (manual builder on the same spec) | [V] | - |
 | BI-13 | Dashboards are versioned (history, diff, restore); curated ones live as reviewed files in the repository | [V] | - |
 | BI-14 | Dashboards are shared per space; a viewer who may not see every tile's data gets `404` (BI-06) | [V] | - |
 | BI-15 | The LLM sees only datasets the person may see; result rows go to a provider only up to its cleared class; every chat turn, tool call and query is audited; token budgets per person and provider | [V] | - |
+| BI-16 | No privilege escalation through the LLM: every tool call runs as the requesting person, with the same checks as the same command on REST or MCP ([owner-rights], 16:21 UTC: "das llm darf auch nur auf die sachen zugreifen dürfen, worauf der user auch hat. also das man keine privileg eskalation machen kann via llm.") | [E] | - |
 
 # Fit check (2026-12-13) [V]
 
