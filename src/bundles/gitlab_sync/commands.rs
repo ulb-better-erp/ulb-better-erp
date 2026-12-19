@@ -15,7 +15,6 @@ use super::models::GitLabGroupLink;
 use super::settings::connect;
 use super::{KEY, MANAGE};
 use crate::models::User;
-use crate::org::OrgUnit;
 use crate::org::load_tree;
 use crate::registry::{Call, Command, CommandFuture, CommandSpace, Method, SpaceFuture, SpaceOf, to_json};
 
@@ -111,7 +110,11 @@ fn structure_show(call: Call) -> CommandFuture {
     Box::pin(async move {
         require_manage(&call.user).await?;
         let structure = fetch_structure().await?;
-        to_json(structure.with_links(&links(&stored().await?)))
+        // A link to a unit hidden from the caller does not exist for them.
+        let hidden = crate::org::hidden_by_flag(call.user.id).await?;
+        let mut links = links(&stored().await?);
+        links.retain(|link| !hidden.contains(&link.unit));
+        to_json(structure.with_links(&links))
     })
 }
 
@@ -140,12 +143,10 @@ inventory::submit! {
 }
 inventory::submit! { CommandSpace { command: "gitlab_sync.links.store", space: SpaceOf::Object(unit_space) } }
 
-/// Organisation units lie in no space; an unknown unit answers `404`.
+/// Organisation units lie in no space; an unknown or hidden unit answers `404`.
 fn unit_space(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
-        let id = call.id("org_unit_id")?;
-        let unit: Option<OrgUnit> = OrgUnit::find(id).await?;
-        unit.or_abort(404)?;
+        crate::org::require_unit(call.user.id, call.id("org_unit_id")?).await?;
         Ok(None)
     })
 }

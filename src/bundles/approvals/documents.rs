@@ -351,8 +351,7 @@ async fn view(user_id: u64, known: Known) -> laravel::Result<StatusView> {
     named.extend(holders.values().flatten().copied());
     let seen = persons(user_id, &named).await?;
     let person = |id: u64| seen.iter().find(|person| person.id == id).cloned();
-    let tree = load_tree().await?;
-    let units = units_of(user_id).await?;
+    let sight = crate::org::sight(user_id).await?;
     let roles = Role::query()
         .filter(Role::id.is_in(role_ids.iter().copied().collect::<Vec<_>>()))
         .get()
@@ -376,7 +375,7 @@ async fn view(user_id: u64, known: Known) -> laravel::Result<StatusView> {
                 rule_id: rule.id,
                 role: roles
                     .iter()
-                    .find(|role| role.id == rule.role_id && tree.can_see(&units, role.org_unit_id))
+                    .find(|role| role.id == rule.role_id && sight.can_see(role.org_unit_id))
                     .map(|role| role.name.clone()),
                 artifact_type: rule.artifact_type.clone(),
                 space_id: rule.space_id,

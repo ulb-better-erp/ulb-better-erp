@@ -189,12 +189,14 @@ async fn summary(row: &Service) -> laravel::Result<Summary> {
 async fn readable_rows(viewer_id: u64) -> laravel::Result<Vec<Service>> {
     let tree = load_tree().await?;
     let units = units_of(viewer_id).await?;
+    // A service of a hidden unit is hidden with it (#600).
+    let hidden = crate::org::hidden_by_flag(viewer_id).await?;
     let rows: Vec<Service> = Service::query()
         .order_by(Service::id)
         .get()
         .await?
         .into_iter()
-        .filter(|row| readable(&tree, &units, row))
+        .filter(|row| readable(&tree, &units, row) && !hidden.contains(&row.owner_unit_id))
         .collect();
     let mut rows = crate::v4_flags::retain_visible(viewer_id, PREFIX, rows, |row| row.id).await?;
     rows.sort_by_key(|row| (text(&row.field_values.0, "name").to_lowercase(), row.id));
@@ -224,7 +226,11 @@ pub async fn find(viewer_id: u64, id: u64) -> laravel::Result<Service> {
     let row = Service::find(id).await?.ok_or_else(|| laravel::abort(404))?;
     let tree = load_tree().await?;
     let units = units_of(viewer_id).await?;
-    if readable(&tree, &units, &row) {
+    if readable(&tree, &units, &row)
+        && !crate::org::hidden_by_flag(viewer_id)
+            .await?
+            .contains(&row.owner_unit_id)
+    {
         crate::v4_flags::ensure_visible(viewer_id, PREFIX, row.id).await?;
         Ok(row)
     } else {
@@ -333,7 +339,7 @@ fn needs(missing: &[Gap], when: &str) -> laravel::Error {
 /// description, or a full catalog; a database error.
 pub async fn create(creator_id: u64, owner_unit_id: u64, input: &Map<String, Value>) -> laravel::Result<Detail> {
     let tree = load_tree().await?;
-    if !tree.contains(owner_unit_id) {
+    if !tree.contains(owner_unit_id) || crate::org::hidden_by_flag(creator_id).await?.contains(&owner_unit_id) {
         return Err(laravel::abort(404));
     }
     if !manages(creator_id, owner_unit_id).await? {
@@ -530,11 +536,16 @@ pub async fn advance(number: u64) -> laravel::Result<()> {
 pub async fn owner_choices(user_id: u64) -> laravel::Result<Vec<(u64, String)>> {
     let tree = load_tree().await?;
     let actor = crate::roles::actor(user_id).await?;
+    let hidden = crate::org::hidden_by_flag(user_id).await?;
     let mut out: Vec<(u64, String)> = OrgUnit::query()
         .get()
         .await?
         .into_iter()
-        .filter(|unit| tree.check_service_owner(unit.id).is_ok() && actor.holds(&tree, MANAGE, unit.id))
+        .filter(|unit| {
+            !hidden.contains(&unit.id)
+                && tree.check_service_owner(unit.id).is_ok()
+                && actor.holds(&tree, MANAGE, unit.id)
+        })
         .map(|unit| (unit.id, unit.name))
         .collect();
     out.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
