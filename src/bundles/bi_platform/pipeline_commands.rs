@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::KEY;
 use super::deploy::{deploy, deployed};
-use super::pipelines::{export, import, index, show, versions};
+use super::pipelines::{diff, export, import, index, restore, show, versions};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -49,6 +49,31 @@ fn import_schema() -> Value {
             },
         },
         "required": ["file"],
+        "additionalProperties": false,
+    })
+}
+
+fn diff_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "key": { "type": "string", "pattern": KEY_PATTERN },
+            "from": { "type": "integer", "minimum": 1, "description": "The older version" },
+            "to": { "type": "integer", "minimum": 1, "description": "The newer version; the latest when left out" },
+        },
+        "required": ["key", "from"],
+        "additionalProperties": false,
+    })
+}
+
+fn restore_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "key": { "type": "string", "pattern": KEY_PATTERN },
+            "number": { "type": "integer", "minimum": 1, "description": "The version to save again" },
+        },
+        "required": ["key", "number"],
         "additionalProperties": false,
     })
 }
@@ -142,6 +167,31 @@ inventory::submit! {
 inventory::submit! { CommandSpace { command: "bi_platform.pipelines.deployed", space: SpaceOf::Instance } }
 inventory::submit! { ShowsNoPersons { command: "bi_platform.pipelines.deployed", reason: NO_PERSONS } }
 
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "bi_platform.pipelines.diff", method: Method::Get, path: "/api/bi/pipelines/{key}/diff",
+        status: 200,
+        description: "Lists what changed between two versions of a pipeline (to the latest when no `to` is \
+            given): header fields first, then removed nodes, then the nodes of the newer version with each \
+            changed field. 404 when the pipeline or a version is missing or hidden.",
+        input_schema: diff_schema, run: run_diff,
+    }
+}
+inventory::submit! { CommandSpace { command: "bi_platform.pipelines.diff", space: SpaceOf::Object(no_space_of_pipeline) } }
+inventory::submit! { ShowsNoPersons { command: "bi_platform.pipelines.diff", reason: NO_PERSONS } }
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "bi_platform.pipelines.restore", method: Method::Post,
+        path: "/api/bi/pipelines/{key}/restore", status: 201,
+        description: "Saves the file of an older version again as the next version; the history is never \
+            changed. Needs bi_platform.pipelines.author on the root (and .python for a Python node); the old \
+            file must pass today's rules (422). 404 when the pipeline or the version is missing or hidden.",
+        input_schema: restore_schema, run: run_restore,
+    }
+}
+inventory::submit! { CommandSpace { command: "bi_platform.pipelines.restore", space: SpaceOf::Object(no_space_for_author) } }
+
 fn key_of(call: &Call) -> laravel::Result<String> {
     call.input
         .get("key")
@@ -157,6 +207,13 @@ fn no_space_of_pipeline(call: &Call) -> SpaceFuture<'_> {
         show(call.user.id, &key_of(call)?).await?;
         Ok(None)
     })
+}
+
+/// Pipelines live in no space. Unlike [`no_space_of_pipeline`] this
+/// looks nothing up: the command answers `403` without the author key
+/// first, then `404` for a hidden or missing pipeline, as an import does.
+fn no_space_for_author(_call: &Call) -> SpaceFuture<'_> {
+    Box::pin(async { Ok(None) })
 }
 
 fn run_index(call: Call) -> CommandFuture {
@@ -205,4 +262,31 @@ fn run_deploy(call: Call) -> CommandFuture {
 
 fn run_deployed(call: Call) -> CommandFuture {
     Box::pin(async move { Ok(json!({ "pipelines": to_json(deployed(call.user.id).await?)? })) })
+}
+
+#[derive(Debug, Deserialize)]
+struct DiffInput {
+    key: String,
+    from: i64,
+    to: Option<i64>,
+}
+
+fn run_diff(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: DiffInput = call.input()?;
+        to_json(diff(call.user.id, &input.key, input.from, input.to).await?)
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct RestoreInput {
+    key: String,
+    number: i64,
+}
+
+fn run_restore(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: RestoreInput = call.input()?;
+        to_json(restore(call.user.id, &input.key, input.number).await?)
+    })
 }
