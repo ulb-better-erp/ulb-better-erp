@@ -121,17 +121,20 @@ async fn moved(items: &[u64]) -> laravel::Result<BTreeSet<u64>> {
     if items.is_empty() {
         return Ok(BTreeSet::new());
     }
+    // Few events per work item; the type is checked with the move, so an
+    // event of another type with the same number never counts.
     let events = ArtifactEvent::query()
-        .filter(ArtifactEvent::artifact_prefix.eq(ITEM_PREFIX) & ArtifactEvent::artifact_number.is_in(items.to_vec()))
+        .filter(ArtifactEvent::artifact_number.is_in(items.to_vec()))
         .get()
         .await?;
+    let column = |side: &Option<laravel::db::Json<serde_json::Value>>| {
+        side.as_ref().and_then(|value| value.0.get("column").cloned())
+    };
     Ok(events
         .into_iter()
         .filter(|event| {
-            let column = |side: &Option<laravel::db::Json<serde_json::Value>>| {
-                side.as_ref().and_then(|value| value.0.get("column").cloned())
-            };
-            matches!((column(&event.before), column(&event.after)), (Some(from), Some(to)) if from != to)
+            event.artifact_prefix == ITEM_PREFIX
+                && matches!((column(&event.before), column(&event.after)), (Some(from), Some(to)) if from != to)
         })
         .map(|event| event.artifact_number)
         .collect())

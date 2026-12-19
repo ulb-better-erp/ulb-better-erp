@@ -167,11 +167,15 @@ async fn merge_request(item: &WorkItem, iid: u64, state: &str, branch: &str) -> 
 }
 
 async fn environment(project: u64, id: u64, name: &str, tier: &str) -> laravel::Result<()> {
+    environment_in(project, id, name, tier, "available").await
+}
+
+async fn environment_in(project: u64, id: u64, name: &str, tier: &str, state: &str) -> laravel::Result<()> {
     create!(GitLabEnvironment {
         project_id: project,
         environment_id: id,
         name: name,
-        state: "available",
+        state: state,
         tier: Some(tier.to_owned()),
         external_url: Some(format!("https://{id}.example.test"))
     })
@@ -407,6 +411,83 @@ async fn a_new_stage_reaches_the_submitter_without_anyone_sending_it_req_anf_03_
             .map(Vec::len),
         Some(1)
     );
+    Ok(())
+}
+
+// Stages, limits, ownership --------------------------------------------------
+
+async fn set_environment(name: &str, state: &str) -> laravel::Result<()> {
+    let mut environment = GitLabEnvironment::query()
+        .filter(GitLabEnvironment::project_id.eq(PROJECT) & GitLabEnvironment::name.eq(name))
+        .first()
+        .await?
+        .or_abort(500)?;
+    laravel::model::update!(environment { state: state }).await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_an_available_environment_counts_for_the_stage(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = requirement(&app, &org).await;
+    release(&id).await?;
+    assert_eq!(link(&app, &org.lead, &id, "1", org.item.id).await.0, 201);
+    merge_request(&org.item, 6, "opened", "filter").await?;
+    // The review app of the merge request is stopped; another environment runs.
+    environment_in(PROJECT, 1, "review/filter", "development", "stopped").await?;
+    environment(PROJECT, 2, "staging", "staging").await?;
+    assert_eq!(stages(&chain(&app, &org.member, &id).await.1)[0], "In Umsetzung");
+    set_environment("review/filter", "available").await?;
+    assert_eq!(stages(&chain(&app, &org.member, &id).await.1)[0], "Auf Test");
+    // Merged while production is stopped: on test, not live.
+    let mut request = GitLabMergeRequest::query()
+        .filter(GitLabMergeRequest::work_item_id.eq(org.item.id))
+        .first()
+        .await?
+        .or_abort(500)?;
+    laravel::model::update!(request { state: "merged" }).await?;
+    environment_in(PROJECT, 3, "production", "production", "stopped").await?;
+    assert_eq!(stages(&chain(&app, &org.member, &id).await.1)[0], "Auf Test");
+    set_environment("production", "available").await?;
+    assert_eq!(stages(&chain(&app, &org.member, &id).await.1)[0], "Live");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_section_links_at_most_its_limit_whatever_the_others_hold(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = requirement(&app, &org).await;
+    let team = OrgUnit::find(org.item.org_unit_id).await?.or_abort(500)?;
+    let limit = ulb_bundle_requirements::chain::MAX_ITEMS_PER_SECTION;
+    let mut items = Vec::new();
+    for iid in 0..=limit {
+        items.push(work_item(&team, PROJECT, 100 + iid as u64, &format!("Teil {iid}")).await?);
+    }
+    for item in &items[..limit] {
+        let (status, body) = link(&app, &org.lead, &id, "1", item.id).await;
+        assert_eq!(status, 201, "{body}");
+    }
+    let (status, refused) = link(&app, &org.lead, &id, "1", items[limit].id).await;
+    assert_eq!(status, 422, "{refused}");
+    // The full section 1 leaves section 2 its own room.
+    assert_eq!(link(&app, &org.lead, &id, "2", items[limit].id).await.0, 201);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_link_is_removed_only_through_its_own_requirement(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let first = requirement(&app, &org).await;
+    let second = requirement(&app, &org).await;
+    let (_, linked) = link(&app, &org.lead, &first, "1", org.item.id).await;
+    let link_id = section(&linked, "1")["items"][0]["link_id"].clone();
+    let foreign = json!({ "requirement_id": second, "link_id": link_id });
+    assert_eq!(
+        call(&app, &org.lead, "requirements.chain.unlink", &foreign).await.0,
+        404
+    );
+    let (_, kept) = chain(&app, &org.member, &first).await;
+    assert_eq!(section(&kept, "1")["items"][0]["link_id"], link_id);
     Ok(())
 }
 
