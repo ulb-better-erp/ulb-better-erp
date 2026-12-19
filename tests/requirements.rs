@@ -936,7 +936,9 @@ async fn links(app: &Application, user: &User, id: &Value) -> (u16, Value) {
 }
 
 #[laravel::test]
-async fn a_requirement_links_penpot_designs_with_title_and_preview(app: Application) -> laravel::Result<()> {
+async fn a_requirement_links_penpot_designs_with_title_and_preview_req_anf_10_1_e246(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org(&app).await?;
     let (_, created) = store(&app, &org.lead, org.space.id, "Trefferliste", sections()).await;
     let id = created["id"].clone();
@@ -996,7 +998,9 @@ async fn a_requirement_links_penpot_designs_with_title_and_preview(app: Applicat
 }
 
 #[laravel::test]
-async fn a_submitter_reads_the_links_without_the_space_s_files(app: Application) -> laravel::Result<()> {
+async fn a_submitter_reads_the_links_without_the_space_s_files_req_anf_10_1_e246(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org(&app).await?;
     let intake = open_intake(&app, &org, true).await;
     let (_, submitted) = submit(&app, &org.stranger, &intake["id"], sections()).await;
