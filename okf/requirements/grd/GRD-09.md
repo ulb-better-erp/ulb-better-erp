@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T00:00:00Z }
 x-ulb-issue: 443
 x-ulb-origin: source-2026-12-08
 x-ulb-system: core
+x-ulb-aspects: 62e882d5fc540c51
 sources:
   - id: source
     resource: /requirements/source-2026-12-08.md

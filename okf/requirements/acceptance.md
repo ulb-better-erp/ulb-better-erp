@@ -97,6 +97,19 @@ are `gap #783` until a test of their own carries their tag.
   tag that ran green; a red tagged test fails; a skipped test proves
   nothing.
 
+**Duplicate candidates are warned about [E]** (owner 2026-12-18: "kriegt
+man das irgendwie raus, dass zwei tests dasselbe testen?"). A test
+written twice, because the first lost its tag, would pass unnoticed.
+Every end-to-end test records the pages and calls it makes to the
+application (`e2e/tests/fixtures.ts`, method and path with ids as `:n`).
+`requirement-results` warns about a tagged test and another test with
+nearly the same sequence: at least four steps each and nine tenths of
+their step pairs shared (two untagged tests, such as the walks over every
+page, are no candidates). The warning is a candidate, not a failure: a
+GitHub annotation on the run, also on `main`, where the nightly review
+reads it, looks at both tests and merges them or adds the missing tag. Finding duplicates through the
+mutants a test kills comes after release 1 (#789).
+
 **Each aspect its own criterion and its own test [E]** (owner 2026-12-18:
 "wenn die Anforderungen verschiedene Aspekte haben, sollten das eben auch
 verschiedene Tests prüfen"). A requirement is split into one criterion row
@@ -104,6 +117,19 @@ per aspect of the owner's text; the split is judged by reading the text
 (Claude does this when a requirement is built and in reviews; a missing
 aspect gets its own `gap` row with the requirement's issue). A new
 requirement file without a row fails at once ("no row for ...").
+
+**The judged split is recorded [D]** (#779). Every requirement file
+carries `x-ulb-aspects`: `open` while its row here is whole, then the
+fingerprint (16 hex digits, FNV-1a) of its text before `## Criteria`
+together with the ID and wording fingerprint of each criterion row. The
+reviewer sets it after checking that each aspect is a criterion of its
+own; `cargo xtask requirement-tests` prints the value to set. When the
+text or a criterion's wording changes, the value is stale and the check
+fails until someone judges the split again, so a new aspect of a changed
+requirement cannot slip past. `open` on a split requirement, a value on a
+whole one and a missing field fail too (`crate::requirement_aspects`).
+First stamps 2026-12-19: 86 split requirements, reviewed on 2026-12-18
+by two threads; 102 are `open`.
 
 On success it prints the coverage, the metric of this page: per requirement group
 and in total, the tested criteria with their share and the requirement IDs
@@ -122,6 +148,15 @@ deferred. A requirement of a bundle that is not built yet is one row
 its slice is built. Only the replaced requirements (GRD-02, GRD-05) and
 the concept phase (VOR) are out. Release 1 is complete when this page has
 no `gap` left.
+
+**A release goes only when its scope is tested [E]** (owner 2026-12-18,
+"klingt sehr gut"): `cargo xtask release-scope tracked.txt` fails while a
+row of the release scope is not `test` and lists the open rows per issue.
+The release workflow runs it before it prepares a release pull request,
+and the CI runs it on that pull request (it changes `VERSION`), also in
+the merge queue, so a gap that lands in between blocks the merge. So every gap gets a tagged test at the
+latest then, also one whose test was written without its tag. Previews of
+`main` (the `:main` image) are no release and are not held back.
 
 A criterion says what is checked, in English; the requirement itself, in
 German, is in the [source](/requirements/source-2026-12-08.md) or on the
@@ -200,7 +235,6 @@ page that defines its ID.
 | ANF-06.1 | RACI and DACI name the parts; only the approving part gates | test |
 | ANF-08.1 | The approvals show in a panel right of the document | test |
 | ANF-09 | Nichts nachbauen, was GitLab zeigt | gap #291 |
-| ANF-10 | Verknüpfung mit Penpot | gap #79 |
 | STK-01 | Rückmeldung zum Stand und zur Umgebung | gap #289 |
 | STK-02 | Schlanke, eigene Sicht | gap #76 |
 | STK-03 | Funktionsumfang der Stakeholder-Sicht | gap #322 |
@@ -362,7 +396,6 @@ page that defines its ID.
 | BI-07.1 | No Superset in the BI stack; the checks refuse it | gap #783 |
 | BI-07.2 | Dashboards render natively in the platform | gap #414 |
 | BI-08 | Dashboards built by chat on the gold layer | gap #416 |
-| BI-09 | Semantic layer over gold | gap #411 |
 | BI-10 | Schema-validated dashboard spec | gap #413 |
 | BI-11 | LLM providers configured by the admin, OpenAI-compatible | gap #415 |
 | BI-12 | Manual builder without LLM | gap #414 |

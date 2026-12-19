@@ -20,7 +20,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         };
         // The bundles' entries of the left navigation, only for who is signed in.
         let navigation = match &user {
-            Some(_) => crate::registry::navigation::shown().await?,
+            Some(user) => crate::registry::navigation::shown(user.id).await?,
             None => Vec::new(),
         };
         // Zone band and the link to the other zone (#16, #158).

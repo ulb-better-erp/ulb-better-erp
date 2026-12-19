@@ -6,8 +6,11 @@
 
 use ulb_bundle_bi_platform::{self as rules, DatasetInput};
 
-use super::{BiDataset, KEY, register};
+use super::{BiDataset, BiPipeline, KEY, register};
 use crate::identity::demo::{ADMIN, account};
+
+/// The second person who deploys the demo pipeline.
+const DEPLOYER: &str = "anna.weber@example.org";
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
 
 /// Key, title, description and sources of the demo datasets.
@@ -30,7 +33,7 @@ inventory::submit! {
     DemoSet {
         key: KEY,
         depends_on: &["core-identity", "core-org", "software-catalog"],
-        description: "Two BI datasets: OPAC tickets per day (V2 data of Team 1.1.1) and harvested records per month",
+        description: "Two BI datasets (OPAC tickets per day, V2 data of Team 1.1.1; harvested records per month) and the demo pipeline opac_tickets in two versions, version 2 deployed by a second person",
         seed: seed_datasets,
     }
 }
@@ -51,6 +54,43 @@ fn seed_datasets(_: &DemoContext) -> DemoFuture<'_> {
             .map_err(|error| laravel::abort_with(500, format!("demo dataset {key}: {error}")))?;
             register(admin.id, &dataset).await?;
         }
-        Ok(())
+        seed_pipeline(admin.id).await
     })
+}
+
+/// The demo pipeline, as in the repository.
+const PIPELINE: &str = include_str!("../../../bi/pipelines/opac_tickets.py");
+
+async fn seed_pipeline(admin: u64) -> laravel::Result<()> {
+    use ulb_bundle_bi_platform::{pipeline, pipeline_sources};
+    if BiPipeline::first_where(BiPipeline::key.eq("opac_tickets"))
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let latest = pipeline::parse(PIPELINE)
+        .map_err(|problems| laravel::abort_with(500, format!("demo pipeline: {problems:?}")))?;
+    let mut first = latest.clone();
+    first.schedule = None;
+    for spec in [first, latest] {
+        super::pipelines::save(admin, &spec, &pipeline_sources(&spec)).await?;
+    }
+    deploy_pipeline().await
+}
+
+/// Version 2 deployed by a second person (four eyes, #376).
+async fn deploy_pipeline() -> laravel::Result<()> {
+    let pipeline = BiPipeline::first_where(BiPipeline::key.eq("opac_tickets"))
+        .await?
+        .ok_or_else(|| laravel::abort_with(500, "demo pipeline missing"))?;
+    let version = super::BiPipelineVersion::query()
+        .filter(super::BiPipelineVersion::pipeline_id.eq(pipeline.id))
+        .filter(super::BiPipelineVersion::number.eq(2))
+        .first()
+        .await?
+        .ok_or_else(|| laravel::abort_with(500, "demo pipeline version 2 missing"))?;
+    let deployer = account(DEPLOYER).await?;
+    super::deploy::record(pipeline.id, &version, deployer.id).await?;
+    Ok(())
 }

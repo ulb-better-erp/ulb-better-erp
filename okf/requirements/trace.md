@@ -216,6 +216,12 @@ The issue numbers were read from the titles and bodies of all issues on
 | PIPE-12 | [BI pipelines](/requirements/bi-pipelines.md) | #422 |
 | PIPE-13 | [BI pipelines](/requirements/bi-pipelines.md) | #424 |
 | PIPE-14 | [BI pipelines](/requirements/bi-pipelines.md) | #425 |
+| PIPE-15 | [BI pipelines](/requirements/bi-pipelines.md) | #766 |
+| PIPE-16 | [BI pipelines](/requirements/bi-pipelines.md) | #767 |
+| PIPE-17 | [BI pipelines](/requirements/bi-pipelines.md) | #768 |
+| PIPE-18 | [BI pipelines](/requirements/bi-pipelines.md) | #769 |
+| PIPE-19 | [BI pipelines](/requirements/bi-pipelines.md) | #770 |
+| PIPE-20 | [BI pipelines](/requirements/bi-pipelines.md) | #771 |
 | CAT-01 | [Software catalog](/requirements/software-catalog.md) | #335, #340 |
 | CAT-02 | [Software catalog](/requirements/software-catalog.md) | #335, #336, #337 |
 | CAT-03 | [Software catalog](/requirements/software-catalog.md) | #335, #339 |

@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { expect, test as base } from '@playwright/test';
+import { type BrowserContext, expect, test as base } from '@playwright/test';
 
 import { account } from './account';
 
@@ -21,7 +21,44 @@ const auth = resolve(dirname(fileURLToPath(import.meta.url)), '../.auth');
 // tab or popup of the test's context it came from.
 export const CSP_VIOLATION = /Content.Security.Policy/i;
 
-export const test = base.extend<{ cspGuard: void }, { workerStorageState: string }>({
+// Duplicate candidates (okf/requirements/acceptance.md): every test records
+// the pages and calls it makes to the application, method and path with ids
+// as `:n`, also in contexts it opens itself. `cargo xtask requirement-results`
+// reads the sequence from the JSON report and warns about two tests with
+// (nearly) the same one: a test written twice because its tag was missing.
+export const SEQUENCE = 'request-sequence';
+
+export function step(method: string, url: string, origin: string): string | undefined {
+    if (!url.startsWith(origin)) return undefined;
+    const path = new URL(url).pathname.replace(/\/\d+(?=\/|$)/g, '/:n');
+    return `${method} ${path}`;
+}
+
+export const test = base.extend<{ cspGuard: void; sequence: void }, { workerStorageState: string }>({
+    sequence: [
+        async ({ context, browser, baseURL }, use, testInfo) => {
+            const steps: string[] = [];
+            const origin = new URL(baseURL ?? 'http://127.0.0.1:8000').origin;
+            const watch = (watched: BrowserContext) =>
+                watched.on('request', (request) => {
+                    if (!['document', 'fetch', 'xhr'].includes(request.resourceType())) return;
+                    const entry = step(request.method(), request.url(), origin);
+                    if (entry) steps.push(entry);
+                });
+            watch(context);
+            const newContext = browser.newContext.bind(browser);
+            browser.newContext = async (...options) => {
+                const opened = await newContext(...options);
+                watch(opened);
+                return opened;
+            };
+            await use();
+            browser.newContext = newContext;
+            testInfo.annotations.push({ type: SEQUENCE, description: steps.join(' > ') });
+        },
+        { auto: true },
+    ],
+
     cspGuard: [
         async ({ context }, use) => {
             const violations: string[] = [];

@@ -17,6 +17,18 @@ export interface Summary {
     tags: string[];
 }
 
+/** A row of the list: the entity and how many of its connections are suspended (issue 369). */
+export interface Listed extends Summary {
+    suspended_connections: number;
+}
+
+/** A link of a service to a connection kind, as its page shows it (issue 369). */
+export interface ConnectionView {
+    kind: string;
+    state: 'linked' | 'suspended';
+    reason: string | null;
+}
+
 export interface Facets {
     kinds: string[];
     owners: string[];
@@ -78,6 +90,7 @@ export interface Shown extends Detail {
     may_change: boolean;
     /** Whether the entity names docs (`backstage.io/techdocs-ref`, issue 340). */
     has_docs: boolean;
+    connections: ConnectionView[];
 }
 
 export const stateLabels: Record<SourceState, TextKey> = {

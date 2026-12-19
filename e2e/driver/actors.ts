@@ -14,7 +14,7 @@ import { checkBaseUrl, resolvePath } from './target.ts';
 // Actors of the MCP driver (issue #190): one browser context each. Interaction goes only through
 // the UI bridge; Playwright hosts the browser and takes screenshots (AIC-03, AIC-04).
 
-export type Persona = 'guest' | 'staff';
+export type Persona = 'guest' | 'staff' | 'org-admin';
 export type Device = 'desktop' | 'phone';
 
 interface Actor {
@@ -165,8 +165,8 @@ export class Driver implements UiDriver {
             const response = await page.goto(resolvePath(this.base, '/login'));
             // The bridge is the attestation of a test-env build: without it the driver refuses.
             await awaitBridge(page, response, problems);
-            if (persona === 'staff') {
-                const account = given ?? createAccount('driver');
+            if (persona !== 'guest') {
+                const account = given ?? createAccount('driver', persona === 'org-admin');
                 await fillTrusted(page, 'login.email', account.email);
                 await fillTrusted(page, 'login.password', account.password);
                 const signedIn = await pressTrusted(page, 'login.submit');

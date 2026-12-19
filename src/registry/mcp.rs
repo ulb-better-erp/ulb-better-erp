@@ -9,7 +9,7 @@ use serde_json::Value;
 use ulb_core::mcp::{self, Failure, Headers, Outcome, ServerInfo, Tool};
 use ulb_core::registry as rules;
 
-use super::{all_switches, commands, execute, may_run};
+use super::{all_switches, commands, may_run};
 use crate::models::User;
 
 const INSTRUCTIONS: &str = "ULB-BETTER-ERP: every tool is a command of the platform and runs with the \
@@ -52,7 +52,9 @@ pub async fn endpoint(
         Outcome::Reply { status, body } => (status, body),
         Outcome::Call { id, name, arguments } => {
             let result = match super::command(&name) {
-                Some(command) => execute(command, user, arguments).await.map_err(failure),
+                Some(command) => crate::outbox::connections::answers::execute_over_mcp(command, user, arguments)
+                    .await
+                    .map_err(failure),
                 None => Err(Failure {
                     status: 404,
                     message: format!("no command {name}"),
