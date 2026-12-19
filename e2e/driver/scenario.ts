@@ -48,13 +48,7 @@ export const Scenario = z
         /** `pending` until the features exist: validated, not run; `pendingOn` names the issues. */
         status: z.enum(['active', 'pending']).default('active'),
         pendingOn: z.array(z.number().int().positive()).default([]),
-        persona: z.enum([
-            ...RUNNABLE_PERSONAS,
-            'service-agent',
-            'department-head',
-            'hr-officer',
-            'flow-admin',
-        ]),
+        persona: z.enum([...RUNNABLE_PERSONAS, 'service-agent', 'department-head', 'hr-officer', 'flow-admin']),
         zone: z.enum(['n', 'v3']).default('n'),
         device: z.enum(['desktop', 'phone']).default('desktop'),
         /** Steps a person needs at least (press, fill, navigate); the basis of step efficiency. */
