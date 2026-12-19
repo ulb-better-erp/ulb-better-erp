@@ -50,7 +50,6 @@ const keyResult = (): KeyResult => ({
 });
 
 describe('okr texts', () => {
-    // req: STR-06.1
     it('names the release state', () => {
         expect(releaseText({ state: 'pending', released_on: null, may_release: false })).toBe('Noch nicht freigegeben');
         expect(releaseText({ state: 'released', released_on: '2027-01-15', may_release: false })).toBe(
@@ -61,7 +60,6 @@ describe('okr texts', () => {
         );
     });
 
-    // req: STR-01.1
     it('writes key results in words', () => {
         const result = keyResult();
         expect(keyResultText(result)).toBe('0 → 80 %, noch kein Stand');
@@ -75,7 +73,6 @@ describe('okr texts', () => {
         expect(periodChoices('2027')[1]?.label).toBe('1. Halbjahr 2027');
     });
 
-    // req: STR-03.1
     it('offers only objectives of the units above', () => {
         const units = [unit(1, 0, [10]), unit(2, 1, [20]), unit(3, 2, [30]), unit(4, 2, [40]), unit(5, 1, [50])];
         expect(contributionChoices(units, units[3] as UnitOkr).map((objective) => objective.id)).toEqual([20, 10]);
@@ -83,7 +80,6 @@ describe('okr texts', () => {
         expect(contributionChoices(units, units[0] as UnitOkr)).toEqual([]);
     });
 
-    // req: STR-08.1
     it('tells the latest check-in and its change', () => {
         expect(checkInText(keyResult())).toBe('Noch kein Check-in');
         const once = { ...keyResult(), last_on: '2027-03-01', current: 20 };
@@ -92,7 +88,6 @@ describe('okr texts', () => {
         expect(checkInText({ ...once, unit: '', change: -2 })).toBe('Check-in am 2027-03-01, Änderung -2');
     });
 
-    // req: STR-09.1
     it('shows work items only as numbers and reads typed IDs', () => {
         expect(itemsText({ total: 0, open: 0, done: 0 })).toBe('Keine Work Items');
         expect(itemsText({ total: 3, open: 2, done: 1 })).toBe('3 Work Items: 2 offen, 1 erledigt');
@@ -100,7 +95,6 @@ describe('okr texts', () => {
         expect(itemIds('  ')).toEqual([]);
     });
 
-    // req: STR-10.1
     it('sorts measures into the quarters of the roadmap', () => {
         const planned = unit(1, 0, [10, 11]);
         const measure = (id: number, quarter: string | null) => ({

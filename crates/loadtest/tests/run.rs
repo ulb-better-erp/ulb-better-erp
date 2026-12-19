@@ -75,9 +75,8 @@ fn spaces() -> Value {
     })
 }
 
-// req: GEN-01.1
 #[tokio::test]
-async fn users_sign_in_read_and_write_and_the_run_passes() {
+async fn users_sign_in_read_and_write_and_the_run_passes_req_gen_01_1_bce6() {
     let server = fake::start().await;
     let checkout = Checkout::new(&spaces(), fake::password());
     let mut args = args(&server.url, &checkout.0);

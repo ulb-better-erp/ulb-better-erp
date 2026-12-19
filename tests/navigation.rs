@@ -109,9 +109,8 @@ fn page_routes(app: &Application) -> Vec<(&'static str, String)> {
     pages
 }
 
-// req: UX-01.1
 #[laravel::test]
-async fn every_page_is_reachable_by_a_click(app: Application) {
+async fn every_page_is_reachable_by_a_click_req_ux_01_1_f299(app: Application) {
     let entries: BTreeSet<&str> = navigation::entries().iter().map(|entry| entry.path).collect();
     let slots: BTreeSet<String> = app::spaces::slot_claims().into_iter().map(|claim| claim.path).collect();
     let listed = |list: &[(&str, &str)], uri: &str| list.iter().any(|(path, _)| *path == uri);

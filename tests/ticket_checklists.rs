@@ -27,9 +27,8 @@ async fn both(app: &Application, user: &User, name: &str, input: &Value) -> (u16
     rest
 }
 
-// req: WI-07.2
 #[laravel::test]
-async fn the_team_keeps_a_checklist_on_a_ticket(app: Application) -> laravel::Result<()> {
+async fn the_team_keeps_a_checklist_on_a_ticket_req_wi_07_2_b16b(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     open_desk(&app, &f).await;
     let id = ticket_id(&app, &f.requester, &f.space, "VPN geht nicht").await;
@@ -81,9 +80,10 @@ async fn the_team_keeps_a_checklist_on_a_ticket(app: Application) -> laravel::Re
     Ok(())
 }
 
-// req: WI-07.2
 #[laravel::test]
-async fn the_requester_never_sees_the_checklist_of_their_ticket(app: Application) -> laravel::Result<()> {
+async fn the_requester_never_sees_the_checklist_of_their_ticket_req_wi_07_2_b16b(
+    app: Application,
+) -> laravel::Result<()> {
     let f = fixture().await?;
     open_desk(&app, &f).await;
     let id = ticket_id(&app, &f.requester, &f.space, "Drucker streikt").await;
@@ -137,9 +137,8 @@ async fn the_requester_never_sees_the_checklist_of_their_ticket(app: Application
     Ok(())
 }
 
-// req: WI-07.2
 #[laravel::test]
-async fn a_space_without_work_items_has_no_ticket_checklists(app: Application) -> laravel::Result<()> {
+async fn a_space_without_work_items_has_no_ticket_checklists_req_wi_07_2_b16b(app: Application) -> laravel::Result<()> {
     let f = fixture().await?;
     open_desk(&app, &f).await;
     let id = ticket_id(&app, &f.requester, &f.space, "Konto gesperrt").await;

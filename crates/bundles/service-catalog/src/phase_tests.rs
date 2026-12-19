@@ -1,6 +1,5 @@
 use crate::phase::{LAST_POINT, Phase, Retirement, STATUSES, status};
 
-// req: SVC-01.1
 #[test]
 fn five_phases_with_a_decision_point_between_each_two() {
     let labels: Vec<&str> = Phase::ALL.iter().map(|phase| phase.label()).collect();
@@ -37,7 +36,6 @@ fn phases_and_retirements_are_stored_under_their_keys() {
     assert_eq!(Retirement::Retired.key(), "retired");
 }
 
-// req: SVC-06.1
 #[test]
 fn the_status_of_the_data_set_follows_from_the_phase() {
     for phase in &Phase::ALL[..4] {
@@ -57,7 +55,6 @@ fn the_status_of_the_data_set_follows_from_the_phase() {
     assert_eq!(STATUSES, ["In Vorbereitung", "Aktiv", "Abgekündigt", "Außer Betrieb"]);
 }
 
-// req: SVC-03.1
 #[test]
 fn every_phase_with_a_decision_point_has_two_sub_columns_and_ready_raises_it() {
     use crate::phase::{Step, ready_point};
@@ -79,7 +76,6 @@ fn every_phase_with_a_decision_point_has_two_sub_columns_and_ready_raises_it() {
     );
 }
 
-// req: SVC-04.1
 #[test]
 fn an_approved_draft_moves_to_the_next_phase_and_back_to_work() {
     use crate::phase::{Step, after_approval};

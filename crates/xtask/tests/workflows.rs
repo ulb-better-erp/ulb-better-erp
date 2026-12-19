@@ -31,9 +31,15 @@ fn the_merge_queue_lets_a_blocks_ci_fix_go_first() {
     assert!(changes.contains("name: A pull request labelled blocks-ci goes first"));
     assert!(changes.contains("if: github.event_name == 'merge_group'"));
     assert!(changes.contains("label:blocks-ci"));
-    let gate = ci.split("\n    gate:").nth(1).expect("gate job");
+    // The formatter writes a long list one job per line: compare without blanks.
+    let gate: String = ci
+        .split("\n    gate:")
+        .nth(1)
+        .expect("gate job")
+        .split_whitespace()
+        .collect();
     assert!(
-        gate.contains("needs: [changes,"),
+        gate.contains("needs:[changes,"),
         "the gate must see the changes job fail"
     );
 }

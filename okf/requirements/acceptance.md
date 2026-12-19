@@ -33,47 +33,77 @@ row its scope for release 1 in the last column:
 * `replaced ...` or `not product ...`: a whole requirement the owner
   replaced, or one about the concept phase.
 
-A test names the criteria it checks in a comment line directly above it:
-`// req: WI-07.1, UX-05.1`. Not every test has to; any test may.
+**A criterion is one checkable sentence [E]** (owner 2026-12-18, instead
+of Gherkin: "Gegeben/Wenn/Dann ist sehr viel Aufwand pro Anforderung"):
+each row says who does what and what then holds, as one sentence (actor,
+action, expected result). A row with two results is two rows. Claude
+applies this when it splits a requirement and in reviews.
+
+**A test carries its criterion as a tag [E]** (owner 2026-12-18: tags in
+the test name instead of comment markers; "die Tests müssen ja grün oder
+rot sein"). The tag holds the criterion and the fingerprint of its
+wording:
+
+* Playwright, in the title: `test('the division reads the report
+  @KPI-04.2:f509', ...)`;
+* Rust, at the end of the function name: `fn
+  division_reads_the_report_req_kpi_04_2_f509()` (rustc refuses `__` in
+  a snake-case name, so `_req_` separates).
+
+Not every test has a tag; a test has at most one, so each aspect has a test
+of its own that goes red alone. `cargo xtask requirement-tests tracked.txt
+--tags` prints the current tag of every criterion.
+
+**A changed criterion invalidates its tests [E]** (owner 2026-12-18:
+Gherkin's advantage, "er würde den Test invalidieren, wenn okf geändert
+wurde"). The fingerprint is four hex digits of the FNV-1a hash of the
+row's wording (the cells between ID and scope, blanks collapsed). When
+the wording changes, every tag of the old wording is stale: the check
+fails and names the new tag, and the test is read against the new
+sentence before it is tagged again.
 
 **Only end-to-end and feature tests prove a criterion [E]** (owner
-2026-12-18: "das wären e2e tests oder? das sind keine unit tests"). A
-criterion counts as tested only when a marker stands above a Playwright
-test under `e2e/` (`test(`, `test.describe(`), a feature test under
-`tests/` that drives the whole application through its doors (REST, MCP,
-pages, console; `#[laravel::test]`, `#[tokio::test]`, `#[test]`), or a
-crate's integration test under `crates/<crate>/tests/` (the load test run
-against the application). A marker on a unit test (a crate's `src/`, a
-Vitest file) is allowed but proves nothing. A skipped test (`#[ignore]`,
-`.skip`, `.only`, `.fixme`) never counts. Whether a test really checks what
-the criterion asks is judged by reading it, when the marker is set and in
-reviews. Criteria that only unit tests had named on 2026-12-18 are `gap
-#783` until such a test names each of them alone.
+2026-12-18: "das wären e2e tests oder? das sind keine unit tests"). Tags
+stand on a Playwright test under `e2e/`, a feature test under `tests/`
+that drives the whole application through its doors (REST, MCP, pages,
+console), or a crate's integration test under `crates/<crate>/tests/`
+(the load test against the application). A tag on a unit test (a crate's
+`src/`, a Vitest file) fails. Whether a test really checks what the
+criterion asks is judged by reading it, when the tag is set and in
+reviews. Criteria that only unit tests had named on 2026-12-18, and those
+that shared their only test with a sibling criterion when the tags came,
+are `gap #783` until a test of their own carries their tag.
 
-`cargo xtask requirement-tests tracked.txt` (CI job "Fragments and OKF
-log") fails when a defined requirement has no row, a `test` row has no
-test, a `gap` or `later` row has a test of its own (the row moves to
-`test`, so the gaps only shrink), or a marker names no criterion or stands above no test.
-With `--closed closed-issues.txt` it also fails a `gap` or `later` row
-whose issue is closed: an issue closes at acceptance, so its criteria are
-tested or name the open issue that builds them. With `--log
-main-subjects.txt` (`git log --format=%s`, in the CI) it fails a whole
-requirement that is still one `gap #n` row although issue `#n` already has
-a squash-merged pull request (`title (#n) (#pr)`): building a requirement
-splits it into its aspects. It warns about the `gap` criteria of such an
-issue: built, but no test names them yet (found 2026-12-18: the OKR code
-of #98 and #99 had merged while STR-01 to STR-10 stayed gaps).
+**Only a test that ran green proves its criterion.** Two checks:
+
+* `cargo xtask requirement-tests tracked.txt` (CI job "Fragments and OKF
+  log") reads the sources. It fails when a defined requirement has no row,
+  a `test` row has no tagged test, a `gap` or `later` row has one (the row
+  moves to `test`, so the gaps only shrink), a tag names no criterion,
+  carries a stale fingerprint or stands on no running test (`#[ignore]`, a
+  helper), a test carries two tags, a unit test carries one, or a `//
+  req:` comment marker is left. With `--closed closed-issues.txt` it also
+  fails a `gap` or `later` row whose issue is closed. With `--log
+  main-subjects.txt` (`git log --format=%s`, in the CI) it fails a whole
+  requirement that is still one `gap #n` row although issue `#n` already
+  has a squash-merged pull request: building a requirement splits it into
+  its aspects. It warns about the `gap` criteria of such an issue (found
+  2026-12-18: the OKR code of #98 and #99 had merged while STR-01 to
+  STR-10 stayed gaps).
+* `cargo xtask requirement-results` (CI job "Requirement results", after
+  the jobs "Rust lint and tests" and "E2E (Playwright)") reads the reports
+  of the run: the libtest output of the Rust tests and the Playwright JSON
+  reports of the N and V3 runs. A `test` row needs a test with its current
+  tag that ran green; a red tagged test fails; a skipped test proves
+  nothing.
 
 **Each aspect its own criterion and its own test [E]** (owner 2026-12-18:
 "wenn die Anforderungen verschiedene Aspekte haben, sollten das eben auch
 verschiedene Tests prüfen"). A requirement is split into one criterion row
 per aspect of the owner's text; the split is judged by reading the text
 (Claude does this when a requirement is built and in reviews; a missing
-aspect gets its own `gap` row with the requirement's issue). The check
-then fails a `test` criterion of a requirement with several criteria when
-every test that names it also names another criterion of the same
-requirement: each aspect needs a test of its own, which goes red alone.
-A new requirement file without a row fails at once ("no row for ...").
+aspect gets its own `gap` row with the requirement's issue). A new
+requirement file without a row fails at once ("no row for ...").
 
 On success it prints the coverage, the metric of this page: per requirement group
 and in total, the tested criteria with their share and the requirement IDs
@@ -106,7 +136,7 @@ page that defines its ID.
 | GRD-01.3 | Service descriptions are read from catalog-info.yaml files in GitLab | test |
 | GRD-02 | Anreicherung mit SQLite | replaced by PostgreSQL, owner (open points Q2) |
 | GRD-03.1 | The GitLab connection reports version and edition; an edition without Ultimate is degraded | test |
-| GRD-04.1 | Documentation lives in the GitLab wiki of the space | test |
+| GRD-04.1 | Documentation lives in the GitLab wiki of the space | gap #783 |
 | GRD-04.2 | Documents are stored in Nextcloud | gap #390 |
 | GRD-05 | Eigenentwicklung in TypeScript | replaced by Laravel for Rust, owner (open points Q5) |
 | GRD-06.1 | A space bundles work items, desk, wiki, files and chat | test |
@@ -125,7 +155,7 @@ page that defines its ID.
 | GRD-14.3 | uniGPT is connected for MCP and AI in the user interface | gap #85 |
 | GRD-15.1 | A platform user's change goes to GitLab with the platform's account; the history names the person | test |
 | BRD-05.1 | Each team has one space, its services are sections in it | test |
-| BRD-05.2 | Wiki, files and chat belong to the space | test |
+| BRD-05.2 | Wiki, files and chat belong to the space | gap #783 |
 | BRD-06.1 | Several work items are made from one ticket, for several spaces or one | gap #51 |
 | BRD-06.2 | Several work items from one ticket in the same space carry different priorities or lanes | gap #51 |
 | WI-01.1 | A click on a card shows the short info, "Groß öffnen" the full page | test |
@@ -143,19 +173,19 @@ page that defines its ID.
 | WI-07.3 | Other suitable artifacts (requirements, measures, service drafts) keep a checklist too | gap #391 |
 | WI-08.1 | Each user chooses how a card opens: short info, docked below or full page; the choice is remembered | test |
 | WI-09.1 | Work across teams becomes one measure with one work item per team | test |
-| WI-10.1 | A team edits work items in the platform and the change goes to GitLab | test |
+| WI-10.1 | A team edits work items in the platform and the change goes to GitLab | gap #783 |
 | WI-10.2 | A work item shows its merge requests, pipelines and environments | test |
 | WI-11.1 | The full page shows thread, details, GitLab and files side by side | test |
 | CHT-01.1 | Each space has its own chat in the platform | test |
 | CHT-01.2 | The chat is the platform's own; the checks refuse Matrix, tuwunel and Mattermost in the stack | gap #467 |
-| CHT-02.1 | The chat column is on the right, always visible and can be collapsed | test |
+| CHT-02.1 | The chat column is on the right, always visible and can be collapsed | gap #783 |
 | CHT-03.1 | A thread per artifact, only on an artifact the writer sees | test |
 | CHT-03.2 | Threads show in the space chat as blocks that expand | test |
 | CHT-03.3 | A thread block in the space chat leads to its artifact with one click | gap #469 |
 | CHT-04.1 | An artifact's page prefills its reference, and the prefill can be switched off | gap #783 |
 | CHT-04.2 | Switch between space chat and thread, and start a chat on the shown artifact | test |
 | CHT-05.1 | Actions with / | test |
-| CHT-05.2 | References with # | test |
+| CHT-05.2 | References with # | gap #783 |
 | CHT-05.3 | Mentions with @ notify the person | test |
 | CHT-06.1 | A work item and a wiki page are linked, shown on both sides | test |
 | CHT-06.2 | Files of each side show on the other, one level deep | test |
@@ -190,13 +220,13 @@ page that defines its ID.
 | SVC-03.3 | A ready draft goes back to work and its approvals so far are withdrawn | test |
 | SVC-03.4 | The register is a board of the phases and their sub-columns; a ready draft shows its approvals | test |
 | SVC-04.1 | An approved ready draft goes to the next phase, back in work | gap #783 |
-| SVC-04.2 | The last approval at the decision point, by someone who did not write the draft, moves it on; the next point starts without approvals | test |
+| SVC-04.2 | The last approval at the decision point, by someone who did not write the draft, moves it on; the next point starts without approvals | gap #783 |
 | SVC-05 | Terminplanung für Entscheidungspunkte | gap #105 |
 | SVC-06.1 | The status of the data set follows from the phase of the draft | gap #783 |
 | SVC-06.2 | The service register is fed from the drafts | test |
 | SVC-07 | Ressourcenplanung am Serviceentwurf | gap #61 |
-| SVC-08.1 | The core data set has one German label and help text per field, no second language | test |
-| SVC-09.1 | The register lists the library's internal services in the core data set | test |
+| SVC-08.1 | The core data set has one German label and help text per field, no second language | gap #783 |
+| SVC-09.1 | The register lists the library's internal services in the core data set | gap #783 |
 | SVC-10.1 | Visibility privat, lokal, öffentlich decides who reads; nobody outside the library | gap #783 |
 | SVC-10.2 | Register, page and API answer by visibility; hidden and missing alike | test |
 | SVC-11.1 | A health metric is on target only on the good side of its target, and says so in words | gap #783 |
@@ -209,7 +239,7 @@ page that defines its ID.
 | TKT-01.3 | A ticket leads to work items (project management) | gap #51 |
 | TKT-02.1 | A request written in the portal reaches the team | test |
 | TKT-02.2 | A request by mail becomes a ticket, a reply joins its ticket | gap #389 |
-| TKT-03.1 | The team answers in the ticket in the platform, the requester reads it | test |
+| TKT-03.1 | The team answers in the ticket in the platform, the requester reads it | gap #783 |
 | TKT-04.1 | Every bundle has a load scenario and a run fails outside its thresholds | test |
 | TKT-05.1 | Text blocks with placeholders are filled in for a ticket | test |
 | TKT-05.2 | Internal notes never reach the requester | test |
@@ -317,7 +347,7 @@ page that defines its ID.
 | CAT-01.1 | The docs of a service show from its GitLab repository with their navigation | test |
 | CAT-01.2 | A site built elsewhere is linked out | test |
 | CAT-02.1 | Backstage's descriptor format is accepted as specified | gap #783 |
-| CAT-02.2 | Entities are read from catalog-info.yaml in GitLab repositories | test |
+| CAT-02.2 | Entities are read from catalog-info.yaml in GitLab repositories | gap #783 |
 | CAT-03.1 | A service described in the UI becomes one merge request in its GitLab repository | test |
 | CAT-04.1 | Extra information (owning team, stakeholders) comes from a DocType definition | test |
 | CAT-04.2 | Three confidentiality classes: data, code, documentation | test |

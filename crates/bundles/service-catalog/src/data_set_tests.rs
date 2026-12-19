@@ -70,7 +70,6 @@ const LABELS: [&str; 29] = [
     "regulations",
 ];
 
-// req: SVC-02.1
 #[test]
 fn the_api_uses_the_labels_of_the_core_data_set() {
     let definition = table();
@@ -101,7 +100,6 @@ fn the_target_groups_are_the_closed_list_of_the_data_set() {
     assert_eq!(table().field("targetGroups").unwrap().kind, expected);
 }
 
-// req: SVC-08.1
 #[test]
 fn the_core_data_set_is_kept_in_german_only() {
     let raw: Value = serde_json::from_str(crate::data_set::DEFINITION).unwrap();
@@ -132,7 +130,6 @@ fn the_core_data_set_is_kept_in_german_only() {
     }
 }
 
-// req: SVC-02.2
 #[test]
 fn a_new_draft_needs_only_name_and_short_description() {
     let definition = table();
@@ -157,7 +154,6 @@ fn a_new_draft_needs_only_name_and_short_description() {
     assert_eq!(keys, ["visibilityLevel", "name", "shortDescription"]);
 }
 
-// req: SVC-01.2
 #[test]
 fn a_draft_lacking_any_field_mandatory_at_a_decision_point_names_that_field() {
     let definition = table();

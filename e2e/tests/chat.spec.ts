@@ -38,8 +38,7 @@ async function xsrf(page: Page): Promise<string> {
     return decodeURIComponent(token);
 }
 
-// req: CHT-01.1
-test('a message written in the chat column appears in the space chat', async ({ page }) => {
+test('a message written in the chat column appears in the space chat @CHT-01.1:0bce', async ({ page }) => {
     const { column } = await openChat(page);
     const text = unique('Guten Morgen');
     await column.getByRole('textbox', { name: 'Nachricht' }).fill(text);
@@ -51,8 +50,7 @@ test('a message written in the chat column appears in the space chat', async ({ 
     await expect(page.getByRole('complementary', { name: 'Chat' }).getByText(text)).toBeVisible();
 });
 
-// req: CHT-03.2
-test('a thread is one block that expands to its messages and takes a reply', async ({ page }) => {
+test('a thread is one block that expands to its messages and takes a reply @CHT-03.2:446f', async ({ page }) => {
     const { spaceId } = await openChat(page);
     const units = (await (await page.request.get('/api/org/units')).json()) as { id: number; name: string }[];
     const team = units.find((unit) => unit.name === 'Team 1.1.1');

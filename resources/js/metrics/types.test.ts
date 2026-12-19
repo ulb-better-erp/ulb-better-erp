@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { availabilityText, cadenceText, reportStateText, responseText, servicePath, spanText, tenths } from './types';
 
-// req: KPI-01.2
 describe('metrics in words', () => {
     it('says how often a service deploys', () => {
         expect(cadenceText({ unit: 'per_day', count: 1 })).toBe('täglich');
@@ -22,7 +21,6 @@ describe('metrics in words', () => {
         expect(tenths(7)).toBe('0,7');
     });
 
-    // req: KPI-03.1
     it('says availability in percent and response time in ms or s', () => {
         expect(availabilityText(996)).toBe('99,6 %');
         expect(availabilityText(1000)).toBe('100 %');

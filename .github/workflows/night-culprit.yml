@@ -18,7 +18,6 @@ on:
 
 permissions:
     contents: read
-    packages: read
 
 concurrency:
     group: night-culprit
@@ -41,16 +40,12 @@ jobs:
         timeout-minutes: 180
         permissions:
             contents: read
-            packages: read
             actions: read
             issues: write
             pull-requests: read
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel

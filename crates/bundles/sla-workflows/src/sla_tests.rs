@@ -22,7 +22,6 @@ fn office(minutes: u32) -> Sla {
     }
 }
 
-// req: TKT-05.4
 #[test]
 fn service_hours_carry_the_rest_over_to_the_next_service_day() {
     // Winter: Berlin is UTC+1. Friday 15:00 plus four service hours.

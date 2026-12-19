@@ -141,9 +141,8 @@ async fn shown(app: &Application, user: &User, key: &str) -> u16 {
         .0
 }
 
-// req: BI-06.1
 #[laravel::test]
-async fn a_dataset_is_shown_only_up_to_the_clearance_on_every_source(app: Application) {
+async fn a_dataset_is_shown_only_up_to_the_clearance_on_every_source_req_bi_06_1_5bea(app: Application) {
     let org = org().await;
     let [a, b] = &org.teams;
     service("component:default/open", "V1", a).await;
@@ -199,9 +198,8 @@ async fn a_dataset_is_shown_only_up_to_the_clearance_on_every_source(app: Applic
 
 /// Every combination of two source classes and a viewer's clearance: never
 /// shown below the highest class of its sources (DAC-02).
-// req: BI-06.1
 #[laravel::test]
-async fn never_shown_below_the_highest_source_class(app: Application) {
+async fn never_shown_below_the_highest_source_class_req_bi_06_1_5bea(app: Application) {
     let org = org().await;
     let [a, b] = &org.teams;
     let classes = ["V1", "V2", "V3"];

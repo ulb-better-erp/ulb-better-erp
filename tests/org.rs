@@ -130,9 +130,8 @@ async fn guests_get_nothing(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-// req: STR-02.1
 #[laravel::test]
-async fn every_signed_in_user_reads_the_organisation_chart(app: Application) -> laravel::Result<()> {
+async fn every_signed_in_user_reads_the_organisation_chart_req_str_02_1_7bd3(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     app.get("/api/org/units")
         .acting_as(&org.member_1)
@@ -422,9 +421,8 @@ async fn only_empty_leaves_are_deleted(app: Application) -> laravel::Result<()> 
 
 // Members and visibility ---------------------------------------------------
 
-// req: ORG-01.1
 #[laravel::test]
-async fn an_institute_sees_only_its_own_members(app: Application) -> laravel::Result<()> {
+async fn an_institute_sees_only_its_own_members_req_org_01_1_30ae(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     let members = |unit: &OrgUnit| format!("/api/org/units/{}/members", unit.id);
     app.get(members(&org.institute_1))
@@ -458,9 +456,8 @@ async fn an_institute_sees_only_its_own_members(app: Application) -> laravel::Re
     Ok(())
 }
 
-// req: ORG-01.2
 #[laravel::test]
-async fn members_are_added_and_removed_decentrally(app: Application) -> laravel::Result<()> {
+async fn members_are_added_and_removed_decentrally_req_org_01_2_c94e(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     let newcomer = User::factory().create().await?;
     let url = format!("/api/org/units/{}/members", org.institute_1_team.id);
@@ -564,9 +561,8 @@ async fn a_release_opens_one_institute_to_another_until_revoked(app: Application
 
 // Levels -------------------------------------------------------------------
 
-// req: GEN-01.2
 #[laravel::test]
-async fn levels_are_data_and_only_the_top_adds_them(app: Application) -> laravel::Result<()> {
+async fn levels_are_data_and_only_the_top_adds_them_req_gen_01_2_5ace(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     let level = json!({ "key": "working-group", "label": "Arbeitsgruppe", "isolated": false, "owns_services": true });
     app.post("/api/org/kinds")
