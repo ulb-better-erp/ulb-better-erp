@@ -19,6 +19,7 @@ use crate::roles::PermissionEntry;
 pub mod audit;
 mod models;
 pub mod settings;
+pub mod tools;
 pub mod usage;
 
 pub use models::AgentSettings;
@@ -80,7 +81,7 @@ fn run_status(call: Call) -> CommandFuture {
             "enabled": on,
             "name": on.then_some(settings.name),
             "tokens_left_today": usage::left(call.user.id).await?,
-            "tools": [],
+            "tools": tools::tools_for(&call.user).await?.into_iter().map(|tool| tool.name).collect::<Vec<_>>(),
         }))
     })
 }
