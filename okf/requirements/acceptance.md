@@ -123,6 +123,15 @@ its slice is built. Only the replaced requirements (GRD-02, GRD-05) and
 the concept phase (VOR) are out. Release 1 is complete when this page has
 no `gap` left.
 
+**A release goes only when its scope is tested [E]** (owner 2026-12-18,
+"klingt sehr gut"): `cargo xtask release-scope tracked.txt` fails while a
+row of the release scope is not `test` and lists the open rows per issue.
+The release workflow runs it before it prepares a release pull request,
+and the CI runs it on that pull request (it changes `VERSION`), also in
+the merge queue, so a gap that lands in between blocks the merge. So every gap gets a tagged test at the
+latest then, also one whose test was written without its tag. Previews of
+`main` (the `:main` image) are no release and are not held back.
+
 A criterion says what is checked, in English; the requirement itself, in
 German, is in the [source](/requirements/source-2026-12-08.md) or on the
 page that defines its ID.
