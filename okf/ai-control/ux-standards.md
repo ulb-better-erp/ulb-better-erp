@@ -65,7 +65,8 @@ explored once, so a catalog with many entries costs one visit per kind.
 | Rule | Principle | Report field | Budget |
 |---|---|---|---|
 | Shortest click path from the start page to every page | 9241-110 suitability for the task; 25010 operability | `maxClickDepth`, per page in the report | ratchet |
-| Every page component is reachable by clicks | 25010 appropriateness recognizability | `notReached` (count) | ratchet |
+| Every page component is reachable by clicks or by an active scenario | 25010 appropriateness recognizability | `notReached`, a page each with its reason | named list, only shrinks |
+| Every page component is the goal (`expect.page`) of an active task scenario | 9241-110 suitability for the task | `pagesWithoutTask`, a page each with its issue | named list, only shrinks |
 | A signed-in page without a visible link to the start page | 9241-110 controllability | `withoutWayHome` | 0 |
 | A control on both sides of a press to another page changes its label or target (the pressed one may change: a "new" badge) | 9241-110 conformity with user expectations; 25023 operational consistency | `inconsistentLabels` | 0 |
 | A page without its own title | 9241-110 self-descriptiveness | `untitled` | 0 |
@@ -98,11 +99,26 @@ becomes reachable can raise the depth: an unreachable page counts as
 worse than any depth, so such a change may raise `maxClickDepth` while
 `notReached` falls (**[U]** needs the owner's OK under the ratchet).
 
+Since 2026-12-18 (#778) both lists of exceptions name their pages, so a
+new page cannot hide behind a count: `notReached` holds the pages no link
+and no active scenario reaches, each with its reason, and
+`pagesWithoutTask` the pages that are the goal of no active scenario yet,
+each with the issue that writes one. A page that is not in the list and
+not reached fails, a listed page that is reached again is a stale line,
+and a page new in either list counts as a looser budget against the base
+branch. A new page (BI, connections, chat, ...) therefore comes with a
+link and a scenario for its task (found at once: the metrics report
+pages of #772). On 2026-12-18 the walk on demo data reached 35 of 39
+pages; 18 pages are the goal of an active scenario, 19 wait for theirs
+under #778, and `v4/Index` has no link yet (#780). The scenario run test
+gets 60 s plus 10 s per scenario, so more scenarios do not time it out.
+
 CI (E2E job, step "Click paths on demo data"): a fresh database with
 `demo:seed`, the walk, the report in the job summary; the step fails on a
 broken budget and on a budget looser than on the base branch. Loosening
 needs the owner, as for coverage floors. A new scenario needs its
-`taskSteps` line, a removed one loses it (`clickpaths.spec.ts`).
+`taskSteps` line, a removed one loses it, and every page is the goal of
+an active scenario or listed (`clickpaths.spec.ts`, Playwright job).
 
 # Not measurable by tooling
 

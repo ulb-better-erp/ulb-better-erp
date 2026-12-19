@@ -18,7 +18,7 @@ x-bi: &bi
 
 x-airflow: &airflow
     <<: *bi
-    image: ghcr.io/ulb-better-erp/mirror/apache/airflow:3.4.1@sha256:027275fd9c9e4a646b4a91e1b2a0cf4cf3bf04b3c6a7f22e7894f1d04ede55f7
+    image: mirror.gcr.io/apache/airflow:3.4.1@sha256:027275fd9c9e4a646b4a91e1b2a0cf4cf3bf04b3c6a7f22e7894f1d04ede55f7
     environment: &airflow-env
         AIRFLOW__CORE__EXECUTOR: LocalExecutor
         AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
@@ -49,7 +49,7 @@ services:
     # Writes the secrets once (docker/bi/secrets.sh); root only to hand each
     # directory to its consumer's user, without a network.
     bi-secrets:
-        image: &bi-db-image ghcr.io/ulb-better-erp/mirror/pgducklake/pgducklake:18-v1.0.2@sha256:4326b48e4fde4257eabee7694777087ccf408522aee3af0e3710eb9f4852d3cb
+        image: &bi-db-image docker.io/pgducklake/pgducklake:18-v1.0.2@sha256:4326b48e4fde4257eabee7694777087ccf408522aee3af0e3710eb9f4852d3cb
         labels: { ulb.zone: n, ulb.stack: bi, ulb.bi.role: secrets }
         entrypoint: [sh, /bi/secrets.sh, /run/bi-secrets]
         user: '0:0'
@@ -136,7 +136,7 @@ services:
 
     # The only way in to Airflow, at a fixed address.
     proxy-bi:
-        image: ghcr.io/ulb-better-erp/mirror/library/caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+        image: mirror.gcr.io/library/caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
         labels: { ulb.zone: n, ulb.stack: bi, ulb.role: proxy }
         read_only: true
         user: '65532:65532'

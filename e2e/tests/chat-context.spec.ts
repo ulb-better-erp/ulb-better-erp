@@ -61,7 +61,7 @@ async function ticket(page: Page): Promise<string> {
     return `TK-${new URL(page.url()).pathname.split('/').pop()}`;
 }
 
-// req: CHT-04.1, CHT-04.2, CHT-05.2
+// req: CHT-04.2, CHT-05.2
 test("an artifact's page shows its thread, switches to the space chat and prefills the reference", async ({ page }) => {
     const artifact = await ticket(page);
     await page.goto(`/references/${artifact}`);

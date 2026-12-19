@@ -14,7 +14,6 @@ on:
 
 permissions:
     contents: read
-    packages: read
 
 concurrency:
     group: release
@@ -257,7 +256,7 @@ jobs:
                     echo "::notice::Tag $version exists already."; exit 0
                   fi
                   echo "version=$version" >> "$GITHUB_OUTPUT"
-            - name: Log in to ghcr.io (mirror images, okf/ops/docker.md)
+            - name: Log in to ghcr.io (own image)
               if: steps.gate.outputs.version != ''
               env:
                   GH_TOKEN: ${{ github.token }}
