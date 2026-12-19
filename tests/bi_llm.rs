@@ -27,7 +27,7 @@ static FILES: AtomicU64 = AtomicU64::new(0);
 /// A key file of its own per call.
 fn key_file() -> String {
     let path = std::env::temp_dir().join(format!(
-        "bi-llm-key-{}-{}",
+        "llm-key-{}-{}",
         std::process::id(),
         FILES.fetch_add(1, Ordering::SeqCst)
     ));
@@ -285,4 +285,58 @@ async fn a_provider_the_rules_refuse_is_not_saved(app: Application) {
     );
     let (_, body) = doors::rest(&app, &admin, command("bi_platform.llm.providers.index"), &json!({})).await;
     assert_eq!(body["providers"], json!([]));
+}
+
+/// Only a file `llm-<name>` directly in the key directory is a key file:
+/// no other file of the server can be named, and a link or an oversized
+/// file is never read, so the admin cannot send a server secret to an
+/// endpoint of their choice (B12).
+#[laravel::test]
+async fn only_a_key_file_of_the_key_directory_is_ever_sent(app: Application) {
+    let (admin, _) = people().await;
+    let http = client::fake().with("llm-a.example.org/v1/*", answer("OK", 4));
+    let save = command("bi_platform.llm.providers.save");
+    for path in ["/etc/passwd", "/proc/self/environ", "/run/secrets/db"] {
+        let mut input = provider("extern", "https://llm-a.example.org/v1", 100);
+        input["key_file"] = json!(path);
+        assert_eq!(doors::rest(&app, &admin, save, &input).await.0, 422, "{path}");
+    }
+    let dir = std::env::temp_dir();
+    let stem = format!("llm-guard-{}", std::process::id());
+    let target = dir.join(format!("{stem}-target"));
+    std::fs::write(&target, format!("{KEY}\n")).unwrap();
+    let link = dir.join(format!("{stem}-link"));
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let big = dir.join(format!("{stem}-big"));
+    std::fs::write(
+        &big,
+        "k".repeat(usize::try_from(app::bundles::bi_platform::llm::MAX_KEY_BYTES).unwrap() + 1),
+    )
+    .unwrap();
+    let edge = dir.join(format!("{stem}-edge"));
+    std::fs::write(
+        &edge,
+        "k".repeat(usize::try_from(app::bundles::bi_platform::llm::MAX_KEY_BYTES).unwrap()),
+    )
+    .unwrap();
+    for (file, readable) in [(&link, false), (&big, false), (&edge, true), (&target, true)] {
+        let mut input = provider("extern", "https://llm-a.example.org/v1", 100);
+        input["key_file"] = json!(file.to_string_lossy());
+        let (status, body) = doors::rest(&app, &admin, save, &input).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["key_readable"], readable, "{}", file.display());
+        let (status, _) = doors::rest(
+            &app,
+            &admin,
+            command("bi_platform.llm.providers.test"),
+            &json!({ "name": "extern" }),
+        )
+        .await;
+        assert_eq!(status == 200, readable, "{}: {status}", file.display());
+    }
+    http.assert_sent_count(2);
+    for file in [&link, &big, &edge, &target] {
+        std::fs::remove_file(file).unwrap();
+    }
 }

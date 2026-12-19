@@ -213,3 +213,34 @@ fn a_name_takes_digits_and_dashes_and_the_model_list_its_limit() {
         ),
     ]);
 }
+
+#[test]
+fn a_key_file_is_an_llm_file_directly_in_the_key_directory() {
+    let dir = "/run/secrets";
+    for path in [
+        "/run/secrets/llm-intern",
+        "/run/secrets/llm-a",
+        "/run/secrets/llm-gpu-2",
+    ] {
+        assert!(is_key_file_in(path, dir), "{path}");
+        assert!(is_key_file_in(path, "/run/secrets/"), "{path} with a trailing slash");
+    }
+    let longest = format!("/run/secrets/llm-{}", "a".repeat(MAX_KEY_NAME - 4));
+    assert!(is_key_file_in(&longest, dir), "a name of {MAX_KEY_NAME}");
+    for path in [
+        format!("{longest}a"),
+        "/etc/passwd".to_owned(),
+        "/proc/self/environ".to_owned(),
+        "/run/secrets/db".to_owned(),
+        "/run/secrets/llm-".to_owned(),
+        "/run/secrets/llm-A".to_owned(),
+        "/run/secrets/llm-a/b".to_owned(),
+        "/run/secrets/llm-a.key".to_owned(),
+        "/run/secretsx/llm-a".to_owned(),
+        "/run/llm-a".to_owned(),
+        "llm-a".to_owned(),
+    ] {
+        assert!(!is_key_file_in(&path, dir), "{path}");
+    }
+    assert!(!is_key_file_in("secrets/llm-a", "secrets"), "a relative directory");
+}

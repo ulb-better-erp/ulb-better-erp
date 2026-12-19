@@ -72,7 +72,9 @@ pub enum ProviderError {
     Models,
     #[error("default_model: one of the models")]
     DefaultModel,
-    #[error("key_file: the absolute path of the file that holds the API key, such as /run/secrets/llm-key")]
+    #[error(
+        "key_file: a file llm-<a-z, 0-9, -> directly in the directory of the LLM keys (ULB_BI_LLM_KEY_DIR, by default /run/secrets) that holds the API key, such as /run/secrets/llm-intern"
+    )]
     KeyFile,
     #[error("daily_tokens_per_person and monthly_tokens: at least 1")]
     Budget,
@@ -90,6 +92,28 @@ fn is_model(model: &str) -> bool {
     !model.is_empty()
         && model.chars().count() <= MAX_MODEL
         && !model.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// The longest file name of a key file.
+pub const MAX_KEY_NAME: usize = 64;
+
+/// Whether `path` is a key file directly in `dir`, named `llm-` and then
+/// a-z, 0-9 or `-`: no other file of the server can be named as a key,
+/// so a provider never sends a secret that is not its own (B12).
+#[must_use]
+pub fn is_key_file_in(path: &str, dir: &str) -> bool {
+    let dir = dir.trim_end_matches('/');
+    let Some(name) = path.strip_prefix(dir).and_then(|rest| rest.strip_prefix('/')) else {
+        return false;
+    };
+    dir.starts_with('/')
+        && name.len() <= MAX_KEY_NAME
+        && name.strip_prefix("llm-").is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
 }
 
 /// Checks what the admin entered.

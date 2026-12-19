@@ -34,6 +34,47 @@ pub const MANAGE_LLM: &str = "bi_platform.llm.manage";
 /// Seconds one call to a provider may take.
 pub const TIMEOUT_SECONDS: i64 = 60;
 
+/// The largest key file read; an API key is far shorter.
+pub const MAX_KEY_BYTES: u64 = 4096;
+
+/// The directory of the key files (`ULB_BI_LLM_KEY_DIR`).
+#[derive(Debug, Clone, laravel::config::Section)]
+pub struct LlmKeys {
+    /// Directory that holds one file `llm-<name>` per provider key.
+    #[env("ULB_BI_LLM_KEY_DIR")]
+    pub key_dir: Option<String>,
+}
+
+/// The directory of the key files: `ULB_BI_LLM_KEY_DIR`, else
+/// `/run/secrets`; under `APP_ENV=testing` the temporary directory, where
+/// the tests write their keys.
+#[must_use]
+pub fn key_dir() -> String {
+    let config = laravel::config();
+    config.section::<LlmKeys>().key_dir.clone().unwrap_or_else(|| {
+        if config.app.env.as_str() == "testing" {
+            std::env::temp_dir().to_string_lossy().into_owned()
+        } else {
+            "/run/secrets".to_owned()
+        }
+    })
+}
+
+/// The key in `path`: only a regular file (no link) named as a key file of
+/// the key directory and no larger than [`MAX_KEY_BYTES`] is read, so no
+/// other file of the server can be sent as a key (B12).
+fn read_key(path: &str) -> std::io::Result<String> {
+    let refused = || std::io::Error::new(std::io::ErrorKind::InvalidData, "no key file");
+    if !rules::is_key_file_in(path, &key_dir()) {
+        return Err(refused());
+    }
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() || meta.len() > MAX_KEY_BYTES {
+        return Err(refused());
+    }
+    std::fs::read_to_string(path)
+}
+
 /// A provider as the admin sees it: no key, no key file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProviderView {
@@ -122,7 +163,7 @@ async fn view(row: &BiLlmProvider) -> laravel::Result<ProviderView> {
         daily_tokens_per_person: row.daily_tokens_per_person.unsigned_abs(),
         monthly_tokens: row.monthly_tokens.unsigned_abs(),
         is_default: row.is_default,
-        key_readable: std::fs::metadata(&row.key_file).is_ok_and(|meta| meta.is_file()),
+        key_readable: read_key(&row.key_file).is_ok(),
         cleared_up_to: connections::cleared(&kind).await?.label().to_owned(),
         connection: kind,
         tokens_this_month: tokens_this_month(&row.name).await?,
@@ -174,6 +215,9 @@ pub async fn save(user_id: u64, input: &ProviderInput) -> laravel::Result<Provid
     require_manage(user_id).await?;
     refuse_in(ZONE)?;
     let provider = rules::check(input).map_err(|error| laravel::abort_with(422, error.to_string()))?;
+    if !rules::is_key_file_in(&provider.key_file, &key_dir()) {
+        return Err(laravel::abort_with(422, rules::ProviderError::KeyFile.to_string()));
+    }
     store_provider(&provider).await?;
     let name = &provider.name;
     let row = BiLlmProvider::first_where(BiLlmProvider::name.eq(name.as_str()))
@@ -246,7 +290,7 @@ fn failed(problem: &str) -> laravel::Error {
 }
 
 async fn send(provider: &Provider, request: &ChatRequest) -> laravel::Result<ChatAnswer> {
-    let key = std::fs::read_to_string(&provider.key_file).map_err(|error| {
+    let key = read_key(&provider.key_file).map_err(|error| {
         laravel::abort_with(
             503,
             format!("the provider's key file cannot be read ({})", error.kind()),
