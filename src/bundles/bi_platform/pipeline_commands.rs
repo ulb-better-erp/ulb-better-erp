@@ -121,7 +121,7 @@ inventory::submit! {
         bundle: KEY, name: "bi_platform.pipelines.deploy", method: Method::Post,
         path: "/api/bi/pipelines/{key}/deployments", status: 201,
         description: "Deploys a pipeline version (the latest when no version is given) so that Airflow runs it. \
-            Needs bi_platform.pipelines.author on the root and is refused for the version's own author (four \
+            Needs bi_platform.pipelines.deploy on the root and is refused for the version's own author (four \
             eyes). 422 when the deployed pipelines would no longer form one graph: a table written by two \
             pipelines, an input no deployed pipeline writes, a Python node. 404 when missing or hidden.",
         input_schema: export_schema, run: run_deploy,

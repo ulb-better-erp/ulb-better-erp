@@ -85,6 +85,14 @@ inventory::submit! {
     }
 }
 
+inventory::submit! {
+    PermissionEntry {
+        key: deploy::DEPLOY,
+        root_only: true,
+        description: "Deploy versions of warehouse pipelines that someone else saved (four eyes, PIPE-10).",
+    }
+}
+
 /// A pipeline names nodes, SQL and catalog services, never a person [D].
 impl Classified for BiPipeline {
     const CLASS: InformationClass = InformationClass::V2;
