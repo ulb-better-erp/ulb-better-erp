@@ -262,13 +262,13 @@ sources:
 * The image is built with Buildx (GitHub Actions cache).
 * `cargo xtask image-check` on `docker image inspect`: entry point
   `["/ulb"]`, command `["serve"]`, health check through the CLI, user
-  `65532:65532`, size at most `image_bytes` of `budgets.json` (21 MB
+  `65532:65532`, size at most `image_bytes` of `budgets.json` (22 MB
   [E] 2026-12-16: the release build uses fat LTO with one codegen unit,
   which took the image from 24.07 MB to 19.79 MB and the Image job from
   21 to 38 minutes; the budget sits just above that, so a jump such as
   debug symbols or a shell fails at once and growth by features is looked
   at every few bundles; [D] 2026-12-17: 20.51 MB with `strategy-okr`,
-  raised to 21 MB). The budget is raised only with `owner-review`.
+  raised to 21 MB; [D] 2026-12-19: 21.54 MB with the requirement chain, raised to 22 MB). The budget is raised only with `owner-review`.
 * `/bin/sh` must not start in the image; `ulb list` must answer;
   `ulb healthcheck` must fail without a server.
 * The zone V3 image is built from the same `Dockerfile` with

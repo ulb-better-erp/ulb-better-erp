@@ -4564,6 +4564,10 @@ dependencies = [
 [[package]]
 name = "ulb-bundle-ai-agent"
 version = "0.0.0"
+dependencies = [
+ "thiserror",
+ "ulb-core",
+]
 
 [[package]]
 name = "ulb-bundle-approvals"
@@ -4581,8 +4585,11 @@ version = "0.0.0"
 name = "ulb-bundle-bi-platform"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
  "thiserror",
+ "ulb-bundle-software-catalog",
  "ulb-core",
+ "ulb-pipeline",
 ]
 
 [[package]]
@@ -4678,6 +4685,9 @@ dependencies = [
 [[package]]
 name = "ulb-bundle-penpot-link"
 version = "0.0.0"
+dependencies = [
+ "ulb-core",
+]
 
 [[package]]
 name = "ulb-bundle-personnel"

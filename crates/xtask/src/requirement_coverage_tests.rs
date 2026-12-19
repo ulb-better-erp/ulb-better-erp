@@ -183,3 +183,21 @@ fn an_id_is_partly_tested_only_between_none_and_all_of_its_rows() {
     let (_, total) = coverage(&rows);
     assert_eq!((total.ids, total.ids_tested, total.ids_partly), (3, 2, 1));
 }
+
+#[test]
+fn a_release_needs_every_row_of_its_scope_on_test() {
+    assert_eq!(
+        release_gaps(&rows()),
+        [
+            "release scope: #12 has gaps: WI-03.1".to_owned(),
+            "release scope: #98 has gaps: STR-01.2".to_owned(),
+            "release scope: #99 has gaps: STR-03".to_owned(),
+        ]
+    );
+    let tested = ledger(&page(&[
+        "| STR-01.1 | a | test |",
+        "| WI-01 | e | later #7 |",
+        "| WI-02 | f | replaced |",
+    ]));
+    assert_eq!(release_gaps(&tested), Vec::<String>::new());
+}

@@ -51,6 +51,20 @@ describe('commands over REST', () => {
         expect(offenders).toEqual([]);
     });
 
+    it('a call nobody awaits handles its failure, so a failed or aborted read never crashes the page', () => {
+        // Found with #79: an aborted read on leaving the page rejected unhandled and ended the click-path walk.
+        const offenders = sources(JS).flatMap((path) => {
+            const text = readFileSync(path, 'utf8');
+            return [...text.matchAll(/void command\(/g)].flatMap((match) => {
+                const rest = text.slice(match.index);
+                const end = rest.search(/\n\s*(return\b|\}, \[)/);
+                const statement = end < 0 ? rest : rest.slice(0, end);
+                return statement.includes('.catch(') ? [] : [relative(JS, path)];
+            });
+        });
+        expect(offenders).toEqual([]);
+    });
+
     it('lists only files that still call fetch', () => {
         const stale = Object.keys(OWN_FETCH).filter((path) => !/\bfetch\(/.test(readFileSync(join(JS, path), 'utf8')));
         expect(stale).toEqual([]);

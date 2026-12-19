@@ -18,12 +18,19 @@
 mod commands;
 mod datasets;
 mod demo;
+pub mod deploy;
 mod models;
+mod pipeline_commands;
+pub mod pipelines;
+pub mod semantic;
+
+pub mod query;
+pub mod warehouse;
 
 use ulb_core::{Classified, InformationClass};
 
 pub use datasets::{DatasetView, index, register, show, store, visible};
-pub use models::BiDataset;
+pub use models::{BiDataset, BiPipeline, BiPipelineVersion};
 
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
@@ -37,7 +44,17 @@ pub const MANAGE: &str = "bi_platform.manage";
 /// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 2] = ["bi_platform.datasets.index", "bi_platform.datasets.show"];
+pub const GATED_READS: [&str; 9] = [
+    "bi_platform.datasets.index",
+    "bi_platform.datasets.show",
+    "bi_platform.models.index",
+    "bi_platform.models.show",
+    "bi_platform.pipelines.index",
+    "bi_platform.pipelines.show",
+    "bi_platform.pipelines.export",
+    "bi_platform.pipelines.versions",
+    "bi_platform.pipelines.deployed",
+];
 
 inventory::submit! {
     BundleEntry {
@@ -55,6 +72,40 @@ inventory::submit! {
     }
 }
 
+inventory::submit! {
+    PermissionEntry {
+        key: pipelines::VIEW,
+        root_only: true,
+        description: "See the warehouse pipelines whose source services are within the clearance (PIPE-09).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: pipelines::AUTHOR,
+        root_only: true,
+        description: "Save versions of warehouse pipelines whose source services are within the clearance (PIPE-09).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: deploy::DEPLOY,
+        root_only: true,
+        description: "Deploy versions of warehouse pipelines that someone else saved (four eyes, PIPE-10).",
+    }
+}
+
+/// A pipeline names nodes, SQL and catalog services, never a person [D].
+impl Classified for BiPipeline {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// A version holds the file of a pipeline and its author's account id.
+impl Classified for BiPipelineVersion {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
 /// A dataset names a title and catalog services, never a person; its rows
 /// stay in the warehouse [D].
 impl Classified for BiDataset {
@@ -64,3 +115,16 @@ impl Classified for BiDataset {
 inventory::submit! {
     crate::registry::search::NotSearchable { bundle: KEY, reason: "datasets are found on the dashboards that use them (#413)" }
 }
+
+/// Reads of the bundle beside [`GATED_READS`] whose method is not `GET`
+/// (a tile query takes a JSON body): each answers only through [`visible`]
+/// as well (`every_bi_read_command_declares_its_datasets`).
+pub const GATED_POST_READS: [&str; 1] = ["bi_platform.query"];
+
+/// The commands of the bundle that change something; every other command
+/// is a read and must be in [`GATED_READS`] or [`GATED_POST_READS`].
+pub const WRITES: [&str; 3] = [
+    "bi_platform.datasets.store",
+    "bi_platform.pipelines.import",
+    "bi_platform.pipelines.deploy",
+];

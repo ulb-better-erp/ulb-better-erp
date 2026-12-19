@@ -40,7 +40,7 @@ export default defineConfig({
         process.env.VITEST
             ? []
             : laravel({
-                  input: 'resources/js/app.tsx',
+                  input: ['resources/js/app.tsx', 'resources/js/chat-app.tsx'],
                   refresh: ['resources/views/**'],
                   // The Rust server uses HTTP by default.
                   detectTls: false,

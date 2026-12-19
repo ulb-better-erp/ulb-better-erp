@@ -19,3 +19,29 @@ pub struct BiDataset {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A pipeline of the warehouse (#421): its key and the title of its latest
+/// version; the file itself is in [`BiPipelineVersion`].
+#[model(table = "bi_pipelines")]
+pub struct BiPipeline {
+    pub id: u64,
+    pub key: String,
+    pub title: String,
+    pub created_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// One saved version of a pipeline, append-only (PIPE-10): the canonical
+/// file, its spec and the catalog services of its source nodes.
+#[model(table = "bi_pipeline_versions")]
+pub struct BiPipelineVersion {
+    pub id: u64,
+    pub pipeline_id: u64,
+    pub number: i64,
+    pub text: String,
+    pub spec: Json<serde_json::Value>,
+    pub sources: Json<Vec<String>>,
+    pub created_by: u64,
+    pub saved_at: Timestamp,
+}

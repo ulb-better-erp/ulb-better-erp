@@ -82,7 +82,8 @@ sources:
   `draft`, or `gap #`, `in arbeit`, `abgenommen`, `abgelehnt` in the text),
   or, with a GitHub token, when the issue's first paragraph does not link
   the file or the issue lacks `anforderung`.
-* **[D]** `requirement-tests` keeps the `// req: WI-07.1` markers. The
+* **[D]** `requirement-tests` keeps the requirement tags of the tests
+  (since 2026-12-18 `@WI-07.1:3f9a` in the test name, [acceptance](/requirements/acceptance.md)). The
   criteria are copied into the requirement files; `acceptance.md` keeps its
   scope column and stays the input of `requirement-tests` until that check
   reads the files and the issue labels (a criterion of a requirement whose
@@ -149,7 +150,7 @@ sources:
   `okf/requirements/acceptance.md` and `acceptance-<area>.md` may change
   together with code. Their `test` / `gap #n` column is tracking data, not
   prose: `cargo xtask requirement-tests` fails a `gap` row that has a
-  `// req:` test and a `test` row without one, so the row and its test can
+  tagged test and a `test` row without one, so the row and its test can
   only land in the same pull request. Requirement files and every other
   `okf/` page stay docs-only. The exception goes away once
   `requirement-tests` reads the criteria from the requirement files and

@@ -3,9 +3,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { type Account, createAccount } from './accounts.ts';
-import type { AxeViolation, ServerTiming, UiDriver, Vitals } from './actors.ts';
+import type { AxeViolation, Persona, ServerTiming, UiDriver, Vitals } from './actors.ts';
 import type { Outcome, UiState } from './bridge.ts';
-import { Scenario, type Step, needsAccount, substitute } from './scenario.ts';
+import { RUNNABLE_PERSONAS, Scenario, type Step, needsAccount, substitute } from './scenario.ts';
 
 // The scenario runner (issue #191): every run gets its own browser context and, where needed, its
 // own fresh account, so parallel runs share no state and give the same verdicts as serial ones.
@@ -104,10 +104,15 @@ export function unmet(expected: Extract<Step, { expect: unknown }>['expect'], st
     return null;
 }
 
+/** Whether the runner can create `persona` now (narrows to the driver's `Persona`). */
+function isRunnable(persona: string): persona is Persona {
+    return (RUNNABLE_PERSONAS as readonly string[]).includes(persona);
+}
+
 export async function runScenario(driver: UiDriver, scenario: Scenario, run = 1): Promise<RunResult> {
     const started = performance.now();
     const persona = scenario.persona;
-    if (scenario.status === 'pending' || (persona !== 'guest' && persona !== 'staff')) {
+    if (scenario.status === 'pending' || !isRunnable(persona)) {
         throw new Error(`${scenario.name} is pending; the runner plays active scenarios only`);
     }
     const account: Account | undefined = needsAccount(scenario) ? createAccount('scenario') : undefined;

@@ -133,6 +133,59 @@ Decided by Claude under the owner's delegation; overridable.
   it in `requirements.index`; never the team's other requirements. A
   closed intake keeps the submitter's read access.
 
+# Built in #79 [D]
+
+Decided by Claude under the owner's delegation (2026-12-16: decide on the
+basis of earlier decisions, the owner may revise); overridable.
+
+* **Bundle `penpot-link`:** `penpot_links` (requirement, URL, Penpot file
+  ID, title, preview file, creator; one link per design and requirement,
+  at most 20 per requirement). Commands `penpot_link.list|store|destroy`
+  under `/api/requirements/{id}/penpot-links`; the panel "Designs in
+  Penpot" on the requirement's page.
+* **Only our Penpot:** a link must be `https://` on the host of
+  `PENPOT_URL` (default `https://design.penpot.app`), without credentials,
+  with a `file-id` that is a UUID; anything else is refused, so a
+  requirement cannot carry links to other sites dressed as designs.
+* **Title and preview are given by the team** and stored with the link:
+  the platform holds no Penpot token and never calls Penpot, so nothing of
+  Penpot is copied or synchronised (slice decision). The preview is an
+  image file of the requirement's space; a submitter outside the team sees
+  the link without the preview. Fetching the title from Penpot with a
+  token stays possible later without changing the stored link.
+
+# Built in #73 [D]
+
+Decided by Claude under the owner's delegation (2026-12-16: decide on the
+basis of earlier decisions, the owner may revise); overridable.
+
+* **Chain (ANF-02):** `requirement_section_items` links a section key of
+  a requirement to a work item (at most 20 per section). Commands
+  `requirements.chain` (GET), `requirements.chain.link` and
+  `requirements.chain.unlink` under `/api/requirements/{id}/chain`; the
+  panel "Stand der Umsetzung" on the requirement's page. Each linked work
+  item shows its merge requests and every environment of its repository
+  (`delivery_of`), review apps with their merge request. Links follow the
+  section key, so they survive new versions; a section that a version
+  drops leaves the chain and takes no new link.
+* **Stages (ANF-03, `ulb_bundle_requirements::chain`):** a work item is
+  in progress once moved between board columns or with a merge request,
+  on test with a merge request on an available review app or merged,
+  live when merged while an environment of tier `production` is available
+  or when closed (by hand too). A section is submitted until the
+  requirement is released, then follows its least advanced work item; one
+  started item makes it in progress. "Live" does not check that this very
+  merge was deployed: the platform reads no single deployments [V].
+* **Feedback:** the job `requirements.stages` (every minute, internal
+  flow) records each section's stage; a change writes a
+  `requirement_feedback` entry that the requirement's readers see, and a
+  mail to the submitter through the mail gateway when it is on. The first
+  stage of a section is recorded without feedback. Spaces with the bundle
+  switched off are skipped.
+* **Who sees what:** who sees the space sees the stages and the work items
+  they may see themselves; a submitter outside the team sees stages and
+  feedback, never a work item (STK-02).
+
 # Stakeholder portal [V]
 
 * **Slim view (STK-02, STK-05):** `/portal/requirements` lists the
@@ -170,5 +223,6 @@ Decided by Claude under the owner's delegation; overridable.
 | R4 | A marker or image smuggles script or names a file of another space | Markers are numbers and a short text, unknown fields refused, painted on a canvas; images must be files of the requirement's space | `images_are_files_of_the_space_and_carry_markers`, `unknown_fields_are_refused_not_dropped` |
 | R5 | One door offers what the other refuses | Every command runs through REST and MCP in one test | `every_command_answers_alike_through_rest_and_mcp` |
 | R6 | Mass writes | One write limit per account on both doors (#237) | `every_write_command_is_limited_per_account_on_both_doors` |
-| R7 | A stakeholder reads the team's other requirements, tickets or work items (portal) | Submitter reads only their own submissions (#74); portal open, #76 | `whoever_is_not_in_the_team_submits_through_an_open_intake` |
+| R7 | A stakeholder reads the team's other requirements, tickets or work items (portal) | Submitter reads only their own submissions (#74) and of the chain only stages and feedback, no work item (#73); portal open, #76 | `whoever_is_not_in_the_team_submits_through_an_open_intake`, `progress_shows_also_when_a_step_was_set_by_hand` |
 | R8 | A submitter approves their own submission, or submits to a closed or switched-off intake | The submitter is a writer of version 1; closed and unknown intakes answer `404` alike; the door checks the switch of the intake's own space (`403` only to who sees that space) | `a_submission_enters_the_approval_workflow`, `whoever_is_not_in_the_team_submits_through_an_open_intake`, `the_switch_of_the_intakes_space_refuses_a_submission_at_the_door` |
+| R9 | A writer links a work item of a team they do not see, learns of one through the chain, or unlinks another requirement's link | Linking needs `requirements.write` and a work item the writer sees (`404` alike otherwise); the chain shows each viewer only work items they see; a link is removed only through its own requirement; at most 20 per section; both doors alike, the bundle's switch per space | `a_section_leads_to_its_work_items_merge_requests_and_environments`, `a_link_is_removed_only_through_its_own_requirement`, `a_section_links_at_most_its_limit_whatever_the_others_hold`, `every_chain_command_answers_alike_through_rest_and_mcp`, `the_switch_of_the_space_stops_the_chain` |

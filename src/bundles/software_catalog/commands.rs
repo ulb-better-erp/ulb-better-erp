@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 use ulb_bundle_software_catalog::view::{Filter, MAX_QUERY};
 
 use super::{KEY, change, detail, find, listing, update_meta};
+use crate::outbox::connections::answers::{ServiceAnswer, entity_in};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -69,6 +70,9 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "software_catalog.show", space: SpaceOf::Object(no_space_of_entity) } }
+inventory::submit! {
+    ServiceAnswer { command: "software_catalog.show", service: entity_in }
+}
 
 /// The text in `name`: a path or query value of digits arrives as a number
 /// (`ulb_core::registry::rest_input`), so a name such as `2024` is text too.
@@ -149,6 +153,9 @@ inventory::submit! {
 inventory::submit! {
     CommandSpace { command: "software_catalog.meta.update", space: SpaceOf::Object(no_space_of_entity) }
 }
+inventory::submit! {
+    ServiceAnswer { command: "software_catalog.meta.update", service: entity_in }
+}
 
 fn run_meta_update(call: Call) -> CommandFuture {
     Box::pin(async move {
@@ -203,6 +210,9 @@ inventory::submit! {
 inventory::submit! {
     CommandSpace { command: "software_catalog.change", space: SpaceOf::Object(no_space_of_entity) }
 }
+inventory::submit! {
+    ServiceAnswer { command: "software_catalog.change", service: entity_in }
+}
 
 fn run_change(call: Call) -> CommandFuture {
     Box::pin(async move {
@@ -243,6 +253,9 @@ inventory::submit! {
 }
 inventory::submit! {
     CommandSpace { command: "software_catalog.docs", space: SpaceOf::Object(no_space_of_entity) }
+}
+inventory::submit! {
+    ServiceAnswer { command: "software_catalog.docs", service: entity_in }
 }
 inventory::submit! {
     ShowsNoPersons {

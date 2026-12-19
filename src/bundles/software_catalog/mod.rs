@@ -102,12 +102,21 @@ pub async fn entities() -> laravel::Result<Vec<Entity>> {
 /// The list as the page and `software_catalog.index` show it.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Listing {
-    pub entities: Vec<Summary>,
+    pub entities: Vec<Listed>,
     pub facets: Facets,
     pub total: usize,
     /// Sources with something to say: not read, refused documents or
     /// references another source held first.
     pub sources: Vec<SourceView>,
+}
+
+/// One row of the list: the entity and how many of its connections are
+/// suspended (#369).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    pub summary: Summary,
+    pub suspended_connections: usize,
 }
 
 /// A source as the pages show it.
@@ -169,8 +178,15 @@ async fn sources(viewer_id: u64) -> laravel::Result<Vec<SourceView>> {
 /// A database error.
 pub async fn listing(viewer_id: u64, filter: &Filter) -> laravel::Result<Listing> {
     let all = entities().await?;
+    let suspended = crate::outbox::connections::links::suspended_counts().await?;
     Ok(Listing {
-        entities: view::list(&all, filter),
+        entities: view::list(&all, filter)
+            .into_iter()
+            .map(|summary| Listed {
+                suspended_connections: suspended.get(&summary.reference).copied().unwrap_or(0),
+                summary,
+            })
+            .collect(),
         facets: view::facets(&all),
         total: all.len(),
         sources: sources(viewer_id)
@@ -202,6 +218,10 @@ pub struct Shown {
     pub may_change: bool,
     /// Whether the entity names docs (#340).
     pub has_docs: bool,
+    /// Its links to connection kinds and their state (#369): `{kind,
+    /// state, reason}`; a suspended one is a problem to the people who
+    /// own the service.
+    pub connections: Vec<serde_json::Value>,
 }
 
 /// The entity `kind:namespace/name` with its relations, its source and its
@@ -234,6 +254,7 @@ pub async fn detail(viewer_id: u64, kind: &str, namespace: &str, name: &str) -> 
         changes: change::changes_of(&reference).await?,
         may_change: change::may_change(viewer_id, &reference, source_row.as_ref()).await?,
         has_docs: docs::has_docs(&entity) && meta::docs_admitted(&meta::values_of(&reference).await?),
+        connections: crate::outbox::connections::links::of_service(&reference).await?,
     })
 }
 

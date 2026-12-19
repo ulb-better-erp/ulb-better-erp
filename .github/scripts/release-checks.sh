@@ -36,6 +36,10 @@ prepare() {
       echo "::error::The nightly issue \"$title\" is open; fix it before a release."; exit 1
     fi
   done
+  # A release goes only when every criterion of its scope is tested
+  # (okf/requirements/acceptance.md); previews of main need no release.
+  git ls-files > "${RUNNER_TEMP:-/tmp}/tracked.txt"
+  cargo xtask release-scope "${RUNNER_TEMP:-/tmp}/tracked.txt"
 }
 
 mutation_evidence() {

@@ -216,6 +216,12 @@ The issue numbers were read from the titles and bodies of all issues on
 | PIPE-12 | [BI pipelines](/requirements/bi-pipelines.md) | #422 |
 | PIPE-13 | [BI pipelines](/requirements/bi-pipelines.md) | #424 |
 | PIPE-14 | [BI pipelines](/requirements/bi-pipelines.md) | #425 |
+| PIPE-15 | [BI pipelines](/requirements/bi-pipelines.md) | #766 |
+| PIPE-16 | [BI pipelines](/requirements/bi-pipelines.md) | #767 |
+| PIPE-17 | [BI pipelines](/requirements/bi-pipelines.md) | #768 |
+| PIPE-18 | [BI pipelines](/requirements/bi-pipelines.md) | #769 |
+| PIPE-19 | [BI pipelines](/requirements/bi-pipelines.md) | #770 |
+| PIPE-20 | [BI pipelines](/requirements/bi-pipelines.md) | #771 |
 | CAT-01 | [Software catalog](/requirements/software-catalog.md) | #335, #340 |
 | CAT-02 | [Software catalog](/requirements/software-catalog.md) | #335, #336, #337 |
 | CAT-03 | [Software catalog](/requirements/software-catalog.md) | #335, #339 |
@@ -236,6 +242,7 @@ The issue numbers were read from the titles and bodies of all issues on
 | BI-13 | [BI platform](/requirements/bi-platform.md) | #413, #417 |
 | BI-14 | [BI platform](/requirements/bi-platform.md) | #413 |
 | BI-15 | [BI platform](/requirements/bi-platform.md) | #415, #416 |
+| BI-16 | [BI platform](/requirements/bi-platform.md) | #416 |
 | CLS-01 | [Service lifecycle](/requirements/service-lifecycle.md) | #706, #711 |
 | CLS-02 | [Service lifecycle](/requirements/service-lifecycle.md) | #707, #711 |
 | CLS-03 | [Service lifecycle](/requirements/service-lifecycle.md) | #708, #711 |

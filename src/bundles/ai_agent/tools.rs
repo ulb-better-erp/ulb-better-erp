@@ -1,0 +1,193 @@
+//! The agent's tools (CHT-09.3, CHT-09.4, slice 3, #824): registry commands,
+//! offered as the admin's allow-list intersected with the commands the
+//! asking account may run at all (a read-only account: `GET` only). The
+//! command's own rights check runs when it executes; a write proposal is
+//! confirmed, with the confirmer's rights, in slice 5. A `GET` command runs through
+//! [`crate::registry::execute`] with the asker's rights; every other command
+//! only becomes a proposal and never runs here. Every call is logged
+//! ([`super::audit`]) without the arguments' values or the result data.
+//! Commands of a bundle that is switched off are not offered.
+
+use serde_json::{Map, Value, json};
+use ulb_bundle_ai_agent::rules::{Method, Route, route, select_tools};
+
+use crate::models::User;
+use crate::registry::{self, Command};
+
+/// A tool as the model sees it: one registry command.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolSpec {
+    /// The command's name.
+    pub name: &'static str,
+    /// The command's description.
+    pub description: &'static str,
+    /// The command's input schema.
+    pub input_schema: Value,
+    /// Whether the command writes (any method but `GET`): a call becomes a
+    /// proposal.
+    pub writes: bool,
+}
+
+/// What a tool call gives back.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// A `GET` command ran with the asker's rights; its answer as REST gives it.
+    Result(Value),
+    /// A writing command: nothing ran; a person confirms it later.
+    Proposal {
+        /// The command's name.
+        command: &'static str,
+        /// The arguments as the model sent them.
+        input: Map<String, Value>,
+    },
+    /// Refused: the status REST answers (`403`, `404`, `422`, ...) and the
+    /// message.
+    Error {
+        /// HTTP status.
+        status: u16,
+        /// The refusal's message.
+        message: String,
+    },
+    /// The name is not one of the tools offered to the asker; nothing ran.
+    UnknownTool,
+}
+
+/// The tools offered to `user`: empty while the agent is off; else the
+/// registered commands on the allow-list that `user` may run, sorted by
+/// name, without duplicates.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn tools_for(user: &User) -> laravel::Result<Vec<ToolSpec>> {
+    Ok(offered(user).await?.into_iter().map(spec).collect())
+}
+
+async fn offered(user: &User) -> laravel::Result<Vec<&'static Command>> {
+    let settings = super::settings::load().await?;
+    if !settings.enabled {
+        return Ok(Vec::new());
+    }
+    let commands = registry::commands();
+    let switches = registry::all_switches().await?;
+    let allowed: Vec<&str> = settings.allow_list.iter().map(String::as_str).collect();
+    let permitted: Vec<&str> = commands
+        .iter()
+        .filter(|command| {
+            ulb_core::registry::is_on(command.bundle, None, &switches, &registry::depends_on)
+                && registry::may_run(user, command)
+        })
+        .map(|command| command.name)
+        .collect();
+    Ok(select_tools(&allowed, &permitted)
+        .iter()
+        .filter_map(|name| commands.iter().copied().find(|command| command.name == name))
+        .collect())
+}
+
+fn spec(command: &'static Command) -> ToolSpec {
+    ToolSpec {
+        name: command.name,
+        description: command.description,
+        input_schema: (command.input_schema)(),
+        writes: route(rule_method(command.method)) == Route::Propose,
+    }
+}
+
+const fn rule_method(method: registry::Method) -> Method {
+    match method {
+        registry::Method::Get => Method::Get,
+        registry::Method::Post => Method::Post,
+        registry::Method::Put => Method::Put,
+        registry::Method::Patch => Method::Patch,
+        registry::Method::Delete => Method::Delete,
+    }
+}
+
+/// Calls the tool `name` for `user` with `arguments` and logs the call.
+///
+/// # Errors
+///
+/// A database error (refusals are [`Outcome::Error`]).
+pub async fn call(user: User, name: &str, arguments: Value) -> laravel::Result<Outcome> {
+    let user_id = user.id;
+    let tool = offered(&user).await?.into_iter().find(|command| command.name == name);
+    let Some(command) = tool else {
+        log(
+            user_id,
+            "tool.refused",
+            json!({ "tool": loggable_name(name), "length": name.chars().count(), "outcome": "unknown_tool" }),
+        )
+        .await?;
+        return Ok(Outcome::UnknownTool);
+    };
+    let Value::Object(input) = arguments else {
+        let outcome = Outcome::Error {
+            status: 422,
+            message: "Die Argumente müssen ein JSON-Objekt sein.".to_owned(),
+        };
+        log(
+            user_id,
+            "tool.refused",
+            json!({ "tool": name, "outcome": "error", "status": 422 }),
+        )
+        .await?;
+        return Ok(outcome);
+    };
+    if route(rule_method(command.method)) == Route::Propose {
+        log(user_id, "tool.proposed", json!({ "tool": name, "outcome": "proposal" })).await?;
+        return Ok(Outcome::Proposal {
+            command: command.name,
+            input,
+        });
+    }
+    match registry::execute(command, user, input).await {
+        Ok(result) => {
+            log(user_id, "tool.call", json!({ "tool": name, "outcome": "result" })).await?;
+            Ok(Outcome::Result(result))
+        }
+        Err(error) if error.status().as_u16() < 500 => {
+            let status = error.status().as_u16();
+            log(
+                user_id,
+                "tool.refused",
+                json!({ "tool": name, "outcome": "error", "status": status }),
+            )
+            .await?;
+            Ok(Outcome::Error {
+                status,
+                message: error.to_string(),
+            })
+        }
+        Err(error) => {
+            let status = error.status().as_u16();
+            log(
+                user_id,
+                "tool.failed",
+                json!({ "tool": name, "outcome": "error", "status": status }),
+            )
+            .await?;
+            Err(error)
+        }
+    }
+}
+
+/// The name as the log may keep it: only a name shaped like a command name
+/// (`[a-z0-9_.]`, at most [`MAX_LOGGED_NAME`] characters). The log cannot be
+/// deleted from, so text the model made up (it may carry personal data)
+/// never goes in.
+fn loggable_name(name: &str) -> Option<&str> {
+    let shaped = !name.is_empty()
+        && name.chars().count() <= MAX_LOGGED_NAME
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
+    shaped.then_some(name)
+}
+
+/// Longest unknown tool name written to the log.
+const MAX_LOGGED_NAME: usize = 96;
+
+async fn log(user_id: u64, kind: &str, detail: Value) -> laravel::Result<()> {
+    super::audit::record(user_id, kind, detail).await
+}

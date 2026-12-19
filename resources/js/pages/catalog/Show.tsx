@@ -116,6 +116,19 @@ function Notices({ entity }: { entity: Shown }) {
                     )}
                 </div>
             )}
+            {entity.connections
+                .filter((connection) => connection.state === 'suspended')
+                .map((connection) => (
+                    <p
+                        key={connection.kind}
+                        className="mb-4 max-w-prose rounded-md border border-red-700 p-3 text-red-800 dark:border-red-400 dark:text-red-300"
+                    >
+                        {t('catalog.connectionSuspended', {
+                            kind: connection.kind,
+                            reason: connection.reason ?? '',
+                        })}
+                    </p>
+                ))}
             {entity.conflicts_with.length > 0 && (
                 <p className="mb-4 max-w-prose">
                     {t('catalog.conflictsWith', { paths: entity.conflicts_with.join(', ') })}

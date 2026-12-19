@@ -7,6 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T09:40:00Z }
 x-ulb-issue: 667
 x-ulb-origin: conversation
 x-ulb-system: ci
+x-ulb-aspects: open
 sources:
   - id: owner
     resource: project thread "Measure pipeline health weekly", 2026-12-17 09:26 UTC
