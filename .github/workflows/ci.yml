@@ -218,6 +218,12 @@ jobs:
                     git diff --no-renames --name-only "$BASE" HEAD > changed-files.txt
                   fi
                   cargo xtask version-change "$head_ref" "$author" VERSION changed-files.txt
+                  # The release pull request (it changes VERSION) merges only with its whole
+                  # scope tested (okf/requirements/acceptance.md): checked again in the queue.
+                  if grep -qx VERSION changed-files.txt; then
+                    git ls-files > scope-files.txt
+                    cargo xtask release-scope scope-files.txt
+                  fi
             - name: A change of a central list stays alone (central-lists.txt)
               if: github.event_name == 'pull_request'
               env:
