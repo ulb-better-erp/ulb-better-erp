@@ -263,8 +263,8 @@ export class HeadlessDriver implements UiDriver {
             if (response !== null && !response.ok)
                 throw new Error(`the app answered HTTP ${response.status} for /login`);
             const ui = await this.bridge(actor);
-            if (persona === 'staff') {
-                const account = given ?? createAccount('driver');
+            if (persona !== 'guest') {
+                const account = given ?? createAccount('driver', persona === 'org-admin');
                 await ui.fill('login.email', account.email);
                 await ui.fill('login.password', account.password);
                 const signedIn = await this.act(actor, (bridge) => bridge.press('login.submit'));

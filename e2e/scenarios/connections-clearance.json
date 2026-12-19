@@ -1,0 +1,18 @@
+{
+    "name": "connections-clearance",
+    "goal": "An administrator checks which external connections are cleared for which data class and which service links are suspended.",
+    "requirements": ["DAC-01"],
+    "persona": "org-admin",
+    "optimalSteps": 1,
+    "pagesNeeded": 2,
+    "steps": [
+        {
+            "press": "shell.nav:data-connections"
+        },
+        {
+            "expect": {
+                "page": "data-connections/Index"
+            }
+        }
+    ]
+}

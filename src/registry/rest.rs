@@ -49,5 +49,6 @@ async fn answer(
     if command.status == 204 {
         return Ok(Response::new(()).with_status(204));
     }
-    Ok(Response::new(Json(value)).with_status(command.status))
+    let status = super::status::of(command, &value);
+    Ok(Response::new(Json(value)).with_status(status))
 }
