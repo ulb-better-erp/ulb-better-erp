@@ -14,8 +14,10 @@ export default defineConfig({
     retries: 0,
     timeout: 30_000,
     // The whole run: 5 minutes was reached at 345 tests (PR 384, 2026-12-14), and every new page
-    // adds 8 walk tests. A hanging test still fails after `timeout` alone.
-    globalTimeout: 10 * 60_000,
+    // adds 8 walk tests. 10 minutes was reached at 529 tests (2026-12-19: main's run ended at "10.0m" and
+    // the next page's tests ran into it); the job's own limit is 30. A hanging test still fails after
+    // `timeout` alone.
+    globalTimeout: 15 * 60_000,
     // PLAYWRIGHT_JSON_OUTPUT_FILE (set by the CI runs) adds the JSON report that
     // `cargo xtask requirement-results` reads: only a green test proves its criterion.
     reporter: [...base, ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? json : [])],
