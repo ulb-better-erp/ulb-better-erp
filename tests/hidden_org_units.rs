@@ -829,14 +829,19 @@ fn mask(text: &str, values: &[String]) -> String {
     text
 }
 
-/// Both bodies with every value in which their inputs differ masked.
+/// Both bodies with every value in which their inputs differ masked, the
+/// values of either input in both bodies: a small id (such as `1`) may also
+/// stand in an error text of both answers ("at least 1 entry").
 fn masked_pair(absent: &Value, absent_body: &Value, hidden: &Value, hidden_body: &Value) -> (String, String) {
     let mut pairs = Vec::new();
     differing(absent, hidden, &mut pairs);
-    let (absent_values, hidden_values): (Vec<String>, Vec<String>) = pairs.into_iter().unzip();
+    let values: Vec<String> = pairs
+        .into_iter()
+        .flat_map(|(absent, hidden)| [absent, hidden])
+        .collect();
     (
-        mask(&absent_body.to_string(), &absent_values),
-        mask(&hidden_body.to_string(), &hidden_values),
+        mask(&absent_body.to_string(), &values),
+        mask(&hidden_body.to_string(), &values),
     )
 }
 
