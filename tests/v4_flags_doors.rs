@@ -32,6 +32,7 @@ use app::registry::{Command, Method};
 use app::roles::{Role, RoleAssignment, RolePermission};
 use app::spaces::Space;
 use app::v4_flags::{REVIEW, V4Flag};
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -333,14 +334,43 @@ async fn space_of_hit(seed: &Seed) -> Option<u64> {
     None
 }
 
-/// A seed artifact of `kind` that a normal account of the demo data sees
-/// and that can be flagged (the root unit cannot), with a reviewer who sees
-/// it too. One the account also finds by search is preferred, so the
-/// search sources and the lists of its space are reached too.
+/// The last value of every sequence of the database, by name.
+async fn sequence_values() -> BTreeMap<String, u64> {
+    let rows: Vec<(String, i64)> =
+        db::query!("SELECT sequencename::text, COALESCE(last_value, 0) FROM pg_sequences WHERE schemaname = 'public'")
+            .select_as()
+            .await
+            .expect("sequences");
+    rows.into_iter()
+        .map(|(name, value)| (name, value.unsigned_abs()))
+        .collect()
+}
+
+/// The numbers the demo seed gave out: for every sequence it advanced, the
+/// values between `before` and now, in order and without repeats. IDs keep
+/// counting between tests on a reused test database, so the demo's
+/// artifacts carry numbers far above a fixed range once other tests (such as
+/// `tests/hidden_org_units.rs`, which creates many units) ran on the same
+/// copy; a fixed range such as `1..=1000` then finds none of them.
+async fn seeded_numbers(before: &BTreeMap<String, u64>) -> Vec<u64> {
+    let mut numbers = BTreeSet::new();
+    for (name, after) in sequence_values().await {
+        let start = before.get(&name).copied().unwrap_or(0);
+        numbers.extend(start + 1..=after);
+    }
+    numbers.into_iter().collect()
+}
+
+/// A seed artifact of `kind` among `numbers` that a normal account of the
+/// demo data sees and that can be flagged (the root unit cannot), with a
+/// reviewer who sees it too. One the account also finds by search is
+/// preferred, so the search sources and the lists of its space are reached
+/// too.
 async fn a_seed(
     app: &Application,
     kind: &'static ArtifactType,
     users: &[User],
+    numbers: &[u64],
     review_role: u64,
     root: u64,
 ) -> Option<Seed> {
@@ -351,9 +381,8 @@ async fn a_seed(
             normal.push(user.clone());
         }
     }
-    for chunk in 0..20u64 {
-        let numbers: Vec<u64> = (chunk * 50 + 1..=chunk * 50 + 50).collect();
-        for (number, viewers) in viewers_of(kind, &normal, &numbers).await {
+    for chunk in numbers.chunks(ulb_core::reference::MAX_RESOLVE) {
+        for (number, viewers) in viewers_of(kind, &normal, chunk).await {
             let (index, badge) = viewers[0].clone();
             let viewer = normal[index].clone();
             let reference = format!("{}-{number}", kind.prefix);
@@ -684,10 +713,12 @@ async fn doors_reach(app: &Application, user: &User, seed: &Seed) -> Vec<String>
 #[laravel::test]
 async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type(app: Application) {
     let file = password_file("every-door");
+    let before = sequence_values().await;
     app.command_args(["demo:seed", "--password-file", &file])
         .await
         .assert_successful();
     std::fs::remove_file(&file).unwrap();
+    let numbers = seeded_numbers(&before).await;
     let mut users = User::query().get().await.unwrap();
     users.retain(|user| user.disabled_at.is_none() && !user.account_kind().read_only());
     let root = app::org::load_tree().await.unwrap().root().expect("demo organisation");
@@ -711,7 +742,7 @@ async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type(app: Application
             continue; // EXEMPT_TYPES, checked above.
         }
         V4Flag::query().delete().await.unwrap();
-        let Some(seed) = a_seed(&app, kind, &users, role.id, root).await else {
+        let Some(seed) = a_seed(&app, kind, &users, &numbers, role.id, root).await else {
             failures.push(format!("{}: no demo artifact that a normal account sees", kind.prefix));
             continue;
         };

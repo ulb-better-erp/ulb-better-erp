@@ -508,16 +508,17 @@ async fn a_unit_below_a_flagged_one_is_hidden_with_it_and_cannot_be_a_parent(app
         std::slice::from_ref(&grandchild)
     );
 
-    // A hidden unit is refused as a new parent, before any rights check.
+    // A hidden unit is refused as a new parent, before any rights check,
+    // exactly like an unknown parent: the `exists` rule answers 422 (#600).
     let body = json!({ "parent_id": org.child.id, "kind_id": org.child.kind_id, "name": "Neu" });
-    assert_eq!(post(&app, &flagger, "/api/org/units", body).await.0, 404);
+    assert_eq!(post(&app, &flagger, "/api/org/units", body).await.0, 422);
     let response = app
         .patch(format!("/api/org/units/{}", org.root.id))
         .acting_as(&flagger)
         .header("accept", "application/json")
         .json(json!({ "parent_id": org.child.id }))
         .await;
-    assert_eq!(response.status().as_u16(), 404);
+    assert_eq!(response.status().as_u16(), 422);
 }
 
 #[laravel::test]
@@ -569,8 +570,12 @@ async fn the_forms_flag_and_review_like_the_commands(app: Application) {
     assert_eq!(V4Flag::all().await.unwrap()[0].state, "deleted");
 }
 
+/// Hidden means hidden (#600): the space of a flagged team (or of a team
+/// below a flagged unit) is hidden with it, at `spaces.show` like a space
+/// that does not exist and in `spaces.index`; the reviewer still sees it
+/// with its team's name.
 #[laravel::test]
-async fn a_space_does_not_name_its_flagged_team(app: Application) {
+async fn the_space_of_a_flagged_team_is_hidden_with_it(app: Application) {
     let org = org().await;
     let kind = create!(OrgUnitKind {
         key: "team",
@@ -607,15 +612,23 @@ async fn a_space_does_not_name_its_flagged_team(app: Application) {
         json!({ "reference": format!("ORG-{}", team.id) }),
     )
     .await;
-    assert_eq!(get(&app, &member, &path).await.1["team"]["name"], Value::Null);
-    assert_eq!(
-        get(&app, &member, "/api/spaces").await.1[0]["team"]["name"],
-        Value::Null
+    let absent = get(&app, &member, "/api/spaces/999999999").await.0;
+    assert_eq!(absent, 404);
+    assert_eq!(get(&app, &member, &path).await.0, absent, "the space of a flagged team");
+    let listed = get(&app, &member, "/api/spaces").await.1;
+    assert!(
+        listed
+            .as_array()
+            .is_some_and(|spaces| spaces.iter().all(|s| s["id"] != space.id)),
+        "spaces.index lists the space of a flagged team: {listed}"
     );
-    assert_eq!(
-        get(&app, &org.reviewer, "/api/spaces").await.1[0]["team"]["name"],
-        "Geheimes Team"
-    );
+    let reviewed = get(&app, &org.reviewer, "/api/spaces").await.1;
+    let seen = reviewed
+        .as_array()
+        .and_then(|spaces| spaces.iter().find(|s| s["id"] == space.id))
+        .unwrap_or_else(|| panic!("the reviewer lost the space: {reviewed}"));
+    assert_eq!(seen["team"]["name"], "Geheimes Team");
+    assert_eq!(get(&app, &org.reviewer, &path).await.0, 200);
 }
 
 #[laravel::test]

@@ -678,3 +678,44 @@ async fn a_party_reads_only_the_requirements_it_is_named_on(app: Application) ->
     assert_eq!(rows, [(&json!("Merkliste exportieren"), &json!("Discovery"))], "{list}");
     Ok(())
 }
+
+/// A named party loses a requirement whose team is flagged "möglicherweise
+/// V4" (#600): not listed, and read like one that does not exist; their own
+/// submission stays theirs.
+#[laravel::test]
+async fn a_named_party_loses_the_requirements_of_a_flagged_team(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    submitted(&app, &org, "Fernleihe anzeigen").await;
+    let id = requirement(&app, &org, "Merkliste exportieren").await;
+    let named = name(&app, &org.lead, id, &[org.stakeholder.id], None).await;
+    assert_eq!(named.0, 200, "{}", named.1);
+    let flagged = app
+        .post("/api/v4-flags")
+        .acting_as(&org.lead)
+        .header("accept", "application/json")
+        .json(json!({ "reference": format!("ORG-{}", org.space.team_id) }))
+        .await;
+    assert_eq!(flagged.status().as_u16(), 201, "{}", flagged.text());
+    let (status, list) = call(&app, &org.stakeholder, "requirements.index", &json!({})).await;
+    assert_eq!(status, 200, "{list}");
+    // Only their own submission stays, under the intake's name (#74).
+    let titles: Vec<&Value> = list["requirements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| &row["title"])
+        .collect();
+    assert_eq!(titles, [&json!("Fernleihe anzeigen")], "{list}");
+    for command in ["requirements.chain", "requirements.show"] {
+        let hidden = call(&app, &org.stakeholder, command, &json!({ "requirement_id": id })).await;
+        let absent = call(
+            &app,
+            &org.stakeholder,
+            command,
+            &json!({ "requirement_id": 999_999_999 }),
+        )
+        .await;
+        assert_eq!(hidden, absent, "{command}");
+    }
+    Ok(())
+}
