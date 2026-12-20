@@ -910,6 +910,14 @@ const WITHOUT_PERSONS: &[(&str, &str)] = &[
 /// unit template above does not fit; each with the test that proves RCH-02.
 const PERSONS_TESTED_ELSEWHERE: &[(&str, &str)] = &[
     (
+        "bi_platform.dashboards.history",
+        "tests/bi_platform.rs authors_are_named_only_to_who_sees_them",
+    ),
+    (
+        "bi_platform.dashboards.show",
+        "tests/bi_platform.rs authors_are_named_only_to_who_sees_them",
+    ),
+    (
         "approvals.show",
         "tests/approvals.rs approvers_are_named_only_to_who_sees_them",
     ),

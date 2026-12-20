@@ -65,6 +65,10 @@ const NOT_AN_ARTIFACT: &[(&str, &str)] = &[
         "category",
         "a ticket category of a desk's configuration, no artifact type",
     ),
+    (
+        "dashboard_id",
+        "a BI dashboard of a space, gated by its space and the data class of its models, no artifact type",
+    ),
     ("desk_id", "a ticket desk's configuration, no artifact type"),
     (
         "entry_id",

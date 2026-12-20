@@ -1,0 +1,21 @@
+{
+    "expect": ["title: a text of 1 to 200", "tiles[0].id: snake_case"],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "  ",
+        "tiles": [
+            {
+                "id": "Tile 1",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            }
+        ]
+    }
+}

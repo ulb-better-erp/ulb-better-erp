@@ -7,7 +7,9 @@
 
 mod doors;
 
-use app::bundles::bi_platform::{GATED_POST_READS, GATED_READS, KEY, WRITES};
+use app::bundles::bi_platform::{
+    DASHBOARD_READS, DASHBOARD_WRITES, GATED_POST_READS, GATED_READS, KEY, UNGATED_READS, WRITES,
+};
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
 use app::registry::{Command, Method, set_switch};
@@ -295,21 +297,35 @@ async fn the_switch_blocks_the_datasets(app: Application) -> laravel::Result<()>
 fn every_bi_read_command_declares_its_datasets() {
     let mut reads: Vec<&str> = app::registry::commands()
         .into_iter()
-        .filter(|command| command.bundle == KEY && !WRITES.contains(&command.name))
+        .filter(|command| {
+            command.bundle == KEY
+                && !WRITES.contains(&command.name)
+                && !DASHBOARD_WRITES.contains(&command.name)
+                && !UNGATED_READS.iter().any(|(name, _)| *name == command.name)
+        })
         .map(|command| command.name)
         .collect();
     reads.sort_unstable();
-    let mut gated = [GATED_READS.as_slice(), GATED_POST_READS.as_slice()].concat();
+    let mut gated = [
+        GATED_READS.as_slice(),
+        GATED_POST_READS.as_slice(),
+        DASHBOARD_READS.as_slice(),
+    ]
+    .concat();
     gated.sort_unstable();
     assert_eq!(
         reads, gated,
-        "a command of bi-platform is a write (WRITES) or answers through `visible` (GATED_READS)"
+        "a command of bi-platform is a write (WRITES), answers through `visible` (GATED_READS) or shows no \
+         data with a reason (UNGATED_READS)"
     );
-    for write in WRITES {
+    for write in WRITES.into_iter().chain(DASHBOARD_WRITES) {
         assert_ne!(command(write).method, Method::Get, "{write} is listed as a write");
     }
     for read in GATED_POST_READS {
         assert_ne!(command(read).method, Method::Get, "{read} belongs into GATED_READS");
+    }
+    for (read, _) in UNGATED_READS {
+        assert_eq!(command(read).method, Method::Get, "{read} is listed as an ungated read");
     }
 }
 
@@ -764,4 +780,378 @@ async fn the_read_role_comes_from_its_secret_file(_app: Application) {
     again.close().await;
     std::fs::remove_dir_all(&dir).unwrap();
     warehouse.drop(&["v1", "v2"]).await;
+}
+
+// Dashboards (#413) -----------------------------------------------------------
+
+use app::bundles::bi_platform::dashboards::EDIT;
+
+struct Board {
+    space: app::spaces::Space,
+    /// Member of team A with the edit key and V2 clearance there.
+    editor: User,
+    /// Member of team A with V2 clearance, no edit key.
+    reader: User,
+    /// Member of team A without clearance: V2 data is above them.
+    member: User,
+    /// Member of the root with V2 clearance there: sees the space and the
+    /// data, not the persons of team A (RCH-02).
+    above: User,
+    /// Member of team B with V2 clearance on team B: does not see team A's space.
+    stranger: User,
+}
+
+async fn board() -> Board {
+    let org = org().await;
+    let [a, b] = &org.teams;
+    service("component:default/opac", "V2", a).await;
+    dataset("opac_tickets_per_day", &["component:default/opac"]).await;
+    let space = create!(app::spaces::Space {
+        team_id: a.id,
+        name: "Katalog",
+        class: "V2"
+    })
+    .await
+    .unwrap();
+    Board {
+        space,
+        editor: person(a, &[EDIT, READ_V2], a, &org.root).await,
+        reader: person(a, &[READ_V2], a, &org.root).await,
+        member: person(a, &[], a, &org.root).await,
+        above: person(&org.root, &[READ_V2], &org.root, &org.root).await,
+        stranger: person(b, &[READ_V2], b, &org.root).await,
+    }
+}
+
+fn spec(title: &str, kind: &str) -> Value {
+    let (query, chart) = if kind == "kpi" {
+        (
+            json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] }),
+            json!({ "kind": "kpi", "y": "tickets" }),
+        )
+    } else {
+        (
+            json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "dimensions": ["channel"] }),
+            json!({ "kind": kind, "x": "channel", "y": "tickets" }),
+        )
+    };
+    json!({
+        "spec": "ulb-dashboard/1",
+        "title": title,
+        "tiles": [{ "id": "t1", "title": "Tickets", "query": query, "chart": chart }]
+    })
+}
+
+async fn new_dashboard(app: &Application, board: &Board) -> u64 {
+    let input = json!({ "space_id": board.space.id, "spec": spec("Tickets", "kpi"), "origin": "builder" });
+    let (status, body) = doors::rest(app, &board.editor, command("bi_platform.dashboards.store"), &input).await;
+    assert_eq!(status, 201, "{body}");
+    body["id"].as_u64().unwrap()
+}
+
+#[laravel::test]
+async fn a_dashboard_keeps_every_version_and_restores_as_a_new_one_req_bi_13_1_d2bc(app: Application) {
+    let board = board().await;
+    let id = new_dashboard(&app, &board).await;
+    let save = |spec: Value, base: Option<i32>| {
+        let mut input = json!({ "dashboard_id": id, "spec": spec, "origin": "chat" });
+        if let Some(base) = base {
+            input["base"] = json!(base);
+        }
+        input
+    };
+    let (status, body) = doors::tool(
+        &app,
+        &board.editor,
+        command("bi_platform.dashboards.save"),
+        &save(spec("Kanäle", "bar"), Some(1)),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        (body["latest"].clone(), body["title"].clone()),
+        (json!(2), json!("Kanäle"))
+    );
+    let stale = save(spec("Zu spät", "bar"), Some(1));
+    assert_eq!(
+        doors::rest(&app, &board.editor, command("bi_platform.dashboards.save"), &stale)
+            .await
+            .0,
+        409
+    );
+    let (_, body) = call(
+        &app,
+        &board.reader,
+        "bi_platform.dashboards.diff",
+        &json!({ "dashboard_id": id, "from": 1, "to": 2 }),
+    )
+    .await;
+    assert_eq!(
+        body["changes"],
+        json!([{ "path": "title", "kind": "changed" }, { "path": "tiles.t1.query", "kind": "changed" }, { "path": "tiles.t1.chart", "kind": "changed" }])
+    );
+    let restore = json!({ "dashboard_id": id, "version": 1 });
+    let (status, body) = doors::rest(&app, &board.editor, command("bi_platform.dashboards.restore"), &restore).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        (body["latest"].clone(), body["version"]["origin"].clone()),
+        (json!(3), json!("restore"))
+    );
+    assert_eq!(body["spec"]["title"], "Tickets", "version 1 comes back");
+    let (_, body) = call(
+        &app,
+        &board.reader,
+        "bi_platform.dashboards.history",
+        &json!({ "dashboard_id": id }),
+    )
+    .await;
+    let origins: Vec<&str> = body["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|version| version["origin"].as_str().unwrap())
+        .collect();
+    assert_eq!(origins, ["builder", "chat", "restore"]);
+    let (_, body) = call(
+        &app,
+        &board.reader,
+        "bi_platform.dashboards.show",
+        &json!({ "dashboard_id": id, "version": 2 }),
+    )
+    .await;
+    assert_eq!(body["spec"]["title"], "Kanäle", "version 2 unchanged");
+    assert_eq!(body["may_edit"], false);
+    let (_, body) = call(
+        &app,
+        &board.editor,
+        "bi_platform.dashboards.show",
+        &json!({ "dashboard_id": id }),
+    )
+    .await;
+    assert_eq!(body["may_edit"], true, "the editor may edit");
+    assert_eq!(
+        call(
+            &app,
+            &board.reader,
+            "bi_platform.dashboards.show",
+            &json!({ "dashboard_id": id, "version": 9 })
+        )
+        .await
+        .0,
+        404
+    );
+}
+
+/// The table itself refuses to change a version, whoever asks (B18).
+#[laravel::test]
+async fn a_saved_version_cannot_be_changed_or_deleted_req_bi_13_1_d2bc(app: Application) {
+    let board = board().await;
+    let id = new_dashboard(&app, &board).await;
+    for sql in [
+        "UPDATE bi_dashboard_versions SET origin = 'forged'",
+        "DELETE FROM bi_dashboard_versions",
+        "TRUNCATE bi_dashboard_versions",
+    ] {
+        let refused = laravel::db::transaction(async |_| {
+            laravel::db::default_connection()?.query(sql).unprepared().await?;
+            Ok::<_, laravel::Error>(())
+        })
+        .await;
+        assert!(refused.unwrap_err().to_string().contains("append-only"), "{sql}");
+    }
+    let (_, body) = call(
+        &app,
+        &board.reader,
+        "bi_platform.dashboards.history",
+        &json!({ "dashboard_id": id }),
+    )
+    .await;
+    assert_eq!(body["versions"][0]["origin"], "builder");
+}
+
+/// Missing, in a hidden space, or naming a model above the viewer's
+/// clearance: the dashboard and every version answer the same 404 on every
+/// command, and the list leaves it out (B1, B11).
+#[laravel::test]
+async fn a_dashboard_is_shown_only_with_its_space_and_every_model_req_bi_14_1_73c3(app: Application) {
+    let board = board().await;
+    let id = new_dashboard(&app, &board).await;
+    let reads = [
+        ("bi_platform.dashboards.show", json!({ "dashboard_id": id })),
+        (
+            "bi_platform.dashboards.show",
+            json!({ "dashboard_id": id, "version": 1 }),
+        ),
+        ("bi_platform.dashboards.history", json!({ "dashboard_id": id })),
+        (
+            "bi_platform.dashboards.diff",
+            json!({ "dashboard_id": id, "from": 1, "to": 1 }),
+        ),
+    ];
+    for (name, input) in &reads {
+        assert_eq!(call(&app, &board.reader, name, input).await.0, 200, "{name}");
+        assert_eq!(
+            call(&app, &board.above, name, input).await.0,
+            200,
+            "{name}: V2 on the root reaches team A"
+        );
+        for (who, viewer) in [
+            ("no clearance", &board.member),
+            ("clearance on another team", &board.stranger),
+        ] {
+            assert_eq!(call(&app, viewer, name, input).await.0, 404, "{name}: {who}");
+        }
+        let mut missing = input.clone();
+        missing["dashboard_id"] = json!(id + 1000);
+        assert_eq!(
+            call(&app, &board.reader, name, &missing).await.0,
+            404,
+            "{name}: missing"
+        );
+    }
+    for viewer in [&board.member, &board.stranger] {
+        let (_, body) = call(&app, viewer, "bi_platform.dashboards.index", &json!({})).await;
+        assert_eq!(body["dashboards"], json!([]));
+        let save = json!({ "dashboard_id": id, "spec": spec("x", "kpi"), "origin": "builder" });
+        assert_eq!(
+            doors::rest(&app, viewer, command("bi_platform.dashboards.save"), &save)
+                .await
+                .0,
+            404
+        );
+    }
+    let (_, body) = call(
+        &app,
+        &board.reader,
+        "bi_platform.dashboards.index",
+        &json!({ "in_space": board.space.id }),
+    )
+    .await;
+    assert_eq!(body["dashboards"][0]["id"], id);
+    // The source service becomes V3: zone N shows it to nobody, old versions included.
+    let team = OrgUnit::find(board.space.team_id).await.unwrap().unwrap();
+    service("component:default/opac", "V3", &team).await;
+    for (name, input) in &reads {
+        assert_eq!(call(&app, &board.reader, name, input).await.0, 404, "{name} after V3");
+    }
+}
+
+#[laravel::test]
+async fn saving_needs_the_edit_key_and_a_spec_valid_for_the_author_req_bi_10_1_a84e(app: Application) {
+    let board = board().await;
+    let store = command("bi_platform.dashboards.store");
+    let input = |spec: Value, origin: &str| json!({ "space_id": board.space.id, "spec": spec, "origin": origin });
+    assert_eq!(
+        doors::rest(&app, &board.reader, store, &input(spec("x", "kpi"), "builder"))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        doors::rest(&app, &board.stranger, store, &input(spec("x", "kpi"), "builder"))
+            .await
+            .0,
+        403,
+        "sees the space of a sibling team, may not edit there"
+    );
+    assert_eq!(
+        doors::rest(&app, &board.editor, store, &input(spec("x", "kpi"), "file"))
+            .await
+            .0,
+        422,
+        "file is the platform's"
+    );
+    let mut broken = spec("x", "line");
+    broken["tiles"][0]["chart"]["x"] = json!("channel");
+    let (status, body) = doors::rest(&app, &board.editor, store, &input(broken.clone(), "chat")).await;
+    assert_eq!(status, 422, "{body}");
+    assert!(body.to_string().contains("tiles[0].chart.x"), "{body}");
+    let (status, body) = call(
+        &app,
+        &board.member,
+        "bi_platform.spec.validate",
+        &json!({ "spec": spec("x", "kpi") }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(body["valid"], false, "the model is above the member: {body}");
+    assert_eq!(body["errors"][0]["path"], "tiles[0].query.model");
+    let (_, body) = call(
+        &app,
+        &board.editor,
+        "bi_platform.spec.validate",
+        &json!({ "spec": broken }),
+    )
+    .await;
+    assert_eq!(body["valid"], false);
+    let (_, body) = call(
+        &app,
+        &board.editor,
+        "bi_platform.spec.validate",
+        &json!({ "spec": spec("x", "bar") }),
+    )
+    .await;
+    assert_eq!(body, json!({ "valid": true, "errors": [] }));
+    let (status, schema) = call(&app, &board.member, "bi_platform.spec.schema", &json!({})).await;
+    assert_eq!((status, schema["title"].clone()), (200, json!("ulb-dashboard/1")));
+}
+
+/// RCH-02 for the history: an author is named to their team and to who
+/// sees them as a person, not to the level above.
+#[laravel::test]
+async fn authors_are_named_only_to_who_sees_them(app: Application) {
+    let board = board().await;
+    let id = new_dashboard(&app, &board).await;
+    let named = json!({ "id": board.editor.id, "name": board.editor.name });
+    for (viewer, expected) in [
+        (&board.editor, &named),
+        (&board.reader, &named),
+        (&board.above, &Value::Null),
+    ] {
+        let (_, body) = call(
+            &app,
+            viewer,
+            "bi_platform.dashboards.show",
+            &json!({ "dashboard_id": id }),
+        )
+        .await;
+        assert_eq!(&body["version"]["author"], expected, "show for {}", viewer.name);
+        let (_, body) = call(
+            &app,
+            viewer,
+            "bi_platform.dashboards.history",
+            &json!({ "dashboard_id": id }),
+        )
+        .await;
+        assert_eq!(&body["versions"][0]["author"], expected, "history for {}", viewer.name);
+    }
+}
+
+/// The platform imports a dashboard itself (demo set, certified files):
+/// checked against every model, the new dashboard's id comes back.
+#[laravel::test]
+async fn an_import_answers_the_new_dashboard(_app: Application) {
+    use app::bundles::bi_platform::{BiDashboard, dashboards::import};
+    let board = board().await;
+    let id = import(board.space.id, &spec("Importiert", "kpi"), board.editor.id, "file")
+        .await
+        .unwrap();
+    let dashboard = BiDashboard::find(id).await.unwrap().expect("the imported dashboard");
+    assert_eq!(
+        (dashboard.title.as_str(), dashboard.space_id),
+        ("Importiert", board.space.id)
+    );
+    let second = import(board.space.id, &spec("Noch eins", "kpi"), board.editor.id, "file")
+        .await
+        .unwrap();
+    assert_ne!(second, id);
+    let refused = import(
+        board.space.id,
+        &json!({ "spec": "ulb-dashboard/1" }),
+        board.editor.id,
+        "file",
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.status().as_u16(), 422);
 }

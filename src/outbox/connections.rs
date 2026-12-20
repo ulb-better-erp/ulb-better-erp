@@ -103,6 +103,38 @@ pub fn kinds() -> Vec<&'static str> {
     kinds
 }
 
+/// The future of a [`KindSource`].
+pub type KindsFuture = std::pin::Pin<Box<dyn Future<Output = laravel::Result<Vec<String>>> + Send>>;
+
+/// Connection kinds that come from configuration, not from a handler: one
+/// per LLM provider of the BI platform (#415). The bundle that owns them
+/// registers one with `inventory::submit!`; they are listed and cleared
+/// like the handlers' kinds and start at V1 like every new kind.
+pub struct KindSource {
+    /// The bundle that owns the kinds.
+    pub bundle: &'static str,
+    /// The kinds configured now.
+    pub kinds: fn() -> KindsFuture,
+}
+
+inventory::collect!(KindSource);
+
+/// Every connection kind: the handlers' ([`kinds`]) and the configured
+/// ones ([`KindSource`]), sorted, once each; an invalid name is left out.
+///
+/// # Errors
+///
+/// Database errors of a source.
+pub async fn every_kind() -> laravel::Result<Vec<String>> {
+    let mut every: Vec<String> = kinds().into_iter().map(str::to_owned).collect();
+    for source in inventory::iter::<KindSource> {
+        every.extend((source.kinds)().await?.into_iter().filter(|kind| kind_is_valid(kind)));
+    }
+    every.sort_unstable();
+    every.dedup();
+    Ok(every)
+}
+
 fn class(text: &str) -> InformationClass {
     // A stored value is always one of V1..V3; anything else counts as V1,
     // the closed side.
@@ -234,7 +266,8 @@ async fn require_clear(user: &User) -> laravel::Result<()> {
 
 async fn list(user: &User) -> laravel::Result<Value> {
     let mut connections = Vec::new();
-    for kind in kinds() {
+    for kind in every_kind().await? {
+        let kind = kind.as_str();
         let stored = row(kind).await?;
         let cleared_up_to = stored
             .as_ref()
@@ -319,12 +352,13 @@ fn clear(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: Clearing = call.input()?;
         require_clear(&call.user).await?;
-        let Some(kind) = kinds().into_iter().find(|kind| *kind == input.kind) else {
+        let Some(kind) = every_kind().await?.into_iter().find(|kind| *kind == input.kind) else {
             return Err(laravel::abort_with(
                 404,
                 format!("unknown connection kind `{}`", input.kind),
             ));
         };
+        let kind = kind.as_str();
         let to: InformationClass = input
             .class
             .parse()

@@ -45,3 +45,43 @@ pub struct BiPipelineVersion {
     pub created_by: u64,
     pub saved_at: Timestamp,
 }
+
+/// A dashboard in a space; its title follows the latest version (#413).
+#[model(table = "bi_dashboards")]
+pub struct BiDashboard {
+    pub id: u64,
+    pub space_id: u64,
+    pub title: String,
+    pub created_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A saved version of a dashboard: never changed (append-only).
+#[model(table = "bi_dashboard_versions")]
+pub struct BiDashboardVersion {
+    pub id: u64,
+    pub dashboard_id: u64,
+    pub number: i32,
+    pub spec: Json<serde_json::Value>,
+    pub author_id: u64,
+    /// `builder`, `chat`, `file` or `restore`.
+    pub origin: String,
+    pub created_at: Timestamp,
+}
+
+/// An LLM provider the admin configured (#415); the key stays in its file.
+#[model(table = "bi_llm_providers")]
+pub struct BiLlmProvider {
+    pub id: u64,
+    pub name: String,
+    pub base_url: String,
+    pub models: Json<Vec<String>>,
+    pub default_model: String,
+    pub key_file: String,
+    pub daily_tokens_per_person: i64,
+    pub monthly_tokens: i64,
+    pub is_default: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

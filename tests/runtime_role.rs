@@ -8,22 +8,32 @@ use laravel::db;
 use laravel::testing::prelude::*;
 
 /// What `ulb_runtime` may do on a table: `S`elect, `I`nsert, `U`pdate,
-/// `D`elete, `T`runcate.
-fn expected(table: &str) -> &'static str {
+/// `D`elete, `T`runcate. A table guarded by an `*_append_only` trigger
+/// (`artifact_events`, `bi_dashboard_versions`, any later one) only takes
+/// reads and inserts, so its migration must revoke the rest.
+fn expected(table: &str, append_only: bool) -> &'static str {
     match table {
         "artifact_events" => "SI",
         "ai_agent_turns" => "SI",
         "bi_pipeline_versions" => "SI",
         "bi_pipeline_deployments" => "SI",
         "migrations" => "S",
+        _ if append_only => "SI",
         _ => "SIUD",
     }
 }
 
+/// Table, owner, append-only trigger, then SELECT, INSERT, UPDATE, DELETE,
+/// TRUNCATE held by `ulb_runtime`.
+type TableRights = (String, String, bool, bool, bool, bool, bool, bool);
+
 #[laravel::test]
 async fn the_runtime_role_holds_exactly_its_rights_on_every_table(_app: Application) {
-    let rows: Vec<(String, String, bool, bool, bool, bool, bool)> = db::query!(
+    let rows: Vec<TableRights> = db::query!(
         "SELECT tablename::text, tableowner::text,
+                EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+                         WHERE t.tgrelid = format('public.%I', tablename)::regclass
+                           AND p.proname LIKE '%append_only'),
                 has_table_privilege('ulb_runtime', format('public.%I', tablename), 'SELECT'),
                 has_table_privilege('ulb_runtime', format('public.%I', tablename), 'INSERT'),
                 has_table_privilege('ulb_runtime', format('public.%I', tablename), 'UPDATE'),
@@ -35,7 +45,7 @@ async fn the_runtime_role_holds_exactly_its_rights_on_every_table(_app: Applicat
     .await
     .expect("tables");
     assert!(rows.len() > 20, "every table of the application: {}", rows.len());
-    for (table, owner, select, insert, update, delete, truncate) in rows {
+    for (table, owner, append_only, select, insert, update, delete, truncate) in rows {
         let held: String = [
             (select, 'S'),
             (insert, 'I'),
@@ -46,7 +56,7 @@ async fn the_runtime_role_holds_exactly_its_rights_on_every_table(_app: Applicat
         .into_iter()
         .filter_map(|(held, letter)| held.then_some(letter))
         .collect();
-        assert_eq!(held, expected(&table), "rights of ulb_runtime on {table}");
+        assert_eq!(held, expected(&table, append_only), "rights of ulb_runtime on {table}");
         assert_ne!(owner, "ulb_runtime", "{table} is owned by the runtime role");
     }
     let (superuser, login, create_role, create_db): (bool, bool, bool, bool) = db::query!(

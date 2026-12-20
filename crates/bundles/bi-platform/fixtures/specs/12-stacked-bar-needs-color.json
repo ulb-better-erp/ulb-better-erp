@@ -1,0 +1,23 @@
+{
+    "expect": ["tiles[0].chart.color: a stacked_bar needs color"],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": [
+            {
+                "id": "t1",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"],
+                    "dimensions": ["state"]
+                },
+                "chart": {
+                    "kind": "stacked_bar",
+                    "x": "state",
+                    "y": "tickets"
+                }
+            }
+        ]
+    }
+}
