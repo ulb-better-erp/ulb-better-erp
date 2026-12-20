@@ -310,6 +310,8 @@ async fn events_are_never_changed_or_deleted(_app: Application) {
 
 #[laravel::test]
 async fn exactly_the_limit_may_be_charged_and_a_refusal_charges_nothing(app: Application) {
+    // One clock for the whole test: the budget counts per UTC day.
+    app.freeze_time();
     let user = User::factory().create().await.unwrap();
     assert_eq!(
         usage::charge(user.id, DEFAULT_DAILY_TOKENS - 3).await.expect("within"),
@@ -328,6 +330,8 @@ async fn exactly_the_limit_may_be_charged_and_a_refusal_charges_nothing(app: App
 
 #[laravel::test]
 async fn the_admins_limit_applies_and_tokens_left_never_go_below_zero(app: Application) {
+    // One clock for the whole test: the budget counts per UTC day.
+    app.freeze_time();
     let org = org().await;
     let admin = person(&org.root, &[MANAGE], &org.root, &org.root).await;
     let user = User::factory().create().await.unwrap();
@@ -383,6 +387,8 @@ async fn a_new_utc_day_starts_at_zero(app: Application) {
 
 #[laravel::test]
 async fn persons_have_their_own_budget(app: Application) {
+    // One clock for the whole test: the budget counts per UTC day.
+    app.freeze_time();
     let first = User::factory().create().await.unwrap();
     let second = User::factory().create().await.unwrap();
     assert_eq!(
@@ -399,7 +405,9 @@ async fn persons_have_their_own_budget(app: Application) {
 }
 
 #[laravel::test]
-async fn parallel_charges_of_more_than_half_let_exactly_one_through(_app: Application) {
+async fn parallel_charges_of_more_than_half_let_exactly_one_through(app: Application) {
+    // One clock for the whole test: the budget counts per UTC day.
+    app.freeze_time();
     let user = User::factory().create().await.unwrap();
     let half = DEFAULT_DAILY_TOKENS / 2 + 1;
     let results = app::testing::at_once((0..6).map(|_| usage::charge(user.id, half))).await;
@@ -416,7 +424,9 @@ async fn parallel_charges_of_more_than_half_let_exactly_one_through(_app: Applic
 }
 
 #[laravel::test]
-async fn parallel_charges_never_exceed_the_limit_in_total(_app: Application) {
+async fn parallel_charges_never_exceed_the_limit_in_total(app: Application) {
+    // One clock for the whole test: the budget counts per UTC day.
+    app.freeze_time();
     let user = User::factory().create().await.unwrap();
     let quarter = DEFAULT_DAILY_TOKENS / 4;
     let results = app::testing::at_once((0..10).map(|_| usage::charge(user.id, quarter))).await;
@@ -455,6 +465,8 @@ async fn a_save_and_its_log_entry_stand_or_fall_together(app: Application) {
 
 #[laravel::test]
 async fn tokens_really_used_are_always_recorded_and_then_nothing_is_left(app: Application) {
+    // One clock for the whole test: the budget counts per UTC day.
+    app.freeze_time();
     let user = User::factory().create().await.unwrap();
     assert_eq!(
         usage::charge(user.id, DEFAULT_DAILY_TOKENS - 3).await.expect("within"),

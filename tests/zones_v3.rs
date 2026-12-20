@@ -245,6 +245,8 @@ async fn a_code_sent_twice_at_once_works_only_once(app: Application) {
 /// Parallel wrong codes get no more tries than five in a row would (#599).
 #[laravel::test]
 async fn parallel_guesses_get_no_more_tries_than_the_limit(app: Application) {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = staff().await;
     let secret = enrol(user.id).await.expect("enrol");
     let wrong = wrong(&secret);
@@ -284,6 +286,8 @@ async fn the_pass_of_one_person_does_not_count_for_another(app: Application) {
 
 #[laravel::test]
 async fn guessing_is_limited_to_five_codes_a_minute(app: Application) {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = staff().await;
     let secret = enrol(user.id).await.expect("enrol");
     for _ in 0..5 {
