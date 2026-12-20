@@ -69,8 +69,13 @@ fn empty_schema() -> Value {
     json!({ "type": "object", "additionalProperties": false })
 }
 
+/// At most this many permission keys in one role: far above what the code
+/// declares (test `a_role_can_hold_every_declared_permission`), and it bounds
+/// the work of the `uniqueItems` check (#882).
+const MAX_KEYS: u64 = 1000;
+
 fn keys_schema() -> Value {
-    json!({ "type": "array", "items": { "type": "string" }, "uniqueItems": true })
+    json!({ "type": "array", "items": { "type": "string" }, "uniqueItems": true, "maxItems": MAX_KEYS })
 }
 
 /// Checks a role name (`422` when it breaks the rule). The caller trims

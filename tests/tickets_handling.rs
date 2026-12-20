@@ -49,7 +49,7 @@ async fn the_team_sets_the_status_by_hand_req_tkt_05_5_a82c(app: Application) ->
         .json(json!({ "status": "erledigt" }))
         .await
         .assert_unprocessable()
-        .assert_see("Diesen Status gibt es nicht.");
+        .assert_see("Das Feld „status“ hat keinen der erlaubten Werte.");
     // The requester reads the status but does not set it; others see nothing.
     app.put(path(id, "status"))
         .acting_as(&f.requester)

@@ -350,7 +350,7 @@ async fn a_change_that_cannot_be_made_is_refused_with_its_reason(app: Applicatio
             422,
             "metadata.name: is not edited here",
         ),
-        (json!("Titel"), 422, "fields: is a map of field paths to values"),
+        (json!("Titel"), 422, "Das Feld „fields“ muss ein Objekt sein."),
     ];
     for (fields, status, message) in cases {
         let (got, body) = change(&app, &org.lead, fields.clone(), false).await;

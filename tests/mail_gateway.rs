@@ -855,8 +855,14 @@ async fn every_gateway_command_answers_alike_on_both_doors(_app: Application) {
     gateway::poll().await.unwrap();
     for user in [admission::member().await, admission::lead().await] {
         for command in gateway_commands() {
-            let rest = doors::rest(app, &user, command, &json!({})).await.0;
-            let tool = doors::tool(app, &user, command, &json!({})).await.0;
+            // An input the schema admits (#882), so the key decides.
+            let input = if command.name == "mail_gateway.test_mail" {
+                json!({ "to": "postfach@example.org" })
+            } else {
+                json!({})
+            };
+            let rest = doors::rest(app, &user, command, &input).await.0;
+            let tool = doors::tool(app, &user, command, &input).await.0;
             assert_eq!((rest, tool), (403, 403), "{} without the key", command.name);
         }
     }
