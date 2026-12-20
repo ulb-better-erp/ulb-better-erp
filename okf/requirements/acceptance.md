@@ -233,9 +233,7 @@ page that defines its ID.
 | ANF-06.1 | RACI and DACI name the parts; only the approving part gates | test |
 | ANF-08.1 | The approvals show in a panel right of the document | test |
 | ANF-09 | Nichts nachbauen, was GitLab zeigt | gap #291 |
-| STK-02 | Schlanke, eigene Sicht | gap #76 |
 | STK-03 | Funktionsumfang der Stakeholder-Sicht | gap #322 |
-| STK-05 | Product Owner bekommt dieselbe schlanke Sicht | gap #76 |
 | SVC-01.1 | Five phases of service engineering with a decision point between each two | gap #783 |
 | SVC-01.2 | A draft lacking any field mandatory at a decision point is refused with that field named | test |
 | SVC-01.3 | An edit never empties a field a decision point the draft passed needed | test |
