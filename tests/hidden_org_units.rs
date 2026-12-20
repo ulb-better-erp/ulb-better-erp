@@ -53,6 +53,7 @@ const OBJECT_FIELDS: &[(&str, Object)] = &[
     ("space", Object::Space),
     ("space_id", Object::Space),
     ("to_space_id", Object::Space),
+    ("in_space", Object::Space),
 ];
 
 /// Object fields of one command that carry unit ids inside (a map of
