@@ -314,9 +314,10 @@ jobs:
     # The merge queue runs the same coverage script (ci.yml, job
     # mutation-map). On 2026-12-20 it had grown past that job's timeout
     # unnoticed and every queue entry was cancelled (#667). The night
-    # measures it first: above half of the queue job's timeout the night is
-    # red and opens its issue, long before the queue cuts the job off. Test
-    # in crates/xtask/tests/queue_map_budget.rs.
+    # measures it first: above three quarters of the queue job's timeout (as
+    # the gate's rule for shards) the night is red and opens its issue,
+    # before the queue cuts the job off. Test in
+    # crates/xtask/tests/queue_map_budget.rs.
     queue-budget:
         name: Coverage run within the merge queue's budget
         needs: test-map
@@ -324,15 +325,15 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 5
         steps:
-            - name: The coverage run takes at most half the queue job's timeout
+            - name: The coverage run takes at most three quarters of the queue job's timeout
               env:
                   TOOK: ${{ needs.test-map.outputs.coverage-seconds }}
-                  # Half of timeout-minutes of ci.yml's job mutation-map, in seconds.
-                  BUDGET_SECONDS: 600
+                  # 3/4 of timeout-minutes of ci.yml's job mutation-map, in seconds (both runs start cold).
+                  BUDGET_SECONDS: 900
               run: |
                   echo "The coverage run took ${TOOK:-?} s, the budget is $BUDGET_SECONDS s."
                   if [ -z "$TOOK" ] || [ "$TOOK" -gt "$BUDGET_SECONDS" ]; then
-                    echo "::error::The coverage run of the test map is above half the merge queue's timeout: make it faster (.github/scripts/mutation-coverage.sh) before the queue cancels its entries."
+                    echo "::error::The coverage run of the test map is above three quarters of the merge queue job's timeout: make it faster (.github/scripts/mutation-coverage.sh) before the queue cancels its entries."
                     exit 1
                   fi
 

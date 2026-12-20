@@ -712,7 +712,7 @@ jobs:
         if: github.event_name == 'merge_group' && needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
         # Map and shards below the queue's 60-minute check timeout (mutation_selection.rs);
-        # the nightly fails above half of it (job queue-budget, queue_map_budget.rs).
+        # the nightly fails above 3/4 of it (job queue-budget, queue_map_budget.rs).
         timeout-minutes: 20
         outputs:
             mutants: ${{ steps.plan.outputs.mutants }}
