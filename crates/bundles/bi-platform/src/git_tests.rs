@@ -520,14 +520,14 @@ fn a_refusal_mentions_the_pusher_and_lists_each_problem() {
         "kein verknüpftes Konto".to_owned(),
     ];
     let note = refusal_note("jdoe", &listed);
-    assert!(note.starts_with("@jdoe "), "{note}");
+    assert!(note.starts_with("@jdoe "), "the note");
     assert!(
         note.to_lowercase().contains("importiert"),
-        "German: nothing imported: {note}"
+        "German: nothing imported: the note"
     );
-    assert_eq!(bullets(&note).len(), 2, "{note}");
+    assert_eq!(bullets(&note).len(), 2, "the note");
     for problem in &listed {
-        assert!(note.contains(problem.as_str()), "{note}");
+        assert!(note.contains(problem.as_str()), "the note");
     }
     for name in ["j.doe-2_x", "a".repeat(255).as_str()] {
         assert!(refusal_note(name, &listed).starts_with(&format!("@{name} ")), "{name}");
@@ -539,14 +539,14 @@ fn a_user_name_that_could_mention_others_is_not_written() {
     let long = "a".repeat(256);
     for name in ["", "jdoe @all", "@all", "jdoe\n@all", "j doe", "jdö", long.as_str()] {
         let note = refusal_note(name, &problems(1));
-        assert!(!note.contains('@'), "{name:?}: {note}");
+        assert!(!note.contains('@'), "the name: the note");
     }
 }
 
 #[test]
 fn a_refusal_lists_at_most_20_problems_of_300_characters() {
     let note = refusal_note("jdoe", &problems(25));
-    assert_eq!(bullets(&note).len(), 20, "{note}");
+    assert_eq!(bullets(&note).len(), 20, "the note");
     let long = vec![format!("pipelines/x.py: {}", "x".repeat(1000))];
     let note = refusal_note("jdoe", &long);
     let bullet = bullets(&note)[0];
@@ -579,7 +579,10 @@ const AS_CODE: [(&str, &str); 8] = [
 fn each_problem_is_written_as_inline_code() {
     for (problem, bullet) in AS_CODE {
         let note = refusal_note("jdoe", &[problem.to_owned()]);
-        assert!(note.starts_with("@jdoe "), "the pusher's mention stays outside: {note}");
+        assert!(
+            note.starts_with("@jdoe "),
+            "the pusher's mention stays outside: the note"
+        );
         assert_eq!(bullets(&note), [bullet], "{problem:?}");
     }
 }
@@ -590,8 +593,8 @@ fn a_mention_in_a_problem_stays_inside_code() {
     let bullet = bullets(&note)[0];
     let inner = bullet.strip_prefix("- `").and_then(|rest| rest.strip_suffix('`'));
     assert!(inner.is_some_and(|inner| !inner.contains('`')), "{bullet}");
-    assert_eq!(note.matches("@jdoe").count(), 1, "{note}");
-    assert!(!note.lines().any(|line| line.starts_with("@all")), "{note}");
+    assert_eq!(note.matches("@jdoe").count(), 1, "the note");
+    assert!(!note.lines().any(|line| line.starts_with("@all")), "the note");
 }
 
 // --- Proposals ---------------------------------------------------------------
@@ -867,11 +870,11 @@ fn the_encoded_content_is_bounded_before_decoding() {
 /// The inner text of the only bullet of a note.
 fn only_bullet(note: &str) -> String {
     let listed = bullets(note);
-    assert_eq!(listed.len(), 1, "{note}");
+    assert_eq!(listed.len(), 1, "the note");
     listed[0]
         .strip_prefix("- `")
         .and_then(|rest| rest.strip_suffix('`'))
-        .unwrap_or_else(|| panic!("no code: {note}"))
+        .unwrap_or_else(|| panic!("no code: the note"))
         .to_owned()
 }
 
@@ -888,14 +891,14 @@ fn a_problem_of_exactly_300_characters_is_kept_whole() {
 #[test]
 fn twenty_problems_are_listed_whole_and_a_21st_is_counted() {
     let twenty = refusal_note("jdoe", &problems(20));
-    assert_eq!(bullets(&twenty).len(), 20, "{twenty}");
-    assert!(!twenty.contains("weitere"), "{twenty}");
+    assert_eq!(bullets(&twenty).len(), 20, "the twenty");
+    assert!(!twenty.contains("weitere"), "the twenty");
     let more = refusal_note("jdoe", &problems(21));
-    assert_eq!(bullets(&more).len(), 20, "{more}");
-    assert!(more.contains("\n\n… und 1 weitere Probleme."), "{more}");
-    assert!(!more.contains("p21.py"), "{more}");
+    assert_eq!(bullets(&more).len(), 20, "the more");
+    assert!(more.contains("\n\n… und 1 weitere Probleme."), "the more");
+    assert!(!more.contains("p21.py"), "the more");
     let many = refusal_note("jdoe", &problems(25));
-    assert!(many.contains("… und 5 weitere Probleme."), "{many}");
+    assert!(many.contains("… und 5 weitere Probleme."), "the many");
 }
 
 #[test]
@@ -955,7 +958,7 @@ fn a_cut_or_missing_diff_list_is_no_complete_comparison() {
 fn the_recorded_comparison_is_complete() {
     let recorded = Recorded::cassette();
     let body = recorded.recorded(&compare(PROJECT, BEFORE, AFTER).key());
-    assert!(compare_is_complete(&body), "{body}");
+    assert!(compare_is_complete(&body), "the body");
     assert!(!compare_is_complete(&json!({})), "an empty answer");
     assert!(!compare_is_complete(&json!([])), "no object");
 }

@@ -495,7 +495,7 @@ async fn versions(app: &Application, reader: &User, key: &str) -> Vec<(i64, u64)
     if status == 404 {
         return Vec::new();
     }
-    assert_eq!(status, 200, "{body}");
+    assert_eq!(status, 200, "the body");
     body["versions"]
         .as_array()
         .expect("versions")
@@ -511,7 +511,7 @@ async fn versions(app: &Application, reader: &User, key: &str) -> Vec<(i64, u64)
 
 async fn exported(app: &Application, reader: &User, key: &str) -> String {
     let (status, body) = rest(app, reader, EXPORT, json!({ "key": key })).await;
-    assert_eq!(status, 200, "{body}");
+    assert_eq!(status, 200, "the body");
     body["file"].as_str().expect("file").to_owned()
 }
 
@@ -598,7 +598,7 @@ async fn saving_a_git_linked_pipeline_opens_a_merge_request_instead_of_a_version
     pushed(&app, &push(A1, &JDOE, &[TICKETS])).await;
     let changed = recorded(TICKETS, A1).replace("title=\"OPAC tickets per day\"", "title='OPAC-Tickets je Tag'");
     let (status, body) = propose_both(&app, &org.author, "opac_tickets", &changed).await;
-    assert_eq!(status, 202, "{body}");
+    assert_eq!(status, 202, "the body");
     assert_eq!(
         (body["key"].as_str(), body["state"].as_str()),
         (Some("opac_tickets"), Some("pending"))
@@ -656,16 +656,19 @@ async fn a_file_pushed_in_non_canonical_form_is_imported_in_canonical_form_req_p
 /// Pushes `files` at `after` (the head of `main`) as `pusher`; nothing is
 /// imported and the commit gets one comment that names every refused file.
 async fn refused(app: &Application, reader: &User, pusher: &Pusher, after: &str, files: &[&str]) -> String {
-    let username = pusher.name;
     let (stored, tickets) = (all_versions().await, versions(app, reader, "opac_tickets").await);
     let before = comments_on(after).len();
     head_at(after);
     pushed(app, &push(after, pusher, files)).await;
-    assert_eq!(all_versions().await, stored, "{username} at {after}: nothing imported");
+    assert_eq!(
+        all_versions().await,
+        stored,
+        "the username at {after}: nothing imported"
+    );
     assert_eq!(versions(app, reader, "opac_tickets").await, tickets);
     deliver().await;
     let comments = comments_on(after);
-    assert_eq!(comments.len(), before + 1, "{username}: one comment on the commit");
+    assert_eq!(comments.len(), before + 1, "the username: one comment on the commit");
     comments.last().cloned().unwrap_or_default()
 }
 
@@ -677,15 +680,15 @@ async fn a_push_without_the_author_key_the_clearance_or_a_linked_account_imports
     let viewer = person(&org.root, &[VIEW]).await;
     link(&VREADER, &viewer).await;
     let note = refused(&app, &org.reader, &VREADER, A1, &[TICKETS]).await;
-    assert!(note.starts_with("@vreader "), "{note}");
+    assert!(note.starts_with("@vreader "), "the note");
 
     let note = refused(&app, &org.reader, &JDOE, A2, &[TICKETS, BUDGET]).await;
-    assert!(note.starts_with("@jdoe "), "{note}");
-    assert!(note.contains(BUDGET), "the file above the clearance is named: {note}");
-    assert!(!note.contains(TICKETS), "a good file is no problem: {note}");
+    assert!(note.starts_with("@jdoe "), "the note");
+    assert!(note.contains(BUDGET), "the file above the clearance is named: the note");
+    assert!(!note.contains(TICKETS), "a good file is no problem: the note");
 
     let note = refused(&app, &org.reader, &GHOST, A1, &[TICKETS]).await;
-    assert!(note.starts_with("@ghost "), "{note}");
+    assert!(note.starts_with("@ghost "), "the note");
 }
 
 // --- More pushes -------------------------------------------------------------
@@ -705,7 +708,7 @@ async fn a_disabled_account_imports_nothing(app: Application) {
 async fn one_key_twice_or_at_another_path_imports_nothing(app: Application) {
     let org = org().await;
     let note = refused(&app, &org.reader, &JDOE, A3, &[TICKETS, COPY]).await;
-    assert!(note.contains(COPY), "two files with one key: {note}");
+    assert!(note.contains(COPY), "two files with one key: the note");
 
     head_at(A1);
     pushed(&app, &push(A1, &JDOE, &[TICKETS])).await;
@@ -717,7 +720,7 @@ async fn one_key_twice_or_at_another_path_imports_nothing(app: Application) {
     deliver().await;
     let comments = comments_on(A3);
     assert_eq!(comments.len(), before + 1);
-    assert!(comments.last().is_some_and(|note| note.contains(COPY)), "{comments:?}");
+    assert!(comments.last().is_some_and(|note| note.contains(COPY)), "the comments");
 }
 
 #[laravel::test(app = with_git)]
@@ -832,10 +835,10 @@ async fn a_git_linked_pipeline_is_neither_imported_nor_restored_here(app: Applic
     pushed(&app, &push(A1, &JDOE, &[TICKETS])).await;
     let changed = recorded(TICKETS, A1).replace("OPAC tickets per day", "Anders");
     let (status, body) = rest(&app, &org.author, IMPORT, json!({ "file": changed })).await;
-    assert_eq!(status, 409, "{body}");
+    assert_eq!(status, 409, "the body");
     assert!(
         body.to_string().contains(PROPOSE),
-        "the hint names the proposal: {body}"
+        "the hint names the proposal: the body"
     );
     let (status, body) = rest(
         &app,
@@ -844,8 +847,8 @@ async fn a_git_linked_pipeline_is_neither_imported_nor_restored_here(app: Applic
         json!({ "key": "opac_tickets", "number": 1 }),
     )
     .await;
-    assert_eq!(status, 409, "{body}");
-    assert!(body.to_string().contains(PROPOSE), "{body}");
+    assert_eq!(status, 409, "the body");
+    assert!(body.to_string().contains(PROPOSE), "the body");
     assert_eq!(versions(&app, &org.reader, "opac_tickets").await, [(1, org.author.id)]);
 }
 
@@ -873,14 +876,14 @@ async fn a_proposal_is_refused_on_both_doors_like_an_import(app: Application) {
     assert_eq!(propose_both(&app, &viewer, "hidden", &ok).await.0, 403);
 
     let v2_author = person(&org.root, &[AUTHOR, READ_V2]).await;
-    let (status, body) = rest(
+    let (status, _body) = rest(
         &app,
         &v2_author,
         IMPORT,
         json!({ "file": file("hidden", BUDGET_SERVICE) }),
     )
     .await;
-    assert_eq!(status, 201, "{body}");
+    assert_eq!(status, 201, "the body");
     let (status, _) = propose_both(&app, &org.author, "hidden", &file("hidden", OPAC)).await;
     assert_eq!(status, 404, "a hidden pipeline answers like a missing one");
 
@@ -904,7 +907,7 @@ async fn a_new_pipeline_is_proposed_as_a_new_file(app: Application) {
     let org = org().await;
     let text = file("opac_new", OPAC);
     let (status, body) = rest(&app, &org.author, PROPOSE, json!({ "key": "opac_new", "file": text })).await;
-    assert_eq!(status, 202, "{body}");
+    assert_eq!(status, 202, "the body");
     assert_eq!(body["state"], "pending");
     let branch = body["branch"].as_str().expect("branch").to_owned();
     assert!(branch.starts_with("ulb/pipeline-opac_new-"), "{branch}");
@@ -929,11 +932,11 @@ async fn proposals_are_limited_per_account_and_hour(app: Application) {
     let org = org().await;
     let text = file("opac_new", OPAC);
     for index in 0..20 {
-        let (status, body) = rest(&app, &org.author, PROPOSE, json!({ "key": "opac_new", "file": text })).await;
-        assert_eq!(status, 202, "{index}: {body}");
+        let (status, _body) = rest(&app, &org.author, PROPOSE, json!({ "key": "opac_new", "file": text })).await;
+        assert_eq!(status, 202, "{index}: the body");
     }
-    let (status, body) = rest(&app, &org.author, PROPOSE, json!({ "key": "opac_new", "file": text })).await;
-    assert_eq!(status, 429, "{body}");
+    let (status, _body) = rest(&app, &org.author, PROPOSE, json!({ "key": "opac_new", "file": text })).await;
+    assert_eq!(status, 429, "the body");
 }
 
 /// The limit counts each account's own proposals: another author's do not
@@ -943,16 +946,16 @@ async fn the_proposal_limit_counts_each_account_alone(app: Application) {
     let org = org().await;
     let other = person(&org.root, &[AUTHOR]).await;
     let input = json!({ "key": "opac_new", "file": file("opac_new", OPAC) });
-    let (status, body) = rest(&app, &other, PROPOSE, input.clone()).await;
-    assert_eq!(status, 202, "B's first: {body}");
+    let (status, _body) = rest(&app, &other, PROPOSE, input.clone()).await;
+    assert_eq!(status, 202, "B's first: the body");
     for index in 0..20 {
-        let (status, body) = rest(&app, &org.author, PROPOSE, input.clone()).await;
-        assert_eq!(status, 202, "A's {index}: B's proposal is not counted for A: {body}");
+        let (status, _body) = rest(&app, &org.author, PROPOSE, input.clone()).await;
+        assert_eq!(status, 202, "A's {index}: B's proposal is not counted for A: the body");
     }
-    let (status, body) = rest(&app, &org.author, PROPOSE, input.clone()).await;
-    assert_eq!(status, 429, "A's 21st: {body}");
-    let (status, body) = rest(&app, &other, PROPOSE, input).await;
-    assert_eq!(status, 202, "B's second: A's limit is not B's: {body}");
+    let (status, _body) = rest(&app, &org.author, PROPOSE, input.clone()).await;
+    assert_eq!(status, 429, "A's 21st: the body");
+    let (status, _body) = rest(&app, &other, PROPOSE, input).await;
+    assert_eq!(status, 202, "B's second: A's limit is not B's: the body");
 }
 
 #[laravel::test(app = without_git)]
@@ -962,8 +965,8 @@ async fn without_git_sync_the_webhook_ignores_pushes_and_proposals_are_409(app: 
     pushed(&app, &push(A1, &JDOE, &[TICKETS])).await;
     assert_eq!(gitlab().seen().len(), before, "GitLab is not asked");
     assert_eq!(all_versions().await, 0);
-    let (status, body) = propose_both(&app, &org.author, "opac_new", &file("opac_new", OPAC)).await;
-    assert_eq!(status, 409, "{body}");
+    let (status, _body) = propose_both(&app, &org.author, "opac_new", &file("opac_new", OPAC)).await;
+    assert_eq!(status, 409, "the body");
     assert_eq!(deliver().await, 0);
 }
 
@@ -1180,7 +1183,7 @@ async fn an_account_linked_by_its_gitlab_name_alone_imports_nothing(app: Applica
         .expect("database")
         .expect("link");
     let note = refused(&app, &org.reader, &VREADER, A1, &[TICKETS]).await;
-    assert!(note.starts_with("@vreader "), "{note}");
+    assert!(note.starts_with("@vreader "), "the note");
 
     link(&VREADER, &author).await;
     pushed(&app, &push(A1, &VREADER, &[TICKETS])).await;
@@ -1197,8 +1200,8 @@ async fn a_hidden_pipeline_and_a_missing_clearance_read_alike(app: Application) 
     let clearance = refused(&app, &org.reader, &JDOE, A2, &[BUDGET]).await;
     let v2_author = person(&org.root, &[AUTHOR, READ_V2]).await;
     let hidden_file = json!({ "file": file("hidden", BUDGET_SERVICE) });
-    let (status, body) = rest(&app, &v2_author, IMPORT, hidden_file).await;
-    assert_eq!(status, 201, "{body}");
+    let (status, _body) = rest(&app, &v2_author, IMPORT, hidden_file).await;
+    assert_eq!(status, 201, "the body");
     let hidden = refused(&app, &org.reader, &JDOE, A4, &[PROBE]).await;
     assert!(clearance.contains(BUDGET), "{clearance}");
     assert!(hidden.contains(PROBE), "{hidden}");
@@ -1235,7 +1238,7 @@ async fn a_push_the_limits_refuse_is_commented_and_saves_nothing(app: Applicatio
         i64::try_from(ulb_bundle_bi_platform::MAX_VERSIONS).expect("limit")
     );
     let note = refused(&app, &org.reader, &JDOE, A1, &[TICKETS, LOANS]).await;
-    assert!(note.contains(LOANS), "the file over the limit is named: {note}");
+    assert!(note.contains(LOANS), "the file over the limit is named: the note");
     assert!(
         versions(&app, &org.reader, "opac_tickets").await.is_empty(),
         "the good file is rolled back"
@@ -1247,7 +1250,7 @@ async fn a_changed_key_in_a_linked_file_imports_nothing(app: Application) {
     let org = org().await;
     pushed(&app, &push(A1, &JDOE, &[TICKETS])).await;
     let note = refused(&app, &org.reader, &JDOE, A5, &[TICKETS]).await;
-    assert!(note.contains(TICKETS), "{note}");
+    assert!(note.contains(TICKETS), "the note");
     assert!(versions(&app, &org.reader, "opac_renamed").await.is_empty());
     assert_eq!(git_link("opac_tickets").await, (TICKETS.to_owned(), A1.to_owned()));
 }
@@ -1283,7 +1286,7 @@ async fn a_later_push_is_never_imported_under_an_earlier_pushers_rights(app: App
     let note = refused(&app, &org.reader, &GHOST, LATER, &[TICKETS]).await;
     assert!(
         note.starts_with("@ghost "),
-        "the later push's own job refuses it: {note}"
+        "the later push's own job refuses it: the note"
     );
     assert_eq!(versions(&app, &org.reader, "opac_tickets").await, [(1, org.author.id)]);
     assert_eq!(
@@ -1501,7 +1504,7 @@ async fn a_push_whose_comparison_gitlab_cut_imports_nothing_and_notifies(app: Ap
         assert_eq!(all_versions().await, 0, "{after}: nothing imported");
         deliver().await;
         let comments = comments_on(after);
-        assert_eq!(comments.len(), 1, "{after}: one comment {comments:?}");
+        assert_eq!(comments.len(), 1, "{after}: one comment the comments");
         assert!(
             comments[0].contains("zu viele Änderungen in einem Push"),
             "{after}: {}",
@@ -1788,7 +1791,7 @@ async fn a_link_made_by_another_job_before_the_lock_refuses_the_push(app: Applic
     );
     deliver().await;
     let comments = comments_on(A1);
-    assert_eq!(comments.len(), 1, "{comments:?}");
+    assert_eq!(comments.len(), 1, "the comments");
     assert!(comments[0].contains(TICKETS), "the file is named: {}", comments[0]);
 }
 
