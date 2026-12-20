@@ -42,11 +42,6 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-13 | Pipelines in a GitLab repository | gap #424 |
 | PIPE-14.1 | The local runner fills the demo gold table from fixtures on plain PostgreSQL | test |
 | PIPE-15 | Neuer Import: Rohdaten per Wizard nach Bronze (whole requirement, split into criteria when its slice is built) | gap #766 |
-| PIPE-16.1 | An author creates, replaces and deletes a named secret in the UI; no answer returns its value (UI page and commands) | gap #767 |
-| PIPE-16.2 | Values are encrypted at rest with the application key from a secret file | gap #767 |
-| PIPE-16.3 | Files, versions, logs, errors and LLM requests never carry a value (a test scans them for a planted value) | gap #767 |
-| PIPE-16.4 | Airflow receives a value only at run time of a deployed version that names it, audited | gap #767 |
-| PIPE-16.5 | Only persons cleared for a secret's class see, use or replace it | gap #767 |
 | PIPE-17 | Zielstrukturen für Silver vorab im UI festlegen (whole requirement, split into criteria when its slice is built) | gap #768 |
 | PIPE-18 | Klick-Mapping: Wert anklicken, Pfad wird gefunden (whole requirement, split into criteria when its slice is built) | gap #769 |
 | PIPE-19 | „Geht nicht“ und „Ist super“: Pfad wird verbessert bis er passt (whole requirement, split into criteria when its slice is built) | gap #770 |
