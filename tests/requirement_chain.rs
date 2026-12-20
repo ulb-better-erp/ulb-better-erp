@@ -349,14 +349,14 @@ async fn progress_shows_also_when_a_step_was_set_by_hand_req_anf_03_1_ed6f(app: 
     moved(&org.lead, &org.item, Some("Offen"), "In Arbeit").await?;
     assert_eq!(
         stages(&chain(&app, &org.stranger, &id).await.1),
-        ["In Umsetzung", "Freigegeben"]
+        ["In Umsetzung", "Stand unvollständig"]
     );
     // Closed by hand: live, without a merge or a deployment.
     let mut item = WorkItem::find(org.item.id).await?.or_abort(500)?;
     laravel::model::update!(item { state: "closed" }).await?;
     let (status, live) = chain(&app, &org.stranger, &id).await;
     assert_eq!(status, 200, "{live}");
-    assert_eq!(stages(&live), ["Live", "Freigegeben"]);
+    assert_eq!(stages(&live), ["Live", "Stand unvollständig"]);
     // The submitter sees the stages, never the team's work items.
     assert_eq!(section(&live, "1")["items"], json!([]));
     assert_eq!(live["may_write"], false);
@@ -499,6 +499,9 @@ const COMMANDS: [&str; 3] = [
     "requirements.chain.unlink",
 ];
 
+/// The team's list of broken chains (#289).
+const GAPS: &str = "requirements.chain.gaps";
+
 async fn door_call(app: &Application, door: usize, user: &User, name: &str, input: &Value) -> (u16, Value) {
     let command = registry::command(name).unwrap_or_else(|| panic!("no command {name}"));
     if door == 0 {
@@ -513,6 +516,7 @@ async fn every_chain_command_answers_alike_through_rest_and_mcp(app: Application
     let org = org().await?;
     let id = requirement(&app, &org).await;
     let mut seen = Vec::new();
+    let mut gap_answers = Vec::new();
     for door in 0..2 {
         let input = json!({ "requirement_id": id, "section": "1", "work_item_id": org.item.id });
         let (status, linked) = door_call(&app, door, &org.lead, COMMANDS[1], &input).await;
@@ -531,7 +535,14 @@ async fn every_chain_command_answers_alike_through_rest_and_mcp(app: Application
                 .0,
             door_call(&app, door, &org.member, COMMANDS[2], &input).await.0,
         ));
+        let space = json!({ "space_id": org.space.id });
+        let (status, gaps) = door_call(&app, door, &org.member, GAPS, &space).await;
+        assert_eq!((status, &gaps), (200, &json!([])), "door {door}");
+        let (status, hidden) = door_call(&app, door, &org.stranger, GAPS, &space).await;
+        gap_answers.push((status, hidden["message"].clone()));
     }
+    assert_eq!(gap_answers[0], gap_answers[1], "both doors hide the space alike");
+    assert_eq!(gap_answers[0].0, 404);
     assert_eq!(seen[0], seen[1], "both doors refuse alike");
     assert_eq!(seen[0], (404, 404, 403));
     let mut chain_commands: Vec<&str> = registry::commands()
@@ -540,7 +551,9 @@ async fn every_chain_command_answers_alike_through_rest_and_mcp(app: Application
         .filter(|name| name.starts_with("requirements.chain"))
         .collect();
     chain_commands.sort_unstable();
-    assert_eq!(chain_commands, COMMANDS.to_vec(), "the list names every chain command");
+    let mut expected = [&COMMANDS[..], &[GAPS]].concat();
+    expected.sort_unstable();
+    assert_eq!(chain_commands, expected, "the lists name every chain command");
     Ok(())
 }
 
@@ -552,5 +565,118 @@ async fn the_switch_of_the_space_stops_the_chain(app: Application) -> laravel::R
     assert_eq!(chain(&app, &org.member, &id).await.0, 403);
     assert_eq!(link(&app, &org.lead, &id, "1", org.item.id).await.0, 403);
     assert_eq!(chain(&app, &org.stranger, &id).await.0, 404);
+    Ok(())
+}
+
+// Stakeholders (#289; STK-01, STK-04) -----------------------------------------
+
+#[laravel::test]
+async fn a_stakeholder_reads_every_stage_in_plain_words_req_stk_04_1_608f(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = submitted(&app, &org).await;
+    assert_eq!(link(&app, &org.lead, &id, "1", org.item.id).await.0, 201);
+    assert_eq!(link(&app, &org.lead, &id, "2", org.item.id).await.0, 201);
+    let mut read = Vec::new();
+    let mut look = async || {
+        let (status, seen) = chain(&app, &org.stranger, &id).await;
+        assert_eq!(status, 200, "{seen}");
+        read.push(stages(&seen)[0].clone());
+    };
+    look().await;
+    release(&id).await?;
+    look().await;
+    merge_request(&org.item, 8, "opened", "stufen").await?;
+    look().await;
+    environment(PROJECT, 1, "review/stufen", "development").await?;
+    look().await;
+    let mut request = GitLabMergeRequest::query()
+        .filter(GitLabMergeRequest::work_item_id.eq(org.item.id))
+        .first()
+        .await?
+        .or_abort(500)?;
+    laravel::model::update!(request { state: "merged" }).await?;
+    environment(PROJECT, 2, "production", "production").await?;
+    look().await;
+    assert_eq!(read, ["Eingereicht", "Freigegeben", "In Umsetzung", "Auf Test", "Live"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_section_left_out_of_the_chain_reads_incomplete_to_stakeholders_req_stk_04_2_6932(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = submitted(&app, &org).await;
+    release(&id).await?;
+    assert_eq!(link(&app, &org.lead, &id, "1", org.item.id).await.0, 201);
+    // Nothing started yet: "Freigegeben" is true for both sections.
+    assert_eq!(
+        stages(&chain(&app, &org.stranger, &id).await.1),
+        ["Freigegeben", "Freigegeben"]
+    );
+    merge_request(&org.item, 9, "opened", "teil-1").await?;
+    let (_, seen) = chain(&app, &org.stranger, &id).await;
+    assert_eq!(stages(&seen), ["In Umsetzung", "Stand unvollständig"]);
+    assert_eq!(section(&seen, "2")["incomplete"], false, "the marker is the team's");
+    // The team reads the stage and the marker, and finds the gap in its list.
+    let (_, team) = chain(&app, &org.member, &id).await;
+    assert_eq!(stages(&team), ["In Umsetzung", "Freigegeben"]);
+    assert_eq!(section(&team, "2")["incomplete"], true);
+    assert_eq!(section(&team, "1")["incomplete"], false);
+    let space = json!({ "space_id": org.space.id });
+    let (status, gaps) = call(&app, &org.member, GAPS, &space).await;
+    assert_eq!(status, 200, "{gaps}");
+    assert_eq!(gaps.as_array().map(Vec::len), Some(1), "{gaps}");
+    assert_eq!(gaps[0]["section"], "2");
+    assert_eq!(gaps[0]["requirement"], format!("REQ-{id}"));
+    // Stakeholders never get the list, only the marker.
+    assert_eq!(call(&app, &org.stranger, GAPS, &space).await.0, 404);
+    // Linking the section closes the gap.
+    assert_eq!(link(&app, &org.lead, &id, "2", org.item.id).await.0, 201);
+    assert_eq!(
+        stages(&chain(&app, &org.stranger, &id).await.1),
+        ["In Umsetzung", "In Umsetzung"]
+    );
+    assert_eq!(call(&app, &org.member, GAPS, &space).await.1, json!([]));
+    Ok(())
+}
+
+fn with_mail() -> Application {
+    app::testing::configure()
+        .with_env("MAIL_GATEWAY_FROM", "service@ulb.example")
+        .with_env("MAIL_GATEWAY_SMTP_HOST", "127.0.0.1")
+        .with_env("MAIL_GATEWAY_SMTP_PORT", "9")
+        .with_env("MAIL_GATEWAY_SMTP_SECURITY", "none")
+        .create()
+}
+
+#[laravel::test(app = with_mail)]
+async fn the_submitter_gets_a_mail_with_the_new_stage_req_stk_01_1_6794(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = submitted(&app, &org).await;
+    release(&id).await?;
+    assert_eq!(link(&app, &org.lead, &id, "2", org.item.id).await.0, 201);
+    run_stage_job().await?;
+    let mails = || async {
+        laravel::db::query!("SELECT * FROM outbox_entries WHERE dedupe_key LIKE 'requirement-feedback-%' ORDER BY id")
+            .select_as::<app::outbox::OutboxEntry>()
+            .await
+    };
+    assert!(mails().await?.is_empty(), "the first stage is no change");
+    let mut item = WorkItem::find(org.item.id).await?.or_abort(500)?;
+    laravel::model::update!(item { state: "closed" }).await?;
+    run_stage_job().await?;
+    run_stage_job().await?;
+    let sent = mails().await?;
+    assert_eq!(sent.len(), 1, "one change, one mail");
+    let mail: Value = serde_json::from_str(&sent[0].payload).expect("payload is JSON");
+    assert_eq!(mail["to"], json!([org.stranger.email]));
+    assert_eq!(mail["subject"], format!("REQ-{id}: Live"));
+    assert_eq!(
+        mail["text"],
+        "Merkliste exportieren: Abschnitt 2 „Formate“ ist jetzt Live."
+    );
+    // The team member who wrote nothing and submitted nothing gets none.
+    assert!(!sent[0].payload.contains(&org.member.email));
     Ok(())
 }

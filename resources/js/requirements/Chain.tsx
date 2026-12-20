@@ -145,6 +145,7 @@ export default function Chain({ requirementId }: { requirementId: number }) {
                         <span className={`${mark} self-start`}>
                             {t('requirements.chain.stage', { stage: section.stage_label })}
                         </span>
+                        {section.incomplete && <span className={muted}>{t('requirements.chain.incomplete')}</span>}
                         {section.items.map((item) => (
                             <div key={item.link_id} className="flex flex-col gap-1">
                                 <Item item={item} />

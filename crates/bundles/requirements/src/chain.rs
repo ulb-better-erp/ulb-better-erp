@@ -119,6 +119,18 @@ pub fn section_stage(released: bool, items: &[Stage]) -> Stage {
     if started { least.max(Stage::InProgress) } else { least }
 }
 
+/// What a stakeholder reads instead of a stage that would be a guess
+/// (STK-04).
+pub const INCOMPLETE: &str = "Stand unvollständig";
+
+/// Whether a section's chain is broken (#289): the requirement is released
+/// and other sections are under way, but this one links no work item, so
+/// its "Freigegeben" would hide work that may long be done.
+#[must_use]
+pub fn incomplete(released: bool, linked: usize, others_started: bool) -> bool {
+    released && linked == 0 && others_started
+}
+
 /// The feedback a stakeholder gets when section `key` of requirement
 /// `title` reaches `stage`.
 #[must_use]

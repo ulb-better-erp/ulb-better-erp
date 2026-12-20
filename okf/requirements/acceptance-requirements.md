@@ -26,7 +26,7 @@ The rule and the scopes are those of the [main page](/requirements/acceptance.md
 | ANF-07.1 | Images in a requirement's sections carry arrows, circles and rectangles with labels, stored as vectors | test |
 | ANF-10.1 | A requirement links Penpot designs of our instance with URL, title and preview image; Penpot's content is not synchronised | test |
 | ANF-11.1 | Accounts outside the team submit a requirement through a space's open intake; the submission enters the requirement's approval workflow | test |
-| STK-01.1 | A stakeholder who submitted a requirement gets a mail with the new stage when a section of it reaches another stage | gap #289 |
+| STK-01.1 | A stakeholder who submitted a requirement gets a mail with the new stage when a section of it reaches another stage | test |
 | STK-01.2 | A stakeholder sees for each section the environment where its current state can be looked at, with its link | gap #76 |
-| STK-04.1 | A stakeholder reads each section's stage as one of the plain words Eingereicht, Freigegeben, In Umsetzung, Auf Test, Live | gap #289 |
-| STK-04.2 | A released section without a linked work item, while other sections of the requirement are under way, shows "Stand unvollständig" to stakeholders instead of a guessed stage | gap #289 |
+| STK-04.1 | A stakeholder reads each section's stage as one of the plain words Eingereicht, Freigegeben, In Umsetzung, Auf Test, Live | test |
+| STK-04.2 | A released section without a linked work item, while other sections of the requirement are under way, shows "Stand unvollständig" to stakeholders instead of a guessed stage | test |

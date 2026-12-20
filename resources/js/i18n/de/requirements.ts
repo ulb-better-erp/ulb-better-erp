@@ -102,6 +102,7 @@ const texts = {
         itemField: 'Nummer des Work Items (WI-…)',
         add: 'Work Item verknüpfen',
         feedback: 'Rückmeldungen',
+        incomplete: 'Kette unvollständig: kein Work Item verknüpft, während andere Abschnitte laufen',
     },
 } as const;
 
