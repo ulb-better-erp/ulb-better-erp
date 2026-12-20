@@ -7,7 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T13:00:00Z }
 x-ulb-issue: 706
 x-ulb-origin: conversation
 x-ulb-system: software-catalog
-x-ulb-aspects: 4ccd74468f43810d
+x-ulb-aspects: 6f17029a216fee6f
 sources:
   - id: owner-sm
     resource: project thread "Design docs-as-code concept for GitLab projects", 2026-12-17 12:13 UTC
@@ -36,7 +36,7 @@ Confluence-like functions, good requirements management and issues.
 
 ## Criteria
 
-- **CLS-01.1** An editor sets a fourth class field `confidentiality_kpi` (governs `kpi`) of a catalog entity to V1, V2 or V3; the platform stores it, refuses V4 and refuses a save without it
+- **CLS-01.1** An editor sets a fourth class field `confidentiality_kpi` (governs `kpi`) of a catalog entity to V1, V2 or V3; the platform stores it and refuses V4; a save without it takes the data class
 - **CLS-01.2** A service saved before the KPI group existed reads with its data class as its KPI class
 - **CLS-01.3** A person sees the metrics of a service (metrics reports, on page, REST and MCP) when their clearance reaches the service's KPI class, even if it does not reach the data class
 - **CLS-01.4** A person cleared for the KPI class but not the data class of a BI dataset's sources gets only aggregates whose every group holds at least the configured minimum of rows (default 5); smaller groups and unaggregated rows are left out

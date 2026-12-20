@@ -27,7 +27,7 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 
 | Criterion | What is checked | Release 1 |
 |---|---|---|
-| CLS-01.1 | An editor sets the KPI class field V1 to V3; V4 and a missing value are refused | gap #706 |
+| CLS-01.1 | An editor sets the KPI class field V1 to V3; V4 is refused, a missing value takes the data class | gap #706 |
 | CLS-01.2 | A service saved before the KPI group reads its data class as KPI class | gap #706 |
 | CLS-01.3 | Metrics of a service are shown by the KPI class, also to whom the data class hides them | gap #706 |
 | CLS-01.4 | KPI clearance below the data class gets only aggregates with every group at least the minimum rows | gap #706 |
