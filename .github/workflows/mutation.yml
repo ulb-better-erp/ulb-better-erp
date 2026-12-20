@@ -202,10 +202,12 @@ jobs:
               # mutants into the first shards, which hit their timeout (#304).
               # --timeout 600 seconds per mutant: the slowest test of a missed
               # mutant took 294 s (2026-12-18); the automatic 5 x baseline
-              # (1,221 s) let 22 endless loops cost 20 minutes each (#758).
+              # (1,221 s) let 22 endless loops cost 20 minutes each (#758). --baseline
+              # skip: the unmutated baseline runs every test program within that limit
+              # and outgrew it (2026-12-20); main passed them in the merge queue.
               run: >-
                   cargo-mutants mutants --workspace --exclude 'src/zones/*.rs' --shard "$SHARD/$TOTAL"
-                  --sharding round-robin --no-shuffle --timeout 600 || cargo xtask mutants-exit $?
+                  --sharding round-robin --no-shuffle --timeout 600 --baseline skip || cargo xtask mutants-exit $?
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: mutation-shard-${{ matrix.shard }}
