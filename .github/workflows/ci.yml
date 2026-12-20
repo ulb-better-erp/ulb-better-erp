@@ -704,8 +704,8 @@ jobs:
     # the daily full run runs all of them, without selection on Saturday, and
     # a release needs it green. A missed mutant fails the entry; a timeout
     # does not, since a slow runner says nothing about the test.
-    # The test map and the number of shards: one shard per 12 mutants on the
-    # changed lines, at most 8; none without a mutant.
+    # The test map and the shards: one per 10 mutants on the changed lines, at
+    # most 10, the rest left to the nightly (.github/scripts/mutation-queue-shards.sh).
     mutation-map:
         name: Mutation (changed lines, test map)
         needs: changes
@@ -717,8 +717,9 @@ jobs:
         outputs:
             mutants: ${{ steps.plan.outputs.mutants }}
             shards: ${{ steps.plan.outputs.shards }}
+            total: ${{ steps.plan.outputs.total }}
         env:
-            # Listing counts as a cargo-mutants call (crates/xtask/tests/mutation_workflow.rs).
+            # Memory limit as in mutation.yml for every program this job starts.
             CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=4294967296 --
         services:
             postgres:
@@ -747,22 +748,7 @@ jobs:
               id: plan
               env:
                   BASE: ${{ needs.changes.outputs.base }}
-              run: |
-                  git diff "$BASE" HEAD -- '*.rs' ':!src/zones/' > queue.diff
-                  touch mutants.txt
-                  if [ -s queue.diff ]; then
-                    cargo mutants --list --in-diff queue.diff --workspace > mutants.txt || cargo xtask mutants-exit $?
-                  fi
-                  mutants=$(wc -l < mutants.txt)
-                  shards=$(( (mutants + 11) / 12 )); [ "$shards" -le 8 ] || shards=8
-                  echo "$mutants mutants in $shards shards"
-                  echo "mutants=$mutants" >> "$GITHUB_OUTPUT"
-                  if [ "$shards" -gt 0 ]; then
-                    list=$(seq -s, 0 $((shards - 1)))
-                    echo "shards=[$list]" >> "$GITHUB_OUTPUT"
-                  else
-                    echo "shards=[]" >> "$GITHUB_OUTPUT"
-                  fi
+              run: bash .github/scripts/mutation-queue-shards.sh
             # As in mutation.yml (job test-map), on the tree of the merge group.
             - name: Coverage of every test program
               if: steps.plan.outputs.mutants != '0'
@@ -790,8 +776,8 @@ jobs:
         timeout-minutes: 35
         strategy:
             fail-fast: true
-            # At most 8 runners of twenty (crates/xtask/tests/mutation_workflow.rs).
-            max-parallel: 8
+            # At most 10 runners of twenty (mutation_workflow.rs; queue_shards.rs).
+            max-parallel: 10
             matrix:
                 # Set by the job mutation-map.
                 shard: ${{ fromJSON(needs.mutation-map.outputs.shards) }}
@@ -834,7 +820,8 @@ jobs:
             - name: Mutate the changed lines (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
               env:
                   SHARD: ${{ matrix.shard }}
-                  TOTAL: ${{ strategy.job-total }}
+                  # All slices of the plan, also those left to the nightly.
+                  TOTAL: ${{ needs.mutation-map.outputs.total }}
                   CARGO_INCREMENTAL: 1
               # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
               # --timeout 600 as in mutation.yml (#758); --baseline skip: the whole suite outgrew it (mutation_baseline.rs).
