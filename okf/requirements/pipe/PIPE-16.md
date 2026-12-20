@@ -7,7 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-18T10:20:00Z }
 x-ulb-issue: 767
 x-ulb-origin: conversation
 x-ulb-system: bi-platform
-x-ulb-aspects: open
+x-ulb-aspects: 6af0e1a1dd59f1f3
 sources:
   - id: owner
     resource: project chat, 2026-12-18 10:02 UTC

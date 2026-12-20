@@ -123,6 +123,24 @@ restricted that the graph is exactly its structure and nothing else.
   only) writes the SQL, so tests run it without Airflow. Bronze and silver
   are DuckLake tables, gold stays a heap table (B4). A broken pipeline
   loses only its own DAG; the token follows no redirect.
+* **[V]** Airflow reaches the platform through its proxy on the `bi`
+  network (`ULB_API_URL`) with the Host of the platform's `APP_URL`
+  (TrustHosts). The technical account's token is written by
+  `bi:airflow-token` into a file only Airflow and the app see, never
+  printed; a run that cannot write the file keeps the working token. The
+  account needs `bi_platform.pipelines.view` and the clearance of the
+  sources it should run. Rows go into bronze as `VALUES` in chunks of 500,
+  because DuckDB has no `json_array_elements`.
+* **[V]** Secrets of imports (PIPE-16, slice 1): a named value with a data
+  class, stored by an author cleared for that class on REST or MCP and
+  encrypted with the application key; the model holds no value, so no
+  list decrypts one. Writing over MCP is allowed (the person's own client
+  sends what the person typed); PIPE-16.3 means no answer, refusal or
+  log carries a value, and the in-app agent is never offered a command
+  that takes one (`NeverForAgent`). Values skip the input middleware's
+  trimming (`secret_value`), since nobody could notice a changed value.
+  Store and delete are one conditional statement each, so a concurrent
+  raise of the class is never overwritten.
 * **[V]** The factory runs a node's SQL as the warehouse login
   `bi_pipeline`, which holds the server's file roles because DuckLake
   needs them. So a query may call only functions of an allowlist
