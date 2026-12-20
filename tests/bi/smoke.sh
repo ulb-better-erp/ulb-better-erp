@@ -64,4 +64,28 @@ holders=$(sql postgres "SELECT string_agg(m.rolname, ',') FROM pg_roles m
       WHERE (g.rolname LIKE 'ducklake%' OR g.rolname IN ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program'))
         AND pg_has_role(m.oid, g.oid, 'MEMBER'))")
 [ -z "$holders" ] || fail "logins with a file or DuckLake role: $holders"
+echo "Airflow reads the platform's token that the app writes, and cannot change it (#376)"
+# As the app runs: user and group 65532; the directory hands group 0 on.
+$compose run --rm --no-deps -T --user 65532:65532 --entrypoint sh bi-secrets -c \
+    'umask 0227; printf %s smoke-token > /run/bi-secrets/airflow-api/ulb_api_token' || fail "the app's side cannot write the token"
+[ "$($compose exec -T airflow-api stat -c %g /run/ulb-api/ulb_api_token)" = 0 ] || fail "the token does not get Airflow's group 0"
+[ "$($compose exec -T airflow-api cat /run/ulb-api/ulb_api_token)" = smoke-token ] || fail "Airflow cannot read its token"
+$compose exec -T airflow-api sh -c 'echo x > /run/ulb-api/ulb_api_token' 2> /dev/null && fail "Airflow can change its token"
+$compose exec -T airflow-api sh -c 'ls /run/ulb-api' | grep -qvx ulb_api_token && fail "Airflow sees more than its token"
+$compose exec -T bi-db sh -c 'test -e /run/ulb-api || test -e /run/bi-secrets/airflow-api || test -e /run/bi-secrets/ulb_api_token' &&
+    fail "bi-db sees Airflow's token"
+$compose run --rm --no-deps -T --user 0:0 --entrypoint sh bi-secrets -c 'rm /run/bi-secrets/airflow-api/ulb_api_token'
+
+echo "The DAG factory loads without import errors"
+errors=$($compose exec -T airflow-dag-processor airflow dags list-import-errors -o plain 2>&1 || true)
+echo "$errors" | grep -q ulb_ && fail "the DAG factory does not load: $errors"
+[ "$($compose exec -T airflow-scheduler sh -c 'echo $ULB_API_URL')" = http://proxy:8080 ] || fail "Airflow does not know the platform's proxy"
+
+echo "The factory's plan of the demo pipeline runs on the warehouse: DuckLake bronze and silver, gold_v2 (#376)"
+script=$(python3 -I -B bi/dags/ulb_plan.py tests/bi/deployed-demo.json --fixtures bi/pipelines/fixtures/opac_tickets) \
+    || fail "the factory cannot plan the demo pipeline"
+rows=$(printf 'SET client_min_messages = warning;\nBEGIN;\n%s\nSELECT count(*) FROM gold_v2.opac_tickets_per_day;\nROLLBACK;\n' "$script" |
+    $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse) || fail "the demo pipeline fails on the warehouse"
+[ "$rows" = 3 ] || fail "the demo gold table holds $rows rows, expected 3"
+
 echo "BI smoke passed"

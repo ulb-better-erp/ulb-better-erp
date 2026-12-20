@@ -6,6 +6,10 @@
 #   bi-db/     the warehouse server (uid 999): the passwords of its logins
 #   airflow/   Airflow (uid 50000): JWT secret, Fernet key, metadata URL, users
 #   platform/  the platform (uid 65532): the URLs of the gold readers (#376, #412)
+#   airflow-api/  shared on purpose (#376): the app (uid 65532) writes Airflow's
+#              token for the platform's API (`bi:airflow-token`), Airflow
+#              reads it through group 0 (setgid, so every new file gets group
+#              0); every Airflow container mounts it read-only (`x-airflow`).
 # Run again, it writes only what is missing; a half-written login stops it.
 set -eu
 umask 077
@@ -37,7 +41,7 @@ login() {
     fi
 }
 
-mkdir -p "$dir/bi-db" "$dir/airflow" "$dir/platform"
+mkdir -p "$dir/bi-db" "$dir/airflow" "$dir/platform" "$dir/airflow-api"
 put "$dir/bi-db/postgres_password" "$(random)"
 login airflow_meta airflow airflow postgresql+psycopg2 bi-db
 # The pipeline login owns the warehouse; Airflow's tasks use it (#376).
@@ -58,4 +62,9 @@ chown -R 999:999 "$dir/bi-db"
 chown -R 50000:0 "$dir/airflow"
 chown -R 65532:65532 "$dir/platform"
 chmod 0500 "$dir/bi-db" "$dir/airflow" "$dir/platform"
-find "$dir" -type f -exec chmod 0400 {} +
+# Airflow's token for the platform's API (#376): the app writes it
+# (`bi:airflow-token`), Airflow reads it through the group 0 it runs in.
+chown 65532:0 "$dir/airflow-api"
+chmod 2750 "$dir/airflow-api"
+chgrp -R 0 "$dir/airflow-api"
+find "$dir" -path "$dir/airflow-api" -prune -o -type f -exec chmod 0400 {} +

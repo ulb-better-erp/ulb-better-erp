@@ -11,7 +11,11 @@
 //!   must be visible to the author already. The file is parsed and
 //!   validated by `ulb_pipeline`, never run (PIPE-08), and stored in its
 //!   canonical form.
+//! * **Python nodes:** saving a version that holds one also needs
+//!   [`PYTHON`] on the root.
 //! * Versions are never changed or deleted (PIPE-10): the table refuses it.
+//!   A restore saves an old version's file again as the next version; a
+//!   diff lists what changed between two versions.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -31,6 +35,10 @@ pub const VIEW: &str = "bi_platform.pipelines.view";
 
 /// The key that lets an account save versions of pipelines (on the root).
 pub const AUTHOR: &str = "bi_platform.pipelines.author";
+
+/// The key that lets an author save versions with Python nodes (on the
+/// root), in addition to [`AUTHOR`].
+pub const PYTHON: &str = "bi_platform.pipelines.python";
 
 /// A pipeline as a viewer sees it in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -65,6 +73,15 @@ pub struct VersionView {
     pub created_by: u64,
     /// Unix seconds.
     pub saved_at: i64,
+}
+
+/// The changes between two versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiffView {
+    pub key: String,
+    pub from: i64,
+    pub to: i64,
+    pub changes: Vec<pipeline::Change>,
 }
 
 /// The actor and the tree, with `key` required on the root.
@@ -238,6 +255,7 @@ pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
         ));
     }
     let spec = pipeline::parse(text).map_err(|problems| refused(&problems))?;
+    python_allowed(&actor, &tree, &spec)?;
     let sources = pipeline_sources(&spec);
     if !visible(&actor, &tree, &sources).await? {
         return Err(laravel::abort_with(
@@ -251,6 +269,81 @@ pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
             return Err(laravel::abort(404));
         }
     }
+    save(user_id, &spec, &sources).await
+}
+
+/// `403` when `spec` holds a Python node and `actor` lacks [`PYTHON`] on
+/// the root.
+fn python_allowed(actor: &Actor, tree: &OrgTree, spec: &Spec) -> laravel::Result<()> {
+    let python = spec
+        .nodes
+        .iter()
+        .any(|node| matches!(node.kind, pipeline::Kind::Python { .. }));
+    let holds = tree.root().is_some_and(|root| actor.holds(tree, PYTHON, root));
+    if python && !holds {
+        return Err(laravel::abort_with(
+            403,
+            format!("a Python node needs {PYTHON} on the root"),
+        ));
+    }
+    Ok(())
+}
+
+/// The version `number` of `versions`, or `404`.
+fn numbered(versions: &[BiPipelineVersion], number: i64) -> laravel::Result<&BiPipelineVersion> {
+    versions
+        .iter()
+        .find(|version| version.number == number)
+        .ok_or_else(|| laravel::abort(404))
+}
+
+/// The spec stored with `version`.
+fn spec_of(version: &BiPipelineVersion) -> laravel::Result<Spec> {
+    serde_json::from_value(version.spec.0.clone()).map_err(|error| laravel::abort_with(500, error.to_string()))
+}
+
+/// What changed from version `from` to version `to` (the latest when
+/// `None`); `404` when the pipeline or a version is missing or hidden.
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn diff(user_id: u64, key: &str, from: i64, to: Option<i64>) -> laravel::Result<DiffView> {
+    let (pipeline, versions, _) = readable(user_id, key).await?;
+    let old = numbered(&versions, from)?;
+    let new = match to {
+        Some(number) => numbered(&versions, number)?,
+        None => versions.last().ok_or_else(|| laravel::abort(404))?,
+    };
+    Ok(DiffView {
+        key: pipeline.key,
+        from: old.number,
+        to: new.number,
+        changes: pipeline::diff(&spec_of(old)?, &spec_of(new)?),
+    })
+}
+
+/// Saves the file of version `number` again as the next version (PIPE-10):
+/// the history stays as it is. Needs [`AUTHOR`] like an import (`403`
+/// first), the pipeline visible (`404`), [`PYTHON`] for a Python node, and
+/// today's rules (`422`).
+///
+/// # Errors
+///
+/// `403`, `404`, `409`, `422`; a database error.
+pub async fn restore(user_id: u64, key: &str, number: i64) -> laravel::Result<PipelineFile> {
+    let (actor, tree, holds) = actor_holding(user_id, &[AUTHOR]).await?;
+    if !holds {
+        return Err(laravel::abort_with(
+            403,
+            format!("restoring a pipeline version needs {AUTHOR} on the root"),
+        ));
+    }
+    let (_, versions, _) = readable(user_id, key).await?;
+    let old = numbered(&versions, number)?;
+    let spec = pipeline::parse(&old.text).map_err(|problems| refused(&problems))?;
+    python_allowed(&actor, &tree, &spec)?;
+    let sources = pipeline_sources(&spec);
     save(user_id, &spec, &sources).await
 }
 

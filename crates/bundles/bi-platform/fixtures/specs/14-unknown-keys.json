@@ -1,0 +1,25 @@
+{
+    "expect": ["sql: unknown key", "tiles[0].chart.vega: unknown key"],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": [
+            {
+                "id": "t1",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets",
+                    "vega": {
+                        "mark": "bar"
+                    }
+                }
+            }
+        ],
+        "sql": "SELECT 1"
+    }
+}

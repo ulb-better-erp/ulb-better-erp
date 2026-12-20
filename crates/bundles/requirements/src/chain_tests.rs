@@ -120,3 +120,15 @@ fn the_feedback_names_the_requirement_the_section_and_the_stage() {
         "Export: Abschnitt 3 ist jetzt Live."
     );
 }
+
+#[test]
+fn only_a_released_section_without_work_items_beside_started_ones_is_incomplete() {
+    assert!(incomplete(true, 0, true));
+    assert!(!incomplete(false, 0, true), "not released: submitted is no guess");
+    assert!(!incomplete(true, 1, true), "linked: the stage follows its items");
+    assert!(
+        !incomplete(true, 0, false),
+        "nothing started anywhere: released is true"
+    );
+    assert_eq!(INCOMPLETE, "Stand unvollständig");
+}

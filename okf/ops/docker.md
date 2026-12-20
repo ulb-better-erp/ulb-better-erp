@@ -353,6 +353,14 @@ single-host setup: `docker compose -f compose.yaml -f compose.bi.yaml up -d`.
   only its directory (`volume.subpath`, Docker 26 or newer). Airflow reads
   them through its `_CMD` options. No default password: Airflow's admin
   password is generated (`.../airflow/passwords.json`).
+* **[V]** One shared directory on purpose, `airflow-api/` (#376): the app
+  (uid and gid 65532) writes Airflow's reader token for the platform's
+  API there with `bi:airflow-token`; every Airflow container (`x-airflow`)
+  mounts it read-only and reads it through group 0. The directory is
+  65532:0 with mode 2750, so a new file gets group 0 (found by review
+  2026-12-20: without setgid the token had group 65532 and Airflow could
+  not read it); the command refuses a file whose group differs from its
+  directory's.
 * **[V]** Memory: limits add up to at most
   `compose_bi_memory_limit_bytes` of `budgets.json` = 6 GiB **[E]**
   (owner, 2026-12-13 19:22 UTC: "6 GB" extra on the server). Measured 2026-12-13 after the start, idle: scheduler

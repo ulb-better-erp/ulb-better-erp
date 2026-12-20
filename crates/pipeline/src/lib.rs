@@ -22,6 +22,7 @@
 
 mod calls;
 mod classes;
+mod diff;
 mod lex;
 mod parse;
 pub mod sample;
@@ -29,6 +30,7 @@ mod validate;
 mod write;
 
 pub use classes::{GoldTable, Lineage, classes, gold_tables, schema};
+pub use diff::{Change, What, diff};
 pub use parse::parse;
 pub use validate::validate;
 pub use write::write;
@@ -224,6 +226,10 @@ mod rules_tests;
 #[cfg(test)]
 #[path = "calls_tests.rs"]
 mod calls_tests;
+
+#[cfg(test)]
+#[path = "diff_tests.rs"]
+mod diff_tests;
 
 #[cfg(test)]
 #[path = "edge_tests.rs"]
