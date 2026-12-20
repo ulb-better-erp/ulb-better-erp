@@ -4,6 +4,8 @@
 //! stakeholder, so both find it on their page. Through the same function
 //! as the command.
 
+use laravel::prelude::*;
+
 use super::KEY;
 use crate::bundles::requirements::parties::{is_party, update};
 use crate::bundles::requirements::{Requirement, RequirementSubmission};
@@ -27,24 +29,19 @@ const SUBMITTED: &str = "Fernleihe im Konto anzeigen";
 
 fn seed_parties(_: &DemoContext) -> DemoFuture<'_> {
     Box::pin(async {
-        let Some(requirement) = Requirement::first_where(Requirement::title.eq(REQUIREMENT)).await? else {
-            return Err(laravel::abort_with(
-                500,
-                "demo requirement Merkliste exportieren is missing",
-            ));
-        };
+        // The demo set `requirements` runs first (`depends_on`).
+        let requirement = Requirement::first_where(Requirement::title.eq(REQUIREMENT))
+            .await?
+            .or_abort(500)?;
         let owner = account(PRODUCT_OWNER).await?;
         if is_party(owner.id, requirement.id).await? {
             return Ok(());
         }
         // The submitter of another requirement of the space: a person from
         // outside the team the writer may name.
-        let Some(submitted) = Requirement::first_where(Requirement::title.eq(SUBMITTED)).await? else {
-            return Err(laravel::abort_with(
-                500,
-                "demo requirement Fernleihe im Konto anzeigen is missing",
-            ));
-        };
+        let submitted = Requirement::first_where(Requirement::title.eq(SUBMITTED))
+            .await?
+            .or_abort(500)?;
         let stakeholders: Vec<u64> = RequirementSubmission::query()
             .filter(RequirementSubmission::requirement_id.eq(submitted.id))
             .pluck(RequirementSubmission::submitted_by)
