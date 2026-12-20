@@ -117,6 +117,41 @@ restricted that the graph is exactly its structure and nothing else.
   its computed class, only what the caller may see. A deployed pipeline
   that no longer fits (its service left the catalog or rose to V4) is
   left out with everything reading it; the others keep running.
+* **[V]** One DAG factory (`bi/dags/ulb_factory.py`, #376) reads that
+  list with a technical account's reader token and makes one DAG per
+  pipeline, one task per node; `bi/dags/ulb_plan.py` (standard library
+  only) writes the SQL, so tests run it without Airflow. Bronze and silver
+  are DuckLake tables, gold stays a heap table (B4). A broken pipeline
+  loses only its own DAG; the token follows no redirect.
+* **[V]** Airflow reaches the platform through its proxy on the `bi`
+  network (`ULB_API_URL`) with the Host of the platform's `APP_URL`
+  (TrustHosts). The technical account's token is written by
+  `bi:airflow-token` into a file only Airflow and the app see, never
+  printed; a run that cannot write the file keeps the working token. The
+  account needs `bi_platform.pipelines.view` and the clearance of the
+  sources it should run. Rows go into bronze as `VALUES` in chunks of 500,
+  because DuckDB has no `json_array_elements`.
+* **[V]** Secrets of imports (PIPE-16, slice 1): a named value with a data
+  class, stored by an author cleared for that class on REST or MCP and
+  encrypted with the application key; the model holds no value, so no
+  list decrypts one. Writing over MCP is allowed (the person's own client
+  sends what the person typed); PIPE-16.3 means no answer, refusal or
+  log carries a value, and the in-app agent is never offered a command
+  that takes one (`NeverForAgent`). Values skip the input middleware's
+  trimming (`secret_value`), since nobody could notice a changed value.
+  Store and delete are one conditional statement each, so a concurrent
+  raise of the class is never overwritten.
+* **[V]** The factory runs a node's SQL as the warehouse login
+  `bi_pipeline`, which holds the server's file roles because DuckLake
+  needs them. So a query may call only functions of an allowlist
+  (`crates/pipeline/src/calls.rs`), names no keyword that writes, no
+  `pg_` catalog name, no comment inside a comment and selects no field
+  from a bracket or a string (which PostgreSQL may read as a call). The
+  login has a time and a temporary-file limit.
+* **[U]** Open: a login without file roles as the real boundary; whether
+  pg_duckdb or pg_ducklake add a function of one record argument reachable
+  as `alias.f` (core PostgreSQL 16 has only harmless ones); ordering
+  between DAGs of different pipelines (Airflow assets).
 * **[U]** Known gap: when a pipeline's own deployed version is broken,
   its readers are already left out, so a new version that drops a node
   they read is not refused (review of PR 829, low).
@@ -125,7 +160,7 @@ restricted that the graph is exactly its structure and nothing else.
 * **[V]** Import is the same command on every door: the web page (upload
   or paste), REST, MCP and the console (`bi:pipelines:import <file>`);
   export downloads the canonical file. Git sync with a GitLab repository
-  is a later slice (PIPE-13).
+  follows below (PIPE-13, #424).
 * **[V]** Curated pipelines are reviewed files in `bi/pipelines/` of this
   repository (the demo pipeline `opac_tickets.py` first, whose gold table
   `gold_v2.opac_tickets_per_day` the first semantic model of #411 reads);
@@ -144,8 +179,17 @@ restricted that the graph is exactly its structure and nothing else.
   visible when the viewer's clearance reaches every source of every
   version (an old version stays readable), and saving needs the clearance
   for every source of the new file. A service missing from the catalog
-  counts as V2 of the root, as for datasets. Diff, restore and the console
-  commands follow with the editor (#422).
+  counts as V2 of the root, as for datasets.
+* **[V]** History (#421, PR 843): `bi_platform.pipelines.diff` lists the
+  changes between two versions field by field (header, removed nodes,
+  then the newer file's nodes, matched by name; a rename is removed plus
+  added); `.restore` saves an old version's file again as the next
+  version, read again under today's rules, so the history stays
+  append-only. Console `bi:pipelines:import <file> --as <email>` and
+  `bi:pipelines:export <key> --as <email>` act with exactly that account's
+  rights; a disabled account is refused, hidden and missing read alike.
+  Saving a version with a Python node needs `bi_platform.pipelines.python`
+  besides `.author`.
 * **[V]** Warehouse layout (#376, first part): `docker/bi/initdb.sh`
   creates the schemas `bronze`, `silver`, `gold_v1`, `gold_v2`, owned by
   `postgres` so the pipeline login (usage and create on all four) cannot
@@ -172,6 +216,48 @@ restricted that the graph is exactly its structure and nothing else.
   parameter on its own line gets a trailing comma; an empty body is
   `...` on the `def` line. Python bodies are kept as written, not
   reformatted.
+* **[V]** Git sync (#424, PIPE-13): one GitLab project per instance,
+  `BI_PIPELINES_GITLAB_PROJECT` (its full path), on the GitLab instance,
+  token and webhook token of gitlab-sync. Pipeline files are
+  `pipelines/**/*.py`. Unset: the webhook ignores pushes, a proposal
+  answers `409`.
+  * Webhook `POST /webhooks/bi-pipelines` (connection `gitlab`, V2; wrong
+    or missing token `404`) queues the job `bi_platform.git_import` for a
+    push to the default branch of that project.
+  * The payload is only a pointer. The job asks GitLab for the facts:
+    `after` must be the head of the default branch or an ancestor of it
+    (merge base), the push must be in the project's push events with the
+    same author id, branch, `commit_from` and `commit_to` (a forged event
+    with the shared webhook token imports nothing), and the changed paths
+    come from GitLab's compare of `before..after` (the tree of `after` for
+    a new branch). A compare GitLab cut short refuses the push.
+  * The pusher is the account linked to the GitLab user id (link source
+    `gitlab-user`, the decimal id; a user name can be renamed and taken
+    over). Every file is read at the pusher's own commit `after`, so a
+    version always holds what its author pushed; it records
+    `git_commit`, the pipeline `git_path`.
+  * All or nothing: a missing link, a disabled account, a file the account
+    may not save (author key, clearance, Python key, hidden and missing
+    read alike), a broken file, one key at two paths, a path linked to
+    another key, or a limit refuses the whole push; GitLab gets one
+    comment on the commit that mentions the pusher and lists each problem
+    as inline code (no mention, reference or markdown from file text).
+  * Order and replays: per-key advisory locks in a fixed order; a file
+    whose text equals the latest version adds none; `bi_pipelines.git_seen`
+    holds the newest commit processed, and a push whose commit is an
+    ancestor of it is stale and skipped (resent or late events never roll
+    back). GitLab is never called inside the transaction; a `git_seen`
+    that changed meanwhile runs the job again.
+  * A Git-linked pipeline (`git_path` set) is changed only through Git:
+    import and restore answer `409`; `bi_platform.pipelines.propose`
+    (`POST /api/bi/pipelines/{key}/merge-requests`, `202`, the checks of an
+    import, the file's key must match, 20 per account and hour) opens
+    branch, commit and merge request through the outbox, idempotent by a
+    marker, naming the account by name only. The platform never merges;
+    the merge is a push and imports.
+  * The write commands of the bundle declare themselves next to their
+    command (`bi_platform::Write`) instead of one list in `mod.rs`
+    (shared-files check).
 * **[V]** The editor is our own SVG canvas (no library: the CSS budget has
   a few bytes left, and the canvas is small), plus a list view with every
   action of the canvas (PIPE-12), plus the code view with the text of the
@@ -249,9 +335,12 @@ Grammar of the form (everything else is refused):
 | P1 | Code runs on the platform when a file is imported | The file is parsed, never run; no Python in our image | `the_pipeline_module_runs_nothing_and_reads_nothing` |
 | P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer, also through other pipelines and their older versions | `saving_needs_the_clearance_for_every_source_req_pipe_09_2_7787`, `an_input_from_a_hidden_pipeline_answers_like_a_missing_one`, `an_older_version_upstream_keeps_its_readers_hidden` |
 | P3 | A gold table lands in a schema below its class | Schema computed from the class, never written | `a_gold_table_is_never_below_the_class_of_a_source_upstream` |
-| P4 | SQL reads a table not declared as an edge | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused: a guard against mistakes only, since SQL can name a table inside a string; the boundary is the pipeline's own role that reads only its inputs (#376) | `every_way_to_name_a_schema_in_sql_is_refused` (text); the role: open, #376 |
+| P4 | SQL reads a table not declared as an edge, or reaches files, settings or other SQL | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused; calls only of allowlisted functions, no writing keyword, no `pg_` catalog name, no nested comment, no field selected from a bracket or a string (#376). The boundary of a login without file roles stays open | `every_way_to_name_a_schema_in_sql_is_refused`, `a_query_reaching_files_settings_or_writes_is_refused_before_saving`; the login: open, #376 |
 | P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy`, counted per version | `a_version_reaches_airflow_only_after_a_second_person_deploys_it_req_pipe_10_2_a50e`, `four_eyes_count_per_version` |
 | P6 | A Python node reads credentials or calls out | Isolated runner without secrets and network | Open, #423 |
+| P11 | Someone with the webhook token, or a replayed event, imports content as another account or rolls a pipeline back | The payload is a pointer: commit on the default branch, push event of that author, paths from GitLab's compare, files read at that commit, ancestors of the newest commit seen skipped | `a_forged_push_without_its_push_event_imports_nothing_and_posts_no_comment`, `a_commit_not_on_the_default_branch_imports_nothing_and_posts_no_comment`, `a_payload_naming_more_files_than_the_comparison_imports_only_the_comparisons`, `a_push_older_than_a_revert_already_seen_adds_no_version`, `a_later_push_is_never_imported_under_an_earlier_pushers_rights` |
+| P12 | A push by an account without the rights gets a pipeline in | The linked account's author key, clearance and Python key apply to every file; one refused file refuses the push | `a_push_without_the_author_key_the_clearance_or_a_linked_account_imports_nothing_and_notifies_req_pipe_13_4_42ca`, `an_account_linked_by_its_gitlab_name_alone_imports_nothing`, `a_disabled_account_imports_nothing` |
+| P13 | The comment on the commit mentions people, links issues or tells that a hidden pipeline exists | Problems as inline code, mention only of a valid pusher name, one text for hidden and not cleared | `a_hidden_pipeline_and_a_missing_clearance_read_alike` and the crate's `each_problem_is_written_as_inline_code` |
 | P10 | A text of the editor (title, docstring, SQL, code) breaks the file: control characters, line separators, wide characters that shift the formatter's line breaks | Refused by the rules every door shares | `no_character_in_free_text_breaks_the_round_trip`, `a_title_holds_only_characters_of_one_column` |
 | P7 | A huge or deeply nested file exhausts the parser | Size cap 256 KiB, at most 200 nodes, line parser without recursion | `files_beyond_the_limits_are_refused_without_reading_them` |
 | P8 | Two pipelines write the same table | Deploy refuses a table another deployed pipeline writes, also one left out for a broken source; across curated files `cargo xtask bi-pipelines` | `classes_refuse_what_cannot_be_classed`, `name_key_and_writers_are_checked_across_files`, `a_table_written_by_another_deployed_pipeline_is_refused`, `one_broken_pipeline_never_stops_the_others` |

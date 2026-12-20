@@ -194,6 +194,8 @@ async fn an_account_disabled_while_signed_in_is_signed_out(app: Application) -> 
 
 #[laravel::test(app = local_accounts)]
 async fn five_failures_a_minute_lock_the_address_on_this_client(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = account(AccountKind::Staff).await?;
 
     for _ in 0..5 {
@@ -225,6 +227,8 @@ async fn five_failures_a_minute_lock_the_address_on_this_client(app: Application
 /// looked at, not read first and counted after the failure.
 #[laravel::test(app = local_accounts)]
 async fn parallel_failures_get_no_more_tries_than_the_limit(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = account(AccountKind::Staff).await?;
 
     let requests = (0..20).map(|_| {
@@ -256,6 +260,8 @@ async fn parallel_failures_get_no_more_tries_than_the_limit(app: Application) ->
 /// failures: more successes than any limit allows failures all pass.
 #[laravel::test(app = local_accounts)]
 async fn successes_do_not_use_up_the_limits(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = account(AccountKind::Staff).await?;
 
     for _ in 0..55 {
@@ -292,6 +298,8 @@ async fn the_refusal_names_the_seconds_left_in_the_window(app: Application) -> l
 
 #[laravel::test(app = local_accounts)]
 async fn a_success_clears_only_the_counter_of_its_own_address(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let victim = account(AccountKind::Staff).await?;
     let attacker = account(AccountKind::Staff).await?;
 

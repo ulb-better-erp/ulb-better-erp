@@ -14,6 +14,8 @@ sha1 = "0.11"
 sha2 = "0.11"
 serde_json.workspace = true
 thiserror.workspace = true
+# Enforces `pattern` of command input schemas (#882); already built for Laravel.
+regex = "1"
 
 [lints]
 workspace = true

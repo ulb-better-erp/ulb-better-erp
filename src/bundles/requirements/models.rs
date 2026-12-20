@@ -59,3 +59,52 @@ pub struct RequirementSubmission {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A work item linked to a section of a requirement (#73, ANF-02).
+#[model(table = "requirement_section_items")]
+pub struct RequirementSectionItem {
+    pub id: u64,
+    pub requirement_id: u64,
+    pub section_key: String,
+    pub work_item_id: u64,
+    pub created_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// The stage the stage job last saw for a section (#73, ANF-03).
+#[model(table = "requirement_section_stages")]
+pub struct RequirementSectionStage {
+    pub id: u64,
+    pub requirement_id: u64,
+    pub section_key: String,
+    pub stage: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// Feedback sent when a section reached a new stage (#73, ANF-03).
+#[model(table = "requirement_feedback")]
+pub struct RequirementFeedback {
+    pub id: u64,
+    pub requirement_id: u64,
+    pub section_key: String,
+    pub stage: String,
+    pub text: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// An account a writer named as a requirement's stakeholder or product
+/// owner (#76; STK-02, STK-05).
+#[model(table = "requirement_parties")]
+pub struct RequirementParty {
+    pub id: u64,
+    pub requirement_id: u64,
+    pub user_id: u64,
+    /// `stakeholder` or `product_owner`.
+    pub role: String,
+    pub named_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

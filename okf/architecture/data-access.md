@@ -120,6 +120,11 @@ property test over all classes and generated trees.
   of `Webhook`); a call while held answers `404`, like a switched-off
   bundle. The test `every_job_declares_its_flow_and_external_ones_ask_first`
   scans `src/` for `#[job(name = ...)]`, so a new job cannot skip it.
+* **Configured kinds (#415, planned):** kinds that come from configuration, not
+  from a handler (one `llm-<name>` per LLM provider of the BI platform),
+  are registered with `connections::KindSource`; `every_kind()` lists them
+  with the handlers' kinds, and the two commands above treat them alike
+  (start V1, raise by two persons).
 
 ### Built: links per service, MCP answers, the page (#369, second part) [V]
 

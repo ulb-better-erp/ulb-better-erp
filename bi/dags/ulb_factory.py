@@ -5,9 +5,12 @@ deployed versions and the table of every node come from the platform
 (``GET /api/bi/deployed-pipelines``), read with the technical account's
 token (a reader token, GET only). The SQL comes from ``ulb_plan``.
 
-Secrets are files in ``/run/bi-secrets`` (never values): ``ulb_api_token``
-for the platform, ``bi_pipeline_url`` for the warehouse. Without the
-platform's address (``ULB_API_URL``) or the token there are no DAGs.
+Secrets are files, never values: the platform's token in
+``ULB_API_TOKEN_FILE`` (written by the platform's ``bi:airflow-token``),
+``bi_pipeline_url`` for the warehouse in ``/run/bi-secrets``. Requests go
+to ``ULB_API_URL`` (the platform's proxy) with the ``Host`` of
+``ULB_APP_URL``, the only one the platform trusts. Without the address or
+the token there are no DAGs.
 """
 
 import datetime
@@ -22,6 +25,10 @@ from ulb_plan import dag_of, insert_rows, targets_of
 
 SECRETS = pathlib.Path(os.environ.get("ULB_BI_SECRETS", "/run/bi-secrets"))
 API = os.environ.get("ULB_API_URL", "")
+TOKEN_FILE = pathlib.Path(
+    os.environ.get("ULB_API_TOKEN_FILE", "/run/ulb-api/ulb_api_token")
+)
+APP_URL = os.environ.get("ULB_APP_URL", "")
 TIMEOUT = 20
 
 log = logging.getLogger(__name__)
@@ -46,12 +53,23 @@ def refuse_constant(name):
     raise ValueError(f"JSON constant {name} is not allowed")
 
 
+def token():
+    return TOKEN_FILE.read_text().strip() if TOKEN_FILE.is_file() else ""
+
+
+def host_header(app_url):
+    """The authority of the platform's own address: it trusts only that Host."""
+    rest = app_url.split("://", 1)[-1]
+    return rest.split("/", 1)[0]
+
+
 def get(path):
     request = urllib.request.Request(
         API.rstrip("/") + path,
         headers={
-            "Authorization": f"Bearer {secret('ulb_api_token')}",
+            "Authorization": f"Bearer {token()}",
             "Accept": "application/json",
+            **({"Host": host_header(APP_URL)} if APP_URL else {}),
         },
     )
     with OPENER.open(request, timeout=TIMEOUT) as answer:
@@ -73,7 +91,7 @@ def rows_of(answer):
 
 
 def deployed():
-    if not API or not secret("ulb_api_token"):
+    if not API or not token():
         return []
     try:
         return get("/api/bi/deployed-pipelines")["pipelines"]
@@ -93,7 +111,8 @@ def run_task(task):
             for statement in task["statements"]:
                 cursor.execute(statement)
             if rows is not None:
-                cursor.execute(insert_rows(task["table"], rows))
+                for statement in insert_rows(task["table"], rows):
+                    cursor.execute(statement)
     finally:
         connection.close()
 

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use super::{KEY, change, detail, find, listing, listing_without, update_meta};
 use crate::outbox::connections::answers::{
-    CorrectedFuture, ServiceAnswer, ServiceCorrection, ServiceList, array_at, entity_in,
+    Asked, CorrectedFuture, ServiceAnswer, ServiceCorrection, ServiceList, array_at, entity_in,
 };
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
@@ -68,8 +68,8 @@ inventory::submit! {
 /// Over MCP the list is made again from the catalog without the held
 /// services (#835), not patched: its total, its facets and its sources
 /// would name them otherwise (see [`listing_without`]).
-fn list_without_held(_answer: Value, input: Map<String, Value>, held: BTreeSet<String>) -> CorrectedFuture {
-    Box::pin(async move { to_json(listing_without(&filter_of(&input), &held).await?) })
+fn list_without_held(_answer: Value, asked: Asked, held: BTreeSet<String>) -> CorrectedFuture {
+    Box::pin(async move { to_json(listing_without(asked.user_id, &filter_of(&asked.input), &held).await?) })
 }
 inventory::submit! {
     ShowsNoPersons {
@@ -99,7 +99,7 @@ inventory::submit! {
 /// Over MCP the page of a service that stays names no held service (#835):
 /// not as its system or owner, not in a relation, not as a conflict of its
 /// source.
-fn show_without_held(mut answer: Value, _input: Map<String, Value>, held: BTreeSet<String>) -> CorrectedFuture {
+fn show_without_held(mut answer: Value, _asked: Asked, held: BTreeSet<String>) -> CorrectedFuture {
     Box::pin(async move {
         unname_shown(&mut answer, &held);
         Ok(answer)
@@ -169,7 +169,7 @@ pub(super) fn no_space_of_entity(call: &Call) -> SpaceFuture<'_> {
 }
 
 fn run_index(call: Call) -> CommandFuture {
-    Box::pin(async move { to_json(listing(&filter_of(&call.input)).await?) })
+    Box::pin(async move { to_json(listing(call.user.id, &filter_of(&call.input)).await?) })
 }
 
 fn run_show(call: Call) -> CommandFuture {

@@ -8,6 +8,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
 ulb-core = { path = "../../core" }
@@ -15,6 +16,11 @@ ulb-core = { path = "../../core" }
 # on software-catalog anyway (`BundleEntry::depends_on`).
 ulb-bundle-software-catalog = { path = "../software-catalog" }
 ulb-pipeline = { path = "../../pipeline" }
+# Pipelines in a GitLab repository (#424): the requests and transport of
+# the bundle gitlab-sync, as the software catalog uses them.
+ulb-bundle-gitlab-sync = { path = "../gitlab-sync" }
+# GitLab sends a file's content as base64.
+base64 = "0.22"
 
 [lints]
 workspace = true

@@ -16,21 +16,31 @@
 //! `crate::bundles::software_catalog::data_class` (#368).
 
 mod commands;
+mod console;
 mod datasets;
 mod demo;
 pub mod deploy;
+pub mod git;
+pub mod llm;
 mod models;
 mod pipeline_commands;
 pub mod pipelines;
 pub mod semantic;
+mod writes;
 
+pub mod chat;
+mod chat_audit;
+mod command_lists;
+pub mod dashboards;
 pub mod query;
 pub mod warehouse;
 
 use ulb_core::{Classified, InformationClass};
 
+pub use command_lists::{DASHBOARD_READS, DASHBOARD_WRITES, UNGATED_READS};
 pub use datasets::{DatasetView, index, register, show, store, visible};
-pub use models::{BiDataset, BiPipeline, BiPipelineVersion};
+pub use models::{BiDashboard, BiDashboardVersion, BiDataset, BiLlmProvider, BiPipeline, BiPipelineVersion};
+pub use writes::{Write, writes};
 
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
@@ -44,7 +54,7 @@ pub const MANAGE: &str = "bi_platform.manage";
 /// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 9] = [
+pub const GATED_READS: [&str; 10] = [
     "bi_platform.datasets.index",
     "bi_platform.datasets.show",
     "bi_platform.models.index",
@@ -54,6 +64,7 @@ pub const GATED_READS: [&str; 9] = [
     "bi_platform.pipelines.export",
     "bi_platform.pipelines.versions",
     "bi_platform.pipelines.deployed",
+    "bi_platform.pipelines.diff",
 ];
 
 inventory::submit! {
@@ -90,6 +101,14 @@ inventory::submit! {
 
 inventory::submit! {
     PermissionEntry {
+        key: pipelines::PYTHON,
+        root_only: true,
+        description: "Save pipeline versions with Python nodes, in addition to authoring (PIPE-11).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
         key: deploy::DEPLOY,
         root_only: true,
         description: "Deploy versions of warehouse pipelines that someone else saved (four eyes, PIPE-10).",
@@ -113,18 +132,46 @@ impl Classified for BiDataset {
 }
 
 inventory::submit! {
-    crate::registry::search::NotSearchable { bundle: KEY, reason: "datasets are found on the dashboards that use them (#413)" }
+    PermissionEntry {
+        key: dashboards::EDIT,
+        root_only: false,
+        description: "Save, restore and version the dashboards in the spaces of a team.",
+    }
+}
+
+/// A dashboard names a title and measures of the semantic layer; filter
+/// values in its spec are values of V2 gold tables at most.
+impl Classified for BiDashboard {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+impl Classified for BiDashboardVersion {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: llm::MANAGE_LLM,
+        root_only: true,
+        description: "Configure the LLM providers of the BI chat: endpoints, models, key files and budgets.",
+    }
+}
+
+/// A provider names an endpoint, models and the path of a key file; the
+/// key itself is never stored [D].
+impl Classified for BiLlmProvider {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+inventory::submit! {
+    crate::outbox::connections::KindSource { bundle: KEY, kinds: || Box::pin(llm::connection_kinds()) }
+}
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "dashboards are listed on the BI page of a space (#414); datasets are found on the dashboards that use them" }
 }
 
 /// Reads of the bundle beside [`GATED_READS`] whose method is not `GET`
 /// (a tile query takes a JSON body): each answers only through [`visible`]
 /// as well (`every_bi_read_command_declares_its_datasets`).
 pub const GATED_POST_READS: [&str; 1] = ["bi_platform.query"];
-
-/// The commands of the bundle that change something; every other command
-/// is a read and must be in [`GATED_READS`] or [`GATED_POST_READS`].
-pub const WRITES: [&str; 3] = [
-    "bi_platform.datasets.store",
-    "bi_platform.pipelines.import",
-    "bi_platform.pipelines.deploy",
-];

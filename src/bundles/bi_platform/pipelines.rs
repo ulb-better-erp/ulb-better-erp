@@ -11,7 +11,11 @@
 //!   must be visible to the author already. The file is parsed and
 //!   validated by `ulb_pipeline`, never run (PIPE-08), and stored in its
 //!   canonical form.
+//! * **Python nodes:** saving a version that holds one also needs
+//!   [`PYTHON`] on the root.
 //! * Versions are never changed or deleted (PIPE-10): the table refuses it.
+//!   A restore saves an old version's file again as the next version; a
+//!   diff lists what changed between two versions.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -26,11 +30,22 @@ use super::{BiPipeline, BiPipelineVersion, visible};
 use crate::bundles::software_catalog::data_class;
 use crate::org::load_tree;
 
+// Secrets of imports (PIPE-16) live beside the pipelines that will name
+// them, declared here so the slice leaves the bundle's `mod.rs` alone.
+#[path = "secret_commands.rs"]
+mod secret_commands;
+#[path = "secrets.rs"]
+pub mod secrets;
+
 /// The key that lets an account see pipelines (on the root).
 pub const VIEW: &str = "bi_platform.pipelines.view";
 
 /// The key that lets an account save versions of pipelines (on the root).
 pub const AUTHOR: &str = "bi_platform.pipelines.author";
+
+/// The key that lets an author save versions with Python nodes (on the
+/// root), in addition to [`AUTHOR`].
+pub const PYTHON: &str = "bi_platform.pipelines.python";
 
 /// A pipeline as a viewer sees it in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -65,6 +80,15 @@ pub struct VersionView {
     pub created_by: u64,
     /// Unix seconds.
     pub saved_at: i64,
+}
+
+/// The changes between two versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiffView {
+    pub key: String,
+    pub from: i64,
+    pub to: i64,
+    pub changes: Vec<pipeline::Change>,
 }
 
 /// The actor and the tree, with `key` required on the root.
@@ -220,16 +244,26 @@ fn refused(problems: &[pipeline::Problem]) -> laravel::Error {
     laravel::abort_with(422, lines.join("\n"))
 }
 
-/// Reads, checks and saves `text` as the next version of the pipeline its
-/// header names. Needs [`AUTHOR`] on the root and the clearance for every
-/// source service (P2); an existing pipeline must be visible to the
-/// author. `404` hides a pipeline the author may not see; `422` lists the
-/// file's problems with their lines; `409` when the limits are reached.
+/// A file that passed every check of an import: what [`save`] stores.
+#[derive(Debug, Clone)]
+pub struct Checked {
+    pub spec: Spec,
+    /// The catalog services of the source nodes.
+    pub sources: Vec<String>,
+    /// The pipeline's `git_path` when it exists already.
+    pub git_path: Option<String>,
+}
+
+/// Reads and checks `text` as `user_id` would save it, without saving.
+/// Needs [`AUTHOR`] on the root and the clearance for every source service
+/// (P2); an existing pipeline must be visible to the author. `404` hides a
+/// pipeline the author may not see; `422` lists the file's problems with
+/// their lines.
 ///
 /// # Errors
 ///
-/// `403`, `404`, `409`, `422`; a database error.
-pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
+/// `403`, `404`, `422`; a database error.
+pub async fn check(user_id: u64, text: &str) -> laravel::Result<Checked> {
     let (actor, tree, holds) = actor_holding(user_id, &[AUTHOR]).await?;
     if !holds {
         return Err(laravel::abort_with(
@@ -238,6 +272,7 @@ pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
         ));
     }
     let spec = pipeline::parse(text).map_err(|problems| refused(&problems))?;
+    python_allowed(&actor, &tree, &spec)?;
     let sources = pipeline_sources(&spec);
     if !visible(&actor, &tree, &sources).await? {
         return Err(laravel::abort_with(
@@ -245,12 +280,141 @@ pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
             "a source service of this pipeline is above your clearance, or not in the catalog",
         ));
     }
+    let mut git_path = None;
     if let Some(existing) = BiPipeline::first_where(BiPipeline::key.eq(spec.key.as_str())).await? {
         let versions = versions_of(&existing).await?;
         if !sees_all(&actor, &tree, &versions).await? {
             return Err(laravel::abort(404));
         }
+        git_path = existing.git_path;
     }
+    Ok(Checked {
+        spec,
+        sources,
+        git_path,
+    })
+}
+
+/// Whether the latest version of the pipeline of `spec` is `spec`'s
+/// canonical file and the pipeline is linked to `git_path` already: a Git
+/// import of the same file adds no version (#424).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn is_current(spec: &Spec, git_path: &str) -> laravel::Result<bool> {
+    let Some(pipeline) = BiPipeline::first_where(BiPipeline::key.eq(spec.key.as_str())).await? else {
+        return Ok(false);
+    };
+    if pipeline.git_path.as_deref() != Some(git_path) {
+        return Ok(false);
+    }
+    let versions = versions_of(&pipeline).await?;
+    Ok(versions
+        .last()
+        .is_some_and(|latest| latest.text == pipeline::write(spec)))
+}
+
+/// `409` for a Git-linked pipeline: its versions come from the repository.
+fn git_linked() -> laravel::Error {
+    laravel::abort_with(
+        409,
+        "this pipeline is linked to a Git repository: its versions come from there; \
+         propose the change with bi_platform.pipelines.propose, a merge request",
+    )
+}
+
+/// Reads, checks and saves `text` as the next version of the pipeline its
+/// header names (see [`check`]); `409` when the pipeline is Git-linked
+/// (change it with `bi_platform.pipelines.propose`) or the limits are
+/// reached.
+///
+/// # Errors
+///
+/// `403`, `404`, `409`, `422`; a database error.
+pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
+    let checked = check(user_id, text).await?;
+    if checked.git_path.is_some() {
+        return Err(git_linked());
+    }
+    save(user_id, &checked.spec, &checked.sources).await
+}
+
+/// `403` when `spec` holds a Python node and `actor` lacks [`PYTHON`] on
+/// the root.
+fn python_allowed(actor: &Actor, tree: &OrgTree, spec: &Spec) -> laravel::Result<()> {
+    let python = spec
+        .nodes
+        .iter()
+        .any(|node| matches!(node.kind, pipeline::Kind::Python { .. }));
+    let holds = tree.root().is_some_and(|root| actor.holds(tree, PYTHON, root));
+    if python && !holds {
+        return Err(laravel::abort_with(
+            403,
+            format!("a Python node needs {PYTHON} on the root"),
+        ));
+    }
+    Ok(())
+}
+
+/// The version `number` of `versions`, or `404`.
+fn numbered(versions: &[BiPipelineVersion], number: i64) -> laravel::Result<&BiPipelineVersion> {
+    versions
+        .iter()
+        .find(|version| version.number == number)
+        .ok_or_else(|| laravel::abort(404))
+}
+
+/// The spec stored with `version`.
+fn spec_of(version: &BiPipelineVersion) -> laravel::Result<Spec> {
+    serde_json::from_value(version.spec.0.clone()).map_err(|error| laravel::abort_with(500, error.to_string()))
+}
+
+/// What changed from version `from` to version `to` (the latest when
+/// `None`); `404` when the pipeline or a version is missing or hidden.
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn diff(user_id: u64, key: &str, from: i64, to: Option<i64>) -> laravel::Result<DiffView> {
+    let (pipeline, versions, _) = readable(user_id, key).await?;
+    let old = numbered(&versions, from)?;
+    let new = match to {
+        Some(number) => numbered(&versions, number)?,
+        None => versions.last().ok_or_else(|| laravel::abort(404))?,
+    };
+    Ok(DiffView {
+        key: pipeline.key,
+        from: old.number,
+        to: new.number,
+        changes: pipeline::diff(&spec_of(old)?, &spec_of(new)?),
+    })
+}
+
+/// Saves the file of version `number` again as the next version (PIPE-10):
+/// the history stays as it is. Needs [`AUTHOR`] like an import (`403`
+/// first), the pipeline visible (`404`), [`PYTHON`] for a Python node, and
+/// today's rules (`422`).
+///
+/// # Errors
+///
+/// `403`, `404`, `409`, `422`; a database error.
+pub async fn restore(user_id: u64, key: &str, number: i64) -> laravel::Result<PipelineFile> {
+    let (actor, tree, holds) = actor_holding(user_id, &[AUTHOR]).await?;
+    if !holds {
+        return Err(laravel::abort_with(
+            403,
+            format!("restoring a pipeline version needs {AUTHOR} on the root"),
+        ));
+    }
+    let (pipeline, versions, _) = readable(user_id, key).await?;
+    if pipeline.git_path.is_some() {
+        return Err(git_linked());
+    }
+    let old = numbered(&versions, number)?;
+    let spec = pipeline::parse(&old.text).map_err(|problems| refused(&problems))?;
+    python_allowed(&actor, &tree, &spec)?;
+    let sources = pipeline_sources(&spec);
     save(user_id, &spec, &sources).await
 }
 
@@ -262,19 +426,46 @@ pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
 ///
 /// `409`; a database error.
 pub async fn save(user_id: u64, spec: &Spec, sources: &[String]) -> laravel::Result<PipelineFile> {
+    save_linked(user_id, spec, sources, None).await
+}
+
+/// The file in the repository a version was imported from (#424).
+#[derive(Debug, Clone, Copy)]
+pub struct GitLink<'a> {
+    /// The file's path in the repository.
+    pub path: &'a str,
+    /// The commit it was read at.
+    pub commit: &'a str,
+}
+
+/// [`save`] with the link to the repository: the pipeline keeps the path,
+/// the version the commit.
+///
+/// # Errors
+///
+/// `409`; a database error.
+pub async fn save_linked(
+    user_id: u64,
+    spec: &Spec,
+    sources: &[String],
+    link: Option<GitLink<'_>>,
+) -> laravel::Result<PipelineFile> {
     let file = pipeline::write(spec);
     let json = serde_json::to_string(spec).map_err(|error| laravel::abort_with(500, error.to_string()))?;
     let sources_json = serde_json::to_string(sources).map_err(|error| laravel::abort_with(500, error.to_string()))?;
     let now = laravel::now().timestamp();
     let (key, title) = (&spec.key, &spec.title);
+    let git_path = link.map(|link| link.path);
+    let git_commit = link.map(|link| link.commit);
     let pipelines = i64::try_from(MAX_PIPELINES).unwrap_or(i64::MAX);
     let versions = i64::try_from(MAX_VERSIONS).unwrap_or(i64::MAX);
     let pipeline_id: Option<i64> = laravel::db::query!(
-        "INSERT INTO bi_pipelines (key, title, created_by, created_at, updated_at)
-         SELECT {key}, {title}, {user_id}, {now}, {now}
+        "INSERT INTO bi_pipelines (key, title, git_path, created_by, created_at, updated_at)
+         SELECT {key}, {title}, {git_path}, {user_id}, {now}, {now}
          WHERE EXISTS (SELECT 1 FROM bi_pipelines WHERE key = {key})
             OR (SELECT count(*) FROM bi_pipelines) < {pipelines}
-         ON CONFLICT (key) DO UPDATE SET title = EXCLUDED.title, updated_at = EXCLUDED.updated_at
+         ON CONFLICT (key) DO UPDATE SET title = EXCLUDED.title, updated_at = EXCLUDED.updated_at,
+            git_path = coalesce(EXCLUDED.git_path, bi_pipelines.git_path)
          RETURNING id"
     )
     .scalar()
@@ -282,9 +473,9 @@ pub async fn save(user_id: u64, spec: &Spec, sources: &[String]) -> laravel::Res
     let pipeline_id = pipeline_id
         .ok_or_else(|| laravel::abort_with(409, format!("the warehouse holds {MAX_PIPELINES} pipelines")))?;
     let number: Option<i64> = laravel::db::query!(
-        "INSERT INTO bi_pipeline_versions (pipeline_id, number, text, spec, sources, created_by, saved_at)
+        "INSERT INTO bi_pipeline_versions (pipeline_id, number, text, spec, sources, git_commit, created_by, saved_at)
          SELECT {pipeline_id}, coalesce(max(number), 0) + 1, {file}, CAST({json} AS jsonb),
-                CAST({sources_json} AS jsonb), {user_id}, {now}
+                CAST({sources_json} AS jsonb), {git_commit}, {user_id}, {now}
          FROM bi_pipeline_versions WHERE pipeline_id = {pipeline_id}
          HAVING count(*) < {versions}
          ON CONFLICT (pipeline_id, number) DO NOTHING

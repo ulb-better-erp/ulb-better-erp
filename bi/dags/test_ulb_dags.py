@@ -120,12 +120,20 @@ class Plan(unittest.TestCase):
             ulb_plan.plan([BROKEN])
 
     def test_records_hold_no_nan(self):
-        self.assertIn(
-            "json_array_elements", ulb_plan.insert_rows("bronze.raw", [{"a": 1}])
-        )
         for bad in [float("nan"), float("inf")]:
             with self.assertRaises(ValueError):
                 ulb_plan.insert_rows("bronze.raw", [{"a": bad}])
+
+    def test_records_load_as_values_in_chunks(self):
+        self.assertEqual(ulb_plan.insert_rows("bronze.raw", []), [])
+        one = ulb_plan.insert_rows("bronze.raw", [{"a": "$ulb$"}])
+        self.assertEqual(len(one), 1)
+        self.assertTrue(one[0].startswith("INSERT INTO bronze.raw (doc) VALUES ("))
+        self.assertNotIn("json_array_elements", one[0])
+        rows = [{"n": n} for n in range(ulb_plan.ROWS_PER_INSERT * 2 + 1)]
+        chunks = ulb_plan.insert_rows("bronze.raw", rows)
+        self.assertEqual(len(chunks), 3)
+        self.assertEqual(sum(c.count("::json)") for c in chunks), len(rows))
 
 
 class Stand:
@@ -194,7 +202,13 @@ class Factory(unittest.TestCase):
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                seen.append((self.path, self.headers.get("Authorization")))
+                seen.append(
+                    (
+                        self.path,
+                        self.headers.get("Authorization"),
+                        self.headers.get("Host"),
+                    )
+                )
                 if self.path == "/api/away":
                     self.send_response(302)
                     self.send_header("Location", "/elsewhere")
@@ -215,8 +229,9 @@ class Factory(unittest.TestCase):
         with tempfile.TemporaryDirectory() as secrets:
             pathlib.Path(secrets, "ulb_api_token").write_text("t0ken\n")
             f = factory()
-            f.SECRETS = pathlib.Path(secrets)
+            f.TOKEN_FILE = pathlib.Path(secrets, "ulb_api_token")
             f.API = f"http://127.0.0.1:{server.server_port}"
+            f.APP_URL = "https://erp.example:8443/path"
             self.assertEqual(f.get("/api/ok"), [1])
             with self.assertRaises(urllib.error.HTTPError):
                 f.get("/api/away")
@@ -224,8 +239,17 @@ class Factory(unittest.TestCase):
                 f.get("/api/nan")
         server.shutdown()
         server.server_close()
-        self.assertEqual(seen[0], ("/api/ok", "Bearer t0ken"))
-        self.assertNotIn("/elsewhere", [path for path, _ in seen])
+        self.assertEqual(seen[0], ("/api/ok", "Bearer t0ken", "erp.example:8443"))
+        self.assertNotIn("/elsewhere", [path for path, *_ in seen])
+
+    def test_the_host_is_the_authority_of_the_platforms_address(self):
+        f = factory()
+        for url, host in [
+            ("http://localhost:8000", "localhost:8000"),
+            ("https://erp.example/", "erp.example"),
+            ("https://erp.example:8443/a/b", "erp.example:8443"),
+        ]:
+            self.assertEqual(f.host_header(url), host)
 
     def test_a_node_runs_in_one_transaction_and_closes_its_connection(self):
         f = factory()

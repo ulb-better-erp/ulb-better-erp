@@ -262,13 +262,13 @@ sources:
 * The image is built with Buildx (GitHub Actions cache).
 * `cargo xtask image-check` on `docker image inspect`: entry point
   `["/ulb"]`, command `["serve"]`, health check through the CLI, user
-  `65532:65532`, size at most `image_bytes` of `budgets.json` (21 MB
+  `65532:65532`, size at most `image_bytes` of `budgets.json` (22 MB
   [E] 2026-12-16: the release build uses fat LTO with one codegen unit,
   which took the image from 24.07 MB to 19.79 MB and the Image job from
   21 to 38 minutes; the budget sits just above that, so a jump such as
   debug symbols or a shell fails at once and growth by features is looked
   at every few bundles; [D] 2026-12-17: 20.51 MB with `strategy-okr`,
-  raised to 21 MB). The budget is raised only with `owner-review`.
+  raised to 21 MB; [D] 2026-12-19: 21.54 MB with the requirement chain, raised to 22 MB). The budget is raised only with `owner-review`.
 * `/bin/sh` must not start in the image; `ulb list` must answer;
   `ulb healthcheck` must fail without a server.
 * The zone V3 image is built from the same `Dockerfile` with
@@ -353,6 +353,14 @@ single-host setup: `docker compose -f compose.yaml -f compose.bi.yaml up -d`.
   only its directory (`volume.subpath`, Docker 26 or newer). Airflow reads
   them through its `_CMD` options. No default password: Airflow's admin
   password is generated (`.../airflow/passwords.json`).
+* **[V]** One shared directory on purpose, `airflow-api/` (#376): the app
+  (uid and gid 65532) writes Airflow's reader token for the platform's
+  API there with `bi:airflow-token`; every Airflow container (`x-airflow`)
+  mounts it read-only and reads it through group 0. The directory is
+  65532:0 with mode 2750, so a new file gets group 0 (found by review
+  2026-12-20: without setgid the token had group 65532 and Airflow could
+  not read it); the command refuses a file whose group differs from its
+  directory's.
 * **[V]** Memory: limits add up to at most
   `compose_bi_memory_limit_bytes` of `budgets.json` = 6 GiB **[E]**
   (owner, 2026-12-13 19:22 UTC: "6 GB" extra on the server). Measured 2026-12-13 after the start, idle: scheduler

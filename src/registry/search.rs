@@ -19,12 +19,12 @@ use std::future::Future;
 use std::pin::Pin;
 
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use ulb_core::registry::{self as rules, CORE};
 
 use super::{Call, Command, CommandFuture, Method, ShowsNoPersons, all_switches, depends_on, to_json};
 use crate::models::User;
-use crate::outbox::connections::answers::{CorrectedFuture, ServiceList};
+use crate::outbox::connections::answers::{Asked, CorrectedFuture, ServiceList};
 use crate::spaces::{Space, visible_spaces};
 
 /// Longest search term kept; matches the inputs' `maxLength`.
@@ -281,7 +281,7 @@ fn decode(part: &str) -> String {
 }
 
 /// `answer` without the groups that have no hit.
-fn without_empty_groups(mut answer: Value, _input: Map<String, Value>, _held: BTreeSet<String>) -> CorrectedFuture {
+fn without_empty_groups(mut answer: Value, _asked: Asked, _held: BTreeSet<String>) -> CorrectedFuture {
     if let Some(groups) = answer.as_array_mut() {
         groups.retain(|group| group["hits"].as_array().is_none_or(|hits| !hits.is_empty()));
     }
@@ -367,7 +367,7 @@ mod tests {
             { "group": "B", "hits": [{ "title": "b", "href": "/b" }] },
             { "group": "C" },
         ]);
-        let kept = without_empty_groups(answer, Map::new(), BTreeSet::new())
+        let kept = without_empty_groups(answer, Asked::default(), BTreeSet::new())
             .await
             .expect("answer");
         assert_eq!(
@@ -376,7 +376,7 @@ mod tests {
         );
         let object = json!({ "other": 1 });
         assert_eq!(
-            without_empty_groups(object.clone(), Map::new(), BTreeSet::new())
+            without_empty_groups(object.clone(), Asked::default(), BTreeSet::new())
                 .await
                 .expect("answer"),
             object

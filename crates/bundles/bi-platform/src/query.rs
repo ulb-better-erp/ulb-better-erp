@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use thiserror::Error;
 
 use crate::semantic::{Grain, Model};
@@ -256,6 +256,50 @@ fn time(model: &Model, value: Option<&Value>) -> Result<(Option<Grain>, Range), 
         })?,
     };
     Ok((grain, range))
+}
+
+/// The JSON Schema of a tile query, part of the spec's schema and the
+/// input of `bi_platform.query`.
+#[must_use]
+pub fn schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "model": { "type": "string", "description": "A model of bi_platform.models.index" },
+            "measures": {
+                "type": "array", "minItems": 1, "items": { "type": "string" },
+                "description": "Measures of the model; each is aggregated as the model says"
+            },
+            "dimensions": { "type": "array", "items": { "type": "string" }, "description": "Dimensions to group by" },
+            "time": {
+                "type": "object",
+                "properties": {
+                    "grain": { "type": "string", "description": "A time grain of the model, such as week" },
+                    "range": {
+                        "type": "string",
+                        "enum": Range::ALL.iter().map(|(name, _)| *name).collect::<Vec<_>>()
+                    }
+                },
+                "additionalProperties": false
+            },
+            "where": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "dimension": { "type": "string" },
+                        "op": { "type": "string", "enum": ["in", "not_in"] },
+                        "values": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+                    },
+                    "required": ["dimension", "op", "values"],
+                    "additionalProperties": false
+                }
+            },
+            "limit": { "type": "integer", "minimum": 1, "maximum": MAX_ROWS }
+        },
+        "required": ["model", "measures"],
+        "additionalProperties": false,
+    })
 }
 
 /// A compiled query: SQL with `$n` placeholders and its text parameters.

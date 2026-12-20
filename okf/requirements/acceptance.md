@@ -233,11 +233,7 @@ page that defines its ID.
 | ANF-06.1 | RACI and DACI name the parts; only the approving part gates | test |
 | ANF-08.1 | The approvals show in a panel right of the document | test |
 | ANF-09 | Nichts nachbauen, was GitLab zeigt | gap #291 |
-| STK-01 | Rückmeldung zum Stand und zur Umgebung | gap #289 |
-| STK-02 | Schlanke, eigene Sicht | gap #76 |
 | STK-03 | Funktionsumfang der Stakeholder-Sicht | gap #322 |
-| STK-04 | Stand in Klartext-Stufen | gap #289 |
-| STK-05 | Product Owner bekommt dieselbe schlanke Sicht | gap #76 |
 | SVC-01.1 | Five phases of service engineering with a decision point between each two | gap #783 |
 | SVC-01.2 | A draft lacking any field mandatory at a decision point is refused with that field named | test |
 | SVC-01.3 | An edit never empties a field a decision point the draft passed needed | test |
@@ -392,11 +388,3 @@ page that defines its ID.
 | BI-05.1 | Airflow's processing view in the platform | gap #378 |
 | BI-06.1 | What a viewer sees is decided by the data class of the source services | test |
 | BI-07.1 | No Superset in the BI stack; the checks refuse it | gap #783 |
-| BI-07.2 | Dashboards render natively in the platform | gap #414 |
-| BI-08 | Dashboards built by chat on the gold layer | gap #416 |
-| BI-10 | Schema-validated dashboard spec | gap #413 |
-| BI-11 | LLM providers configured by the admin, OpenAI-compatible | gap #415 |
-| BI-12 | Manual builder without LLM | gap #414 |
-| BI-13 | Versioned and certified dashboards | gap #413 |
-| BI-14 | Sharing per space with the data-class gate | gap #413 |
-| BI-15 | LLM sees only allowed data; audit; budgets | gap #416 |

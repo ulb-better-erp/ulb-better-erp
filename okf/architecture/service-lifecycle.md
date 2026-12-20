@@ -105,5 +105,18 @@ the handbook.
 | gitlab-sync | DOC-08 |
 | core | CLS-02 |
 
+# Build order [V]
+
+2026-12-20, under the owner's delegation to decide and go on: the
+requirements are built in the order of the umbrella issue #711 (1
+foundation, 2 classes in the repository, 3 operation, 4 knowledge, 5
+steering, 6 agent and reports, later), one requirement issue per slice,
+each split into one criterion per aspect on
+[acceptance](/requirements/acceptance-service-lifecycle.md) before its code.
+Classes come first because every later record carries one (SLC-01.6):
+CLS-01, then CLS-02, then SLC-01 and SLC-09, then CLS-03 with the AI
+connections. A criterion that belongs to a requirement built later (the
+class report of DOC-05, the mirror of DOC-04) stays with that requirement.
+
 **[U]** Before DOC-02 is built: whether an agent that summarises
 discussions needs the staff council's consent.

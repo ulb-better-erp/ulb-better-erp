@@ -719,3 +719,37 @@ async fn the_panel_shows_the_state_per_role_and_person(app: Application) -> lara
     );
     Ok(())
 }
+
+/// Each rule of the panel names its own role, also when several roles take
+/// part in one document (a mutant swapping the role match survived #600).
+#[laravel::test]
+async fn each_rule_of_the_panel_names_its_own_role(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let mut expected = Vec::new();
+    for (rule, name) in [
+        (
+            json!({ "role_id": org.leitung, "artifact_type": "TK", "part": "approve" }),
+            app::roles::LEAD,
+        ),
+        (
+            json!({ "role_id": org.foreign_role, "space": org.other_space.id, "part": "consult" }),
+            "Fachprüfung",
+        ),
+    ] {
+        let (status, body) = add_rule(&app, &org.admin, rule).await;
+        assert_eq!(status, 201, "{body}");
+        expected.push((body["id"].as_u64().unwrap_or_default(), json!(name)));
+    }
+    let artifact = ticket(&org.other_space, None).await?;
+    let body = show(&app, &org.admin, &artifact).await;
+    let mut named: Vec<(u64, Value)> = body["rules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|rule| (rule["rule_id"].as_u64().unwrap_or_default(), rule["role"].clone()))
+        .collect();
+    named.sort_by_key(|(id, _)| *id);
+    expected.sort_by_key(|(id, _)| *id);
+    assert_eq!(named, expected, "{body}");
+    Ok(())
+}

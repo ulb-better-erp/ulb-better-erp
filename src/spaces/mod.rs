@@ -27,7 +27,7 @@ use ulb_core::space::{self as rules, Slot, SlotClaim, SpaceError};
 pub use demo::demo_space;
 pub use models::{Space, SpaceSection};
 
-use crate::org::{OrgUnit, load_tree, units_of};
+use crate::org::{OrgUnit, load_tree, sight};
 
 /// A bundle's claim on a slot of every space, registered with
 /// `inventory::submit!` in the bundle's own file. `path` contains
@@ -99,23 +99,23 @@ pub fn class_of(space: &Space) -> InformationClass {
 }
 
 /// The spaces `user_id` sees, sorted by name: those whose team the user
-/// may see (`OrgTree::can_see`).
+/// may see (`OrgTree::can_see`) and no flag hides ("hidden means hidden",
+/// #600: the space of a hidden team is hidden with it).
 ///
 /// # Errors
 ///
 /// A database error.
 pub async fn visible_spaces(user_id: u64) -> laravel::Result<Vec<Space>> {
-    let viewer = units_of(user_id).await?;
-    if viewer.is_empty() {
+    let sight = sight(user_id).await?;
+    if sight.units.is_empty() {
         return Ok(Vec::new());
     }
-    let tree = load_tree().await?;
     let mut spaces: Vec<Space> = Space::query()
         .order_by(Space::id)
         .get()
         .await?
         .into_iter()
-        .filter(|space| tree.can_see(&viewer, space.team_id))
+        .filter(|space| sight.can_see(space.team_id))
         .collect();
     spaces.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
     Ok(spaces)
@@ -143,9 +143,7 @@ pub async fn find_visible(user_id: u64, space_id: u64) -> laravel::Result<Option
     let Some(space) = Space::find(space_id).await? else {
         return Ok(None);
     };
-    let viewer = units_of(user_id).await?;
-    let tree = load_tree().await?;
-    Ok(tree.can_see(&viewer, space.team_id).then_some(space))
+    Ok(sight(user_id).await?.can_see(space.team_id).then_some(space))
 }
 
 /// Create, rename and classify spaces of teams in the scope, and keep their
@@ -197,22 +195,15 @@ fn summary(space: &Space, teams: &[OrgUnit]) -> Value {
     })
 }
 
-/// The teams among `ids` whose names `user_id` may read: a team flagged
-/// "möglicherweise V4" (or below one) is left out, so its name shows as `null` (#116).
-async fn teams_shown_to(user_id: u64, ids: Vec<u64>) -> laravel::Result<Vec<OrgUnit>> {
-    let hidden = crate::org::hidden_by_flag(user_id).await?;
-    Ok(OrgUnit::query()
-        .filter(OrgUnit::id.is_in(ids))
-        .get()
-        .await?
-        .into_iter()
-        .filter(|team| !hidden.contains(&team.id))
-        .collect())
+/// The teams `ids`. Only the teams of visible spaces are asked for: a hidden
+/// team's space is hidden with it (#600).
+async fn teams_of(ids: Vec<u64>) -> laravel::Result<Vec<OrgUnit>> {
+    OrgUnit::query().filter(OrgUnit::id.is_in(ids)).get().await
 }
 
 /// The space with its sections and visible slots, as `user_id` sees it.
-async fn detail(user_id: u64, space: &Space) -> laravel::Result<Value> {
-    let teams = teams_shown_to(user_id, vec![space.team_id]).await?;
+async fn detail(space: &Space) -> laravel::Result<Value> {
+    let teams = teams_of(vec![space.team_id]).await?;
     let sections = SpaceSection::query()
         .filter(SpaceSection::space_id.eq(space.id))
         .order_by(SpaceSection::id)

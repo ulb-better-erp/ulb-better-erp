@@ -54,12 +54,21 @@ pub fn service_answers() -> Vec<&'static ServiceAnswer> {
 /// What a correction answers: the answer, corrected.
 pub type CorrectedFuture = Pin<Box<dyn Future<Output = laravel::Result<Value>> + Send>>;
 
-/// Corrects `answer` of a command called with `input` so that it names none
-/// of the `held` services (the catalog services the door may not carry).
-/// Async because a correction may recompute from the source instead of
-/// patching the JSON (the catalog list does), or read what the answer only
-/// points at (a model's dataset).
-pub type Correct = fn(answer: Value, input: Map<String, Value>, held: BTreeSet<String>) -> CorrectedFuture;
+/// The call a correction belongs to: who asked, with which input.
+#[derive(Debug, Clone, Default)]
+pub struct Asked {
+    /// The caller's account; a correction that recomputes the answer
+    /// computes it for this viewer.
+    pub user_id: u64,
+    /// The command's input.
+    pub input: Map<String, Value>,
+}
+
+/// Corrects `answer` of the call `asked` so that it names none of the
+/// `held` services (the catalog services the door may not carry). Async
+/// because a correction may recompute from the source instead of patching
+/// the JSON (the catalog list does).
+pub type Correct = fn(answer: Value, asked: Asked, held: BTreeSet<String>) -> CorrectedFuture;
 
 /// A command whose answer is a list of services, declared with
 /// `inventory::submit!` next to the command (#835). Over MCP the entries
@@ -109,7 +118,7 @@ pub fn array_at<'a>(value: &'a mut Value, key: &str) -> Option<&'a mut Vec<Value
 }
 
 /// A [`Correct`] for an answer that names nothing else.
-pub fn nothing_to_correct(answer: Value, _input: Map<String, Value>, _held: BTreeSet<String>) -> CorrectedFuture {
+pub fn nothing_to_correct(answer: Value, _asked: Asked, _held: BTreeSet<String>) -> CorrectedFuture {
     Box::pin(async move { Ok(answer) })
 }
 
@@ -242,14 +251,22 @@ pub async fn execute_over_mcp(
         // A write: refused after every other check (switch, space, `404`
         // of an unknown service) and before it runs; its answer may name
         // services too (an edit answers the page), so it is corrected.
-        let value = execute_checked(command, user, input.clone(), Some(refuse_write)).await?;
-        return corrected(command, value, input).await;
+        let asked = Asked {
+            user_id: user.id,
+            input: input.clone(),
+        };
+        let value = execute_checked(command, user, input, Some(refuse_write)).await?;
+        return corrected(command, value, asked).await;
     }
-    let value = execute(command, user, input.clone()).await?;
-    if let Some(reason) = held_by_door(command, &input).await {
+    let asked = Asked {
+        user_id: user.id,
+        input: input.clone(),
+    };
+    let value = execute(command, user, input).await?;
+    if let Some(reason) = held_by_door(command, &asked.input).await {
         return Err(laravel::abort_with(403, reason));
     }
-    corrected(command, value, input).await
+    corrected(command, value, asked).await
 }
 
 /// The [`ServiceCorrection`] that `command` declares, if any.
@@ -261,7 +278,7 @@ fn correction_of(command: &str) -> Option<&'static ServiceCorrection> {
 
 /// `value`, the answer of `command`, without what names a held service, by
 /// the command's [`ServiceList`] and [`ServiceCorrection`].
-async fn corrected(command: &Command, mut value: Value, input: Map<String, Value>) -> laravel::Result<Value> {
+async fn corrected(command: &Command, mut value: Value, asked: Asked) -> laravel::Result<Value> {
     let list = service_lists().into_iter().find(|list| list.command == command.name);
     let correction = correction_of(command.name);
     if list.is_none() && correction.is_none() {
@@ -272,10 +289,10 @@ async fn corrected(command: &Command, mut value: Value, input: Map<String, Value
     let held = held_services().await?;
     if let Some(list) = list {
         leave_out_held(list, &mut value, &held);
-        value = (list.after)(value, input.clone(), held.clone()).await?;
+        value = (list.after)(value, asked.clone(), held.clone()).await?;
     }
     if let Some(correction) = correction {
-        value = (correction.after)(value, input, held).await?;
+        value = (correction.after)(value, asked, held).await?;
     }
     Ok(value)
 }

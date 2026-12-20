@@ -9,12 +9,12 @@
 //!   so they cannot differ in rights or checks.
 //! * A [`Views`] entry is a bundle's page routes; the registry wraps them in
 //!   the bundle's switch.
-//! * A [`BundleEntry`] declares a bundle with its dependencies; every bundle
-//!   outside the core has an on/off switch per instance and per space.
+//! * A [`BundleEntry`] declares a bundle; each has a switch per instance and space.
 
 mod commands;
 mod console;
 pub mod demo;
+mod gate;
 pub mod limit;
 mod mcp;
 pub mod navigation;
@@ -171,6 +171,28 @@ pub struct ShowsNoPersons {
 }
 
 inventory::collect!(ShowsNoPersons);
+
+/// A command the in-app agent is never offered, whatever the allow-list
+/// says: its input carries a secret that must not reach a language model
+/// (PIPE-16.3). `tests/bi_pipeline_secrets.rs` checks that every command whose input
+/// names a secret value declares this.
+#[derive(Debug)]
+pub struct NeverForAgent {
+    /// The command's name.
+    pub command: &'static str,
+    /// Why a model must not call it.
+    pub reason: &'static str,
+}
+
+inventory::collect!(NeverForAgent);
+
+/// Whether the command `name` is declared [`NeverForAgent`].
+#[must_use]
+pub fn never_for_agent(name: &str) -> bool {
+    inventory::iter::<NeverForAgent>
+        .into_iter()
+        .any(|entry| entry.command == name)
+}
 
 /// Every [`ShowsNoPersons`] declaration.
 #[must_use]
@@ -466,12 +488,11 @@ fn view_param_problems(views: &[&'static Views]) -> Vec<String> {
     problems
 }
 
-/// Runs a command for `user`: refuses (`403`) a command other than `GET`
-/// for a read-only account (#159), counts every other write command against
-/// the account's limit (`429`, #237) and a command whose bundle is switched
-/// off for the instance (before any hook) or for the command's space (path,
-/// or the object's space through its hook, #205), then calls it. REST and MCP both come
-/// here.
+/// Runs a command for `user`: refuses (`403`) a command other than `GET` for a read-only
+/// account (#159), counts every other write command against the account's limit (`429`,
+/// #237), refuses a bundle switched off for the instance (before any hook) or for the
+/// command's space (path, or the object's space through its hook, #205) and input that
+/// breaks the schema (`422`, #882), then calls it. REST and MCP both come here.
 ///
 /// # Errors
 ///
@@ -533,6 +554,7 @@ pub async fn execute_checked(
     if let Some(before) = before {
         before(command, &call).await?;
     }
+    gate::check_input(command, &call)?;
     (command.run)(call).await
 }
 
