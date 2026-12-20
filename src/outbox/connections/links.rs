@@ -15,6 +15,8 @@ use laravel::model::model;
 use laravel::time::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use ulb_core::events::{Actor, NewEvent, PLATFORM};
+use ulb_core::reference::RefId;
 use ulb_core::registry::CORE;
 use ulb_core::zone::data_access::{self as rules, LinkState};
 use ulb_core::{Classified, InformationClass};
@@ -22,6 +24,7 @@ use ulb_core::{Classified, InformationClass};
 use super::answers::{ServiceList, array_at, nothing_to_correct};
 use super::{Connection, cleared, held, kinds, require_clear};
 use crate::bundles::software_catalog::data_class::{DataClassChanged, DataClassListener, ListenerFuture, data_class};
+use crate::bundles::software_catalog::{self, CatalogEntity};
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
 use crate::registry::status::AnswerStatus;
 use crate::registry::{Call, Command, CommandFuture, Method, ShowsNoPersons};
@@ -99,20 +102,66 @@ async fn settle(link: &DataConnectionLink, reason: Option<String>) -> laravel::R
     }
     let now = laravel::now().timestamp();
     let since = reason.as_ref().map(|_| link.suspended_since.unwrap_or(now));
-    let id = link.id.cast_signed();
-    db::query!(
-        "UPDATE data_connection_links SET suspended_since = {since}, reason = {reason}, updated_at = {now}
-         WHERE id = {id}"
-    )
-    .update()
-    .await?;
-    // A changed reason of a suspended link is logged like a new suspension.
-    match &reason {
-        Some(reason) => {
-            tracing::warn!(kind = %link.kind, service = %link.service, %reason, "connection link suspended");
+    // One transaction (a savepoint inside another): the link's state and its
+    // event commit or fail together, so the history never lacks a change.
+    db::transaction(async |_| {
+        let id = link.id.cast_signed();
+        db::query!(
+            "UPDATE data_connection_links SET suspended_since = {since}, reason = {reason}, updated_at = {now}
+             WHERE id = {id}"
+        )
+        .update()
+        .await?;
+        // A changed reason of a suspended link is logged like a new suspension.
+        match &reason {
+            Some(reason) => {
+                tracing::warn!(kind = %link.kind, service = %link.service, %reason, "connection link suspended");
+            }
+            None => tracing::info!(kind = %link.kind, service = %link.service, "connection link resumed"),
         }
-        None => tracing::info!(kind = %link.kind, service = %link.service, "connection link resumed"),
-    }
+        record(link, reason.as_deref()).await
+    })
+    .await
+}
+
+/// Appends the change to the history of the service's catalog entity
+/// (`CE-<id>`): a suspension (also for a new reason) or a resumption.
+/// A service without a catalog entity has no history: only a warning.
+async fn record(link: &DataConnectionLink, reason: Option<&str>) -> laravel::Result<()> {
+    let service = link.service.as_str();
+    let Some(entity) = CatalogEntity::first_where(CatalogEntity::entity_ref.eq(service)).await? else {
+        tracing::warn!(kind = %link.kind, %service, "connection link change has no catalog entity to record on");
+        return Ok(());
+    };
+    let (action, before, after) = match reason {
+        Some(reason) => (
+            "connection.suspended",
+            None,
+            json!({ "kind": link.kind, "reason": reason }),
+        ),
+        None => (
+            "connection.resumed",
+            Some(json!({ "kind": link.kind, "reason": link.reason })),
+            json!({ "kind": link.kind }),
+        ),
+    };
+    let artifact =
+        RefId::new(software_catalog::PREFIX, entity.id).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    // A refused event is an error, never swallowed: the history must not
+    // silently lack a change.
+    crate::events::log::append(NewEvent {
+        artifact,
+        actor: Actor::System,
+        action: action.to_owned(),
+        source: PLATFORM.to_owned(),
+        occurred_at_ms: None,
+        external_id: None,
+        before,
+        after: Some(after),
+        scope: None,
+    })
+    .await?
+    .map_err(|error| laravel::abort_with(500, error.to_string()))?;
     Ok(())
 }
 
