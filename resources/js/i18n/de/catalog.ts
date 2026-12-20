@@ -75,6 +75,8 @@ const texts = {
         gone: 'Verwaist: Das Projekt gehört zu keinem mit GitLab verknüpften Team mehr. Der Eintrag zeigt den zuletzt gelesenen Stand.',
     },
     suspended: 'Anbindungen ausgesetzt: {count}',
+    classes: 'Vertraulichkeitsklassen',
+    classValue: '{label}: {class}',
     connectionSuspended: 'Anbindung an {kind} ausgesetzt: {reason}',
     viewFile: 'Datei in GitLab ansehen',
     editFile: 'In GitLab bearbeiten',

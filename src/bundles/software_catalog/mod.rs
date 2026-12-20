@@ -117,6 +117,8 @@ pub struct Listed {
     #[serde(flatten)]
     pub summary: Summary,
     pub suspended_connections: usize,
+    /// Its confidentiality classes, one per group of the definition (CLS-01.6).
+    pub classes: Vec<meta::ClassView>,
 }
 
 /// A source as the pages show it.
@@ -177,11 +179,14 @@ async fn sources() -> laravel::Result<Vec<SourceView>> {
 pub async fn listing(filter: &Filter) -> laravel::Result<Listing> {
     let all = entities().await?;
     let suspended = crate::outbox::connections::links::suspended_counts().await?;
+    let values = meta::all_values().await?;
+    let none = serde_json::Map::new();
     Ok(Listing {
         entities: view::list(&all, filter)
             .into_iter()
             .map(|summary| Listed {
                 suspended_connections: suspended.get(&summary.reference).copied().unwrap_or(0),
+                classes: meta::classes_of(values.get(&summary.reference).unwrap_or(&none)),
                 summary,
             })
             .collect(),

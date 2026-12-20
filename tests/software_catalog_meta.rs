@@ -27,6 +27,12 @@ fn classes(data: &str, code: &str, docs: &str, rest: Value) -> Value {
     values
 }
 
+/// `values` with the KPI class the data class gives it (CLS-01.2).
+fn with_kpi(mut values: Value) -> Value {
+    values["confidentiality_kpi"] = values["confidentiality_data"].clone();
+    values
+}
+
 fn command(name: &str) -> &'static Command {
     app::registry::command(name).unwrap_or_else(|| panic!("{name} is registered"))
 }
@@ -160,6 +166,7 @@ async fn the_fields_come_from_the_definition_req_cat_04_1_c47e(app: Application)
         [
             "confidentiality_data",
             "confidentiality_code",
+            "confidentiality_kpi",
             "confidentiality_docs",
             "owning_unit",
             "stakeholders"
@@ -167,7 +174,7 @@ async fn the_fields_come_from_the_definition_req_cat_04_1_c47e(app: Application)
     );
     assert_eq!(
         body["meta"]["values"],
-        classes("V2", "V2", "V2", json!({})),
+        with_kpi(classes("V2", "V2", "V2", json!({}))),
         "defaults shown"
     );
     assert_eq!(body["meta"]["may_edit"], false);
@@ -182,13 +189,13 @@ async fn the_fields_come_from_the_definition_req_cat_04_1_c47e(app: Application)
         &app,
         &org.lead,
         classes("V3", "V1", "V2", json!({ "owning_unit": org.web.id })),
-        true,
+        false,
     )
     .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(
         body["meta"]["values"],
-        classes("V3", "V1", "V2", json!({ "owning_unit": org.web.id })),
+        with_kpi(classes("V3", "V1", "V2", json!({ "owning_unit": org.web.id }))),
         "each class kept on its own; a V3 data class leaves the entry shown"
     );
     assert_eq!(body["meta"]["units"][org.web.id.to_string()], "Web");
@@ -481,8 +488,10 @@ async fn a_stored_information_class_becomes_three_confidentiality_classes_req_ca
     );
     let definition = meta::definition().expect("definition");
     assert_eq!(
-        ulb_bundle_software_catalog::meta::check(&definition, &converted).expect("passes the definition"),
-        converted
+        Value::Object(
+            ulb_bundle_software_catalog::meta::check(&definition, &converted).expect("passes the definition")
+        ),
+        with_kpi(Value::Object(converted)),
     );
     assert_eq!(
         Value::Object(meta::values_of("component:default/ohne").await.expect("values")),
@@ -541,11 +550,323 @@ async fn the_data_class_governs_data_and_a_change_is_announced_req_cat_04_2_e7e0
     assert_eq!(status, 200, "{body}");
     assert_eq!(data_class(PORTAL).await.expect("class"), InformationClass::V1);
     assert_eq!(heard(PORTAL), ["V2->V1"]);
-    let (status, _) = update(&app, &org.lead, classes("V1", "V3", "V2", json!({})), true).await;
+    // REST: the MCP door writes no V3 class (the_mcp_door_writes_no_class_above_its_clearance).
+    let (status, _) = update(&app, &org.lead, classes("V1", "V3", "V2", json!({})), false).await;
     assert_eq!(status, 200);
     assert_eq!(
         heard(PORTAL),
         ["V2->V1"],
         "a change of another class is no data class change"
+    );
+}
+
+#[path = "../database/migrations/2026_12_20_100000_add_catalog_kpi_class.rs"]
+mod kpi_class;
+
+/// The four class groups in the order of the definition (CLS-01).
+const GROUPS: [&str; 4] = [
+    "confidentiality_data",
+    "confidentiality_code",
+    "confidentiality_kpi",
+    "confidentiality_docs",
+];
+
+/// The keys of the confidentiality fields of the bundled definition.
+fn class_keys() -> Vec<String> {
+    app::bundles::software_catalog::meta::definition()
+        .expect("definition")
+        .fields
+        .into_iter()
+        .filter(|field| {
+            matches!(
+                field.kind,
+                ulb_bundle_software_catalog::meta::FieldType::Confidentiality { .. }
+            )
+        })
+        .map(|field| field.key)
+        .collect()
+}
+
+/// CLS-01.1: an editor sets the KPI class V1 to V3 (V1 and V2 on REST and
+/// MCP, V3 on REST: the MCP door writes no class above its clearance); V4
+/// is refused; without a value the KPI class is the data class.
+#[laravel::test]
+async fn an_editor_sets_the_kpi_class_and_v4_is_refused_req_cls_01_1_e684(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    // V1 and V2 on both doors; V3 on REST (the MCP door is cleared up to
+    // V2 and writes no V3 class, see the test below).
+    for (class, mcp) in [("V1", true), ("V2", true), ("V1", false)] {
+        let mut values = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
+        values["confidentiality_kpi"] = json!(class);
+        let (status, body) = update(&app, &org.lead, values, mcp).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["meta"]["values"]["confidentiality_kpi"], class, "stored as given");
+        assert_eq!(
+            body["meta"]["values"]["confidentiality_data"], "V2",
+            "the data class on its own"
+        );
+    }
+    for mcp in [false, true] {
+        let mut values = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
+        values["confidentiality_kpi"] = json!("V4");
+        let (status, body) = update(&app, &org.lead, values, mcp).await;
+        if mcp {
+            assert_eq!(status, 403, "a V4 value is held before it is checked: {body}");
+            assert!(body.to_string().contains("held"), "{body}");
+        } else {
+            assert_eq!(status, 422, "{body}");
+        }
+        let stored = app::bundles::software_catalog::meta::values_of(PORTAL)
+            .await
+            .expect("values");
+        assert_eq!(stored["confidentiality_kpi"], "V1", "a refused save changes nothing");
+    }
+    let mut values = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
+    values["confidentiality_kpi"] = json!("V4");
+    let (_, body) = update(&app, &org.lead, values, false).await;
+    assert!(
+        body["message"]
+            .to_string()
+            .contains("confidentiality_kpi: V4 is never processed"),
+        "{body}"
+    );
+    let mut values = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
+    values["confidentiality_kpi"] = json!("V3");
+    let (status, body) = update(&app, &org.lead, values, false).await;
+    assert_eq!(
+        (status, body["meta"]["values"]["confidentiality_kpi"].clone()),
+        (200, json!("V3")),
+        "{body}"
+    );
+    // A save without it takes the data class: V3 here, so not a fixed V2.
+    // The data class is stored directly, so no data class change is
+    // announced (another test counts the announcements of the portal).
+    let mut stored = app::bundles::software_catalog::meta::values_of(PORTAL)
+        .await
+        .expect("values");
+    stored.insert("confidentiality_data".to_owned(), json!("V3"));
+    stored.insert("confidentiality_kpi".to_owned(), json!("V1"));
+    app::bundles::software_catalog::meta::store(PORTAL, &stored)
+        .await
+        .expect("store");
+    let (status, body) = update(
+        &app,
+        &org.lead,
+        classes("V3", "V1", "V1", json!({ "owning_unit": org.web.id })),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["meta"]["values"]["confidentiality_kpi"], "V3",
+        "a save without it takes the data class"
+    );
+}
+
+/// A door that is not cleared for a class may neither write it nor change
+/// a service that holds it: else an MCP client cleared up to V2 could
+/// lower a V3 KPI class and then read the metrics (CLS-01.1, #369).
+#[laravel::test]
+async fn the_mcp_door_writes_no_class_above_its_clearance(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let mut values = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
+    values["confidentiality_kpi"] = json!("V3");
+    let (status, body) = update(&app, &org.lead, values.clone(), true).await;
+    assert_eq!(status, 403, "{body}");
+    assert!(body.to_string().contains("held"), "{body}");
+    let (status, body) = update(&app, &org.lead, values, false).await;
+    assert_eq!(status, 200, "REST is no connection: {body}");
+    let mut lower = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
+    lower["confidentiality_kpi"] = json!("V1");
+    let (status, body) = update(&app, &org.lead, lower, true).await;
+    assert_eq!(status, 403, "lowering a V3 class over MCP: {body}");
+    let stored = app::bundles::software_catalog::meta::values_of(PORTAL)
+        .await
+        .expect("values");
+    assert_eq!(stored["confidentiality_kpi"], "V3", "nothing changed");
+}
+
+/// CLS-01.2: values stored before the KPI class read their data class as
+/// KPI class, on every door, and the migration stores it so.
+#[laravel::test]
+async fn a_service_saved_before_reads_its_data_class_as_kpi_class_req_cls_01_2_d32d(app: Application) {
+    use app::bundles::software_catalog::meta;
+    let org = org().await;
+    portal(&org.web).await;
+    let before = classes("V3", "V1", "V2", json!({ "owning_unit": org.web.id }));
+    meta::store(PORTAL, before.as_object().expect("map"))
+        .await
+        .expect("store");
+    // REST: the MCP door holds a V3 data class.
+    let (status, body) = doors::rest(&app, &org.member, command("software_catalog.show"), &at(PORTAL)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["meta"]["values"]["confidentiality_kpi"], "V3",
+        "read before the migration"
+    );
+    assert_eq!(
+        meta::class_for(
+            &meta::values_of(PORTAL).await.expect("values"),
+            ulb_bundle_software_catalog::meta::Governs::Kpi
+        ),
+        ulb_core::InformationClass::V3
+    );
+    meta::store(
+        "component:default/ohne",
+        &json!({ "owning_unit": 7 }).as_object().cloned().expect("map"),
+    )
+    .await
+    .expect("store");
+    laravel::db::transaction(async |tx| kpi_class::migrate(tx).await)
+        .await
+        .expect("migrate");
+    assert_eq!(
+        Value::Object(meta::values_of(PORTAL).await.expect("values")),
+        with_kpi(before),
+        "the migration copies the data class"
+    );
+    assert_eq!(
+        Value::Object(meta::values_of("component:default/ohne").await.expect("values")),
+        json!({ "owning_unit": 7 }),
+        "without a data class nothing is added"
+    );
+    let mut set = meta::values_of(PORTAL).await.expect("values");
+    set.insert("confidentiality_kpi".to_owned(), json!("V1"));
+    meta::store(PORTAL, &set).await.expect("store");
+    laravel::db::transaction(async |tx| kpi_class::migrate(tx).await)
+        .await
+        .expect("migrate");
+    assert_eq!(
+        meta::values_of(PORTAL).await.expect("values")["confidentiality_kpi"],
+        "V1",
+        "a set value stays"
+    );
+}
+
+/// CLS-01.5: the service page shows the four class groups side by side,
+/// each with its label and value.
+#[laravel::test]
+async fn the_service_page_shows_the_four_class_groups_req_cls_01_5_7772(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let mut values = classes("V2", "V1", "V3", json!({ "owning_unit": org.web.id }));
+    values["confidentiality_kpi"] = json!("V1");
+    let (status, body) = update(&app, &org.lead, values, false).await;
+    assert_eq!(status, 200, "{body}");
+    let response = app
+        .get("/catalog/component/default/portal")
+        .acting_as(&org.member)
+        .await;
+    let page = response.assert_ok().assert_inertia();
+    let entity = page.prop("entity").expect("entity").clone();
+    let shown: Vec<(String, String, String)> = entity["meta"]["definition"]["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .filter(|field| field["type"] == "confidentiality")
+        .map(|field| {
+            let key = field["key"].as_str().expect("key").to_owned();
+            let value = entity["meta"]["values"][&key].as_str().expect("value").to_owned();
+            (key, field["label"].as_str().expect("label").to_owned(), value)
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("confidentiality_data", "Vertraulichkeitsklasse der Daten", "V2"),
+            ("confidentiality_code", "Vertraulichkeitsklasse des Softwarecodes", "V1"),
+            ("confidentiality_kpi", "Vertraulichkeitsklasse der Kennzahlen", "V1"),
+            ("confidentiality_docs", "Vertraulichkeitsklasse der Dokumentation", "V3"),
+        ]
+        .map(|(key, label, value)| (key.to_owned(), label.to_owned(), value.to_owned()))
+    );
+}
+
+/// CLS-01.6: the catalog list shows the four class groups of each entry.
+#[laravel::test]
+async fn the_catalog_list_shows_the_four_class_groups_req_cls_01_6_a6d7(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let mut values = classes("V2", "V1", "V1", json!({ "owning_unit": org.web.id }));
+    values["confidentiality_kpi"] = json!("V3");
+    let (status, body) = update(&app, &org.lead, values, false).await;
+    assert_eq!(status, 200, "{body}");
+    let response = app.get("/catalog").acting_as(&org.member).await;
+    let page = response.assert_ok().assert_inertia();
+    let listing = page.prop("listing").expect("listing").clone();
+    let entry = &listing["entities"][0];
+    assert_eq!(entry["ref"], PORTAL, "{listing}");
+    assert_eq!(
+        entry["classes"],
+        json!([
+            { "key": "confidentiality_data", "label": "Vertraulichkeitsklasse der Daten", "class": "V2" },
+            { "key": "confidentiality_code", "label": "Vertraulichkeitsklasse des Softwarecodes", "class": "V1" },
+            { "key": "confidentiality_kpi", "label": "Vertraulichkeitsklasse der Kennzahlen", "class": "V3" },
+            { "key": "confidentiality_docs", "label": "Vertraulichkeitsklasse der Dokumentation", "class": "V1" },
+        ])
+    );
+    let (status, listed) = doors::rest(&app, &org.member, command("software_catalog.index"), &json!({})).await;
+    assert_eq!(status, 200, "{listed}");
+    assert_eq!(
+        listed["entities"][0]["classes"], entry["classes"],
+        "the list command alike"
+    );
+}
+
+/// CLS-01.8: class groups are data of the definition: every class field it
+/// holds appears in the form's definition, on REST and MCP, on the page
+/// and in the list, none named in code.
+#[laravel::test]
+async fn every_class_field_of_the_definition_appears_on_every_door_req_cls_01_8_f897(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let keys = class_keys();
+    assert_eq!(keys, GROUPS, "the bundled groups");
+    let (status, body) = show(&app, &org.lead).await;
+    assert_eq!(status, 200, "{body}");
+    let in_form: Vec<String> = body["meta"]["definition"]["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .filter(|field| field["type"] == "confidentiality")
+        .filter_map(|field| field["key"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(in_form, keys, "REST and MCP (show compares both)");
+    for key in &keys {
+        assert!(body["meta"]["values"][key].is_string(), "{key} has a value");
+    }
+    let response = app.get("/catalog/component/default/portal").acting_as(&org.lead).await;
+    let page = response.assert_ok().assert_inertia();
+    let entity = page.prop("entity").expect("entity").clone();
+    assert_eq!(entity["meta"], body["meta"], "the page shows what the doors answer");
+    let response = app.get("/catalog").acting_as(&org.lead).await;
+    let page = response.assert_ok().assert_inertia();
+    let listed: Vec<String> = page.prop("listing").expect("listing")["entities"][0]["classes"]
+        .as_array()
+        .expect("classes")
+        .iter()
+        .filter_map(|class| class["key"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(listed, keys, "the list");
+}
+
+/// An empty class value over MCP is classed as the default it becomes, not
+/// as text: a V2 door cannot reach a V3 default by sending "" (CLS-01).
+#[laravel::test]
+async fn an_empty_class_value_is_classed_as_its_default(_app: Application) {
+    use app::bundles::software_catalog::data_class::highest_class;
+    use ulb_core::InformationClass;
+    let given = json!({ "confidentiality_data": "", "confidentiality_kpi": null, "confidentiality_code": "V1" });
+    assert_eq!(
+        highest_class(PORTAL, given.as_object()).await.expect("class"),
+        InformationClass::V2,
+        "the defaults (V2), nothing stored"
+    );
+    let raised = json!({ "confidentiality_code": "V3" });
+    assert_eq!(
+        highest_class(PORTAL, raised.as_object()).await.expect("class"),
+        InformationClass::V3
     );
 }

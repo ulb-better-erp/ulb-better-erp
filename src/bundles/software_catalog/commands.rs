@@ -2,6 +2,7 @@
 //! for REST and MCP (`okf/architecture/registry.md`).
 
 use serde_json::{Map, Value, json};
+use ulb_bundle_software_catalog::meta::Governs;
 use ulb_bundle_software_catalog::view::{Filter, MAX_QUERY};
 
 use super::{KEY, change, detail, find, listing, update_meta};
@@ -71,7 +72,7 @@ inventory::submit! {
 }
 inventory::submit! { CommandSpace { command: "software_catalog.show", space: SpaceOf::Object(no_space_of_entity) } }
 inventory::submit! {
-    ServiceAnswer { command: "software_catalog.show", service: entity_in }
+    ServiceAnswer { command: "software_catalog.show", service: entity_in, group: Governs::Data }
 }
 
 /// The text in `name`: a path or query value of digits arrives as a number
@@ -129,7 +130,7 @@ fn meta_schema() -> Value {
             "values": {
                 "type": "object",
                 "description": "The values of the fields of the definition catalog-entity-meta (software_catalog.show \
-                    returns it under meta.definition): confidentiality_data, confidentiality_code and confidentiality_docs (confidentiality classes V1 to V3 of the service's data, software code and documentation), owning_unit (an organisation unit \
+                    returns it under meta.definition): confidentiality_data, confidentiality_code, confidentiality_kpi and confidentiality_docs (confidentiality classes V1 to V3 of the service's data, software code, KPIs and documentation; without confidentiality_kpi the KPIs take the data class), owning_unit (an organisation unit \
                     id), stakeholders as a list of {person: account id or unit: unit id, role}. Replaces all values; \
                     an empty value removes a field.",
             },
@@ -144,7 +145,7 @@ inventory::submit! {
         bundle: KEY, name: "software_catalog.meta.update", method: Method::Put,
         path: "/api/catalog/{kind}/{namespace}/{name}/meta", status: 200,
         description: "Replaces the extra information of a catalog entity: the confidentiality classes of its data, \
-            software code and documentation (V1 to V3 each; V4 is refused), owning team, stakeholders and the other fields of the definition. Needs \
+            software code, KPIs and documentation (V1 to V3 each; V4 is refused), owning team, stakeholders and the other fields of the definition. Needs \
             software_catalog.manage on the owning team (and on a new one). Returns the entity as \
             software_catalog.show does.",
         input_schema: meta_schema, run: run_meta_update,
@@ -154,7 +155,7 @@ inventory::submit! {
     CommandSpace { command: "software_catalog.meta.update", space: SpaceOf::Object(no_space_of_entity) }
 }
 inventory::submit! {
-    ServiceAnswer { command: "software_catalog.meta.update", service: entity_in }
+    ServiceAnswer { command: "software_catalog.meta.update", service: entity_in, group: Governs::Data }
 }
 
 fn run_meta_update(call: Call) -> CommandFuture {
@@ -211,7 +212,7 @@ inventory::submit! {
     CommandSpace { command: "software_catalog.change", space: SpaceOf::Object(no_space_of_entity) }
 }
 inventory::submit! {
-    ServiceAnswer { command: "software_catalog.change", service: entity_in }
+    ServiceAnswer { command: "software_catalog.change", service: entity_in, group: Governs::Data }
 }
 
 fn run_change(call: Call) -> CommandFuture {
@@ -255,7 +256,7 @@ inventory::submit! {
     CommandSpace { command: "software_catalog.docs", space: SpaceOf::Object(no_space_of_entity) }
 }
 inventory::submit! {
-    ServiceAnswer { command: "software_catalog.docs", service: entity_in }
+    ServiceAnswer { command: "software_catalog.docs", service: entity_in, group: Governs::Data }
 }
 inventory::submit! {
     ShowsNoPersons {

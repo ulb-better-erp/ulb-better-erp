@@ -308,3 +308,26 @@ async fn the_reports_are_pages(app: Application) {
         .await
         .assert_status(404);
 }
+
+/// CLS-01.3 in a released report: the service goes in and is read by its
+/// KPI class (V2 here), though its data class is V3; with a V3 KPI class
+/// it stays out (zone N shows no V3).
+#[laravel::test]
+async fn a_released_report_takes_a_service_by_its_kpi_class_req_cls_01_3_ef16(app: Application) {
+    let org = org().await;
+    let mut values = meta::values_of("system:default/portal").await.expect("meta");
+    values.insert("confidentiality_data".to_owned(), json!("V3"));
+    values.insert("confidentiality_kpi".to_owned(), json!("V2"));
+    meta::store("system:default/portal", &values).await.expect("meta");
+    let input = json!({ "unit_id": org.department.id, "period": year() });
+    let (status, body) = write(&app, &org.head, input, false).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["services"][0]["name"], "portal", "{body}");
+
+    values.insert("confidentiality_kpi".to_owned(), json!("V3"));
+    meta::store("system:default/portal", &values).await.expect("meta");
+    let half = json!({ "unit_id": org.department.id, "period": format!("{}-H1", year()) });
+    let (status, body) = write(&app, &org.head, half, false).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["services"].as_array().map(Vec::len), Some(0), "{body}");
+}

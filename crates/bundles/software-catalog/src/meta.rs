@@ -10,9 +10,12 @@
 //! `confidentiality`: a confidentiality class (Vertraulichkeitsklasse) on
 //! the platform's scale, V1 to V3; V4 is never processed. Which and how many
 //! classes an entity has is data too (bundled: data, software code,
-//! documentation); a class field may say what it governs: exactly one
+//! documentation, KPIs); a class field may say what it governs: exactly one
 //! governs the catalog entry, at most one the docs pages, at most one the
-//! service's data (connections and BI, #368, okf/architecture/data-access.md).
+//! service's data (connections and BI, #368, okf/architecture/data-access.md),
+//! at most one its KPIs (metrics and BI aggregates, CLS-01, #706). A class
+//! field may take its value from another one when none is given
+//! (`default_from`: the KPI class is the data class unless set).
 
 use std::collections::BTreeSet;
 
@@ -65,6 +68,10 @@ pub enum Governs {
     /// BI (#368, DAC-01, DAC-02). Without such a field every service counts
     /// as V2.
     Data,
+    /// The service's KPIs: its metrics and the aggregates of its BI
+    /// datasets (CLS-01). The bundled field takes the data class when none
+    /// is given.
+    Kpi,
 }
 
 /// One field of the definition.
@@ -78,6 +85,10 @@ pub struct Field {
     pub required: bool,
     #[serde(default)]
     pub default: Option<Value>,
+    /// Another field of the same type whose value this one takes when none
+    /// is given (CLS-01.2), instead of a fixed `default`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_from: Option<String>,
 }
 
 /// The definition: its fields in the order the form shows them.
@@ -162,7 +173,9 @@ fn is_key(key: &str) -> bool {
 /// No JSON of the shape; a key twice or not `snake_case`; a select
 /// without options or a default it does not offer; no required
 /// confidentiality field required with classes V1 to V3 only, not exactly
-/// one governing the entry, more than one governing the docs or the data.
+/// one governing the entry, more than one governing the docs, the data or
+/// the KPIs; a `default_from` beside a `default`, naming no other field of
+/// the same type, or naming one that takes its own value from elsewhere.
 pub fn parse(text: &str) -> Result<Definition, String> {
     let definition: Definition = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let mut keys = BTreeSet::new();
@@ -202,7 +215,38 @@ pub fn parse(text: &str) -> Result<Definition, String> {
     if definition.fields_governing(Governs::Data).len() > 1 {
         return Err("only one confidentiality field governs the data".to_owned());
     }
+    if definition.fields_governing(Governs::Kpi).len() > 1 {
+        return Err("only one confidentiality field governs the KPIs".to_owned());
+    }
+    for field in &definition.fields {
+        check_default_from(&definition, field)?;
+    }
     Ok(definition)
+}
+
+fn check_default_from(definition: &Definition, field: &Field) -> Result<(), String> {
+    let Some(from) = &field.default_from else { return Ok(()) };
+    if field.default.is_some() {
+        return Err(format!("field {} has a default and a default_from", field.key));
+    }
+    let source = definition
+        .fields
+        .iter()
+        .find(|other| &other.key == from && other.key != field.key)
+        .ok_or_else(|| format!("field {}: default_from names no other field", field.key))?;
+    if std::mem::discriminant(&source.kind) != std::mem::discriminant(&field.kind) {
+        return Err(format!(
+            "field {}: default_from names a field of another type",
+            field.key
+        ));
+    }
+    if source.default_from.is_some() {
+        return Err(format!(
+            "field {}: default_from names a field that takes its own value from elsewhere",
+            field.key
+        ));
+    }
+    Ok(())
 }
 
 fn check_class_field(key: &str, required: bool, options: &[String]) -> Result<(), String> {
@@ -244,6 +288,9 @@ pub fn check(definition: &Definition, input: &Map<String, Value>) -> Result<Map<
     let mut values = Map::new();
     for field in &definition.fields {
         let given = input.get(&field.key).filter(|value| !is_empty(value));
+        if given.is_none() && field.default_from.is_some() {
+            continue;
+        }
         match given.or(field.default.as_ref()) {
             None if field.required => refusals.push(Refusal::new(&field.key, "is required")),
             None => {}
@@ -255,7 +302,75 @@ pub fn check(definition: &Definition, input: &Map<String, Value>) -> Result<Map<
             },
         }
     }
+    fill_derived(definition, &mut values);
+    for field in &definition.fields {
+        let from = field.default_from.as_deref();
+        if field.required
+            && from.is_some_and(|from| !refusals.iter().any(|refusal| refusal.field == from))
+            && !values.contains_key(&field.key)
+        {
+            refusals.push(Refusal::new(&field.key, "is required"));
+        }
+    }
     if refusals.is_empty() { Ok(values) } else { Err(refusals) }
+}
+
+/// Fills every field of `definition` that takes its value from another
+/// (`default_from`) and has none in `values`, from that other field's value
+/// (CLS-01.2: a service stored before the KPI class reads its data class).
+pub fn fill_derived(definition: &Definition, values: &mut Map<String, Value>) {
+    for field in &definition.fields {
+        if let Some(from) = &field.default_from
+            && !values.contains_key(&field.key)
+            && let Some(value) = values.get(from).cloned()
+        {
+            values.insert(field.key.clone(), value);
+        }
+    }
+}
+
+/// The class in field `key` of `values`; without a value the field's
+/// `default_from` (its value or default), else its own `default`; V2 when
+/// none of them gives one.
+#[must_use]
+pub fn class_in(definition: &Definition, values: &Map<String, Value>, key: &str) -> InformationClass {
+    if values.contains_key(key) {
+        return class_of(values, key);
+    }
+    let Some(field) = definition.fields.iter().find(|field| field.key == key) else {
+        return InformationClass::default();
+    };
+    match &field.default_from {
+        Some(from) if values.contains_key(from) => class_of(values, from),
+        Some(from) => default_class(definition.fields.iter().find(|other| &other.key == from)),
+        None => default_class(Some(field)),
+    }
+}
+
+fn default_class(field: Option<&Field>) -> InformationClass {
+    field
+        .and_then(|field| field.default.as_ref())
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse().ok())
+        .unwrap_or_default()
+}
+
+/// Every confidentiality class of `values`, by key and label in the order
+/// of `definition` (CLS-01.6, CLS-01.8: groups are data of the definition).
+#[must_use]
+pub fn classes_in(definition: &Definition, values: &Map<String, Value>) -> Vec<(String, String, InformationClass)> {
+    definition
+        .fields
+        .iter()
+        .filter(|field| matches!(field.kind, FieldType::Confidentiality { .. }))
+        .map(|field| {
+            (
+                field.key.clone(),
+                field.label.clone(),
+                class_in(definition, values, &field.key),
+            )
+        })
+        .collect()
 }
 
 fn is_empty(value: &Value) -> bool {

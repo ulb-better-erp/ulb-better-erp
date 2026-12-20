@@ -1,7 +1,13 @@
 //! Commands whose answer is the data of one catalog service (#369): the
 //! MCP door answers them only while the connection `mcp-client` is cleared
-//! for that service's data class. Every other command's answer counts as
-//! intranet data (V2).
+//! for that service's class of the group the answer belongs to: its data,
+//! or its KPIs (CLS-01.3: metrics go by the KPI class). Every other
+//! command's answer counts as intranet data (V2).
+//! * A write (any method but `GET`) of such a command carries the highest
+//!   class of every group of its service, stored or given, so a door
+//!   cleared up to V2 neither lowers nor raises nor touches a V3 class
+//!   (CLS-01, `the_mcp_door_writes_no_class_above_its_clearance`,
+//!   `the_mcp_door_asks_for_no_change_of_a_service_with_a_class_above_it`).
 //!
 //! * A command whose path names a service (`{namespace}/{name}`) declares a
 //!   [`ServiceAnswer`] next to it; a test fails for one that does not.
@@ -17,7 +23,9 @@ use serde_json::{Map, Value};
 use ulb_core::InformationClass;
 
 use super::{Connection, MCP_KIND, held};
-use crate::bundles::software_catalog::data_class::data_class;
+use ulb_bundle_software_catalog::meta::Governs;
+
+use crate::bundles::software_catalog::data_class::{class_of_group, highest_class};
 use crate::models::User;
 use crate::registry::{BeforeRunFuture, Call, Command, Method, execute, execute_checked};
 
@@ -30,6 +38,9 @@ pub struct ServiceAnswer {
     /// The entity reference of the service the input names, such as
     /// `system:default/opac`; `None` when the input names none.
     pub service: fn(&Map<String, Value>) -> Option<String>,
+    /// Which class of the service the answer carries: `Governs::Data`, or
+    /// `Governs::Kpi` for metrics (CLS-01.3).
+    pub group: Governs,
 }
 
 inventory::collect!(ServiceAnswer);
@@ -76,17 +87,29 @@ pub fn system_in(input: &Map<String, Value>) -> Option<String> {
 /// own [`ServiceAnswer`]; `None` for a command that declares none.
 #[must_use]
 pub fn service_of(command: &str, input: &Map<String, Value>) -> Option<String> {
+    answer_of(command, input).map(|(service, _)| service)
+}
+
+/// The service and the class group `command` answers for `input`.
+fn answer_of(command: &str, input: &Map<String, Value>) -> Option<(String, Governs)> {
     service_answers()
         .into_iter()
         .find(|answer| answer.command == command)
-        .and_then(|answer| (answer.service)(input))
+        .and_then(|answer| (answer.service)(input).map(|service| (service, answer.group)))
 }
 
 async fn held_by_door(command: &Command, input: &Map<String, Value>) -> Option<String> {
-    let service = service_of(command.name, input);
-    let class = match service {
-        // A class that cannot be read is held (V4 passes nowhere).
-        Some(reference) => data_class(&reference).await.unwrap_or(InformationClass::V4),
+    let class = match answer_of(command.name, input) {
+        // A write may change any class of the service (CLS-01: a V2 door
+        // must not lower a V3 KPI class and then read the metrics), so it
+        // carries the highest class stored or given. A class that cannot be
+        // read is held (V4 passes nowhere).
+        Some((reference, _)) if command.method != Method::Get => {
+            highest_class(&reference, input.get("values").and_then(Value::as_object))
+                .await
+                .unwrap_or(InformationClass::V4)
+        }
+        Some((reference, group)) => class_of_group(&reference, group).await.unwrap_or(InformationClass::V4),
         None => InformationClass::V2,
     };
     held(Connection::External {
