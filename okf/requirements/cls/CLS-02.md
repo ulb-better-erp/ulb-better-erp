@@ -7,7 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T13:00:00Z }
 x-ulb-issue: 707
 x-ulb-origin: conversation
 x-ulb-system: core
-x-ulb-aspects: 117ac7e53c51c523
+x-ulb-aspects: 3b2b3f48aad25fea
 sources:
   - id: owner-sm
     resource: project thread "Design docs-as-code concept for GitLab projects", 2026-12-17 12:13 UTC
@@ -38,7 +38,7 @@ The owner's five points, one criterion per aspect (split 2026-12-20).
 
 - **CLS-02.1** A requirement carries a class V1, V2 or V3; a new one takes the docs class of the service it names, or V2 without a service
 - **CLS-02.2** A ticket carries a class V1, V2 or V3; a new one takes the docs class of the service it names, or V2 without a service
-- **CLS-02.3** A wiki page carries a class V1, V2 or V3; a new one takes the docs class of the service it names, or V2 without a service
+- **CLS-02.3** A wiki page carries a class V1 or V2 (it lives in GitLab, which is cleared up to V2); a new one takes the docs class of the service it names, or V2 without a service; V3 is refused
 - **CLS-02.4** A knowledge article carries a class V1, V2 or V3; a new one takes the docs class of the service it names, or V2 without a service
 - **CLS-02.5** A chat space carries the class of its space; a new space without one is V2
 - **CLS-02.6** A person who may edit an artefact raises its class at once, without approval
@@ -46,7 +46,7 @@ The owner's five points, one criterion per aspect (split 2026-12-20).
 - **CLS-02.8** Saving an artefact whose text holds a personal data pattern (a name from the directory, a matriculation number, a mail address, a birth date, an IBAN) proposes V3; the class changes only when a person accepts
 - **CLS-02.9** A person whose clearance does not reach an artefact's class gets the answer of a missing artefact (404) on its page, over REST and over MCP
 - **CLS-02.10** Search and the command palette leave out artefacts above the reader's clearance
-- **CLS-02.11** The MCP door answers a command on an artefact above its clearance as held (403)
+- **CLS-02.11** The MCP door leaves out every artefact above the class it is cleared for, even for a person cleared higher: one answers like a missing artefact (404), lists leave it out
 - **CLS-02.12** An export leaves out artefacts above the reader's clearance
 - **CLS-02.13** Every artefact page shows the artefact's class as a badge
 - **CLS-02.14** Every artefact list shows each row's class as a badge
@@ -59,6 +59,7 @@ The owner's five points, one criterion per aspect (split 2026-12-20).
 * **[V]** 2026-12-20: chat messages have no class of their own; the space is the chat's artefact, its existing `spaces.class` is its class (CLS-02.5).
 * **[V]** 2026-12-20: knowledge articles do not exist yet; CLS-02.4 is built with the knowledge base (KNW-01, #687). No export of artefacts exists yet; CLS-02.12 is built with the first one, the reports of DOC-05 (#676).
 * **[V]** 2026-12-20: the personal data check (CLS-02.8) is deterministic pattern matching on save (no AI): it only proposes; a person decides. Lowering (CLS-02.7) uses the same request table pattern as CLS-01.7, with a reason column.
+* **[V]** 2026-12-20, while building: a wiki page lives in the team's GitLab group wiki, and GitLab is a connection cleared up to V2, so a page holds nothing above V2; V3 knowledge belongs in knowledge articles, which stay in the platform (KNW). A V3 space (its chat and everything in it) needs the V3 clearance on its team, and a new artefact in it defaults to V3 (so a V3 space has no wiki pages). The requester of a ticket and the submitter of a requirement read their own whatever its class. A space raised to V3 makes everything already in it V3; a space with wiki pages is not raised to V3. Mail is cleared up to V2: a V3 artefact (or one in a V3 space) is answered in the platform only, without mail. Nobody stores or sets a class above their own clearance. Behind the MCP door the door's clearance is the ceiling for every artefact and space, whoever asks.
 * **[V]** Slices: 1 = class, default, gate, search, MCP, badges for requirements, tickets, wiki and chat spaces (.1-.3, .5, .6, .9-.11, .13, .14); 2 = four eyes for lowering (.7); 3 = personal data check (.8).
 
 Origin: a conversation with the owner. In release 1 by the owner's
