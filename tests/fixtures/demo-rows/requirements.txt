@@ -1,14 +1,14 @@
 approval_methods 1
 approval_rules 1
 artifact_class_requests 1
-artifact_classes 3
+artifact_classes 4
 requirement_feedback 2
 requirement_intakes 1
 requirement_section_items 2
 requirement_section_stages 4
 requirement_submissions 1
-requirement_versions 4
-requirements 3
+requirement_versions 5
+requirements 4
 space_files 1
 workflow_bindings 1
 workflow_documents 1

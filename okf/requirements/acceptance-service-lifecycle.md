@@ -42,7 +42,7 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 | CLS-02.5 | A chat space carries its space's class, V2 by default | test |
 | CLS-02.6 | An editor raises an artefact's class at once | test |
 | CLS-02.7 | Lowering below the default waits for a second person and names a reason | test |
-| CLS-02.8 | A personal data pattern on save proposes V3; a person decides | gap #707 |
+| CLS-02.8 | A personal data pattern on save proposes V3; a person decides | test |
 | CLS-02.9 | Below the class, the page, REST and MCP answer 404 like a missing artefact | test |
 | CLS-02.10 | Search and palette leave out artefacts above the clearance | test |
 | CLS-02.11 | The MCP door leaves out artefacts above its clearance, also for a person cleared higher | test |
