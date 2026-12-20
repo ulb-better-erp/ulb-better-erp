@@ -200,6 +200,8 @@ export interface ChainSection {
     stage_label: string;
     /** Released, no work item linked, while other sections are under way (issue 289). */
     incomplete: boolean;
+    /** Where its current state can be looked at (STK-01), or null. */
+    environment: { name: string; url: string } | null;
     items: ChainItem[];
 }
 
@@ -219,4 +221,39 @@ export function chainPath(requirementId: number): string {
 export function workItemNumber(typed: string): number | null {
     const match = /^\s*(?:WI-)?([1-9]\d{0,15})\s*$/i.exec(typed);
     return match === null ? null : Number(match[1]);
+}
+
+/** How an account takes part in a requirement (issue 76). */
+export type PartyRole = 'stakeholder' | 'product_owner';
+
+/** A named stakeholder or product owner. */
+export interface Party {
+    user_id: number;
+    name: string;
+    role: PartyRole;
+}
+
+/** The parties of a requirement and, for a writer, whom they may name. */
+export interface Parties {
+    parties: Party[];
+    may_write: boolean;
+    choices: { id: number; name: string }[];
+}
+
+/** The REST path of a requirement's parties. */
+export function partiesPath(requirementId: number): string {
+    return `/api/requirements/${requirementId}/parties`;
+}
+
+/** The parties with `user_id` named in `role`: a requirement has one product owner, so a new one replaces the old. */
+export function withParty(parties: Party[], user_id: number, role: PartyRole): Party[] {
+    const kept = parties.filter(
+        (party) => !(party.role === role && (role === 'product_owner' || party.user_id === user_id)),
+    );
+    return [...kept, { user_id, name: '', role }];
+}
+
+/** The parties without `gone`. */
+export function withoutParty(parties: Party[], gone: Party): Party[] {
+    return parties.filter((party) => !(party.user_id === gone.user_id && party.role === gone.role));
 }

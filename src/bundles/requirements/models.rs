@@ -94,3 +94,17 @@ pub struct RequirementFeedback {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// An account a writer named as a requirement's stakeholder or product
+/// owner (#76; STK-02, STK-05).
+#[model(table = "requirement_parties")]
+pub struct RequirementParty {
+    pub id: u64,
+    pub requirement_id: u64,
+    pub user_id: u64,
+    /// `stakeholder` or `product_owner`.
+    pub role: String,
+    pub named_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

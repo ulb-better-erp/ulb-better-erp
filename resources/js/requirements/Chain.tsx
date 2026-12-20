@@ -146,6 +146,13 @@ export default function Chain({ requirementId }: { requirementId: number }) {
                             {t('requirements.chain.stage', { stage: section.stage_label })}
                         </span>
                         {section.incomplete && <span className={muted}>{t('requirements.chain.incomplete')}</span>}
+                        {section.environment !== null && (
+                            <Linked
+                                uiId={`requirements.chain-place:${uiKey(section.key)}`}
+                                href={section.environment.url}
+                                label={t('requirements.chain.place', { name: section.environment.name })}
+                            />
+                        )}
                         {section.items.map((item) => (
                             <div key={item.link_id} className="flex flex-col gap-1">
                                 <Item item={item} />

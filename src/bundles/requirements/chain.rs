@@ -89,8 +89,21 @@ pub struct ChainSection {
     /// The section links no work item while others are under way (#289);
     /// always `false` for a submitter, who reads it in `stage_label`.
     pub incomplete: bool,
+    /// Where its current state can be looked at (STK-01): a review app or
+    /// another test environment on test, production when live, else
+    /// `null`. Every reader sees it, a submitter too.
+    pub environment: Option<SectionEnvironment>,
     /// The linked work items the viewer sees; empty for a submitter.
     pub items: Vec<ChainItem>,
+}
+
+/// The environment where a section can be seen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SectionEnvironment {
+    /// Such as `review/teil-1` or `production`.
+    pub name: String,
+    /// Its address.
+    pub url: String,
 }
 
 /// One feedback entry.
@@ -199,6 +212,31 @@ struct Row {
     section: ulb_bundle_requirements::Section,
     stage: Stage,
     incomplete: bool,
+    environment: Option<SectionEnvironment>,
+}
+
+/// The environments of `facts` as [`rules::place`] reads them.
+fn places(facts: &Facts) -> Vec<rules::Place<'_>> {
+    let open = |iid: u64| {
+        facts
+            .delivery
+            .merge_requests
+            .iter()
+            .any(|request| request.iid == iid && request.state == "opened")
+    };
+    facts
+        .delivery
+        .environments
+        .iter()
+        .map(|environment| rules::Place {
+            name: &environment.name,
+            url: environment.external_url.as_deref(),
+            available: environment.state == "available",
+            production: environment.tier.as_deref() == Some("production"),
+            open_review_app: environment.review_app_of.is_some_and(open),
+            item: facts.stage,
+        })
+        .collect()
 }
 
 /// Every section of the newest version of `requirement` with its stage
@@ -216,31 +254,42 @@ async fn sections_of(
     let sections = version.as_ref().map(read_sections).unwrap_or_default();
     let (links, facts) = linked(requirement.id).await?;
     let released = requirement.released_version.is_some();
-    let staged: Vec<(ulb_bundle_requirements::Section, Stage, usize)> = sections
+    let staged: Vec<(
+        ulb_bundle_requirements::Section,
+        Stage,
+        usize,
+        Option<SectionEnvironment>,
+    )> = sections
         .into_iter()
         .map(|section| {
-            let stages: Vec<Stage> = links
+            let linked: Vec<&Facts> = links
                 .iter()
                 .filter(|link| link.section_key == section.key)
                 .filter_map(|link| facts.get(&link.work_item_id))
-                .map(|facts| facts.stage)
                 .collect();
+            let stages: Vec<Stage> = linked.iter().map(|facts| facts.stage).collect();
             let stage = rules::section_stage(released, &stages);
-            (section, stage, stages.len())
+            let places: Vec<rules::Place<'_>> = linked.iter().flat_map(|facts| places(facts)).collect();
+            let environment = rules::place(stage, &places).map(|(name, url)| SectionEnvironment {
+                name: name.to_owned(),
+                url: url.to_owned(),
+            });
+            (section, stage, stages.len(), environment)
         })
         .collect();
     let rows = staged
         .iter()
         .enumerate()
-        .map(|(index, (section, stage, linked))| {
+        .map(|(index, (section, stage, linked, environment))| {
             let others_started = staged
                 .iter()
                 .enumerate()
-                .any(|(other, (_, stage, _))| other != index && *stage > Stage::Released);
+                .any(|(other, (_, stage, _, _))| other != index && *stage > Stage::Released);
             Row {
                 section: section.clone(),
                 stage: *stage,
                 incomplete: rules::incomplete(released, *linked, others_started),
+                environment: environment.clone(),
             }
         })
         .collect();
@@ -265,6 +314,7 @@ pub async fn show(user: &User, id: u64) -> laravel::Result<Chain> {
         section,
         stage,
         incomplete,
+        environment,
     } in rows
     {
         let mut items = Vec::new();
@@ -300,6 +350,7 @@ pub async fn show(user: &User, id: u64) -> laravel::Result<Chain> {
             },
             // The team reads the marker; a submitter only the plain words.
             incomplete: incomplete && !submitter,
+            environment,
             items,
         });
     }

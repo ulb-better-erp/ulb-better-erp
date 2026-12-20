@@ -711,9 +711,9 @@ jobs:
         needs: changes
         if: github.event_name == 'merge_group' && needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        # Map and shards together below the queue's check timeout of 60
-        # minutes (.github/rulesets/main.json; crates/xtask/tests/mutation_selection.rs).
-        timeout-minutes: 15
+        # Map and shards below the queue's 60-minute check timeout (mutation_selection.rs);
+        # the nightly fails above half of it (job queue-budget, queue_map_budget.rs).
+        timeout-minutes: 20
         outputs:
             mutants: ${{ steps.plan.outputs.mutants }}
             shards: ${{ steps.plan.outputs.shards }}
@@ -787,7 +787,7 @@ jobs:
         needs: [changes, mutation-map]
         if: github.event_name == 'merge_group' && needs.mutation-map.outputs.mutants != '0' && needs.mutation-map.result == 'success'
         runs-on: ubuntu-latest
-        timeout-minutes: 40
+        timeout-minutes: 35
         strategy:
             fail-fast: true
             # At most 8 runners of twenty (crates/xtask/tests/mutation_workflow.rs).

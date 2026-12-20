@@ -103,6 +103,17 @@ const texts = {
         add: 'Work Item verknüpfen',
         feedback: 'Rückmeldungen',
         incomplete: 'Kette unvollständig: kein Work Item verknüpft, während andere Abschnitte laufen',
+        place: 'Zu sehen auf {name}',
+    },
+    parties: {
+        title: 'Für wen',
+        none: 'Noch niemand als Stakeholder oder Product Owner genannt.',
+        party: '{name}: {role}',
+        roles: { stakeholder: 'Stakeholder', product_owner: 'Product Owner' },
+        remove: '{name} nicht mehr nennen',
+        person: 'Person',
+        role: 'Rolle',
+        add: 'Nennen',
     },
 } as const;
 

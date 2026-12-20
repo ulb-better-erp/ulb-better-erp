@@ -244,3 +244,92 @@ fn a_key_file_is_an_llm_file_directly_in_the_key_directory() {
     }
     assert!(!is_key_file_in("secrets/llm-a", "secrets"), "a relative directory");
 }
+
+fn history(entries: &[(&str, usize)]) -> Vec<(String, String)> {
+    entries
+        .iter()
+        .map(|(role, length)| ((*role).to_owned(), "ä".repeat(*length)))
+        .collect()
+}
+
+#[test]
+fn a_chat_question_keeps_to_its_limits() {
+    let fine = history(&[
+        ("user", MAX_HISTORY_TEXT),
+        ("assistant", MAX_HISTORY_TOTAL - MAX_HISTORY_TEXT),
+    ]);
+    let messages = check_question(&"ä".repeat(MAX_QUESTION), &fine).expect("at the limits");
+    assert_eq!(
+        messages.iter().map(|message| message.role).collect::<Vec<_>>(),
+        [Role::User, Role::Assistant]
+    );
+    assert_eq!(messages[0].content.as_deref(), Some(fine[0].1.as_str()));
+    assert_eq!(
+        check_question("x", &history(&[("user", 0); MAX_HISTORY])).map(|m| m.len()),
+        Ok(MAX_HISTORY)
+    );
+    let refused = [
+        (String::new(), Vec::new(), "question: 1 to 2000 characters"),
+        (
+            "ä".repeat(MAX_QUESTION + 1),
+            Vec::new(),
+            "question: 1 to 2000 characters",
+        ),
+        (
+            "x".to_owned(),
+            history(&[("user", 0); MAX_HISTORY + 1]),
+            "history: at most 20 entries",
+        ),
+        (
+            "x".to_owned(),
+            history(&[("user", 1), ("system", 1)]),
+            "history.1.role: user or assistant",
+        ),
+        (
+            "x".to_owned(),
+            history(&[("tool", 1)]),
+            "history.0.role: user or assistant",
+        ),
+        (
+            "x".to_owned(),
+            history(&[("user", MAX_HISTORY_TEXT + 1)]),
+            "history.0.content: at most 20000 characters",
+        ),
+        (
+            "x".to_owned(),
+            history(&[("user", MAX_HISTORY_TEXT), ("user", MAX_HISTORY_TEXT), ("user", 1)]),
+            "history: at most 40000 characters together",
+        ),
+    ];
+    for (question, history, error) in refused {
+        assert_eq!(check_question(&question, &history), Err(error.to_owned()), "{error}");
+    }
+}
+
+#[test]
+fn the_reservation_covers_the_prompt_and_the_answer() {
+    let request = |text: &str| ChatRequest {
+        model: "small".to_owned(),
+        messages: vec![Message::text(Role::User, text)],
+        tools: Vec::new(),
+        max_tokens: 100,
+    };
+    let short = request("");
+    let bytes = u64::try_from(request_body(&short).to_string().len()).expect("fits");
+    assert_eq!(reservation(&short), bytes.div_ceil(3) + 100);
+    assert_eq!(reservation(&request("abc")), (bytes + 3).div_ceil(3) + 100);
+    assert_eq!(reservation(&request("abcd")), (bytes + 4).div_ceil(3) + 100);
+    assert!(reservation(&request(&"x".repeat(30_000))) >= 10_100);
+}
+
+#[test]
+fn an_answer_without_usage_costs_its_reservation() {
+    let usage = |prompt_tokens, completion_tokens| Usage {
+        prompt_tokens,
+        completion_tokens,
+    };
+    assert_eq!(charge(usage(0, 0), 700), 700);
+    assert_eq!(charge(usage(3, 4), 700), 7);
+    assert_eq!(charge(usage(0, 1), 700), 1);
+    assert_eq!(charge(usage(900, 0), 700), 900);
+}

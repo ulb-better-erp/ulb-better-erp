@@ -536,8 +536,9 @@ async fn only_holders_of_the_key_edit_and_hidden_spaces_stay_hidden(app: Applica
     }
     let created = doors::rest(&app, &org.lead, command("wiki.store"), &input).await.1;
     let show = json!({ "space_id": org.space.id, "page_id": id(&created) });
-    for name in ["wiki.index", "wiki.show"] {
-        assert_eq!(both(&app, &org.stranger, name, &show).await.0, 404, "{name}");
+    let index = json!({ "space_id": org.space.id });
+    for (name, input) in [("wiki.index", &index), ("wiki.show", &show)] {
+        assert_eq!(both(&app, &org.stranger, name, input).await.0, 404, "{name}");
     }
     assert_eq!(
         doors::rest(&app, &org.stranger, command("wiki.store"), &input).await.0,

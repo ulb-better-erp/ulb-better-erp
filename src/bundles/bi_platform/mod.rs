@@ -28,12 +28,16 @@ pub mod pipelines;
 pub mod semantic;
 mod writes;
 
+pub mod chat;
+mod chat_audit;
+mod command_lists;
 pub mod dashboards;
 pub mod query;
 pub mod warehouse;
 
 use ulb_core::{Classified, InformationClass};
 
+pub use command_lists::{DASHBOARD_READS, DASHBOARD_WRITES, UNGATED_READS};
 pub use datasets::{DatasetView, index, register, show, store, visible};
 pub use models::{BiDashboard, BiDashboardVersion, BiDataset, BiLlmProvider, BiPipeline, BiPipelineVersion};
 pub use writes::{Write, writes};
@@ -46,39 +50,6 @@ pub const KEY: &str = ulb_bundle_bi_platform::KEY;
 
 /// The key that lets an account register datasets.
 pub const MANAGE: &str = "bi_platform.manage";
-
-/// Reads of the dashboards and the spec (#413), gated like
-/// [`GATED_READS`]: each answers only through [`visible`]
-/// (`spec.validate` is a `POST`, it takes the spec as its body).
-pub const DASHBOARD_READS: [&str; 5] = [
-    "bi_platform.dashboards.diff",
-    "bi_platform.dashboards.history",
-    "bi_platform.dashboards.index",
-    "bi_platform.dashboards.show",
-    "bi_platform.spec.validate",
-];
-
-/// Reads that show no data of a dataset, with the reason.
-pub const UNGATED_READS: [(&str, &str); 2] = [
-    (
-        "bi_platform.llm.providers.index",
-        "provider configuration for holders of bi_platform.llm.manage, no data",
-    ),
-    (
-        "bi_platform.spec.schema",
-        "the JSON Schema of the format, the same for everyone",
-    ),
-];
-
-/// The writes of the dashboards and the LLM providers (#413, #415), beside
-/// [`Write`].
-pub const DASHBOARD_WRITES: [&str; 5] = [
-    "bi_platform.dashboards.restore",
-    "bi_platform.dashboards.save",
-    "bi_platform.dashboards.store",
-    "bi_platform.llm.providers.save",
-    "bi_platform.llm.providers.test",
-];
 
 /// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
