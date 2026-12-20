@@ -10,14 +10,25 @@
 //!   and is not returned. A write goes through every check of `execute`
 //!   (the switch, the space hook's `404`) and is refused with `403` just
 //!   before it runs.
+//! * A list names many services (#835): a command that lists them declares
+//!   a [`ServiceList`], and over MCP every entry that names a service above
+//!   the clearance is left out; the list then corrects what else would name
+//!   one (a total, a facet, a source). A single answer that names other
+//!   services (a relation) declares a [`ServiceCorrection`].
 //! * REST is the platform's own interface, not a connection, and is not
 //!   held.
+
+use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
+use std::pin::Pin;
 
 use serde_json::{Map, Value};
 use ulb_core::InformationClass;
 
 use super::{Connection, MCP_KIND, held};
-use crate::bundles::software_catalog::data_class::data_class;
+use crate::bundles::software_catalog::CatalogEntity;
+use crate::bundles::software_catalog::data_class::{class_in, data_class};
+use crate::bundles::software_catalog::meta;
 use crate::models::User;
 use crate::registry::{BeforeRunFuture, Call, Command, Method, execute, execute_checked};
 
@@ -38,6 +49,77 @@ inventory::collect!(ServiceAnswer);
 #[must_use]
 pub fn service_answers() -> Vec<&'static ServiceAnswer> {
     inventory::iter::<ServiceAnswer>.into_iter().collect()
+}
+
+/// What a correction answers: the answer, corrected.
+pub type CorrectedFuture = Pin<Box<dyn Future<Output = laravel::Result<Value>> + Send>>;
+
+/// The call a correction belongs to: who asked, with which input.
+#[derive(Debug, Clone, Default)]
+pub struct Asked {
+    /// The caller's account; a correction that recomputes the answer
+    /// computes it for this viewer.
+    pub user_id: u64,
+    /// The command's input.
+    pub input: Map<String, Value>,
+}
+
+/// Corrects `answer` of the call `asked` so that it names none of the
+/// `held` services (the catalog services the door may not carry). Async
+/// because a correction may recompute from the source instead of patching
+/// the JSON (the catalog list does).
+pub type Correct = fn(answer: Value, asked: Asked, held: BTreeSet<String>) -> CorrectedFuture;
+
+/// A command whose answer is a list of services, declared with
+/// `inventory::submit!` next to the command (#835). Over MCP the entries
+/// that name a service above the door's clearance are left out; the list
+/// itself stays an answer at the door's own class.
+#[derive(Debug)]
+pub struct ServiceList {
+    /// The command's name.
+    pub command: &'static str,
+    /// The array of entries in the answer.
+    pub entries: fn(&mut Value) -> Option<&mut Vec<Value>>,
+    /// Every service one entry names (the entry is left out when the door
+    /// may not carry any of them); `None` when the entry's service cannot
+    /// be read, so the entry is left out too (fail closed), and `Some` of
+    /// none for an entry that names none.
+    pub services: fn(&Value) -> Option<Vec<String>>,
+    /// Corrects the rest of the answer, which may count or name the held
+    /// services too (a total, a facet, a source).
+    pub after: Correct,
+}
+
+inventory::collect!(ServiceList);
+
+/// Every [`ServiceList`] declaration.
+#[must_use]
+pub fn service_lists() -> Vec<&'static ServiceList> {
+    inventory::iter::<ServiceList>.into_iter().collect()
+}
+
+/// A command whose answer is one service's data and may name other
+/// services (a relation, the system it is part of), declared next to its
+/// [`ServiceAnswer`] (#835). The answer is corrected, or refused, after the
+/// door has cleared the service itself.
+#[derive(Debug)]
+pub struct ServiceCorrection {
+    /// The command's name.
+    pub command: &'static str,
+    /// The correction.
+    pub after: Correct,
+}
+
+inventory::collect!(ServiceCorrection);
+
+/// The array `key` of an answer object.
+pub fn array_at<'a>(value: &'a mut Value, key: &str) -> Option<&'a mut Vec<Value>> {
+    value.get_mut(key)?.as_array_mut()
+}
+
+/// A [`Correct`] for an answer that names nothing else.
+pub fn nothing_to_correct(answer: Value, _asked: Asked, _held: BTreeSet<String>) -> CorrectedFuture {
+    Box::pin(async move { Ok(answer) })
 }
 
 fn text(input: &Map<String, Value>, name: &str) -> Option<String> {
@@ -70,8 +152,6 @@ pub fn system_in(input: &Map<String, Value>) -> Option<String> {
     ))
 }
 
-/// The reason the MCP door may not carry `command`'s data for `input`, or
-/// `None`.
 /// The service whose data `command` answers for `input`, by the command's
 /// own [`ServiceAnswer`]; `None` for a command that declares none.
 #[must_use]
@@ -82,18 +162,77 @@ pub fn service_of(command: &str, input: &Map<String, Value>) -> Option<String> {
         .and_then(|answer| (answer.service)(input))
 }
 
-async fn held_by_door(command: &Command, input: &Map<String, Value>) -> Option<String> {
-    let service = service_of(command.name, input);
-    let class = match service {
-        // A class that cannot be read is held (V4 passes nowhere).
-        Some(reference) => data_class(&reference).await.unwrap_or(InformationClass::V4),
-        None => InformationClass::V2,
-    };
+/// The reason the door may not carry `class`, or `None`.
+async fn held_at(class: InformationClass) -> Option<String> {
     held(Connection::External {
         kind: MCP_KIND,
         carries: class,
     })
     .await
+}
+
+/// The class of a service; one that cannot be read is V4 and passes
+/// nowhere.
+async fn class_of(reference: &str) -> InformationClass {
+    data_class(reference).await.unwrap_or(InformationClass::V4)
+}
+
+async fn held_by_door(command: &Command, input: &Map<String, Value>) -> Option<String> {
+    let class = match service_of(command.name, input) {
+        Some(reference) => class_of(&reference).await,
+        None => InformationClass::V2,
+    };
+    held_at(class).await
+}
+
+/// The catalog services the door may not carry now, read once for one
+/// call: each stored service whose data class is above the clearance
+/// (`held` is asked once for each class, not once for each service). A
+/// service without values is V2 as [`data_class`] counts it, so it is held
+/// when the clearance is below V2; a reference the catalog does not hold
+/// names no service and counts as V2 the same way. The set covers every
+/// stored service, also one this zone does not admit to the lists (REST
+/// does not list it, but a link or a dataset may still name it); a list
+/// that counts takes the admitted ones out of its own set.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn held_services() -> laravel::Result<BTreeSet<String>> {
+    let values = meta::all_values().await?;
+    let mut references: BTreeSet<String> = values.keys().cloned().collect();
+    references.extend(
+        CatalogEntity::query()
+            .pluck::<_, String>(CatalogEntity::entity_ref)
+            .await?,
+    );
+    let none = Map::new();
+    let mut verdicts: HashMap<InformationClass, bool> = HashMap::new();
+    let mut held_set = BTreeSet::new();
+    for reference in references {
+        let class = class_in(values.get(&reference).unwrap_or(&none));
+        let held = match verdicts.get(&class) {
+            Some(held) => *held,
+            None => {
+                let held = held_at(class).await.is_some();
+                verdicts.insert(class, held);
+                held
+            }
+        };
+        if held {
+            held_set.insert(reference);
+        }
+    }
+    Ok(held_set)
+}
+
+/// `value` without the entries of `list` that name a held service.
+fn leave_out_held(list: &ServiceList, value: &mut Value, held: &BTreeSet<String>) {
+    if let Some(entries) = (list.entries)(value) {
+        entries.retain(|entry| {
+            (list.services)(entry).is_some_and(|named| !named.iter().any(|service| held.contains(service)))
+        });
+    }
 }
 
 /// Runs `command` for the MCP door: as [`execute`], but the answer or the
@@ -110,14 +249,52 @@ pub async fn execute_over_mcp(
 ) -> laravel::Result<Value> {
     if command.method != Method::Get {
         // A write: refused after every other check (switch, space, `404`
-        // of an unknown service) and before it runs.
-        return execute_checked(command, user, input, Some(refuse_write)).await;
+        // of an unknown service) and before it runs; its answer may name
+        // services too (an edit answers the page), so it is corrected.
+        let asked = Asked {
+            user_id: user.id,
+            input: input.clone(),
+        };
+        let value = execute_checked(command, user, input, Some(refuse_write)).await?;
+        return corrected(command, value, asked).await;
     }
-    let value = execute(command, user, input.clone()).await?;
-    match held_by_door(command, &input).await {
-        None => Ok(value),
-        Some(reason) => Err(laravel::abort_with(403, reason)),
+    let asked = Asked {
+        user_id: user.id,
+        input: input.clone(),
+    };
+    let value = execute(command, user, input).await?;
+    if let Some(reason) = held_by_door(command, &asked.input).await {
+        return Err(laravel::abort_with(403, reason));
     }
+    corrected(command, value, asked).await
+}
+
+/// The [`ServiceCorrection`] that `command` declares, if any.
+fn correction_of(command: &str) -> Option<&'static ServiceCorrection> {
+    inventory::iter::<ServiceCorrection>
+        .into_iter()
+        .find(|correction| correction.command == command)
+}
+
+/// `value`, the answer of `command`, without what names a held service, by
+/// the command's [`ServiceList`] and [`ServiceCorrection`].
+async fn corrected(command: &Command, mut value: Value, asked: Asked) -> laravel::Result<Value> {
+    let list = service_lists().into_iter().find(|list| list.command == command.name);
+    let correction = correction_of(command.name);
+    if list.is_none() && correction.is_none() {
+        return Ok(value);
+    }
+    // One snapshot for the whole call, so the entries and the corrections
+    // agree on what is held.
+    let held = held_services().await?;
+    if let Some(list) = list {
+        leave_out_held(list, &mut value, &held);
+        value = (list.after)(value, asked.clone(), held.clone()).await?;
+    }
+    if let Some(correction) = correction {
+        value = (correction.after)(value, asked, held).await?;
+    }
+    Ok(value)
 }
 
 fn refuse_write<'a>(command: &'a Command, call: &'a Call) -> BeforeRunFuture<'a> {
@@ -176,6 +353,79 @@ mod tests {
         assert_eq!(service_of("no.such.command", &entity), None);
     }
 
+    /// An entry names its services by the declaration; the entries are the
+    /// array of the answer, and an answer without one has none. An entry
+    /// whose service cannot be read names `None`.
+    #[test]
+    fn a_list_reads_its_entries_and_their_services() {
+        let mut answer = json!({ "services": [{ "namespace": "Default", "name": "Opac" }], "other": 1 });
+        assert_eq!(array_at(&mut answer, "services").map(|entries| entries.len()), Some(1));
+        assert!(array_at(&mut answer, "other").is_none());
+        assert!(array_at(&mut answer, "missing").is_none());
+        let lists = service_lists();
+        let list = |name: &str| *lists.iter().find(|list| list.command == name).expect("declared");
+        let entry = answer["services"][0].clone();
+        assert_eq!(
+            (list("metrics_reports.index").services)(&entry),
+            Some(vec!["system:default/opac".to_owned()])
+        );
+        assert_eq!((list("metrics_reports.index").services)(&json!("text")), None);
+        assert_eq!(
+            (list("software_catalog.index").services)(&json!({ "ref": "system:default/a" })),
+            Some(vec!["system:default/a".to_owned()])
+        );
+        assert_eq!((list("software_catalog.index").services)(&json!({ "ref": 1 })), None);
+        assert_eq!((list("software_catalog.index").services)(&json!({})), None);
+        assert_eq!(
+            (list("data_access.links.index").services)(&json!({ "service": "system:default/a" })),
+            Some(vec!["system:default/a".to_owned()])
+        );
+        assert_eq!(
+            (list("data_access.links.index").services)(&json!({ "service": 1 })),
+            None
+        );
+        assert_eq!((list("data_access.links.index").services)(&json!({})), None);
+    }
+
+    fn sources_of(entry: &Value) -> Option<Vec<String>> {
+        let sources = entry.get("sources")?.as_array()?;
+        Some(sources.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+    }
+
+    /// An entry that names a held service goes, whichever of several it is;
+    /// an entry whose services cannot be read goes too (fail closed); the
+    /// others stay, also those that name none.
+    #[test]
+    fn an_entry_naming_any_held_service_or_none_readable_is_left_out() {
+        let held = BTreeSet::from(["system:default/geheim".to_owned()]);
+        let list = ServiceList {
+            command: "test.index",
+            entries: |answer| array_at(answer, "datasets"),
+            services: |entry| {
+                if entry.get("unreadable").is_some() {
+                    None
+                } else {
+                    Some(sources_of(entry).unwrap_or_default())
+                }
+            },
+            after: nothing_to_correct,
+        };
+        let mut answer = json!({ "datasets": [
+            { "key": "open", "sources": ["system:default/offen"] },
+            { "key": "mixed", "sources": ["system:default/offen", "system:default/geheim"] },
+            { "key": "unread", "unreadable": true },
+            { "key": "none" },
+        ] });
+        leave_out_held(&list, &mut answer, &held);
+        assert_eq!(
+            answer,
+            json!({ "datasets": [{ "key": "open", "sources": ["system:default/offen"] }, { "key": "none" }] })
+        );
+        let mut other = json!({ "other": [1] });
+        leave_out_held(&list, &mut other, &held);
+        assert_eq!(other, json!({ "other": [1] }));
+    }
+
     #[test]
     fn blank_missing_or_other_values_name_no_service() {
         for value in [
@@ -186,5 +436,16 @@ mod tests {
         ] {
             assert_eq!(entity_in(&input(value.clone())), None, "{value}");
         }
+    }
+
+    /// A command finds its own correction and only that one; a command that
+    /// declares none gets none, so its answer goes out as it is.
+    #[test]
+    fn a_command_finds_only_its_own_correction() {
+        for name in ["software_catalog.show", "software_catalog.meta.update"] {
+            assert_eq!(correction_of(name).map(|correction| correction.command), Some(name));
+        }
+        assert!(correction_of("software_catalog.index").is_none());
+        assert!(correction_of("no.such.command").is_none());
     }
 }

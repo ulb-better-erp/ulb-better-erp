@@ -195,20 +195,29 @@ fn order(summary: &Summary) -> (usize, String, String) {
 /// The entities that pass `filter`, in list order.
 #[must_use]
 pub fn list(entities: &[Entity], filter: &Filter) -> Vec<Summary> {
-    let mut found: Vec<Summary> = entities
-        .iter()
-        .map(summary)
-        .filter(|summary| matches(summary, filter))
-        .collect();
-    found.sort_by_cached_key(order);
-    found
+    list_of(entities.iter().map(summary).collect(), filter)
+}
+
+/// The `summaries` that pass `filter`, in list order; for a caller that
+/// changed the summaries first (the MCP door names no held service).
+#[must_use]
+pub fn list_of(mut summaries: Vec<Summary>, filter: &Filter) -> Vec<Summary> {
+    summaries.retain(|summary| matches(summary, filter));
+    summaries.sort_by_cached_key(order);
+    summaries
 }
 
 /// The values the filters offer for `entities`.
 #[must_use]
 pub fn facets(entities: &[Entity]) -> Facets {
+    facets_of(&entities.iter().map(summary).collect::<Vec<_>>())
+}
+
+/// The values the filters offer for `summaries`.
+#[must_use]
+pub fn facets_of(summaries: &[Summary]) -> Facets {
     let mut sets: [BTreeSet<String>; 5] = Default::default();
-    for summary in entities.iter().map(summary) {
+    for summary in summaries.iter().cloned() {
         sets[0].insert(summary.kind);
         sets[1].extend(summary.owner);
         sets[2].extend(summary.part_of);

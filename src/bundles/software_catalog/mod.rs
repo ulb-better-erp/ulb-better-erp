@@ -155,6 +155,12 @@ impl SourceView {
         })
     }
 
+    /// The source without the conflicts on the services `hidden`.
+    fn without(mut self, hidden: &BTreeSet<String>) -> Self {
+        self.conflicts.retain(|reference| !hidden.contains(reference));
+        self
+    }
+
     fn has_news(&self) -> bool {
         self.state != sync::READ || !self.refused.is_empty() || !self.conflicts.is_empty()
     }
@@ -177,24 +183,58 @@ async fn sources(viewer_id: u64) -> laravel::Result<Vec<SourceView>> {
 ///
 /// A database error.
 pub async fn listing(viewer_id: u64, filter: &Filter) -> laravel::Result<Listing> {
-    let all = entities().await?;
+    listing_without(viewer_id, filter, &BTreeSet::new()).await
+}
+
+/// [`listing`] as if the services `hidden` were not in the catalog (#835,
+/// what the MCP door answers while it is not cleared for their class): no
+/// entry, count, facet or source names one. An entity that stays but names
+/// one (its system, its owner) is listed without that field, before the
+/// filters and the facets are made, so neither a filter by it nor a facet
+/// can tell it.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn listing_without(viewer_id: u64, filter: &Filter, hidden: &BTreeSet<String>) -> laravel::Result<Listing> {
+    let all: Vec<Entity> = entities()
+        .await?
+        .into_iter()
+        .filter(|entity| !hidden.contains(&entity.reference.to_string()))
+        .collect();
+    let summaries: Vec<Summary> = all
+        .iter()
+        .map(|entity| unnamed(view::summary(entity), hidden))
+        .collect();
     let suspended = crate::outbox::connections::links::suspended_counts().await?;
     Ok(Listing {
-        entities: view::list(&all, filter)
+        facets: view::facets_of(&summaries),
+        total: all.len(),
+        entities: view::list_of(summaries, filter)
             .into_iter()
             .map(|summary| Listed {
                 suspended_connections: suspended.get(&summary.reference).copied().unwrap_or(0),
                 summary,
             })
             .collect(),
-        facets: view::facets(&all),
-        total: all.len(),
         sources: sources(viewer_id)
             .await?
             .into_iter()
+            .map(|source| source.without(hidden))
             .filter(SourceView::has_news)
             .collect(),
     })
+}
+
+/// `summary` without the system and the owner it names when they are
+/// `hidden`.
+fn unnamed(mut summary: Summary, hidden: &BTreeSet<String>) -> Summary {
+    for field in [&mut summary.part_of, &mut summary.owner] {
+        if field.as_ref().is_some_and(|reference| hidden.contains(reference)) {
+            *field = None;
+        }
+    }
+    summary
 }
 
 /// One entity as its page shows it: the rules' detail, where it was read
@@ -393,4 +433,76 @@ pub async fn store_source(source: &str, entities: &[Entity]) -> laravel::Result<
         Ok(stored)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn summary(part_of: Option<&str>, owner: Option<&str>) -> Summary {
+        Summary {
+            reference: "component:default/a".to_owned(),
+            kind: "component".to_owned(),
+            kind_label: "Component".to_owned(),
+            namespace: "default".to_owned(),
+            name: "a".to_owned(),
+            title: "a".to_owned(),
+            description: None,
+            entity_type: None,
+            lifecycle: None,
+            owner: owner.map(str::to_owned),
+            part_of: part_of.map(str::to_owned),
+            tags: Vec::new(),
+        }
+    }
+
+    /// A kept entity loses the system and the owner it names when they are
+    /// hidden, each on its own, and nothing else.
+    #[test]
+    fn a_kept_entity_does_not_name_a_hidden_system_or_owner() {
+        let hidden = BTreeSet::from(["system:default/geheim".to_owned()]);
+        let shown = unnamed(
+            summary(Some("system:default/geheim"), Some("group:default/team")),
+            &hidden,
+        );
+        assert_eq!(
+            (shown.part_of, shown.owner.as_deref()),
+            (None, Some("group:default/team"))
+        );
+        let shown = unnamed(
+            summary(Some("system:default/offen"), Some("system:default/geheim")),
+            &hidden,
+        );
+        assert_eq!(
+            (shown.part_of.as_deref(), shown.owner),
+            (Some("system:default/offen"), None)
+        );
+        let shown = unnamed(summary(None, None), &hidden);
+        assert_eq!((shown.part_of, shown.owner), (None, None));
+    }
+
+    /// A source keeps the conflicts on services that stay; one with only
+    /// hidden conflicts has nothing to say any more.
+    #[test]
+    fn a_source_names_no_conflict_on_a_hidden_service() {
+        let hidden = BTreeSet::from(["system:default/geheim".to_owned()]);
+        let source = SourceView {
+            source: "gitlab:1".to_owned(),
+            path: "a/b".to_owned(),
+            web_url: None,
+            team: None,
+            state: sync::READ.to_owned(),
+            problem: None,
+            refused: Vec::new(),
+            conflicts: vec!["system:default/geheim".to_owned(), "system:default/offen".to_owned()],
+        };
+        let shown = source.clone().without(&hidden);
+        assert_eq!(shown.conflicts, vec!["system:default/offen".to_owned()]);
+        assert!(shown.has_news());
+        let only = SourceView {
+            conflicts: vec!["system:default/geheim".to_owned()],
+            ..source
+        };
+        assert!(!only.without(&hidden).has_news());
+    }
 }
