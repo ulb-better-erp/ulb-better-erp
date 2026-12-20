@@ -615,3 +615,95 @@ fn run_provider_test(call: Call) -> CommandFuture {
         to_json(super::llm::test(call.user.id, &name).await?)
     })
 }
+
+// Chat (#416) ----------------------------------------------------------------
+
+fn chat_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "question": { "type": "string", "minLength": 1, "maxLength": 2000 },
+            "provider": { "type": "string", "description": "A provider of bi_platform.llm.providers; default the admin's default" },
+            "model": { "type": "string", "description": "A model of the provider; default its default model" },
+            "history": {
+                "type": "array", "maxItems": 20,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "role": { "type": "string", "enum": ["user", "assistant"] },
+                        "content": { "type": "string", "maxLength": 20000 }
+                    },
+                    "required": ["role", "content"],
+                    "additionalProperties": false
+                },
+                "description": "The earlier texts of this conversation, oldest first, at most 40000 characters together"
+            }
+        },
+        "required": ["question"],
+        "additionalProperties": false,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "bi_platform.chat.ask", method: Method::Post, path: "/api/bi/chat", status: 200,
+        description: "Asks the BI chat: the configured LLM answers by calling the tools models, describe, query and \
+            propose with the caller's own rights and proposes a dashboard spec, which only the caller saves \
+            (bi_platform.dashboards.store). Rows go to the provider only up to its cleared class. Answers the \
+            text, the proposed spec or the validator's errors, the tools called and the tokens.",
+        input_schema: chat_schema, run: run_chat,
+    }
+}
+inventory::submit! { CommandSpace { command: "bi_platform.chat.ask", space: SpaceOf::Instance } }
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "bi_platform.chat.turns", method: Method::Get, path: "/api/bi/chat/turns", status: 200,
+        description: "Lists the caller's own last 50 chat questions with provider, model, tools called, whether a \
+            spec was proposed and the tokens.",
+        input_schema: no_input, run: run_turns,
+    }
+}
+inventory::submit! { CommandSpace { command: "bi_platform.chat.turns", space: SpaceOf::Instance } }
+inventory::submit! {
+    ShowsNoPersons { command: "bi_platform.chat.turns", reason: "only the caller's own questions, no other account" }
+}
+
+#[derive(Debug, Deserialize)]
+struct ChatInput {
+    question: String,
+    provider: Option<String>,
+    model: Option<String>,
+    #[serde(default)]
+    history: Vec<HistoryEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HistoryEntry {
+    role: String,
+    content: String,
+}
+
+fn run_chat(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: ChatInput = call.input()?;
+        let history: Vec<(String, String)> = input
+            .history
+            .into_iter()
+            .map(|entry| (entry.role, entry.content))
+            .collect();
+        let history = ulb_bundle_bi_platform::llm::check_question(&input.question, &history)
+            .map_err(|error| laravel::abort_with(422, error))?;
+        let question = super::chat::Question {
+            text: input.question,
+            provider: input.provider,
+            model: input.model,
+            history,
+        };
+        to_json(super::chat::ask(&call.user, &question).await?)
+    })
+}
+
+fn run_turns(call: Call) -> CommandFuture {
+    Box::pin(async move { Ok(json!({ "turns": to_json(super::chat_audit::own(call.user.id).await?)? })) })
+}
