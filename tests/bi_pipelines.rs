@@ -958,3 +958,28 @@ async fn a_query_reaching_files_settings_or_writes_is_refused_before_saving(app:
     }
     assert_eq!(listed(&app, &author).await, Vec::<String>::new(), "nothing saved");
 }
+
+/// The BI smoke test (`tests/bi/smoke.sh`) runs the factory's plan of the
+/// demo pipeline on the real warehouse from `tests/bi/deployed-demo.json`:
+/// that file is exactly what the platform lists once the demo pipeline is
+/// deployed, so the smoke test checks what Airflow would run.
+#[laravel::test]
+async fn the_smoke_tests_list_of_deployed_pipelines_is_the_platforms(app: Application) {
+    let org = org().await;
+    service("component:default/opac", "V2", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let second = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    let text = std::fs::read_to_string("bi/pipelines/opac_tickets.py").unwrap();
+    assert_eq!(import(&app, &author, &text).await.0, 201);
+    assert_eq!(deploy(&app, &second, "opac_tickets").await.0, 201);
+    let list = deployed(&app, &second).await;
+    let path = "tests/bi/deployed-demo.json";
+    if std::env::var("DEMO_ROWS").as_deref() == Ok("write") {
+        std::fs::write(path, serde_json::to_string_pretty(&list).unwrap() + "\n").unwrap();
+    }
+    let pinned: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(
+        list, pinned,
+        "run with DEMO_ROWS=write, then `npx vp check --fix`, to update {path}"
+    );
+}

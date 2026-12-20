@@ -1,0 +1,56 @@
+[
+    {
+        "key": "opac_tickets",
+        "version": 1,
+        "spec": {
+            "doc": "Tickets of the OPAC per day, state and channel: the demo of the medallion layers.",
+            "key": "opac_tickets",
+            "nodes": [
+                {
+                    "api": "/api/tickets",
+                    "doc": "Tickets from the platform's REST API, one raw JSON document per row.",
+                    "kind": "source",
+                    "name": "bronze_tickets",
+                    "inputs": [],
+                    "services": ["component:default/opac"]
+                },
+                {
+                    "doc": "One row per ticket with its day, state and channel.",
+                    "sql": "SELECT\n    (doc->>'id')::bigint AS id,\n    (doc->>'created_at')::date AS day,\n    doc->>'state' AS state,\n    doc->>'channel' AS channel\nFROM {bronze_tickets}",
+                    "kind": "sql",
+                    "name": "silver_tickets",
+                    "layer": "silver",
+                    "inputs": ["bronze_tickets"]
+                },
+                {
+                    "doc": "Tickets per day, state and channel (semantic model of #411).",
+                    "sql": "SELECT day, state, channel, count(*) AS ticket_count\nFROM {silver_tickets}\nGROUP BY day, state, channel",
+                    "kind": "sql",
+                    "name": "gold_opac_tickets_per_day",
+                    "layer": "gold",
+                    "inputs": ["silver_tickets"]
+                }
+            ],
+            "title": "OPAC tickets per day",
+            "format": "ulb-pipeline/1",
+            "schedule": "@daily"
+        },
+        "targets": [
+            {
+                "node": "bronze_tickets",
+                "schema": "bronze",
+                "table": "tickets"
+            },
+            {
+                "node": "silver_tickets",
+                "schema": "silver",
+                "table": "tickets"
+            },
+            {
+                "node": "gold_opac_tickets_per_day",
+                "schema": "gold_v2",
+                "table": "opac_tickets_per_day"
+            }
+        ]
+    }
+]
