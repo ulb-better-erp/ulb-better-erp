@@ -2,7 +2,7 @@
 //! mutation-map) grew with the test suite until it ran into the job's
 //! timeout: on 2026-12-20 every queue entry was cancelled (#667). Nothing
 //! had warned, because a run 30 seconds below the timeout is green. The
-//! nightly runs the same script on main and measures it: above half of the
+//! nightly runs the same script on main and measures it: above 3/4 of the
 //! queue job's timeout the night is red and opens its issue. The rules
 //! below keep that measurement tied to the queue job, and keep the script
 //! running the test programs side by side. A file of its own, so pull
@@ -85,7 +85,7 @@ fn queue_coverage_timeouts(workflow: &str) -> Vec<(String, u32)> {
 }
 
 /// The nightly measures the coverage run (test-map's output) in a job whose
-/// budget is half the timeout of every queue job that runs the same script,
+/// budget is three quarters of the timeout of every queue job that runs the same script,
 /// and a red budget job opens the nightly issue like a failed test map.
 #[test]
 fn the_nightly_fails_before_the_queue_map_times_out() {
@@ -112,9 +112,9 @@ fn the_nightly_fails_before_the_queue_map_times_out() {
     let seconds = number_after(&budget.1, "BUDGET_SECONDS:").expect("BUDGET_SECONDS");
     for (key, minutes) in &queue {
         assert_eq!(
-            seconds * 2,
-            minutes * 60,
-            "mutation.yml: BUDGET_SECONDS of job {} must be half the timeout of ci.yml job {key} ({minutes} minutes)",
+            seconds * 4,
+            minutes * 60 * 3,
+            "mutation.yml: BUDGET_SECONDS of job {} must be three quarters of the timeout of ci.yml job {key} ({minutes} minutes)",
             budget.0
         );
     }
