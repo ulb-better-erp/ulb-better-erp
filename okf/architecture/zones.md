@@ -86,9 +86,20 @@ Source of every **[E]**: [owner], 2026-12-08 16:58 UTC.
   hidden numbers before a type's resolver runs, so badges, the references
   page, links and histories of every type hide a flagged artifact; list
   and detail queries of a type call `v4_flags::hidden`. Org units: a
-  flag hides the unit and its whole subtree (`org::hidden_by_flag`) in
-  badges, `org.units.index`, every `/api/org/units/{id}` command, as a
-  new parent (404) and as the team name of a space (`null`).
+  flag hides the unit and its whole subtree (`org::hidden_by_flag`) for
+  everyone without the review key: the unit answers like one that does
+  not exist at every command, REST and MCP alike, in status and error
+  text, and no answer names its id or name (`org::Sight`,
+  `org::require_unit`; `tests/hidden_org_units.rs` classifies every
+  command field that can hold a unit, team or space and probes each).
+  * **[D] 2026-12-20 (#600, PR 754)**, overridable: the space of a hidden
+    team is hidden with it (404, left out of lists), and so are the
+    records in it, for other readers such as named parties; before, the
+    space stayed visible with the team name `null`, but the space's name
+    usually repeats the team's. A hidden `parent_id` answers 422 like an
+    unknown one. The submitter's own submission stays visible to them.
+    Hints that something hidden exists (409 answers, GitHub paths) are
+    #755.
   * Review role = permission key `core.v4.review`, root-only; a reviewer
     holds it on the root unit (`roles:bootstrap` gives it to the
     administration).
