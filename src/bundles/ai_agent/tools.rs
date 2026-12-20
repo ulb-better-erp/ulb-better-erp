@@ -76,6 +76,7 @@ async fn offered(user: &User) -> laravel::Result<Vec<&'static Command>> {
         .filter(|command| {
             ulb_core::registry::is_on(command.bundle, None, &switches, &registry::depends_on)
                 && registry::may_run(user, command)
+                && !registry::never_for_agent(command.name)
         })
         .map(|command| command.name)
         .collect();

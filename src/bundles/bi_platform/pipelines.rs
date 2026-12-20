@@ -30,6 +30,13 @@ use super::{BiPipeline, BiPipelineVersion, visible};
 use crate::bundles::software_catalog::data_class;
 use crate::org::load_tree;
 
+// Secrets of imports (PIPE-16) live beside the pipelines that will name
+// them, declared here so the slice leaves the bundle's `mod.rs` alone.
+#[path = "secret_commands.rs"]
+mod secret_commands;
+#[path = "secrets.rs"]
+pub mod secrets;
+
 /// The key that lets an account see pipelines (on the root).
 pub const VIEW: &str = "bi_platform.pipelines.view";
 

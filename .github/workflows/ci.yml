@@ -712,7 +712,7 @@ jobs:
         if: github.event_name == 'merge_group' && needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
         # Map and shards below the queue's 60-minute check timeout (mutation_selection.rs);
-        # the nightly fails above half of it (job queue-budget, queue_map_budget.rs).
+        # the nightly fails above 3/4 of it (job queue-budget, queue_map_budget.rs).
         timeout-minutes: 20
         outputs:
             mutants: ${{ steps.plan.outputs.mutants }}
@@ -837,9 +837,9 @@ jobs:
                   TOTAL: ${{ strategy.job-total }}
                   CARGO_INCREMENTAL: 1
               # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
-              # --timeout as in mutation.yml: an endless loop costs 10 minutes, not 5 x baseline (#758).
+              # --timeout 600 as in mutation.yml (#758); --baseline skip: the whole suite outgrew it (mutation_baseline.rs).
               run: >-
-                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 600
+                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 600 --baseline skip
                   || cargo xtask mutants-exit $? --missed-fails
 
     image:

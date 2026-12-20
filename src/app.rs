@@ -81,6 +81,10 @@ pub fn configure() -> ApplicationBuilder {
             if let Err(problem) = crate::config::production::check_debug(config.app.env.as_str(), config.app.debug) {
                 panic!("{problem}");
             }
+            // Secret values are stored exactly as given (PIPE-16).
+            let untrimmed = crate::bundles::bi_platform::pipelines::secrets::VALUE_FIELDS;
+            middleware.replace(laravel::http::middleware::TrimStrings::except(untrimmed));
+            middleware.replace(laravel::http::middleware::ConvertEmptyStringsToNull::except(untrimmed));
             middleware.prepend(zones::zone_networks);
             // Policy violation reports, after the network check, before any session (#272).
             middleware.append(crate::http::handlers::csp_reports::csp_reports);

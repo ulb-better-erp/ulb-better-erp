@@ -530,9 +530,14 @@ async fn the_status_lists_the_callers_tools(app: Application) {
 }
 
 /// Every registered command, allow-listed: offered to a staff member, and
-/// only the `GET` commands to a read-only account.
+/// only the `GET` commands to a read-only account. Commands never for the
+/// agent (they take a secret, PIPE-16) are left out:
+/// `tests/bi_pipeline_secrets.rs` shows they are never offered.
 async fn allow_everything() -> Vec<&'static Command> {
-    let all = registry::commands();
+    let all: Vec<&'static Command> = registry::commands()
+        .into_iter()
+        .filter(|command| !registry::never_for_agent(command.name))
+        .collect();
     let names: Vec<&str> = all.iter().map(|command| command.name).collect();
     configure(true, &names).await;
     all
