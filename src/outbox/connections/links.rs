@@ -116,6 +116,30 @@ async fn settle(link: &DataConnectionLink, reason: Option<String>) -> laravel::R
     Ok(())
 }
 
+/// Links `service` to `kind` for the first time, as a read of the service
+/// from that system does (#834). Like `data_access.links.store`, a link is
+/// made only while the service's data class may move over `kind`
+/// (`may_transfer`): a service above the clearance stays unlinked, so
+/// lowering its class later never opens a link nobody made. An existing
+/// row is never overwritten.
+///
+/// # Errors
+///
+/// Database errors.
+pub async fn link_new(kind: &str, service: &str) -> laravel::Result<()> {
+    if !rules::may_transfer(ZONE, data_class(service).await?, cleared(kind).await?) {
+        return Ok(());
+    }
+    let now = laravel::now().timestamp();
+    db::query!(
+        "INSERT INTO data_connection_links (kind, service, created_at, updated_at)
+         VALUES ({kind}, {service}, {now}, {now}) ON CONFLICT (kind, service) DO NOTHING"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
 /// Recomputes the state of every link of `reference`, whose data class is
 /// now `class`.
 ///

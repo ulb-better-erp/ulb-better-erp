@@ -32,10 +32,14 @@ use crate::outbox::{Delivery, HandlerFuture, OutboxHandler};
 /// Outbox kind: open the merge request of a change.
 pub const KIND: &str = "gitlab.catalog.merge-request";
 
+/// The connection the merge request goes over; the handler declares it and
+/// `open` asks for the service's link to it, so both use the same value.
+const CONNECTION: crate::outbox::Connection = crate::outbox::connections::GITLAB;
+
 inventory::submit! { OutboxHandler {
     kind: KIND,
     run: deliver,
-    connection: crate::outbox::Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+    connection: CONNECTION,
 } }
 
 /// A change waiting in the outbox.
@@ -259,6 +263,17 @@ async fn open(number: u64) -> laravel::Result<Outcome> {
     let Some(reference) = EntityRef::parse_full(&row.entity_ref) else {
         return Ok(Outcome::Reject(format!("{} is no reference", row.entity_ref)));
     };
+    // Data of this service goes to GitLab only while it is linked and its
+    // class fits the clearance: wait before any contact.
+    if let Some(reason) = crate::outbox::connections::links::held_for(CONNECTION, &row.entity_ref).await {
+        // The requester sees on the change why it waits; it stays pending.
+        let mut row = row;
+        laravel::model::update!(row {
+            problem: Some(reason.clone())
+        })
+        .await?;
+        return Ok(Outcome::Retry(reason));
+    }
     let http = match gitlab() {
         Ok(http) => http,
         Err(outcome) => return Ok(outcome),
@@ -306,7 +321,8 @@ async fn take(row: CatalogChange, request: &MergeRequest) -> laravel::Result<()>
     laravel::model::update!(row {
         state: state_of(request),
         merge_request_iid: Some(request.iid),
-        merge_request_url: Some(request.web_url.clone())
+        merge_request_url: Some(request.web_url.clone()),
+        problem: None
     })
     .await?;
     Ok(())

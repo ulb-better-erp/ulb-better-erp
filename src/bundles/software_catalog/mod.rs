@@ -402,17 +402,23 @@ pub async fn store_source(source: &str, entities: &[Entity]) -> laravel::Result<
             let (kind, now) = (entity.reference.kind.clone(), laravel::now().timestamp());
             let json =
                 serde_json::to_string(&entity.document).map_err(|error| laravel::abort_with(500, error.to_string()))?;
-            let id: Option<i64> = db::query!(
+            let row: Option<(i64, bool)> = db::query!(
                 "INSERT INTO catalog_entities (entity_ref, kind, document, source, created_at, updated_at)
                  VALUES ({reference}, {kind}, CAST({json} AS jsonb), {source}, {now}, {now})
                  ON CONFLICT (entity_ref) DO UPDATE SET kind = EXCLUDED.kind, document = EXCLUDED.document,
                      updated_at = EXCLUDED.updated_at
                  WHERE catalog_entities.source = EXCLUDED.source
-                 RETURNING id"
+                 RETURNING id, (xmax = 0) AS inserted"
             )
-            .scalar()
+            .select_one_as::<(i64, bool)>()
             .await?;
-            if id.is_some() {
+            if let Some((_, inserted)) = row {
+                // Only a new entity of a GitLab source is linked: an update
+                // keeps what a person did to the link, a removal included.
+                if inserted && source.starts_with("gitlab:") {
+                    crate::outbox::connections::links::link_new(crate::outbox::connections::GITLAB_KIND, &reference)
+                        .await?;
+                }
                 stored.stored.push(reference);
             } else {
                 kept.remove(&reference);
