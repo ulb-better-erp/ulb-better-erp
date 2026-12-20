@@ -172,6 +172,28 @@ pub struct ShowsNoPersons {
 
 inventory::collect!(ShowsNoPersons);
 
+/// A command the in-app agent is never offered, whatever the allow-list
+/// says: its input carries a secret that must not reach a language model
+/// (PIPE-16.3). `tests/bi_pipeline_secrets.rs` checks that every command whose input
+/// names a secret value declares this.
+#[derive(Debug)]
+pub struct NeverForAgent {
+    /// The command's name.
+    pub command: &'static str,
+    /// Why a model must not call it.
+    pub reason: &'static str,
+}
+
+inventory::collect!(NeverForAgent);
+
+/// Whether the command `name` is declared [`NeverForAgent`].
+#[must_use]
+pub fn never_for_agent(name: &str) -> bool {
+    inventory::iter::<NeverForAgent>
+        .into_iter()
+        .any(|entry| entry.command == name)
+}
+
 /// Every [`ShowsNoPersons`] declaration.
 #[must_use]
 pub fn shows_no_persons() -> Vec<&'static ShowsNoPersons> {
