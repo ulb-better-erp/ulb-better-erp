@@ -338,10 +338,9 @@ fn needs(missing: &[Gap], when: &str) -> laravel::Error {
 /// unit that cannot own services, refused values, a missing name or short
 /// description, or a full catalog; a database error.
 pub async fn create(creator_id: u64, owner_unit_id: u64, input: &Map<String, Value>) -> laravel::Result<Detail> {
+    // Unknown, or hidden by a flag (#600): the same 404.
+    crate::org::require_unit(creator_id, owner_unit_id).await?;
     let tree = load_tree().await?;
-    if !tree.contains(owner_unit_id) || crate::org::hidden_by_flag(creator_id).await?.contains(&owner_unit_id) {
-        return Err(laravel::abort(404));
-    }
     if !manages(creator_id, owner_unit_id).await? {
         return Err(laravel::abort_with(403, format!("needs {MANAGE} on the unit")));
     }
