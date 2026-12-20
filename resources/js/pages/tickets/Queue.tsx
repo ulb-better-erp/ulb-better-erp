@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { t } from '../../i18n';
+import ClassBadge from '../../references/ClassBadge';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { deskPath, send, textOf } from '../../tickets/api';
@@ -16,6 +17,8 @@ interface QueueTicket {
     ref: string;
     subject: string;
     status: string;
+    /** Its confidentiality class (CLS-02.14). */
+    class: string;
     channel: string;
     requester: { id: number | null; name: string | null; email: string | null };
     created_at: string;
@@ -125,7 +128,7 @@ export default function Queue({ space, desk, manages, page, limits }: Props) {
                             >
                                 {ticket.ref}
                             </ActionLink>{' '}
-                            <span>{ticket.subject}</span>
+                            <ClassBadge value={ticket.class} /> <span>{ticket.subject}</span>
                             <p className="flex flex-wrap gap-3 text-sm text-zinc-600 dark:text-zinc-400">
                                 <span>
                                     {ticket.requester.name ?? ticket.requester.email ?? t('tickets.unknownRequester')}

@@ -41,6 +41,7 @@ fn find<'a>(_user: &'a User, term: &'a str, _seen: &'a [Space]) -> HitsFuture<'a
                     title,
                     space: None,
                     access: Access::Space,
+                    class: None,
                 })
             })
             .collect())

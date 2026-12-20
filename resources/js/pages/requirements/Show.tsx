@@ -8,6 +8,7 @@ import { t } from '../../i18n';
 import Editor from '../../requirements/Editor';
 import Marked from '../../requirements/Marked';
 import { changedKeys, type Detail, type Limits, type VersionEntry } from '../../requirements/types';
+import ClassBadge from '../../references/ClassBadge';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionButton, ActionLink } from '../../ui/controls';
@@ -41,7 +42,8 @@ export default function Show({ requirement, limits }: Props) {
             <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
                 <div className="min-w-0">
                     <p className={`mb-2 ${muted}`}>
-                        {requirement.ref} · {t('requirements.inSpace', { space: requirement.space.name })} ·{' '}
+                        <ClassBadge value={requirement.class.class} /> {requirement.ref} ·{' '}
+                        {t('requirements.inSpace', { space: requirement.space.name })} ·{' '}
                         {t('requirements.version', { version: String(shown.number) })}
                     </p>
                     {requirement.submitted !== null && (

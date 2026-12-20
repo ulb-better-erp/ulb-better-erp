@@ -36,9 +36,15 @@ fn find<'a>(user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> 
                 ticket.id
             })
             .await?;
+        let classes = crate::references::classes::classes_of(
+            ulb_bundle_tickets::rules::PREFIX,
+            &candidates.iter().map(|ticket| ticket.id).collect::<Vec<_>>(),
+        )
+        .await?;
         Ok(candidates
             .into_iter()
             .map(|ticket| Hit {
+                class: classes.get(&ticket.id).map(|class| class.label()),
                 href: format!("/tickets/{}", ticket.id),
                 access: access(&spaces, ticket.space_id),
                 title: ticket.subject,

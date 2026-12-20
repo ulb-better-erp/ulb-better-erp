@@ -4,6 +4,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { t } from '../../i18n';
 import Badge from '../../references/Badge';
 import { type BadgeInfo, badgeStore } from '../../references/badges';
+import ClassBadge from '../../references/ClassBadge';
 import RefText from '../../references/RefText';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
@@ -40,6 +41,7 @@ export default function Show({ badge, links }: Props) {
                     {links.map(({ other }) => (
                         <li key={other.id} className="flex flex-wrap items-center gap-2">
                             <Badge badge={other} />
+                            <ClassBadge value={other.class} />
                             <span>{other.title}</span>
                             <ActionLink
                                 uiId={`references.unlink:${other.id}`}

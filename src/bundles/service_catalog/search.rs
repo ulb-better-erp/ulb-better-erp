@@ -19,6 +19,7 @@ fn find<'a>(user: &'a User, term: &'a str, _seen: &'a [Space]) -> HitsFuture<'a>
                 space: None,
                 // The register admitted it by its visibility; services lie in no space.
                 access: Access::Own,
+                class: None,
             })
             .collect())
     })
