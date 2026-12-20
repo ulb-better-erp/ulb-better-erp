@@ -216,9 +216,3 @@ pub const WRITES: [&str; 6] = [
     "bi_platform.secrets.store",
     "bi_platform.secrets.destroy",
 ];
-
-/// A secret shows its name, class and an account id; its value is
-/// encrypted and never shown (PIPE-16).
-impl Classified for secrets::BiPipelineSecret {
-    const CLASS: InformationClass = InformationClass::V2;
-}

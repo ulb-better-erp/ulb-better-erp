@@ -55,6 +55,12 @@ pub struct BiPipelineSecret {
     pub updated_at: Timestamp,
 }
 
+/// A secret shows its name, class and an account id; its value is
+/// encrypted and never shown (PIPE-16).
+impl ulb_core::Classified for BiPipelineSecret {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
 /// What every answer shows of a secret: never its value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SecretView {
