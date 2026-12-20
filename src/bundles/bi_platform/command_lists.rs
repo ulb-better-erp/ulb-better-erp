@@ -37,7 +37,7 @@ pub const UNGATED_READS: [(&str, &str); 4] = [
 ];
 
 /// The writes of the dashboards, the LLM providers (#413, #415) and the
-/// import secrets (PIPE-16), beside [`super::WRITES`].
+/// import secrets (PIPE-16), beside [`super::Write`].
 pub const DASHBOARD_WRITES: [&str; 7] = [
     "bi_platform.dashboards.restore",
     "bi_platform.dashboards.save",
