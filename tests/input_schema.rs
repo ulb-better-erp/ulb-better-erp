@@ -7,7 +7,7 @@
 //! The schema is checked last before the command runs, after the hooks and
 //! switches (as Laravel answers route model binding before validation). A
 //! command whose space hook loads the addressed object answers the hook's
-//! `404` for the made-up id first; for those the rule is checked on the
+//! refusal (`404` for the made-up id, `403`) first; for those the rule is checked on the
 //! schema itself (`ulb_core::registry::input_errors`), since the dispatcher
 //! calls the same check for every command.
 
@@ -291,11 +291,12 @@ async fn problems_of(app: &Application, user: &User, case: &Case) -> Vec<String>
         shown(&case.value)
     );
     let mut problems = Vec::new();
-    if (rest_status, mcp_status) == (404, 404)
+    if rest_status == mcp_status
+        && [403, 404].contains(&rest_status)
         && matches!(registry::space_of(case.command.name), Some(SpaceOf::Object(_)))
     {
-        // The hook found no object with the made-up id; the rule is pinned on
-        // the schema instead.
+        // The hook refused first (no object with the made-up id, or no
+        // organisation yet); the rule is pinned on the schema instead.
         let schema = (case.command.input_schema)();
         let input = input.as_object().cloned().unwrap_or_default();
         if !ulb_core::registry::input_errors(&schema, &input)
