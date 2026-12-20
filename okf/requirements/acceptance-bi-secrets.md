@@ -18,7 +18,7 @@ requirement is [PIPE-16](/requirements/pipe/PIPE-16.md).
 | Criterion | What is checked | Release 1 |
 |---|---|---|
 | PIPE-16.1 | An author creates, replaces and deletes a named secret in the UI; no answer returns its value (UI page and commands) | gap #767 |
-| PIPE-16.2 | Values are encrypted at rest with the application key from a secret file | gap #767 |
+| PIPE-16.2 | Values are encrypted at rest with the application key from a secret file | test |
 | PIPE-16.3 | Files, versions, logs, errors and LLM requests never carry a value (a test scans them for a planted value) | gap #767 |
 | PIPE-16.4 | Airflow receives a value only at run time of a deployed version that names it, audited | gap #767 |
-| PIPE-16.5 | Only persons cleared for a secret's class see, use or replace it | gap #767 |
+| PIPE-16.5 | Only persons cleared for a secret's class see, use or replace it | test |

@@ -79,7 +79,7 @@ inventory::submit! {
     DemoSet {
         key: KEY,
         depends_on: &["core-identity", "core-org", "core-spaces", "software-catalog"],
-        description: "Two BI datasets (OPAC tickets per day, V2 data of Team 1.1.1; harvested records per month) the demo pipeline opac_tickets in two versions, version 2 deployed by a second person, and a dashboard of OPAC tickets in the space of Team 1.1.1",
+        description: "Two BI datasets (OPAC tickets per day, V2 data of Team 1.1.1; harvested records per month) the demo pipeline opac_tickets in two versions, version 2 deployed by a second person, a dashboard of OPAC tickets in the space of Team 1.1.1, and one import secret (PIPE-16)",
         seed: seed_datasets,
     }
 }
@@ -102,8 +102,24 @@ fn seed_datasets(_: &DemoContext) -> DemoFuture<'_> {
         }
         seed_dashboard().await?;
         seed_provider(admin.id).await?;
-        seed_pipeline(admin.id).await
+        seed_pipeline(admin.id).await?;
+        seed_secret(admin.id).await
     })
+}
+
+/// One secret for imports, so the list is not empty; its value is no
+/// secret (PIPE-16).
+async fn seed_secret(admin: u64) -> laravel::Result<()> {
+    let ciphertext = laravel::crypt::encrypt_string("demo-value-not-secret")?;
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO bi_pipeline_secrets (name, class, value, updated_by, created_at, updated_at)
+         VALUES ('opac_demo_api', 'V1', {ciphertext}, {admin}, {now}, {now})
+         ON CONFLICT (name) DO NOTHING"
+    )
+    .statement()
+    .await?;
+    Ok(())
 }
 
 /// The demo pipeline, as in the repository.

@@ -24,6 +24,8 @@ pub mod llm;
 mod models;
 mod pipeline_commands;
 pub mod pipelines;
+mod secret_commands;
+pub mod secrets;
 pub mod semantic;
 
 pub mod dashboards;
@@ -77,10 +79,11 @@ pub const DASHBOARD_WRITES: [&str; 5] = [
     "bi_platform.llm.providers.test",
 ];
 
-/// Every read command of the bundle: each answers only through [`visible`]
+/// Every read command of the bundle: each answers only through [`visible`],
+/// or for secrets through the same rule on the root (`data_access::may_view`)
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 10] = [
+pub const GATED_READS: [&str; 11] = [
     "bi_platform.datasets.index",
     "bi_platform.datasets.show",
     "bi_platform.models.index",
@@ -91,6 +94,7 @@ pub const GATED_READS: [&str; 10] = [
     "bi_platform.pipelines.versions",
     "bi_platform.pipelines.deployed",
     "bi_platform.pipelines.diff",
+    "bi_platform.secrets.index",
 ];
 
 inventory::submit! {
@@ -204,9 +208,17 @@ pub const GATED_POST_READS: [&str; 1] = ["bi_platform.query"];
 
 /// The commands of the bundle that change something; every other command
 /// is a read and must be in [`GATED_READS`] or [`GATED_POST_READS`].
-pub const WRITES: [&str; 4] = [
+pub const WRITES: [&str; 6] = [
     "bi_platform.datasets.store",
     "bi_platform.pipelines.import",
     "bi_platform.pipelines.deploy",
     "bi_platform.pipelines.restore",
+    "bi_platform.secrets.store",
+    "bi_platform.secrets.destroy",
 ];
+
+/// A secret shows its name, class and an account id; its value is
+/// encrypted and never shown (PIPE-16).
+impl Classified for secrets::BiPipelineSecret {
+    const CLASS: InformationClass = InformationClass::V2;
+}
