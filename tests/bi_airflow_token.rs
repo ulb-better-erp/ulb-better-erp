@@ -7,11 +7,22 @@ use std::os::unix::fs::PermissionsExt as _;
 use app::models::User;
 use laravel::testing::prelude::*;
 
+/// A fresh directory of the test's own: its files get the group of the
+/// directory, as in Airflow's setgid directory (a shared `/tmp` may belong
+/// to another group, such as on CI).
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("ulb-airflow-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir(&dir).unwrap();
+    dir
+}
+
 fn temp_path(name: &str) -> String {
-    std::env::temp_dir()
-        .join(format!("ulb-airflow-{name}-{}", std::process::id()))
-        .to_string_lossy()
-        .into_owned()
+    temp_dir(name).join("ulb_api_token").to_string_lossy().into_owned()
+}
+
+fn clean(path: &str) {
+    std::fs::remove_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
 }
 
 async fn deployed(app: &Application, token: &str) -> u16 {
@@ -55,7 +66,7 @@ async fn the_token_goes_to_the_file_for_airflows_group_only(app: Application) {
     assert_ne!(renewed, token);
     assert_ne!(deployed(&app, &token).await, 200, "the old token no longer reads");
     assert_eq!(deployed(&app, &renewed).await, 200);
-    std::fs::remove_file(&path).unwrap();
+    clean(&path);
 }
 
 #[laravel::test]
@@ -67,6 +78,7 @@ async fn a_persons_account_gets_no_token_and_no_file(app: Application) {
         .assert_exit_code(1)
         .assert_error_output_contains("is a person's account");
     assert!(!std::path::Path::new(&path).exists());
+    clean(&path);
 }
 
 #[laravel::test]
@@ -86,7 +98,7 @@ async fn a_file_airflow_could_not_read_keeps_the_working_token(app: Application)
         .await
         .assert_successful();
     let token = std::fs::read_to_string(&path).unwrap();
-    std::fs::remove_file(&path).unwrap();
+    clean(&path);
 
     // Unwritable: refused before a new token is issued.
     app.command_args([
@@ -119,8 +131,7 @@ async fn a_file_airflow_could_not_read_keeps_the_working_token(app: Application)
 /// A fresh directory whose group is not the group new files get.
 fn foreign_group_dir(name: &str) -> std::path::PathBuf {
     use std::os::unix::fs::MetadataExt as _;
-    let dir = std::path::PathBuf::from(temp_path(name));
-    std::fs::create_dir(&dir).unwrap();
+    let dir = temp_dir(name);
     let probe = dir.join("probe");
     std::fs::write(&probe, "").unwrap();
     let own = std::fs::metadata(&probe).unwrap().gid();
@@ -151,5 +162,5 @@ async fn a_failed_write_leaves_no_draft_with_the_token(app: Application) {
         !std::path::Path::new(&format!("{path}.new")).exists(),
         "no draft with a token stays behind"
     );
-    std::fs::remove_dir_all(&path).unwrap();
+    clean(&path);
 }
