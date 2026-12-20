@@ -27,6 +27,12 @@ pub struct BiPipeline {
     pub id: u64,
     pub key: String,
     pub title: String,
+    /// The file in the Git repository the pipeline is imported from (#424);
+    /// set means Git-linked.
+    pub git_path: Option<String>,
+    /// The newest Git commit processed for the pipeline, also when it added
+    /// no version (#424 review 4, F1).
+    pub git_seen: Option<String>,
     pub created_by: u64,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -42,6 +48,8 @@ pub struct BiPipelineVersion {
     pub text: String,
     pub spec: Json<serde_json::Value>,
     pub sources: Json<Vec<String>>,
+    /// The commit the version was imported at, for a Git import (#424).
+    pub git_commit: Option<String>,
     pub created_by: u64,
     pub saved_at: Timestamp,
 }
