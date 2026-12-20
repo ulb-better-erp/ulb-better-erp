@@ -36,6 +36,7 @@ pub use models::{WikiPage, WikiPageFile, WikiPageLink};
 use crate::bundles::gitlab_sync::models::GitLabGroupLink;
 use crate::bundles::gitlab_sync::settings::GitLab;
 use crate::org::load_tree;
+use crate::references::classes;
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
 use crate::spaces::{Space, SpaceSlot, require_visible};
@@ -93,6 +94,51 @@ pub fn wiki_path(space_id: u64, page_id: u64) -> String {
 
 /// `pending`: a change waits for GitLab.
 pub const PENDING: &str = "pending";
+
+/// The prefix of a wiki page's class row (`WIKI-12`, CLS-02.3); wiki pages
+/// have no reference badge of their own.
+pub const PREFIX: &str = "WIKI";
+
+/// The highest class of a wiki page: GitLab, where it lives, is cleared up
+/// to V2 [V].
+pub const CEILING: InformationClass = InformationClass::V2;
+
+inventory::submit! {
+    classes::ClassedType {
+        prefix: PREFIX,
+        may_edit: page_may_edit,
+        space_of: page_space,
+        in_space: pages_in,
+        reads_anyway: classes::nobody,
+        ceiling: CEILING,
+    }
+}
+
+/// The wiki pages of space `space_id`.
+fn pages_in(space_id: u64) -> classes::NumbersFuture {
+    Box::pin(async move {
+        Ok(WikiPage::query()
+            .filter(WikiPage::space_id.eq(space_id))
+            .get()
+            .await?
+            .into_iter()
+            .map(|page| page.id)
+            .collect())
+    })
+}
+
+/// Whether `user_id` may edit wiki page `number`.
+fn page_may_edit(user_id: u64, number: u64) -> classes::BoolFuture {
+    Box::pin(async move {
+        let page = WikiPage::find(number).await?.or_abort(404)?;
+        let (space, _) = visible_page(user_id, page.space_id, number).await?;
+        may_edit(user_id, &space).await
+    })
+}
+
+fn page_space(number: u64) -> classes::SpaceFuture {
+    Box::pin(async move { Ok(WikiPage::find(number).await?.map(|page| page.space_id)) })
+}
 /// `synced`: the copy is GitLab's.
 pub const SYNCED: &str = "synced";
 /// `failed`: GitLab refused the last change for good.
@@ -108,6 +154,8 @@ pub struct PageSummary {
     /// `pending`, `synced` or `failed`.
     pub sync_state: String,
     pub version: u64,
+    /// Its confidentiality class (CLS-02.14).
+    pub class: &'static str,
 }
 
 /// One page with its text. No person: who changed a page is read in
@@ -126,6 +174,8 @@ pub struct PageView {
     pub sync_state: String,
     /// The page in GitLab, once it is there and GitLab is configured.
     pub web_url: Option<String>,
+    /// Its confidentiality class, default and service (CLS-02.13).
+    pub class: classes::ClassView,
 }
 
 /// Where a space's wiki lives in GitLab.
@@ -153,6 +203,28 @@ pub struct WikiView {
 /// The `422` or `413` of a refused title or text.
 fn refused(refusal: &Refusal) -> laravel::Error {
     laravel::abort_with(422, refusal.to_string())
+}
+
+/// Whether `space` is above what GitLab is cleared for: a V3 space has no
+/// wiki pages, neither pulled nor written (CLS-02.3).
+#[must_use]
+pub fn secret_space(space: &Space) -> bool {
+    classes::needs_clearance(crate::spaces::class_of(space))
+}
+
+/// `422` for a V3 space: nothing of it goes to or comes from GitLab.
+///
+/// # Errors
+///
+/// `422` when [`secret_space`].
+pub fn refuse_secret_space(space: &Space) -> laravel::Result<()> {
+    if secret_space(space) {
+        return Err(laravel::abort_with(
+            422,
+            "a V3 space has no wiki pages (GitLab is cleared up to V2)",
+        ));
+    }
+    Ok(())
 }
 
 /// The link of the space's team to its GitLab team group, if any.
@@ -196,13 +268,14 @@ async fn require_edit(user_id: u64, space: &Space) -> laravel::Result<()> {
         .map_err(|error| crate::roles::refused(&error))
 }
 
-fn summary(page: WikiPage) -> PageSummary {
+fn summary(page: WikiPage, class: InformationClass) -> PageSummary {
     PageSummary {
         id: page.id,
         title: page.title,
         slug: page.slug,
         sync_state: page.sync_state,
         version: page.version,
+        class: class.label(),
     }
 }
 
@@ -216,6 +289,7 @@ async fn view_of(page: WikiPage) -> laravel::Result<PageView> {
         _ => None,
     };
     Ok(PageView {
+        class: classes::view(PREFIX, page.id).await?,
         id: page.id,
         space_id: page.space_id,
         title: page.title,
@@ -253,7 +327,16 @@ pub async fn wiki(user_id: u64, space_id: u64) -> laravel::Result<WikiView> {
             group_path: link.group_path,
         }),
         can_edit: may_edit(user_id, &space).await?,
-        pages: pages.into_iter().map(summary).collect(),
+        pages: {
+            let found = classes::classes_of(PREFIX, &pages.iter().map(|page| page.id).collect::<Vec<_>>()).await?;
+            pages
+                .into_iter()
+                .map(|page| {
+                    let class = found.get(&page.id).copied().unwrap_or(classes::UNCLASSED);
+                    summary(page, class)
+                })
+                .collect()
+        },
     })
 }
 
@@ -309,8 +392,28 @@ async fn require_free_title(space: &Space, title: &str, except: Option<u64>) -> 
 /// or text or a team without GitLab group, `409` for a title the wiki has
 /// already; a database error.
 pub async fn create(user_id: u64, space_id: u64, title: &str, content: &str) -> laravel::Result<PageView> {
+    create_classed(user_id, space_id, title, content, &classes::Asked::default()).await
+}
+
+/// As [`create`], with the class asked for and the catalog service the
+/// page names (CLS-02.3): none asked, the service's docs class or V2. A
+/// page lives in GitLab, which is cleared up to V2, so a page holds
+/// nothing above V2 [V].
+///
+/// # Errors
+///
+/// As [`create`]; `422` for a class below the default or above V2, or a
+/// service the catalog does not hold.
+pub async fn create_classed(
+    user_id: u64,
+    space_id: u64,
+    title: &str,
+    content: &str,
+    asked: &classes::Asked<'_>,
+) -> laravel::Result<PageView> {
     let space = require_visible(user_id, space_id).await?;
     require_edit(user_id, &space).await?;
+    let class = classes::check(asked, crate::spaces::class_of(&space), CEILING).await?;
     let title = rules::check_title(title).map_err(|refusal| refused(&refusal))?;
     rules::check_content(content).map_err(|refusal| refused(&refusal))?;
     let link = team_link(&space)
@@ -328,6 +431,7 @@ pub async fn create(user_id: u64, space_id: u64, title: &str, content: &str) -> 
             sync_state: PENDING
         })
         .await?;
+        classes::store(PREFIX, page.id, space.id, &class).await?;
         let key = format!("{}:page-{}", sync::CREATE_KIND, page.id);
         crate::outbox::record(sync::CREATE_KIND, &key, &json!({ "page": page.id })).await?;
         Ok::<_, laravel::Error>(page)
@@ -351,12 +455,13 @@ pub struct Edit {
 /// # Errors
 ///
 /// `404` for a hidden space or a page of another space, `403` without
-/// [`EDIT`], `422` for a bad title or text, `409` when the page changed
+/// [`EDIT`], `422` in a V3 space or for a bad title or text, `409` when the page changed
 /// since `version`, is not in GitLab yet, or the new title is taken; a
 /// database error.
 pub async fn change(user_id: u64, space_id: u64, page_id: u64, edit: Edit) -> laravel::Result<PageView> {
     let (space, page) = visible_page(user_id, space_id, page_id).await?;
     require_edit(user_id, &space).await?;
+    refuse_secret_space(&space)?;
     let title = match edit.title.as_deref() {
         Some(title) => rules::check_title(title).map_err(|refusal| refused(&refusal))?,
         None => page.title.clone(),

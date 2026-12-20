@@ -503,10 +503,8 @@ async fn send_feedback(
         .await?;
     for submission in submissions {
         // A submitter who can no longer read it (its class, a flag) gets no mail about it.
-        if !crate::v4_flags::hidden(submission.submitted_by, PREFIX, &[requirement.id])
-            .await?
-            .is_empty()
-        {
+        // Mail is cleared up to V2: nothing above it leaves by mail.
+        if crate::references::classes::mail_hides(submission.submitted_by, PREFIX, requirement.id).await? {
             continue;
         }
         if let Some(submitter) = User::find(submission.submitted_by).await? {

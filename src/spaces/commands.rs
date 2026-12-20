@@ -249,11 +249,29 @@ fn update_space(call: Call) -> CommandFuture {
             };
             let class = class.unwrap_or_else(|| class_of(&space));
             rules::check_class(Some(class_of(&space)), class, crate::zones::ZONE).map_err(|error| rejected(&error))?;
+            // A V3 space has no wiki pages: they live in GitLab, cleared up
+            // to V2 (CLS-02.3).
+            if crate::references::classes::needs_clearance(class) {
+                let id = space.id;
+                let pages: Option<i64> = laravel::db::query!("SELECT count(*) FROM wiki_pages WHERE space_id = {id}")
+                    .scalar()
+                    .await?;
+                if pages.unwrap_or(0) > 0 {
+                    return Err(laravel::abort_with(
+                        422,
+                        "class: a V3 space has no wiki pages (they live in GitLab, cleared up to V2); move them first",
+                    ));
+                }
+            }
+            let raised = class > class_of(&space);
             update!(space {
                 name: name,
                 class: class.label()
             })
             .await?;
+            if raised {
+                crate::references::classes::raise_space(space.id, class).await?;
+            }
             Ok(space)
         })
         .await?;

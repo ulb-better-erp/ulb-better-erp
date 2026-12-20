@@ -272,19 +272,24 @@ pub async fn execute_over_mcp(
     if command.method != Method::Get {
         // A write: refused after every other check (switch, space, `404`
         // of an unknown service) and before it runs; its answer may name
-        // services too (an edit answers the page), so it is corrected.
+        // services too (an edit answers the page), so it is corrected. It
+        // runs behind the door's ceiling (CLS-02.11).
         let asked = Asked {
             user_id: user.id,
             input: input.clone(),
         };
-        let value = execute_checked(command, user, input, Some(refuse_write)).await?;
+        let ceiling = door_ceiling().await;
+        let value =
+            crate::references::classes::behind_door(ceiling, execute_checked(command, user, input, Some(refuse_write)))
+                .await?;
         return corrected(command, value, asked).await;
     }
     let asked = Asked {
         user_id: user.id,
         input: input.clone(),
     };
-    let value = execute(command, user, input).await?;
+    let ceiling = door_ceiling().await;
+    let value = crate::references::classes::behind_door(ceiling, execute(command, user, input)).await?;
     if let Some(reason) = held_by_door(command, &asked.input).await {
         return Err(laravel::abort_with(403, reason));
     }
@@ -322,6 +327,23 @@ async fn corrected(command: &Command, mut value: Value, asked: Asked) -> laravel
         value = (correction.after)(value, asked, held).await?;
     }
     Ok(value)
+}
+
+/// The highest class the MCP door is cleared for now; V1 passes always
+/// (open data), so it is the floor.
+async fn door_ceiling() -> InformationClass {
+    for class in [InformationClass::V3, InformationClass::V2] {
+        if held(Connection::External {
+            kind: MCP_KIND,
+            carries: class,
+        })
+        .await
+        .is_none()
+        {
+            return class;
+        }
+    }
+    InformationClass::V1
 }
 
 fn refuse_write<'a>(command: &'a Command, call: &'a Call) -> BeforeRunFuture<'a> {

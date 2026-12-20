@@ -60,6 +60,41 @@ pub const CEILING: InformationClass = if cfg!(feature = "zone-v3") {
     InformationClass::V2
 };
 
+tokio::task_local! {
+    /// The class a door (the MCP door) is cleared for while it runs a
+    /// command: an artefact above it is hidden like a missing one (CLS-02.11).
+    static DOOR: InformationClass;
+}
+
+/// Runs `work` behind a door cleared up to `ceiling`: every artefact above
+/// it is hidden, whatever the person's clearance.
+pub async fn behind_door<F: Future>(ceiling: InformationClass, work: F) -> F::Output {
+    DOOR.scope(ceiling, work).await
+}
+
+/// Whether `class` is above the door the current command runs behind (none
+/// outside a door).
+#[must_use]
+pub fn beyond_door(class: InformationClass) -> bool {
+    DOOR.try_with(|ceiling| class > *ceiling).unwrap_or(false)
+}
+
+/// The class mail is cleared for: nothing above it leaves by mail.
+pub const MAIL: InformationClass = InformationClass::V2;
+
+/// Whether a mail to `user_id` about artefact `prefix`-`number` must not
+/// go out: they cannot read it (its class, a flag), or it is above what
+/// mail is cleared for ([`MAIL`]), even when they read it in the platform.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn mail_hides(user_id: u64, prefix: &str, number: u64) -> laravel::Result<bool> {
+    Ok(!behind_door(MAIL, crate::v4_flags::hidden(user_id, prefix, &[number]))
+        .await?
+        .is_empty())
+}
+
 /// The class of an artefact without a row.
 pub const UNCLASSED: InformationClass = InformationClass::V2;
 
@@ -68,6 +103,9 @@ pub type BoolFuture = Pin<Box<dyn Future<Output = laravel::Result<bool>> + Send>
 
 /// The space of an artefact, if it exists.
 pub type SpaceFuture = Pin<Box<dyn Future<Output = laravel::Result<Option<u64>>> + Send>>;
+
+/// The numbers of the artefacts of one type in a space.
+pub type NumbersFuture = Pin<Box<dyn Future<Output = laravel::Result<Vec<u64>>> + Send>>;
 
 /// Whether a type is classed per artefact, and who may edit one of its
 /// artefacts (raise its class, CLS-02.6).
@@ -79,9 +117,13 @@ pub struct ClassedType {
     pub may_edit: fn(u64, u64) -> BoolFuture,
     /// The space of artefact `number`, if it exists.
     pub space_of: fn(u64) -> SpaceFuture,
+    /// The artefacts of the type in space `space_id`.
+    pub in_space: fn(u64) -> NumbersFuture,
     /// Whether `user_id` reads artefact `number` whatever its class: the
     /// requester of a ticket reads their own request [V].
     pub reads_anyway: fn(u64, u64) -> BoolFuture,
+    /// The highest class an artefact of the type may carry.
+    pub ceiling: InformationClass,
 }
 
 /// For [`ClassedType::reads_anyway`]: nobody reads past the class.
@@ -162,7 +204,7 @@ pub struct Asked<'a> {
 /// # Errors
 ///
 /// `422`; a database error.
-pub async fn check(asked: &Asked<'_>) -> laravel::Result<Checked> {
+pub async fn check(asked: &Asked<'_>, space: InformationClass, ceiling: InformationClass) -> laravel::Result<Checked> {
     let service = match asked.service {
         Some(service) => Some(known_service(service).await?),
         None => None,
@@ -177,6 +219,19 @@ pub async fn check(asked: &Asked<'_>) -> laravel::Result<Checked> {
             format!("service: its docs class {default} is not admitted for artefacts in this zone",),
         ));
     }
+    // Everything in a V3 space is V3 [V]; below that the space's class is
+    // the intranet and the artefact's own class stands.
+    let default = if needs_clearance(space) {
+        default.max(space)
+    } else {
+        default
+    };
+    if default > ceiling {
+        return Err(laravel::abort_with(
+            422,
+            format!("space: a {space} space holds no artefact of this kind, which holds nothing above {ceiling}"),
+        ));
+    }
     let class = match asked.class {
         Some(text) => text
             .parse::<InformationClass>()
@@ -185,6 +240,9 @@ pub async fn check(asked: &Asked<'_>) -> laravel::Result<Checked> {
     };
     if !admitted(class, ZONE) {
         return Err(refused_class(class));
+    }
+    if class > ceiling {
+        return Err(above_ceiling(ceiling));
     }
     if class < default {
         return Err(below_default(default));
@@ -228,6 +286,15 @@ pub async fn cleared_for_v3(user_id: u64, team: u64) -> laravel::Result<bool> {
     ))
 }
 
+/// `422`: the type keeps nothing above `ceiling` (a wiki page lives in
+/// GitLab, which is cleared up to V2).
+fn above_ceiling(ceiling: InformationClass) -> laravel::Error {
+    laravel::abort_with(
+        422,
+        format!("class: this kind of artefact holds nothing above {ceiling}"),
+    )
+}
+
 /// `422`: lowering below the default needs four eyes (CLS-02.7).
 fn below_default(default: InformationClass) -> laravel::Error {
     laravel::abort_with(
@@ -265,6 +332,36 @@ pub async fn store(prefix: &str, number: u64, space_id: u64, checked: &Checked) 
     Ok(())
 }
 
+/// Space `space_id` was raised to `class`: every artefact in it is raised
+/// to at least `class`, its default too, so the class shown, the class
+/// enforced and the class that travels with a routed artefact agree
+/// (CLS-02.5). Runs in the caller's transaction.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn raise_space(space_id: u64, class: InformationClass) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    let class = class.to_string();
+    for kind in inventory::iter::<ClassedType> {
+        let prefix = kind.prefix;
+        for number in (kind.in_space)(space_id).await? {
+            db::query!(
+                "INSERT INTO artifact_classes \
+                    (artifact_prefix, artifact_number, space_id, class, default_class, service_ref, created_at, updated_at) \
+                 VALUES ({prefix}, {number}, {space_id}, {class}, {class}, NULL, {now}, {now}) \
+                 ON CONFLICT (artifact_prefix, artifact_number) DO UPDATE SET \
+                    class = GREATEST(artifact_classes.class, EXCLUDED.class), \
+                    default_class = GREATEST(artifact_classes.default_class, EXCLUDED.default_class), \
+                    updated_at = EXCLUDED.updated_at"
+            )
+            .statement()
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 /// The class of each of `numbers` of type `prefix`; a number without a row
 /// is [`UNCLASSED`].
 ///
@@ -272,14 +369,86 @@ pub async fn store(prefix: &str, number: u64, space_id: u64, checked: &Checked) 
 ///
 /// A database error.
 pub async fn classes_of(prefix: &str, numbers: &[u64]) -> laravel::Result<BTreeMap<u64, InformationClass>> {
-    let mut classes: BTreeMap<u64, InformationClass> = numbers.iter().map(|&number| (number, UNCLASSED)).collect();
+    Ok(effective(prefix, numbers)
+        .await?
+        .into_iter()
+        .map(|(number, found)| (number, found.class))
+        .collect())
+}
+
+/// The class of one artefact as it counts: its row (none is
+/// [`UNCLASSED`]), at least V3 in a V3 space (CLS-02.5).
+struct Effective {
+    class: InformationClass,
+    default: InformationClass,
+    space_id: Option<u64>,
+    /// The team of the space, when the space is V3.
+    secret_team: Option<u64>,
+    service: Option<String>,
+}
+
+/// The class of each of `numbers` of type `prefix` as it counts. The one
+/// rule that reads, shows, mails and changes classes, so the class shown
+/// is the class enforced.
+async fn effective(prefix: &str, numbers: &[u64]) -> laravel::Result<BTreeMap<u64, Effective>> {
+    let mut found = BTreeMap::new();
     if numbers.is_empty() {
-        return Ok(classes);
+        return Ok(found);
     }
-    for row in rows(prefix, numbers).await? {
-        classes.insert(row.artifact_number, parse(&row.class));
+    let secret_spaces: BTreeMap<u64, u64> = crate::spaces::Space::query()
+        .filter(crate::spaces::Space::class.eq(InformationClass::V3.label()))
+        .get()
+        .await?
+        .into_iter()
+        .map(|space| (space.id, space.team_id))
+        .collect();
+    let mut stored: BTreeMap<u64, ArtifactClass> = rows(prefix, numbers)
+        .await?
+        .into_iter()
+        .map(|row| (row.artifact_number, row))
+        .collect();
+    // Row-less artefacts in a V3 space: one query per V3 space, not one
+    // per artefact.
+    let mut in_secret: BTreeMap<u64, u64> = BTreeMap::new();
+    if let Some(kind) = classed_type(prefix)
+        && numbers.iter().any(|number| !stored.contains_key(number))
+    {
+        for &space in secret_spaces.keys() {
+            for number in (kind.in_space)(space).await? {
+                in_secret.insert(number, space);
+            }
+        }
     }
-    Ok(classes)
+    // Each number once: a repeated one never overwrites what was found.
+    let numbers: BTreeSet<u64> = numbers.iter().copied().collect();
+    for number in numbers {
+        let (class, default, space_id, service) = match stored.remove(&number) {
+            Some(row) => (
+                parse(&row.class),
+                parse(&row.default_class),
+                Some(row.space_id),
+                row.service_ref,
+            ),
+            None => (UNCLASSED, UNCLASSED, in_secret.get(&number).copied(), None),
+        };
+        let secret_team = space_id.and_then(|space| secret_spaces.get(&space).copied());
+        let floor = if secret_team.is_some() {
+            InformationClass::V3
+        } else {
+            InformationClass::V1
+        };
+        found.insert(
+            number,
+            Effective {
+                class: class.max(floor),
+                default: default.max(floor),
+                space_id,
+                secret_team,
+                service,
+            },
+        );
+    }
+    Ok(found)
 }
 
 async fn rows(prefix: &str, numbers: &[u64]) -> laravel::Result<Vec<ArtifactClass>> {
@@ -303,43 +472,34 @@ pub fn needs_clearance(class: InformationClass) -> bool {
 ///
 /// A database error.
 pub async fn hidden(user_id: u64, prefix: &str, numbers: &[u64]) -> laravel::Result<BTreeSet<u64>> {
-    // Shortcuts only: without numbers, or for a type without classes, no
-    // row exists to hide anything.
     let Some(kind) = classed_type(prefix) else {
         return Ok(BTreeSet::new());
     };
-    if numbers.is_empty() {
-        return Ok(BTreeSet::new());
-    }
-    let above: Vec<ArtifactClass> = rows(prefix, numbers)
-        .await?
-        .into_iter()
-        .filter(|row| needs_clearance(parse(&row.class)))
-        .collect();
-    if above.is_empty() {
-        return Ok(BTreeSet::new());
-    }
-    let tree = crate::org::load_tree().await?;
-    let actor = crate::roles::actor(user_id).await?;
     let mut hidden = BTreeSet::new();
-    for row in above {
-        let team = crate::spaces::Space::find(row.space_id)
-            .await?
-            .map(|space| space.team_id);
-        let readable = team.is_some_and(|owner| {
-            may_view(
-                &actor,
-                &tree,
-                ZONE,
-                &[Source {
-                    class: parse(&row.class),
-                    owner,
-                }],
-            )
-        });
-        let exempt = !readable && (kind.reads_anyway)(user_id, row.artifact_number).await?;
-        if !readable && !exempt {
-            hidden.insert(row.artifact_number);
+    let mut who = None;
+    for (number, found) in effective(prefix, numbers).await? {
+        let class = found.class;
+        if beyond_door(class) {
+            hidden.insert(number);
+            continue;
+        }
+        if !needs_clearance(class) {
+            continue;
+        }
+        if who.is_none() {
+            who = Some((crate::org::load_tree().await?, crate::roles::actor(user_id).await?));
+        }
+        let team = match (found.secret_team, found.space_id) {
+            (Some(team), _) => Some(team),
+            (None, Some(space)) => crate::spaces::Space::find(space).await?.map(|space| space.team_id),
+            (None, None) => None,
+        };
+        let readable = match (&who, team) {
+            (Some((tree, actor)), Some(owner)) => may_view(actor, tree, ZONE, &[Source { class, owner }]),
+            _ => false,
+        };
+        if !readable && !(kind.reads_anyway)(user_id, number).await? {
+            hidden.insert(number);
         }
     }
     Ok(hidden)
@@ -360,12 +520,12 @@ pub struct ClassView {
 ///
 /// A database error.
 pub async fn view(prefix: &str, number: u64) -> laravel::Result<ClassView> {
-    let row = rows(prefix, &[number]).await?.into_iter().next();
+    let found = effective(prefix, &[number]).await?.remove(&number);
     Ok(ClassView {
         reference: format!("{prefix}-{number}"),
-        class: row.as_ref().map_or(UNCLASSED, |row| parse(&row.class)).label(),
-        default_class: row.as_ref().map_or(UNCLASSED, |row| parse(&row.default_class)).label(),
-        service: row.and_then(|row| row.service_ref),
+        class: found.as_ref().map_or(UNCLASSED, |found| found.class).label(),
+        default_class: found.as_ref().map_or(UNCLASSED, |found| found.default).label(),
+        service: found.and_then(|found| found.service),
     })
 }
 
@@ -396,15 +556,22 @@ pub async fn set_class(user_id: u64, reference: &str, class: &str) -> laravel::R
     if !admitted(wanted, ZONE) {
         return Err(refused_class(wanted));
     }
-    let row = rows(kind.prefix, &[number]).await?.into_iter().next();
-    let default = row.as_ref().map_or(UNCLASSED, |row| parse(&row.default_class));
+    if wanted > kind.ceiling {
+        return Err(above_ceiling(kind.ceiling));
+    }
+    let found = effective(kind.prefix, &[number])
+        .await?
+        .remove(&number)
+        .ok_or_else(not_found)?;
+    // In a V3 space the default is V3: nothing in it goes below.
+    let default = found.default;
     if wanted < default {
         return Err(below_default(default));
     }
     let now = laravel::now().timestamp();
     let text = wanted.to_string();
-    let space_id = match &row {
-        Some(row) => row.space_id,
+    let space_id = match found.space_id {
+        Some(space) => space,
         None => (kind.space_of)(number).await?.ok_or_else(not_found)?,
     };
     let team = crate::spaces::Space::find(space_id)
@@ -418,7 +585,8 @@ pub async fn set_class(user_id: u64, reference: &str, class: &str) -> laravel::R
         "INSERT INTO artifact_classes \
             (artifact_prefix, artifact_number, space_id, class, default_class, created_at, updated_at) \
          VALUES ({prefix}, {number}, {space_id}, {text}, {default_text}, {now}, {now}) \
-         ON CONFLICT (artifact_prefix, artifact_number) DO UPDATE SET class = EXCLUDED.class, updated_at = EXCLUDED.updated_at"
+         ON CONFLICT (artifact_prefix, artifact_number) DO UPDATE SET \
+            class = EXCLUDED.class, default_class = EXCLUDED.default_class, updated_at = EXCLUDED.updated_at"
     )
     .statement()
     .await?;

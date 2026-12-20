@@ -163,7 +163,15 @@ pub async fn submit(user_id: u64, intake_id: u64, title: &str, sections: &Value)
     let (Ok(title), Ok(sections), true) = (title, sections, problems.is_empty()) else {
         return Err(refused(&problems));
     };
-    let class = crate::references::classes::check(&crate::references::classes::Asked::default()).await?;
+    let space = crate::spaces::Space::find(intake.space_id)
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
+    let class = crate::references::classes::check(
+        &crate::references::classes::Asked::default(),
+        crate::spaces::class_of(&space),
+        ulb_core::InformationClass::V3,
+    )
+    .await?;
     let id = super::insert(intake.space_id, &title, &sections, user_id, Some(intake.id), &class).await?;
     show(user_id, id, None).await
 }

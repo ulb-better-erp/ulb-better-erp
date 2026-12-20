@@ -6,6 +6,7 @@
 
 mod doors;
 
+use app::bundles::gitlab_sync::models::GitLabGroupLink;
 use app::bundles::software_catalog::store_source;
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
@@ -19,6 +20,7 @@ struct Org {
     lead: User,
     member: User,
     space: Space,
+    team: OrgUnit,
 }
 
 async fn unit(parent: Option<&OrgUnit>, key: &str) -> OrgUnit {
@@ -91,6 +93,7 @@ async fn org(app: &Application) -> Org {
         member: join(&team).await,
         lead,
         space,
+        team,
     }
 }
 
@@ -352,4 +355,57 @@ async fn a_v3_ticket_is_pulled_only_by_whoever_is_cleared(app: Application) {
     let (status, body) = doors::rest(&app, &org.lead, command("tickets.pull"), &pull).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["ticket_id"], json!(id), "{body}");
+}
+
+#[laravel::test]
+async fn a_wiki_page_carries_a_class_from_its_service_or_v2_req_cls_02_3_a550(app: Application) {
+    let org = org(&app).await;
+    create!(GitLabGroupLink {
+        org_unit_id: org.team.id,
+        group_id: 11_u64,
+        group_path: "ulb/team",
+        level: "team"
+    })
+    .await
+    .unwrap();
+    let write = |title: &str, extra: Value| {
+        let mut input = json!({ "space_id": org.space.id, "title": title, "content": "Text." });
+        for (key, value) in extra.as_object().unwrap() {
+            input[key] = value.clone();
+        }
+        input
+    };
+    let (status, plain) = call(&app, &org.lead, "wiki.store", &write("Start", json!({}))).await;
+    assert_eq!(status, 201, "{plain}");
+    assert_eq!(plain["class"]["class"], "V2", "without a service: V2");
+    let (status, named) = call(
+        &app,
+        &org.lead,
+        "wiki.store",
+        &write("Katalog", json!({ "service": "component:default/opac" })),
+    )
+    .await;
+    assert_eq!(status, 201, "{named}");
+    assert_eq!(named["class"]["class"], "V1", "the service's docs class");
+    let (status, body) = call(&app, &org.lead, "wiki.store", &write("Tief", json!({ "class": "V1" }))).await;
+    assert_eq!(status, 422, "below the default V2: {body}");
+    let (_, index) = call(&app, &org.lead, "wiki.index", &json!({ "space_id": org.space.id })).await;
+    let mut classes: Vec<&str> = index["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| page["class"].as_str().unwrap())
+        .collect();
+    classes.sort_unstable();
+    assert_eq!(classes, ["V1", "V2"], "{index}");
+    // Raised by an editor; a page lives in GitLab (cleared to V2), so not above V2.
+    let raise = |class: &str| json!({ "reference": format!("WIKI-{}", named["id"]), "class": class });
+    let (status, body) = call(&app, &org.lead, "references.class.update", &raise("V2")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        call(&app, &org.member, "references.class.update", &raise("V2")).await.0,
+        403
+    );
+    let (status, body) = call(&app, &org.lead, "references.class.update", &raise("V3")).await;
+    assert_eq!(status, 422, "{body}");
 }

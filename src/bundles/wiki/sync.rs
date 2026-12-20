@@ -198,10 +198,11 @@ fn matching<'a>(stored: &'a [WikiPage], page: &Page) -> Option<&'a WikiPage> {
 ///
 /// # Errors
 ///
-/// `422` when the team is not linked or GitLab is not (correctly)
-/// configured, `502` when GitLab does not answer as expected; database
+/// `422` for a V3 space (it has no wiki pages, CLS-02.3), when the team
+/// is not linked or GitLab is not (correctly) configured, `502` when GitLab does not answer as expected; database
 /// errors. Each page is stored on its own: a repeated pull finds the rest.
 pub async fn pull(space: &Space) -> laravel::Result<PullReport> {
+    super::refuse_secret_space(space)?;
     let link = team_link(space)
         .await?
         .ok_or_else(|| laravel::abort_with(422, "the space's team is not linked to a GitLab group"))?;
@@ -281,8 +282,8 @@ pub async fn pull(space: &Space) -> laravel::Result<PullReport> {
     Ok(report)
 }
 
-/// The scheduled pull: every space whose team is linked and whose wiki is
-/// on, only while GitLab is configured. A failing space does not stop the
+/// The scheduled pull: every space up to V2 whose team is linked and whose
+/// wiki is on, only while GitLab is configured. A failing space does not stop the
 /// others.
 #[derive(Debug, Queueable)]
 pub struct PullWikis;
@@ -303,6 +304,10 @@ impl PullWikis {
             if !ulb_core::registry::is_on(KEY, Some(space.id), &switches, &crate::registry::depends_on)
                 || team_link(&space).await?.is_none()
             {
+                continue;
+            }
+            // GitLab is cleared up to V2: a V3 space is not even read.
+            if super::secret_space(&space) {
                 continue;
             }
             match pull(&space).await {

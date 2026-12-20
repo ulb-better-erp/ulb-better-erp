@@ -53,7 +53,11 @@ pub async fn deliver(call: &FeedbackCall) -> laravel::Result<()> {
         (Some(id), None) => User::find(id).await?.map(|user| user.email),
         (None, None) => None,
     };
-    if let Some(address) = address {
+    // Mail is cleared up to V2: a V3 ticket (or one in a V3 space) is
+    // answered in the platform only (CLS-02).
+    let secret =
+        crate::references::classes::mail_hides(ticket.requester_id.unwrap_or(0), rules::PREFIX, ticket.id).await?;
+    if let Some(address) = address.filter(|_| !secret) {
         let subject = rules::tagged_subject(ticket.id, &ticket.subject);
         crate::bundles::mail_gateway::notify(&format!("ticket-feedback-{}", entry.id), &address, &subject, &body)
             .await?;

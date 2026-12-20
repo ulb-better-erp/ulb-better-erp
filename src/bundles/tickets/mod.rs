@@ -159,7 +159,12 @@ pub async fn open_ticket_classed(
     asked: &artifact_classes::Asked<'_>,
 ) -> laravel::Result<Ticket> {
     open_desk(space_id).await?;
-    let class = artifact_classes::check(asked).await?;
+    let space = Space::find(space_id).await?.ok_or_else(not_found)?;
+    // Behind the MCP door a desk of a space above its clearance is no desk.
+    if artifact_classes::beyond_door(crate::spaces::class_of(&space)) {
+        return Err(not_found());
+    }
+    let class = artifact_classes::check(asked, crate::spaces::class_of(&space), ulb_core::InformationClass::V3).await?;
     let subject = rules::check_subject(subject).map_err(|error| rejected(&error))?;
     let body = rules::check_body(body).map_err(|error| rejected(&error))?;
     let (requester_id, requester_email) = match requester {
@@ -491,6 +496,16 @@ pub async fn open_desks() -> laravel::Result<Vec<TicketDesk>> {
         .into_iter()
         .filter(|desk| ulb_core::registry::is_on(KEY, Some(desk.space_id), &switches, &crate::registry::depends_on))
         .collect();
+    // Behind the MCP door the desks of spaces above its clearance are left out.
+    let secret: Vec<u64> = Space::query()
+        .filter(Space::class.eq("V3"))
+        .get()
+        .await?
+        .into_iter()
+        .filter(|space| artifact_classes::beyond_door(crate::spaces::class_of(space)))
+        .map(|space| space.id)
+        .collect();
+    desks.retain(|desk| !secret.contains(&desk.space_id));
     desks.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
     Ok(desks)
 }
