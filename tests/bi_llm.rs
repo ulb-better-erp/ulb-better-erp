@@ -340,3 +340,98 @@ async fn only_a_key_file_of_the_key_directory_is_ever_sent(app: Application) {
         std::fs::remove_file(file).unwrap();
     }
 }
+
+/// Parallel calls reserve their tokens before sending, in one statement:
+/// with 5 tokens a call, a budget of 10 admits two of three calls and a
+/// budget of 11 all three; the person's daily budget and the provider's
+/// monthly one alike (B16).
+#[laravel::test]
+async fn parallel_calls_never_pass_more_than_the_budget_admits(app: Application) {
+    use app::bundles::bi_platform::llm::{provider as named, test, test_request};
+    app.freeze_time();
+    let (admin, _) = people().await;
+    let http = client::fake().with("llm-a.example.org/v1/*", answer("OK", 5));
+    let save = command("bi_platform.llm.providers.save");
+    doors::rest(
+        &app,
+        &admin,
+        save,
+        &provider("probe", "https://llm-a.example.org/v1", 1),
+    )
+    .await;
+    let held = ulb_bundle_bi_platform::llm::reservation(&test_request(&named(Some("probe")).await.unwrap()));
+    assert!(held > 5, "the prompt is reserved too: {held}");
+    let big = 1000 * held;
+    for (n, (daily, monthly, passed)) in [
+        (held, big, 1),
+        (held + 1, big, 2),
+        (big, held, 1),
+        (big, held + 1, 2),
+        (2 * held + 1, big, 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("p{n}");
+        let mut input = provider(&name, "https://llm-a.example.org/v1", daily);
+        input["monthly_tokens"] = json!(monthly);
+        let (status, body) = doors::rest(&app, &admin, save, &input).await;
+        assert_eq!(status, 200, "{body}");
+        let results = app::testing::at_once((0..3).map(|_| test(admin.id, &name))).await;
+        let ok = results.iter().filter(|result| result.is_ok()).count();
+        assert_eq!(ok, passed, "daily {daily}, monthly {monthly}");
+        for refused in results.iter().filter_map(|result| result.as_ref().err()) {
+            assert_eq!(refused.status().as_u16(), 429, "{refused}");
+        }
+        let (_, body) = doors::rest(&app, &admin, command("bi_platform.llm.providers.index"), &json!({})).await;
+        let listed = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == name.as_str())
+            .cloned()
+            .unwrap();
+        assert_eq!(listed["tokens_this_month"], 5 * passed, "settled to the tokens used");
+    }
+    http.assert_sent_count(9);
+}
+
+/// An answer that reports no usage costs its whole reservation.
+#[laravel::test]
+async fn an_answer_without_usage_keeps_its_reservation(app: Application) {
+    use app::bundles::bi_platform::llm::{provider as named, test_request};
+    app.freeze_time();
+    let (admin, _) = people().await;
+    let _http = client::fake().with(
+        "llm-a.example.org/v1/*",
+        json!({ "choices": [{ "message": { "role": "assistant", "content": "OK" }, "finish_reason": "stop" }] }),
+    );
+    let input = provider("stumm", "https://llm-a.example.org/v1", 100_000);
+    doors::rest(&app, &admin, command("bi_platform.llm.providers.save"), &input).await;
+    let (status, body) = doors::rest(
+        &app,
+        &admin,
+        command("bi_platform.llm.providers.test"),
+        &json!({ "name": "stumm" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let held = ulb_bundle_bi_platform::llm::reservation(&test_request(&named(Some("stumm")).await.unwrap()));
+    let (_, body) = doors::rest(&app, &admin, command("bi_platform.llm.providers.index"), &json!({})).await;
+    assert_eq!(body["providers"][0]["tokens_this_month"], held);
+}
+
+/// A call that gets no answer gives its reservation back.
+#[laravel::test]
+async fn a_failed_call_gives_its_reservation_back(app: Application) {
+    app.freeze_time();
+    let (admin, _) = people().await;
+    let _http = client::fake().with("llm-a.example.org/v1/*", client::response().status(500));
+    let input = provider("extern", "https://llm-a.example.org/v1", 100);
+    doors::rest(&app, &admin, command("bi_platform.llm.providers.save"), &input).await;
+    let test = json!({ "name": "extern" });
+    let (status, _) = doors::rest(&app, &admin, command("bi_platform.llm.providers.test"), &test).await;
+    assert_eq!(status, 502);
+    let (_, body) = doors::rest(&app, &admin, command("bi_platform.llm.providers.index"), &json!({})).await;
+    assert_eq!(body["providers"][0]["tokens_this_month"], 0);
+}
