@@ -140,12 +140,22 @@ def by_reads(dags):
     return out
 
 
+ROWS_PER_INSERT = 500
+
+
 def insert_rows(table, rows):
-    """Loads the records of a source; JSON has no NaN or Infinity."""
-    text = json.dumps(rows, allow_nan=False)
-    return (
-        f"INSERT INTO {table} (doc) SELECT json_array_elements({literal(text)}::json);"
-    )
+    """Statements loading the records of a source, one JSON document per row.
+
+    Plain ``VALUES``: DuckLake tables are written through DuckDB, which has
+    no ``json_array_elements``, and PostgreSQL reads the same. JSON has no
+    NaN or Infinity."""
+    values = [literal(json.dumps(row, allow_nan=False)) for row in rows]
+    return [
+        f"INSERT INTO {table} (doc) VALUES "
+        + ", ".join(f"({value}::json)" for value in values[at : at + ROWS_PER_INSERT])
+        + ";"
+        for at in range(0, len(values), ROWS_PER_INSERT)
+    ]
 
 
 def script(deployed, ducklake, fixtures):
@@ -159,7 +169,7 @@ def script(deployed, ducklake, fixtures):
             yield from task["statements"]
             path = pathlib.Path(fixtures or ".") / f"{task['task_id']}.json"
             if task["kind"] == "source" and fixtures and path.is_file():
-                yield insert_rows(task["table"], json.loads(path.read_text()))
+                yield from insert_rows(task["table"], json.loads(path.read_text()))
 
 
 def main(argv):
