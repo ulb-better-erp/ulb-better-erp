@@ -138,9 +138,7 @@
                     "id": "512ca493fb5531e888f566c7a91760e780b36b67",
                     "short_id": "512ca493",
                     "created_at": "2026-12-20T09:00:00.000+01:00",
-                    "parent_ids": [
-                        "0a14993621c79c41b0facc2961cb877d661615f3"
-                    ],
+                    "parent_ids": ["0a14993621c79c41b0facc2961cb877d661615f3"],
                     "title": "Ausleihen je Tag",
                     "message": "Ausleihen je Tag\n",
                     "authored_date": "2026-12-20T09:00:00.000+01:00",
@@ -156,9 +154,7 @@
                         "id": "512ca493fb5531e888f566c7a91760e780b36b67",
                         "short_id": "512ca493",
                         "created_at": "2026-12-20T09:00:00.000+01:00",
-                        "parent_ids": [
-                            "0a14993621c79c41b0facc2961cb877d661615f3"
-                        ],
+                        "parent_ids": ["0a14993621c79c41b0facc2961cb877d661615f3"],
                         "title": "Ausleihen je Tag",
                         "message": "Ausleihen je Tag\n",
                         "authored_date": "2026-12-20T09:00:00.000+01:00",
@@ -273,9 +269,7 @@
                 "id": "a6b7fae558c13728c343456e1a105e6a5614fc11",
                 "short_id": "a6b7fae5",
                 "created_at": "2026-12-20T09:15:00.000+01:00",
-                "parent_ids": [
-                    "23495c0ea76d9c201b057807647438fa44d32c49"
-                ],
+                "parent_ids": ["23495c0ea76d9c201b057807647438fa44d32c49"],
                 "title": "Pipeline opac_tickets ändern",
                 "message": "Pipeline opac_tickets ändern\n",
                 "authored_date": "2026-12-20T09:15:00.000+01:00",
@@ -390,9 +384,7 @@
                     "id": "512ca493fb5531e888f566c7a91760e780b36b67",
                     "short_id": "512ca493",
                     "created_at": "2026-12-20T09:00:00.000+01:00",
-                    "parent_ids": [
-                        "e6698902db2df8964db82cc6646159b6e45e3ecc"
-                    ],
+                    "parent_ids": ["e6698902db2df8964db82cc6646159b6e45e3ecc"],
                     "title": "Entwurf verworfen",
                     "message": "Entwurf verworfen\n",
                     "author_name": "Jane Doe",
@@ -419,9 +411,7 @@
                 "id": "512ca493fb5531e888f566c7a91760e780b36b67",
                 "short_id": "512ca493",
                 "created_at": "2026-12-20T09:00:00.000+01:00",
-                "parent_ids": [
-                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
-                ],
+                "parent_ids": ["e6698902db2df8964db82cc6646159b6e45e3ecc"],
                 "title": "Entwurf verworfen",
                 "message": "Entwurf verworfen\n",
                 "author_name": "Jane Doe",
@@ -440,9 +430,7 @@
                 "id": "68a01230473f74b29ba544714815b993e11dd197",
                 "short_id": "68a01230",
                 "created_at": "2026-12-20T09:05:00.000+01:00",
-                "parent_ids": [
-                    "512ca493fb5531e888f566c7a91760e780b36b67"
-                ],
+                "parent_ids": ["512ca493fb5531e888f566c7a91760e780b36b67"],
                 "title": "Budget-Bericht",
                 "message": "Budget-Bericht\n",
                 "author_name": "Jane Doe",
@@ -461,9 +449,7 @@
                 "id": "ae71e203673dcde4c631e2b0f4de2119cc62c354",
                 "short_id": "ae71e203",
                 "created_at": "2026-12-20T09:06:00.000+01:00",
-                "parent_ids": [
-                    "512ca493fb5531e888f566c7a91760e780b36b67"
-                ],
+                "parent_ids": ["512ca493fb5531e888f566c7a91760e780b36b67"],
                 "title": "Tickets kopiert",
                 "message": "Tickets kopiert\n",
                 "author_name": "Jane Doe",
@@ -482,9 +468,7 @@
                 "id": "9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70",
                 "short_id": "9c2e4f6a",
                 "created_at": "2026-12-20T09:07:00.000+01:00",
-                "parent_ids": [
-                    "512ca493fb5531e888f566c7a91760e780b36b67"
-                ],
+                "parent_ids": ["512ca493fb5531e888f566c7a91760e780b36b67"],
                 "title": "Probe",
                 "message": "Probe\n",
                 "author_name": "Jane Doe",
@@ -503,9 +487,7 @@
                 "id": "d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2",
                 "short_id": "d4e6f8a0",
                 "created_at": "2026-12-20T09:08:00.000+01:00",
-                "parent_ids": [
-                    "512ca493fb5531e888f566c7a91760e780b36b67"
-                ],
+                "parent_ids": ["512ca493fb5531e888f566c7a91760e780b36b67"],
                 "title": "Schluessel umbenannt",
                 "message": "Schluessel umbenannt\n",
                 "author_name": "Jane Doe",
@@ -524,9 +506,7 @@
                 "id": "0a14993621c79c41b0facc2961cb877d661615f3",
                 "short_id": "0a149936",
                 "created_at": "2026-12-20T09:50:00.000+01:00",
-                "parent_ids": [
-                    "4f9d1c0e2b3a5d7c9e1f3a5b7d9c1e3f5a7b9d1c"
-                ],
+                "parent_ids": ["4f9d1c0e2b3a5d7c9e1f3a5b7d9c1e3f5a7b9d1c"],
                 "title": "Vorher",
                 "message": "Vorher\n",
                 "author_name": "Jane Doe",
@@ -545,9 +525,7 @@
                 "id": "0a14993621c79c41b0facc2961cb877d661615f3",
                 "short_id": "0a149936",
                 "created_at": "2026-12-20T09:50:00.000+01:00",
-                "parent_ids": [
-                    "4f9d1c0e2b3a5d7c9e1f3a5b7d9c1e3f5a7b9d1c"
-                ],
+                "parent_ids": ["4f9d1c0e2b3a5d7c9e1f3a5b7d9c1e3f5a7b9d1c"],
                 "title": "Vorher",
                 "message": "Vorher\n",
                 "author_name": "Jane Doe",
@@ -659,9 +637,7 @@
                 "id": "512ca493fb5531e888f566c7a91760e780b36b67",
                 "short_id": "512ca493",
                 "created_at": "2026-12-20T10:00:00.000+01:00",
-                "parent_ids": [
-                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
-                ],
+                "parent_ids": ["e6698902db2df8964db82cc6646159b6e45e3ecc"],
                 "title": "Entwurf verworfen",
                 "message": "Entwurf verworfen\n",
                 "author_name": "Max Muster",
@@ -680,9 +656,7 @@
                 "id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
                 "short_id": "c3a5e7f9",
                 "created_at": "2026-12-20T10:00:00.000+01:00",
-                "parent_ids": [
-                    "512ca493fb5531e888f566c7a91760e780b36b67"
-                ],
+                "parent_ids": ["512ca493fb5531e888f566c7a91760e780b36b67"],
                 "title": "Tickets je Theke",
                 "message": "Tickets je Theke\n",
                 "author_name": "Max Muster",
@@ -815,9 +789,7 @@
                 "id": "512ca493fb5531e888f566c7a91760e780b36b67",
                 "short_id": "512ca493",
                 "created_at": "2026-12-20T10:00:00.000+01:00",
-                "parent_ids": [
-                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
-                ],
+                "parent_ids": ["e6698902db2df8964db82cc6646159b6e45e3ecc"],
                 "title": "Entwurf verworfen",
                 "message": "Entwurf verworfen\n",
                 "author_name": "Max Muster",
@@ -836,9 +808,7 @@
                 "id": "512ca493fb5531e888f566c7a91760e780b36b67",
                 "short_id": "512ca493",
                 "created_at": "2026-12-20T10:00:00.000+01:00",
-                "parent_ids": [
-                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
-                ],
+                "parent_ids": ["e6698902db2df8964db82cc6646159b6e45e3ecc"],
                 "title": "Entwurf verworfen",
                 "message": "Entwurf verworfen\n",
                 "author_name": "Max Muster",
@@ -997,9 +967,7 @@
                 "id": "b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0",
                 "short_id": "b2d4f6a8",
                 "created_at": "2026-12-20T09:00:00.000+01:00",
-                "parent_ids": [
-                    "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1"
-                ],
+                "parent_ids": ["c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1"],
                 "title": "Titel zurückgesetzt",
                 "message": "Titel zurückgesetzt\n",
                 "author_name": "Jane Doe",
@@ -1018,9 +986,7 @@
                 "id": "512ca493fb5531e888f566c7a91760e780b36b67",
                 "short_id": "512ca493",
                 "created_at": "2026-12-20T09:00:00.000+01:00",
-                "parent_ids": [
-                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
-                ],
+                "parent_ids": ["e6698902db2df8964db82cc6646159b6e45e3ecc"],
                 "title": "Entwurf verworfen",
                 "message": "Entwurf verworfen\n",
                 "author_name": "Jane Doe",
@@ -1039,9 +1005,7 @@
                 "id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
                 "short_id": "c3a5e7f9",
                 "created_at": "2026-12-20T09:00:00.000+01:00",
-                "parent_ids": [
-                    "512ca493fb5531e888f566c7a91760e780b36b67"
-                ],
+                "parent_ids": ["512ca493fb5531e888f566c7a91760e780b36b67"],
                 "title": "Titel ergänzt",
                 "message": "Titel ergänzt\n",
                 "author_name": "Jane Doe",
@@ -1060,9 +1024,7 @@
                 "id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
                 "short_id": "c3a5e7f9",
                 "created_at": "2026-12-20T09:00:00.000+01:00",
-                "parent_ids": [
-                    "512ca493fb5531e888f566c7a91760e780b36b67"
-                ],
+                "parent_ids": ["512ca493fb5531e888f566c7a91760e780b36b67"],
                 "title": "Titel ergänzt",
                 "message": "Titel ergänzt\n",
                 "author_name": "Jane Doe",
