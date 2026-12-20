@@ -39,7 +39,6 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-10.3 | A saved version is never changed or deleted | test |
 | PIPE-11 | Python nodes run isolated | gap #423 |
 | PIPE-12 | The editor works by keyboard and screen reader | gap #422 |
-| PIPE-13 | Pipelines in a GitLab repository | gap #424 |
 | PIPE-14.1 | The local runner fills the demo gold table from fixtures on plain PostgreSQL | test |
 | PIPE-15 | Neuer Import: Rohdaten per Wizard nach Bronze (whole requirement, split into criteria when its slice is built) | gap #766 |
 | PIPE-17 | Zielstrukturen für Silver vorab im UI festlegen (whole requirement, split into criteria when its slice is built) | gap #768 |

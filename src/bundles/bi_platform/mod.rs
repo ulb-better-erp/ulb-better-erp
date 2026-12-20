@@ -20,11 +20,13 @@ mod console;
 mod datasets;
 mod demo;
 pub mod deploy;
+pub mod git;
 pub mod llm;
 mod models;
 mod pipeline_commands;
 pub mod pipelines;
 pub mod semantic;
+mod writes;
 
 pub mod dashboards;
 pub mod query;
@@ -34,6 +36,7 @@ use ulb_core::{Classified, InformationClass};
 
 pub use datasets::{DatasetView, index, register, show, store, visible};
 pub use models::{BiDashboard, BiDashboardVersion, BiDataset, BiLlmProvider, BiPipeline, BiPipelineVersion};
+pub use writes::{Write, writes};
 
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
@@ -68,7 +71,7 @@ pub const UNGATED_READS: [(&str, &str); 2] = [
 ];
 
 /// The writes of the dashboards and the LLM providers (#413, #415), beside
-/// [`WRITES`].
+/// [`Write`].
 pub const DASHBOARD_WRITES: [&str; 5] = [
     "bi_platform.dashboards.restore",
     "bi_platform.dashboards.save",
@@ -201,12 +204,3 @@ inventory::submit! {
 /// (a tile query takes a JSON body): each answers only through [`visible`]
 /// as well (`every_bi_read_command_declares_its_datasets`).
 pub const GATED_POST_READS: [&str; 1] = ["bi_platform.query"];
-
-/// The commands of the bundle that change something; every other command
-/// is a read and must be in [`GATED_READS`] or [`GATED_POST_READS`].
-pub const WRITES: [&str; 4] = [
-    "bi_platform.datasets.store",
-    "bi_platform.pipelines.import",
-    "bi_platform.pipelines.deploy",
-    "bi_platform.pipelines.restore",
-];

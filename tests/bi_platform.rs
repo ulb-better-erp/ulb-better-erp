@@ -8,7 +8,7 @@
 mod doors;
 
 use app::bundles::bi_platform::{
-    DASHBOARD_READS, DASHBOARD_WRITES, GATED_POST_READS, GATED_READS, KEY, UNGATED_READS, WRITES,
+    DASHBOARD_READS, DASHBOARD_WRITES, GATED_POST_READS, GATED_READS, KEY, UNGATED_READS, writes,
 };
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
@@ -295,11 +295,12 @@ async fn the_switch_blocks_the_datasets(app: Application) -> laravel::Result<()>
 /// `visible` unnoticed.
 #[test]
 fn every_bi_read_command_declares_its_datasets() {
+    let writes = writes();
     let mut reads: Vec<&str> = app::registry::commands()
         .into_iter()
         .filter(|command| {
             command.bundle == KEY
-                && !WRITES.contains(&command.name)
+                && !writes.contains(&command.name)
                 && !DASHBOARD_WRITES.contains(&command.name)
                 && !UNGATED_READS.iter().any(|(name, _)| *name == command.name)
         })
@@ -315,10 +316,10 @@ fn every_bi_read_command_declares_its_datasets() {
     gated.sort_unstable();
     assert_eq!(
         reads, gated,
-        "a command of bi-platform is a write (WRITES), answers through `visible` (GATED_READS) or shows no \
+        "a command of bi-platform is a write (Write), answers through `visible` (GATED_READS) or shows no \
          data with a reason (UNGATED_READS)"
     );
-    for write in WRITES.into_iter().chain(DASHBOARD_WRITES) {
+    for write in writes.into_iter().chain(DASHBOARD_WRITES) {
         assert_ne!(command(write).method, Method::Get, "{write} is listed as a write");
     }
     for read in GATED_POST_READS {

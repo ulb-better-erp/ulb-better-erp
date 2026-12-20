@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::KEY;
 use super::deploy::{deploy, deployed};
+use super::git::propose;
 use super::pipelines::{diff, export, import, index, restore, show, versions};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
@@ -49,6 +50,21 @@ fn import_schema() -> Value {
             },
         },
         "required": ["file"],
+        "additionalProperties": false,
+    })
+}
+
+fn propose_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "key": { "type": "string", "pattern": KEY_PATTERN },
+            "file": {
+                "type": "string", "minLength": 1, "maxLength": ulb_bundle_bi_platform::pipeline::MAX_BYTES,
+                "description": "The new pipeline file (Python, format ulb-pipeline/1); its header names the same key"
+            },
+        },
+        "required": ["key", "file"],
         "additionalProperties": false,
     })
 }
@@ -140,6 +156,7 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "bi_platform.pipelines.import", space: SpaceOf::Instance } }
+inventory::submit! { super::Write("bi_platform.pipelines.import") }
 
 inventory::submit! {
     Command {
@@ -153,6 +170,7 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "bi_platform.pipelines.deploy", space: SpaceOf::Object(no_space_of_pipeline) } }
+inventory::submit! { super::Write("bi_platform.pipelines.deploy") }
 
 inventory::submit! {
     Command {
@@ -191,6 +209,23 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "bi_platform.pipelines.restore", space: SpaceOf::Object(no_space_for_author) } }
+inventory::submit! { super::Write("bi_platform.pipelines.restore") }
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "bi_platform.pipelines.propose", method: Method::Post,
+        path: "/api/bi/pipelines/{key}/merge-requests", status: 202,
+        description: "Proposes a new file for a pipeline as a merge request in the configured GitLab repository \
+            instead of saving a version (the way to change a Git-linked pipeline; the merge imports it). Needs \
+            bi_platform.pipelines.author on the root and the clearance for every source service; 404 when the \
+            pipeline is hidden, 422 for the file's problems or a header key other than `key`, 409 when Git sync \
+            is not configured, 429 over 20 proposals per hour. The merge request opens through the outbox: the \
+            answer names the branch and the state `pending`.",
+        input_schema: propose_schema, run: run_propose,
+    }
+}
+inventory::submit! { CommandSpace { command: "bi_platform.pipelines.propose", space: SpaceOf::Object(no_space_for_author) } }
+inventory::submit! { super::Write("bi_platform.pipelines.propose") }
 
 fn key_of(call: &Call) -> laravel::Result<String> {
     call.input
@@ -288,5 +323,18 @@ fn run_restore(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: RestoreInput = call.input()?;
         to_json(restore(call.user.id, &input.key, input.number).await?)
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct ProposeInput {
+    key: String,
+    file: String,
+}
+
+fn run_propose(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: ProposeInput = call.input()?;
+        to_json(propose(call.user.id, &input.key, &input.file).await?)
     })
 }

@@ -78,6 +78,7 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "bi_platform.datasets.store", space: SpaceOf::Instance } }
+inventory::submit! { super::Write("bi_platform.datasets.store") }
 
 fn name_schema() -> Value {
     json!({

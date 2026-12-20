@@ -142,6 +142,7 @@ pub fn check(input: &DatasetInput) -> Result<Dataset, DatasetError> {
     })
 }
 
+pub mod git;
 pub mod llm;
 pub mod query;
 pub mod semantic;

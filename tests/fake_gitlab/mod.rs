@@ -6,13 +6,16 @@
 //! (method and target, token, body). A test can add answers while it runs
 //! ([`FakeGitLab::answer`]): ids such as a work item's number are known
 //! only then, since the database's sequences keep counting between tests.
+//! A test can also hold back the answer to one request ([`FakeGitLab::hold`])
+//! to run something else while the platform waits for it; each request is
+//! served on a thread of its own, so the others are answered meanwhile.
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value, json};
 
@@ -38,9 +41,32 @@ pub struct FakeGitLab {
     pub webhook_token_file: String,
     seen: Arc<Mutex<Vec<Seen>>>,
     answers: Arc<Mutex<Answers>>,
+    held: Arc<Held>,
 }
 
 type Answers = BTreeMap<String, (u16, Option<String>, Value)>;
+
+/// The requests whose answers wait, and the signal that one was released.
+#[derive(Debug, Default)]
+struct Held {
+    keys: Mutex<BTreeSet<String>>,
+    released: Condvar,
+}
+
+impl Held {
+    /// Waits while `key` is held.
+    fn wait(&self, key: &str) {
+        let Ok(mut keys) = self.keys.lock() else {
+            return;
+        };
+        while keys.contains(key) {
+            match self.released.wait(keys) {
+                Ok(next) => keys = next,
+                Err(_) => return,
+            }
+        }
+    }
+}
 
 /// The cassette `name` of gitlab-sync, or the file `name` when it names a
 /// path (such as another bundle's cassette).
@@ -104,24 +130,28 @@ fn read_request(stream: &TcpStream) -> Option<Seen> {
     Some(Seen { key, token, body })
 }
 
-fn answer(stream: &mut TcpStream, answers: &Mutex<Answers>, token: &str, seen: &Mutex<Vec<Seen>>) {
+fn answer(stream: &mut TcpStream, answers: &Mutex<Answers>, token: &str, seen: &Mutex<Vec<Seen>>, held: &Held) {
     let Some(request) = read_request(stream) else {
         return;
     };
+    let key = request.key.clone();
+    let authorized = request.token.as_deref() == Some(token);
+    // Seen at once, answered once released: a test sees that the request came.
+    if let Ok(mut seen) = seen.lock() {
+        seen.push(request);
+    }
+    held.wait(&key);
     let unauthorized = (401, None, json!({ "message": "401 Unauthorized" }));
     let missing = (404, None, json!({ "message": "404 Not Found" }));
-    let (status, next, body) = if request.token.as_deref() == Some(token) {
+    let (status, next, body) = if authorized {
         answers
             .lock()
             .ok()
-            .and_then(|answers| answers.get(&request.key).cloned())
+            .and_then(|answers| answers.get(&key).cloned())
             .unwrap_or(missing)
     } else {
         unauthorized
     };
-    if let Ok(mut seen) = seen.lock() {
-        seen.push(request);
-    }
     let body = body.to_string();
     let next = next.map(|page| format!("x-next-page: {page}\r\n")).unwrap_or_default();
     let head = format!(
@@ -153,10 +183,18 @@ impl FakeGitLab {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let url = format!("http://{}", listener.local_addr().expect("addr"));
         let seen = Arc::new(Mutex::new(Vec::new()));
+        let held = Arc::new(Held::default());
         let (thread_seen, thread_token, thread_answers) = (Arc::clone(&seen), token.clone(), Arc::clone(&answers));
+        let thread_held = Arc::clone(&held);
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
-                answer(&mut stream, &thread_answers, &thread_token, &thread_seen);
+                let (seen, token, answers, held) = (
+                    Arc::clone(&thread_seen),
+                    thread_token.clone(),
+                    Arc::clone(&thread_answers),
+                    Arc::clone(&thread_held),
+                );
+                std::thread::spawn(move || answer(&mut stream, &answers, &token, &seen, &held));
             }
         });
         let token_file = std::env::temp_dir()
@@ -175,7 +213,24 @@ impl FakeGitLab {
             webhook_token_file,
             seen,
             answers,
+            held,
         }
+    }
+
+    /// Holds back the answer to `key` (such as `GET /api/v4/projects/1`)
+    /// until [`FakeGitLab::release`]; the request is seen at once.
+    pub fn hold(&self, key: &str) {
+        if let Ok(mut keys) = self.held.keys.lock() {
+            keys.insert(key.to_owned());
+        }
+    }
+
+    /// Answers the requests for `key` that wait, and later ones at once.
+    pub fn release(&self, key: &str) {
+        if let Ok(mut keys) = self.held.keys.lock() {
+            keys.remove(key);
+        }
+        self.held.released.notify_all();
     }
 
     /// Answers `key` (such as `POST /api/v4/projects/101/issues`) with

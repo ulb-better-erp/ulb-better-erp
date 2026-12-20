@@ -1,0 +1,1078 @@
+{
+    "description": "Shapes as documented for GitLab's REST API v4 (repository files, compare, branches, commits, merge requests, commit comments); ids, names, hosts and contents made up. Request targets are matched exactly. Project bi/pipelines (201, default branch main) holds the BI pipeline files (#424). Push 512ca493fb5531e888f566c7a91760e780b36b67 (from 0a14993621c79c41b0facc2961cb877d661615f3) adds pipelines/opac_tickets.py (canonical, the demo of bi/pipelines) and changes pipelines/team/opac_loans.py (NOT canonical: single quotes, three blank lines; parse accepts it, write differs); its compare also lists README.md and a deleted pipelines/old_report.py. Push 68a01230473f74b29ba544714815b993e11dd197 holds opac_tickets.py and pipelines/budget.py, whose source component:default/budget is V2 in the tests (above a V1 author's clearance). Push ae71e203673dcde4c631e2b0f4de2119cc62c354 holds opac_tickets.py twice: at pipelines/opac_tickets.py and pipelines/copy/opac_tickets.py (same key). On main opac_tickets.py exists, pipelines/opac_new.py does not. Proposal 0123456789abcdef of opac_tickets: no merge request or branch yet; commits and merge_requests POST answer as GitLab does. Commit comments on the three pushes are accepted. Review round 1 of #424: the head of main is 512ca493fb5531e888f566c7a91760e780b36b67 (GET branches/main); merge_base answers each recorded push with itself, 0a14993621c79c41b0facc2961cb877d661615f3 (an ancestor of main) with itself, and f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6e (a commit not on main) with 0a14993621c79c41b0facc2961cb877d661615f3. Push 9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70 holds pipelines/probe.py, a canonical V1 file of key hidden (a pipeline that is hidden from the V1 author in the tests). Push d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2 holds pipelines/opac_tickets.py with the key opac_renamed (the key changed inside a linked file). pipelines/gone.py is not at 512ca493fb5531e888f566c7a91760e780b36b67 (removed later). Review round 2 of #424: c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1 is a later head of main whose parent is 512ca493fb5531e888f566c7a91760e780b36b67; its pipelines/opac_tickets.py has another title (\"OPAC tickets per day and desk\"); pipelines/team/opac_loans.py is the same as at 512ca493fb5531e888f566c7a91760e780b36b67. GET branches/trunk answers 404 (a default branch that is gone); merge_base of e5f7a9c1b3d5e7f9a1c3b5d7e9f1a3c5b7d9e1f3 (unknown to GitLab) with 512ca493fb5531e888f566c7a91760e780b36b67 answers 404, of a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5 with 512ca493fb5531e888f566c7a91760e780b36b67 answers 400. compare 0a14993621c79c41b0facc2961cb877d661615f3..68a01230473f74b29ba544714815b993e11dd197 answers 503. The tree of pipelines/ at 512ca493fb5531e888f566c7a91760e780b36b67 (recursive) lists opac_tickets.py, team/opac_loans.py, a README.md and the directory team. Review round 3 of #424 (files are read at the pushed commit, a stale push is found by the merge base with the commit of the latest version): merge_base of c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1 with 512ca493fb5531e888f566c7a91760e780b36b67 answers 512ca493fb5531e888f566c7a91760e780b36b67 (the older commit is the base), merge_base of 68a01230473f74b29ba544714815b993e11dd197 with c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1 answers 512ca493fb5531e888f566c7a91760e780b36b67 (diverged history: 68a01230473f74b29ba544714815b993e11dd197 after a force push of main, c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1 no longer on it). Review round 4 of #424 (GitLab's push events verify a push; the changes always come from GitLab): the push events after 2026-12-19 list jdoe's (41) push 0a14993621c79c41b0facc2961cb877d661615f3..512ca493fb5531e888f566c7a91760e780b36b67 to main (event 5101), jdoe's tag v1.0 and new branch feature/neu at 512ca493fb5531e888f566c7a91760e780b36b67, and vreader's (42) push 512ca493fb5531e888f566c7a91760e780b36b67..c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1 to main; after 2026-12-20 there are none. b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0 is a commit of main after c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1 whose pipelines/opac_tickets.py is again the text of 512ca493fb5531e888f566c7a91760e780b36b67: merge_base of b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0 with itself answers b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0, of b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0 with 512ca493fb5531e888f566c7a91760e780b36b67 answers 512ca493fb5531e888f566c7a91760e780b36b67, of c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1 with b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0 and of b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0 with c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1 answer c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1.",
+    "interactions": [
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines",
+            "status": 200,
+            "body": {
+                "id": 201,
+                "description": "BI-Pipelines der Plattform (#424)",
+                "name": "pipelines",
+                "name_with_namespace": "bi / pipelines",
+                "path": "pipelines",
+                "path_with_namespace": "bi/pipelines",
+                "created_at": "2026-12-01T08:00:00.000Z",
+                "default_branch": "main",
+                "visibility": "internal",
+                "web_url": "https://git.example.test/bi/pipelines",
+                "http_url_to_repo": "https://git.example.test/bi/pipelines.git",
+                "ssh_url_to_repo": "git@git.example.test:bi/pipelines.git",
+                "empty_repo": false,
+                "archived": false,
+                "namespace": {
+                    "id": 31,
+                    "name": "bi",
+                    "path": "bi",
+                    "kind": "group",
+                    "full_path": "bi"
+                }
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fopac_tickets.py?ref=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 200,
+            "body": {
+                "file_name": "opac_tickets.py",
+                "file_path": "pipelines/opac_tickets.py",
+                "size": 1033,
+                "encoding": "base64",
+                "content_sha256": "6069be0b55ba7ac61ec7e6cc7e9c6f5564c43d87cfe4438760791dec4e627d26",
+                "ref": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "blob_id": "8d8410a15b317aab66338f4b8ce22acc790dba24",
+                "commit_id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "last_commit_id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "execute_filemode": false,
+                "content": "IiIiVGlja2V0cyBvZiB0aGUgT1BBQyBwZXIgZGF5LCBzdGF0ZSBhbmQgY2hhbm5lbDogdGhlIGRlbW8gb2YgdGhlIG1lZGFsbGlvbiBsYXllcnMuIiIiCgpmcm9tIHVsYl9waXBlbGluZXMgaW1wb3J0IHBpcGVsaW5lLCBzb3VyY2UsIHNxbAoKcGlwZWxpbmUoa2V5PSJvcGFjX3RpY2tldHMiLCB0aXRsZT0iT1BBQyB0aWNrZXRzIHBlciBkYXkiLCBzY2hlZHVsZT0iQGRhaWx5IikKCgpAc291cmNlKGFwaT0iL2FwaS90aWNrZXRzIiwgc2VydmljZXM9WyJjb21wb25lbnQ6ZGVmYXVsdC9vcGFjIl0pCmRlZiBicm9uemVfdGlja2V0cygpOgogICAgIiIiVGlja2V0cyBmcm9tIHRoZSBwbGF0Zm9ybSdzIFJFU1QgQVBJLCBvbmUgcmF3IEpTT04gZG9jdW1lbnQgcGVyIHJvdy4iIiIKCgpAc3FsKGxheWVyPSJzaWx2ZXIiKQpkZWYgc2lsdmVyX3RpY2tldHMoYnJvbnplX3RpY2tldHMpOgogICAgIiIiT25lIHJvdyBwZXIgdGlja2V0IHdpdGggaXRzIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUCiAgICAgICAgICAgIChkb2MtPj4naWQnKTo6YmlnaW50IEFTIGlkLAogICAgICAgICAgICAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksCiAgICAgICAgICAgIGRvYy0+PidzdGF0ZScgQVMgc3RhdGUsCiAgICAgICAgICAgIGRvYy0+PidjaGFubmVsJyBBUyBjaGFubmVsCiAgICAgICAgRlJPTSB7YnJvbnplX3RpY2tldHN9CiAgICAgICAgIiIiCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX29wYWNfdGlja2V0c19wZXJfZGF5KHNpbHZlcl90aWNrZXRzKToKICAgICIiIlRpY2tldHMgcGVyIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwgKHNlbWFudGljIG1vZGVsIG9mICM0MTEpLiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCBkYXksIHN0YXRlLCBjaGFubmVsLCBjb3VudCgqKSBBUyB0aWNrZXRfY291bnQKICAgICAgICBGUk9NIHtzaWx2ZXJfdGlja2V0c30KICAgICAgICBHUk9VUCBCWSBkYXksIHN0YXRlLCBjaGFubmVsCiAgICAgICAgIiIiCg=="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fteam%2Fopac_loans.py?ref=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 200,
+            "body": {
+                "file_name": "opac_loans.py",
+                "file_path": "pipelines/team/opac_loans.py",
+                "size": 554,
+                "encoding": "base64",
+                "content_sha256": "ede99dab87f4feccaca749e9372279e9f8742d3eff6cb078250dc451d6b17490",
+                "ref": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "blob_id": "20b6bb94f58e14ac678bc58e4ec04afcd3858d8d",
+                "commit_id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "last_commit_id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "execute_filemode": false,
+                "content": "IiIiTG9hbnMgb2YgdGhlIE9QQUMgcGVyIGRheTogd3JpdHRlbiBieSBoYW5kIGluIGFuIElERS4iIiIKCmZyb20gdWxiX3BpcGVsaW5lcyBpbXBvcnQgcGlwZWxpbmUsIHNvdXJjZSwgc3FsCgpwaXBlbGluZShrZXk9J29wYWNfbG9hbnMnLCB0aXRsZT0nT1BBQyBsb2FucyBwZXIgZGF5Jywgc2NoZWR1bGU9J0BkYWlseScpCgoKCkBzb3VyY2UoYXBpPScvYXBpL3RpY2tldHMnLCBzZXJ2aWNlcz1bJ2NvbXBvbmVudDpkZWZhdWx0L29wYWMnXSkKZGVmIGJyb256ZV9sb2FucygpOgogICAgIiIiTG9hbnMgZnJvbSB0aGUgcGxhdGZvcm0ncyBSRVNUIEFQSS4iIiIKCgpAc3FsKGxheWVyPSdnb2xkJykKZGVmIGdvbGRfb3BhY19sb2Fuc19wZXJfZGF5KGJyb256ZV9sb2Fucyk6CiAgICAiIiJMb2FucyBwZXIgZGF5LiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksIGNvdW50KCopIEFTIGxvYW5fY291bnQKICAgICAgICBGUk9NIHticm9uemVfbG9hbnN9CiAgICAgICAgR1JPVVAgQlkgMQogICAgICAgICIiIgo="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fopac_tickets.py?ref=68a01230473f74b29ba544714815b993e11dd197",
+            "status": 200,
+            "body": {
+                "file_name": "opac_tickets.py",
+                "file_path": "pipelines/opac_tickets.py",
+                "size": 1033,
+                "encoding": "base64",
+                "content_sha256": "6069be0b55ba7ac61ec7e6cc7e9c6f5564c43d87cfe4438760791dec4e627d26",
+                "ref": "68a01230473f74b29ba544714815b993e11dd197",
+                "blob_id": "8d8410a15b317aab66338f4b8ce22acc790dba24",
+                "commit_id": "68a01230473f74b29ba544714815b993e11dd197",
+                "last_commit_id": "68a01230473f74b29ba544714815b993e11dd197",
+                "execute_filemode": false,
+                "content": "IiIiVGlja2V0cyBvZiB0aGUgT1BBQyBwZXIgZGF5LCBzdGF0ZSBhbmQgY2hhbm5lbDogdGhlIGRlbW8gb2YgdGhlIG1lZGFsbGlvbiBsYXllcnMuIiIiCgpmcm9tIHVsYl9waXBlbGluZXMgaW1wb3J0IHBpcGVsaW5lLCBzb3VyY2UsIHNxbAoKcGlwZWxpbmUoa2V5PSJvcGFjX3RpY2tldHMiLCB0aXRsZT0iT1BBQyB0aWNrZXRzIHBlciBkYXkiLCBzY2hlZHVsZT0iQGRhaWx5IikKCgpAc291cmNlKGFwaT0iL2FwaS90aWNrZXRzIiwgc2VydmljZXM9WyJjb21wb25lbnQ6ZGVmYXVsdC9vcGFjIl0pCmRlZiBicm9uemVfdGlja2V0cygpOgogICAgIiIiVGlja2V0cyBmcm9tIHRoZSBwbGF0Zm9ybSdzIFJFU1QgQVBJLCBvbmUgcmF3IEpTT04gZG9jdW1lbnQgcGVyIHJvdy4iIiIKCgpAc3FsKGxheWVyPSJzaWx2ZXIiKQpkZWYgc2lsdmVyX3RpY2tldHMoYnJvbnplX3RpY2tldHMpOgogICAgIiIiT25lIHJvdyBwZXIgdGlja2V0IHdpdGggaXRzIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUCiAgICAgICAgICAgIChkb2MtPj4naWQnKTo6YmlnaW50IEFTIGlkLAogICAgICAgICAgICAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksCiAgICAgICAgICAgIGRvYy0+PidzdGF0ZScgQVMgc3RhdGUsCiAgICAgICAgICAgIGRvYy0+PidjaGFubmVsJyBBUyBjaGFubmVsCiAgICAgICAgRlJPTSB7YnJvbnplX3RpY2tldHN9CiAgICAgICAgIiIiCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX29wYWNfdGlja2V0c19wZXJfZGF5KHNpbHZlcl90aWNrZXRzKToKICAgICIiIlRpY2tldHMgcGVyIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwgKHNlbWFudGljIG1vZGVsIG9mICM0MTEpLiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCBkYXksIHN0YXRlLCBjaGFubmVsLCBjb3VudCgqKSBBUyB0aWNrZXRfY291bnQKICAgICAgICBGUk9NIHtzaWx2ZXJfdGlja2V0c30KICAgICAgICBHUk9VUCBCWSBkYXksIHN0YXRlLCBjaGFubmVsCiAgICAgICAgIiIiCg=="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fbudget.py?ref=68a01230473f74b29ba544714815b993e11dd197",
+            "status": 200,
+            "body": {
+                "file_name": "budget.py",
+                "file_path": "pipelines/budget.py",
+                "size": 607,
+                "encoding": "base64",
+                "content_sha256": "d494ac336489cfd555bb6c9a389e6ecfc30934b848c17628105f8db6ae51991d",
+                "ref": "68a01230473f74b29ba544714815b993e11dd197",
+                "blob_id": "4c2b66032ff6990ebbeca8f0058b6fd42865bc09",
+                "commit_id": "68a01230473f74b29ba544714815b993e11dd197",
+                "last_commit_id": "68a01230473f74b29ba544714815b993e11dd197",
+                "execute_filemode": false,
+                "content": "IiIiQnVkZ2V0IG9mIHRoZSBkZXBhcnRtZW50IHBlciBtb250aDogcmVhZHMgYSBWMiBzZXJ2aWNlLiIiIgoKZnJvbSB1bGJfcGlwZWxpbmVzIGltcG9ydCBwaXBlbGluZSwgc291cmNlLCBzcWwKCnBpcGVsaW5lKGtleT0iYnVkZ2V0X3JlcG9ydCIsIHRpdGxlPSJCdWRnZXQgcGVyIG1vbnRoIiwgc2NoZWR1bGU9IkB3ZWVrbHkiKQoKCkBzb3VyY2UoYXBpPSIvYXBpL2J1ZGdldCIsIHNlcnZpY2VzPVsiY29tcG9uZW50OmRlZmF1bHQvYnVkZ2V0Il0pCmRlZiBicm9uemVfYnVkZ2V0KCk6CiAgICAiIiJCb29raW5ncyBmcm9tIHRoZSBwbGF0Zm9ybSdzIFJFU1QgQVBJLiIiIgoKCkBzcWwobGF5ZXI9ImdvbGQiKQpkZWYgZ29sZF9idWRnZXRfcGVyX21vbnRoKGJyb256ZV9idWRnZXQpOgogICAgIiIiQm9va2luZ3MgcGVyIG1vbnRoLiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCBkYXRlX3RydW5jKCdtb250aCcsIChkb2MtPj4nYm9va2VkX2F0Jyk6OmRhdGUpIEFTIG1vbnRoLCBzdW0oKGRvYy0+PidhbW91bnQnKTo6bnVtZXJpYykgQVMgYW1vdW50CiAgICAgICAgRlJPTSB7YnJvbnplX2J1ZGdldH0KICAgICAgICBHUk9VUCBCWSAxCiAgICAgICAgIiIiCg=="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fopac_tickets.py?ref=ae71e203673dcde4c631e2b0f4de2119cc62c354",
+            "status": 200,
+            "body": {
+                "file_name": "opac_tickets.py",
+                "file_path": "pipelines/opac_tickets.py",
+                "size": 1033,
+                "encoding": "base64",
+                "content_sha256": "6069be0b55ba7ac61ec7e6cc7e9c6f5564c43d87cfe4438760791dec4e627d26",
+                "ref": "ae71e203673dcde4c631e2b0f4de2119cc62c354",
+                "blob_id": "8d8410a15b317aab66338f4b8ce22acc790dba24",
+                "commit_id": "ae71e203673dcde4c631e2b0f4de2119cc62c354",
+                "last_commit_id": "ae71e203673dcde4c631e2b0f4de2119cc62c354",
+                "execute_filemode": false,
+                "content": "IiIiVGlja2V0cyBvZiB0aGUgT1BBQyBwZXIgZGF5LCBzdGF0ZSBhbmQgY2hhbm5lbDogdGhlIGRlbW8gb2YgdGhlIG1lZGFsbGlvbiBsYXllcnMuIiIiCgpmcm9tIHVsYl9waXBlbGluZXMgaW1wb3J0IHBpcGVsaW5lLCBzb3VyY2UsIHNxbAoKcGlwZWxpbmUoa2V5PSJvcGFjX3RpY2tldHMiLCB0aXRsZT0iT1BBQyB0aWNrZXRzIHBlciBkYXkiLCBzY2hlZHVsZT0iQGRhaWx5IikKCgpAc291cmNlKGFwaT0iL2FwaS90aWNrZXRzIiwgc2VydmljZXM9WyJjb21wb25lbnQ6ZGVmYXVsdC9vcGFjIl0pCmRlZiBicm9uemVfdGlja2V0cygpOgogICAgIiIiVGlja2V0cyBmcm9tIHRoZSBwbGF0Zm9ybSdzIFJFU1QgQVBJLCBvbmUgcmF3IEpTT04gZG9jdW1lbnQgcGVyIHJvdy4iIiIKCgpAc3FsKGxheWVyPSJzaWx2ZXIiKQpkZWYgc2lsdmVyX3RpY2tldHMoYnJvbnplX3RpY2tldHMpOgogICAgIiIiT25lIHJvdyBwZXIgdGlja2V0IHdpdGggaXRzIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUCiAgICAgICAgICAgIChkb2MtPj4naWQnKTo6YmlnaW50IEFTIGlkLAogICAgICAgICAgICAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksCiAgICAgICAgICAgIGRvYy0+PidzdGF0ZScgQVMgc3RhdGUsCiAgICAgICAgICAgIGRvYy0+PidjaGFubmVsJyBBUyBjaGFubmVsCiAgICAgICAgRlJPTSB7YnJvbnplX3RpY2tldHN9CiAgICAgICAgIiIiCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX29wYWNfdGlja2V0c19wZXJfZGF5KHNpbHZlcl90aWNrZXRzKToKICAgICIiIlRpY2tldHMgcGVyIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwgKHNlbWFudGljIG1vZGVsIG9mICM0MTEpLiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCBkYXksIHN0YXRlLCBjaGFubmVsLCBjb3VudCgqKSBBUyB0aWNrZXRfY291bnQKICAgICAgICBGUk9NIHtzaWx2ZXJfdGlja2V0c30KICAgICAgICBHUk9VUCBCWSBkYXksIHN0YXRlLCBjaGFubmVsCiAgICAgICAgIiIiCg=="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fcopy%2Fopac_tickets.py?ref=ae71e203673dcde4c631e2b0f4de2119cc62c354",
+            "status": 200,
+            "body": {
+                "file_name": "opac_tickets.py",
+                "file_path": "pipelines/copy/opac_tickets.py",
+                "size": 1033,
+                "encoding": "base64",
+                "content_sha256": "6069be0b55ba7ac61ec7e6cc7e9c6f5564c43d87cfe4438760791dec4e627d26",
+                "ref": "ae71e203673dcde4c631e2b0f4de2119cc62c354",
+                "blob_id": "8d8410a15b317aab66338f4b8ce22acc790dba24",
+                "commit_id": "ae71e203673dcde4c631e2b0f4de2119cc62c354",
+                "last_commit_id": "ae71e203673dcde4c631e2b0f4de2119cc62c354",
+                "execute_filemode": false,
+                "content": "IiIiVGlja2V0cyBvZiB0aGUgT1BBQyBwZXIgZGF5LCBzdGF0ZSBhbmQgY2hhbm5lbDogdGhlIGRlbW8gb2YgdGhlIG1lZGFsbGlvbiBsYXllcnMuIiIiCgpmcm9tIHVsYl9waXBlbGluZXMgaW1wb3J0IHBpcGVsaW5lLCBzb3VyY2UsIHNxbAoKcGlwZWxpbmUoa2V5PSJvcGFjX3RpY2tldHMiLCB0aXRsZT0iT1BBQyB0aWNrZXRzIHBlciBkYXkiLCBzY2hlZHVsZT0iQGRhaWx5IikKCgpAc291cmNlKGFwaT0iL2FwaS90aWNrZXRzIiwgc2VydmljZXM9WyJjb21wb25lbnQ6ZGVmYXVsdC9vcGFjIl0pCmRlZiBicm9uemVfdGlja2V0cygpOgogICAgIiIiVGlja2V0cyBmcm9tIHRoZSBwbGF0Zm9ybSdzIFJFU1QgQVBJLCBvbmUgcmF3IEpTT04gZG9jdW1lbnQgcGVyIHJvdy4iIiIKCgpAc3FsKGxheWVyPSJzaWx2ZXIiKQpkZWYgc2lsdmVyX3RpY2tldHMoYnJvbnplX3RpY2tldHMpOgogICAgIiIiT25lIHJvdyBwZXIgdGlja2V0IHdpdGggaXRzIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUCiAgICAgICAgICAgIChkb2MtPj4naWQnKTo6YmlnaW50IEFTIGlkLAogICAgICAgICAgICAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksCiAgICAgICAgICAgIGRvYy0+PidzdGF0ZScgQVMgc3RhdGUsCiAgICAgICAgICAgIGRvYy0+PidjaGFubmVsJyBBUyBjaGFubmVsCiAgICAgICAgRlJPTSB7YnJvbnplX3RpY2tldHN9CiAgICAgICAgIiIiCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX29wYWNfdGlja2V0c19wZXJfZGF5KHNpbHZlcl90aWNrZXRzKToKICAgICIiIlRpY2tldHMgcGVyIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwgKHNlbWFudGljIG1vZGVsIG9mICM0MTEpLiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCBkYXksIHN0YXRlLCBjaGFubmVsLCBjb3VudCgqKSBBUyB0aWNrZXRfY291bnQKICAgICAgICBGUk9NIHtzaWx2ZXJfdGlja2V0c30KICAgICAgICBHUk9VUCBCWSBkYXksIHN0YXRlLCBjaGFubmVsCiAgICAgICAgIiIiCg=="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/compare?from=0a14993621c79c41b0facc2961cb877d661615f3&to=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 200,
+            "body": {
+                "commit": {
+                    "id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                    "short_id": "512ca493",
+                    "created_at": "2026-12-20T09:00:00.000+01:00",
+                    "parent_ids": [
+                        "0a14993621c79c41b0facc2961cb877d661615f3"
+                    ],
+                    "title": "Ausleihen je Tag",
+                    "message": "Ausleihen je Tag\n",
+                    "authored_date": "2026-12-20T09:00:00.000+01:00",
+                    "committed_date": "2026-12-20T09:00:00.000+01:00",
+                    "web_url": "https://git.example.test/bi/pipelines/-/commit/512ca493fb5531e888f566c7a91760e780b36b67",
+                    "author_name": "Jane Doe",
+                    "author_email": "jdoe@example.test",
+                    "committer_name": "Jane Doe",
+                    "committer_email": "jdoe@example.test"
+                },
+                "commits": [
+                    {
+                        "id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                        "short_id": "512ca493",
+                        "created_at": "2026-12-20T09:00:00.000+01:00",
+                        "parent_ids": [
+                            "0a14993621c79c41b0facc2961cb877d661615f3"
+                        ],
+                        "title": "Ausleihen je Tag",
+                        "message": "Ausleihen je Tag\n",
+                        "authored_date": "2026-12-20T09:00:00.000+01:00",
+                        "committed_date": "2026-12-20T09:00:00.000+01:00",
+                        "web_url": "https://git.example.test/bi/pipelines/-/commit/512ca493fb5531e888f566c7a91760e780b36b67",
+                        "author_name": "Jane Doe",
+                        "author_email": "jdoe@example.test",
+                        "committer_name": "Jane Doe",
+                        "committer_email": "jdoe@example.test"
+                    }
+                ],
+                "diffs": [
+                    {
+                        "old_path": "README.md",
+                        "new_path": "README.md",
+                        "a_mode": "100644",
+                        "b_mode": "100644",
+                        "diff": "@@ -1 +1 @@\n",
+                        "collapsed": false,
+                        "too_large": false,
+                        "new_file": false,
+                        "renamed_file": false,
+                        "deleted_file": false,
+                        "generated_file": false
+                    },
+                    {
+                        "old_path": "pipelines/old_report.py",
+                        "new_path": "pipelines/old_report.py",
+                        "a_mode": "100644",
+                        "b_mode": "0",
+                        "diff": "@@ -1 +1 @@\n",
+                        "collapsed": false,
+                        "too_large": false,
+                        "new_file": false,
+                        "renamed_file": false,
+                        "deleted_file": true,
+                        "generated_file": false
+                    },
+                    {
+                        "old_path": "pipelines/opac_tickets.py",
+                        "new_path": "pipelines/opac_tickets.py",
+                        "a_mode": "0",
+                        "b_mode": "100644",
+                        "diff": "@@ -1 +1 @@\n",
+                        "collapsed": false,
+                        "too_large": false,
+                        "new_file": true,
+                        "renamed_file": false,
+                        "deleted_file": false,
+                        "generated_file": false
+                    },
+                    {
+                        "old_path": "pipelines/team/opac_loans.py",
+                        "new_path": "pipelines/team/opac_loans.py",
+                        "a_mode": "100644",
+                        "b_mode": "100644",
+                        "diff": "@@ -1 +1 @@\n",
+                        "collapsed": false,
+                        "too_large": false,
+                        "new_file": false,
+                        "renamed_file": false,
+                        "deleted_file": false,
+                        "generated_file": false
+                    }
+                ],
+                "compare_timeout": false,
+                "compare_same_ref": false,
+                "web_url": "https://git.example.test/bi/pipelines/-/compare/0a14993621c79c41b0facc2961cb877d661615f3...512ca493fb5531e888f566c7a91760e780b36b67"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fopac_tickets.py?ref=main",
+            "status": 200,
+            "body": {
+                "file_name": "opac_tickets.py",
+                "file_path": "pipelines/opac_tickets.py",
+                "size": 1033,
+                "encoding": "base64",
+                "content_sha256": "6069be0b55ba7ac61ec7e6cc7e9c6f5564c43d87cfe4438760791dec4e627d26",
+                "ref": "main",
+                "blob_id": "8d8410a15b317aab66338f4b8ce22acc790dba24",
+                "commit_id": "23495c0ea76d9c201b057807647438fa44d32c49",
+                "last_commit_id": "23495c0ea76d9c201b057807647438fa44d32c49",
+                "execute_filemode": false,
+                "content": "IiIiVGlja2V0cyBvZiB0aGUgT1BBQyBwZXIgZGF5LCBzdGF0ZSBhbmQgY2hhbm5lbDogdGhlIGRlbW8gb2YgdGhlIG1lZGFsbGlvbiBsYXllcnMuIiIiCgpmcm9tIHVsYl9waXBlbGluZXMgaW1wb3J0IHBpcGVsaW5lLCBzb3VyY2UsIHNxbAoKcGlwZWxpbmUoa2V5PSJvcGFjX3RpY2tldHMiLCB0aXRsZT0iT1BBQyB0aWNrZXRzIHBlciBkYXkiLCBzY2hlZHVsZT0iQGRhaWx5IikKCgpAc291cmNlKGFwaT0iL2FwaS90aWNrZXRzIiwgc2VydmljZXM9WyJjb21wb25lbnQ6ZGVmYXVsdC9vcGFjIl0pCmRlZiBicm9uemVfdGlja2V0cygpOgogICAgIiIiVGlja2V0cyBmcm9tIHRoZSBwbGF0Zm9ybSdzIFJFU1QgQVBJLCBvbmUgcmF3IEpTT04gZG9jdW1lbnQgcGVyIHJvdy4iIiIKCgpAc3FsKGxheWVyPSJzaWx2ZXIiKQpkZWYgc2lsdmVyX3RpY2tldHMoYnJvbnplX3RpY2tldHMpOgogICAgIiIiT25lIHJvdyBwZXIgdGlja2V0IHdpdGggaXRzIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUCiAgICAgICAgICAgIChkb2MtPj4naWQnKTo6YmlnaW50IEFTIGlkLAogICAgICAgICAgICAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksCiAgICAgICAgICAgIGRvYy0+PidzdGF0ZScgQVMgc3RhdGUsCiAgICAgICAgICAgIGRvYy0+PidjaGFubmVsJyBBUyBjaGFubmVsCiAgICAgICAgRlJPTSB7YnJvbnplX3RpY2tldHN9CiAgICAgICAgIiIiCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX29wYWNfdGlja2V0c19wZXJfZGF5KHNpbHZlcl90aWNrZXRzKToKICAgICIiIlRpY2tldHMgcGVyIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwgKHNlbWFudGljIG1vZGVsIG9mICM0MTEpLiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCBkYXksIHN0YXRlLCBjaGFubmVsLCBjb3VudCgqKSBBUyB0aWNrZXRfY291bnQKICAgICAgICBGUk9NIHtzaWx2ZXJfdGlja2V0c30KICAgICAgICBHUk9VUCBCWSBkYXksIHN0YXRlLCBjaGFubmVsCiAgICAgICAgIiIiCg=="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fopac_new.py?ref=main",
+            "status": 404,
+            "body": {
+                "message": "404 File Not Found"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/branches/ulb%2Fpipeline-opac_tickets-0123456789abcdef",
+            "status": 404,
+            "body": {
+                "message": "404 Branch Not Found"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/merge_requests?state=all&source_branch=ulb%2Fpipeline-opac_tickets-0123456789abcdef&per_page=100&page=1",
+            "status": 200,
+            "body": []
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/commits",
+            "status": 201,
+            "body": {
+                "id": "a6b7fae558c13728c343456e1a105e6a5614fc11",
+                "short_id": "a6b7fae5",
+                "created_at": "2026-12-20T09:15:00.000+01:00",
+                "parent_ids": [
+                    "23495c0ea76d9c201b057807647438fa44d32c49"
+                ],
+                "title": "Pipeline opac_tickets ändern",
+                "message": "Pipeline opac_tickets ändern\n",
+                "authored_date": "2026-12-20T09:15:00.000+01:00",
+                "committed_date": "2026-12-20T09:15:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/a6b7fae558c13728c343456e1a105e6a5614fc11",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "stats": {
+                    "additions": 2,
+                    "deletions": 2,
+                    "total": 4
+                },
+                "status": null,
+                "project_id": 201,
+                "last_pipeline": null
+            }
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/merge_requests",
+            "status": 201,
+            "body": {
+                "id": 9101,
+                "iid": 7,
+                "project_id": 201,
+                "title": "Pipeline opac_tickets ändern",
+                "description": "Änderung an `pipelines/opac_tickets.py`, vorgeschlagen von Jane Doe <jdoe@example.test> in der Plattform.\n\nDie Plattform führt diesen Merge Request nie selbst zusammen: Das Review hier entscheidet.\n\n<!-- ulb:PIPE-0123456789abcdef -->",
+                "state": "opened",
+                "created_at": "2026-12-20T09:15:00.000Z",
+                "updated_at": "2026-12-20T09:15:00.000Z",
+                "target_branch": "main",
+                "source_branch": "ulb/pipeline-opac_tickets-0123456789abcdef",
+                "author": {
+                    "id": 2,
+                    "username": "ulb-platform",
+                    "name": "ULB-Plattform"
+                },
+                "draft": false,
+                "merge_status": "checking",
+                "detailed_merge_status": "checking",
+                "sha": "a6b7fae558c13728c343456e1a105e6a5614fc11",
+                "force_remove_source_branch": true,
+                "references": {
+                    "short": "!7",
+                    "full": "bi/pipelines!7"
+                },
+                "web_url": "https://git.example.test/bi/pipelines/-/merge_requests/7"
+            }
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/commits/512ca493fb5531e888f566c7a91760e780b36b67/comments",
+            "status": 201,
+            "body": {
+                "note": "Recorded: GitLab answers with the note as sent.",
+                "path": null,
+                "line": null,
+                "line_type": null,
+                "author": {
+                    "id": 2,
+                    "username": "ulb-platform",
+                    "name": "ULB-Plattform",
+                    "state": "active"
+                },
+                "created_at": "2026-12-20T09:01:00.000Z"
+            }
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/commits/68a01230473f74b29ba544714815b993e11dd197/comments",
+            "status": 201,
+            "body": {
+                "note": "Recorded: GitLab answers with the note as sent.",
+                "path": null,
+                "line": null,
+                "line_type": null,
+                "author": {
+                    "id": 2,
+                    "username": "ulb-platform",
+                    "name": "ULB-Plattform",
+                    "state": "active"
+                },
+                "created_at": "2026-12-20T09:02:00.000Z"
+            }
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/commits/ae71e203673dcde4c631e2b0f4de2119cc62c354/comments",
+            "status": 201,
+            "body": {
+                "note": "Recorded: GitLab answers with the note as sent.",
+                "path": null,
+                "line": null,
+                "line_type": null,
+                "author": {
+                    "id": 2,
+                    "username": "ulb-platform",
+                    "name": "ULB-Plattform",
+                    "state": "active"
+                },
+                "created_at": "2026-12-20T09:03:00.000Z"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/branches/main",
+            "status": 200,
+            "body": {
+                "name": "main",
+                "commit": {
+                    "id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                    "short_id": "512ca493",
+                    "created_at": "2026-12-20T09:00:00.000+01:00",
+                    "parent_ids": [
+                        "e6698902db2df8964db82cc6646159b6e45e3ecc"
+                    ],
+                    "title": "Entwurf verworfen",
+                    "message": "Entwurf verworfen\n",
+                    "author_name": "Jane Doe",
+                    "author_email": "jdoe@example.test",
+                    "authored_date": "2026-12-20T09:00:00.000+01:00",
+                    "committer_name": "Jane Doe",
+                    "committer_email": "jdoe@example.test",
+                    "committed_date": "2026-12-20T09:00:00.000+01:00",
+                    "web_url": "https://git.example.test/bi/pipelines/-/commit/512ca493fb5531e888f566c7a91760e780b36b67"
+                },
+                "merged": false,
+                "protected": true,
+                "developers_can_push": false,
+                "developers_can_merge": false,
+                "can_push": true,
+                "default": true,
+                "web_url": "https://git.example.test/bi/pipelines/-/tree/main"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=512ca493fb5531e888f566c7a91760e780b36b67&refs[]=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 200,
+            "body": {
+                "id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "short_id": "512ca493",
+                "created_at": "2026-12-20T09:00:00.000+01:00",
+                "parent_ids": [
+                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
+                ],
+                "title": "Entwurf verworfen",
+                "message": "Entwurf verworfen\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:00:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/512ca493fb5531e888f566c7a91760e780b36b67"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=68a01230473f74b29ba544714815b993e11dd197&refs[]=68a01230473f74b29ba544714815b993e11dd197",
+            "status": 200,
+            "body": {
+                "id": "68a01230473f74b29ba544714815b993e11dd197",
+                "short_id": "68a01230",
+                "created_at": "2026-12-20T09:05:00.000+01:00",
+                "parent_ids": [
+                    "512ca493fb5531e888f566c7a91760e780b36b67"
+                ],
+                "title": "Budget-Bericht",
+                "message": "Budget-Bericht\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:05:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:05:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/68a01230473f74b29ba544714815b993e11dd197"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=ae71e203673dcde4c631e2b0f4de2119cc62c354&refs[]=ae71e203673dcde4c631e2b0f4de2119cc62c354",
+            "status": 200,
+            "body": {
+                "id": "ae71e203673dcde4c631e2b0f4de2119cc62c354",
+                "short_id": "ae71e203",
+                "created_at": "2026-12-20T09:06:00.000+01:00",
+                "parent_ids": [
+                    "512ca493fb5531e888f566c7a91760e780b36b67"
+                ],
+                "title": "Tickets kopiert",
+                "message": "Tickets kopiert\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:06:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:06:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/ae71e203673dcde4c631e2b0f4de2119cc62c354"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70&refs[]=9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70",
+            "status": 200,
+            "body": {
+                "id": "9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70",
+                "short_id": "9c2e4f6a",
+                "created_at": "2026-12-20T09:07:00.000+01:00",
+                "parent_ids": [
+                    "512ca493fb5531e888f566c7a91760e780b36b67"
+                ],
+                "title": "Probe",
+                "message": "Probe\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:07:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:07:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2&refs[]=d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2",
+            "status": 200,
+            "body": {
+                "id": "d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2",
+                "short_id": "d4e6f8a0",
+                "created_at": "2026-12-20T09:08:00.000+01:00",
+                "parent_ids": [
+                    "512ca493fb5531e888f566c7a91760e780b36b67"
+                ],
+                "title": "Schluessel umbenannt",
+                "message": "Schluessel umbenannt\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:08:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:08:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=0a14993621c79c41b0facc2961cb877d661615f3&refs[]=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 200,
+            "body": {
+                "id": "0a14993621c79c41b0facc2961cb877d661615f3",
+                "short_id": "0a149936",
+                "created_at": "2026-12-20T09:50:00.000+01:00",
+                "parent_ids": [
+                    "4f9d1c0e2b3a5d7c9e1f3a5b7d9c1e3f5a7b9d1c"
+                ],
+                "title": "Vorher",
+                "message": "Vorher\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:50:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:50:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/0a14993621c79c41b0facc2961cb877d661615f3"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6e&refs[]=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 200,
+            "body": {
+                "id": "0a14993621c79c41b0facc2961cb877d661615f3",
+                "short_id": "0a149936",
+                "created_at": "2026-12-20T09:50:00.000+01:00",
+                "parent_ids": [
+                    "4f9d1c0e2b3a5d7c9e1f3a5b7d9c1e3f5a7b9d1c"
+                ],
+                "title": "Vorher",
+                "message": "Vorher\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:50:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:50:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/0a14993621c79c41b0facc2961cb877d661615f3"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fprobe.py?ref=9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70",
+            "status": 200,
+            "body": {
+                "file_name": "probe.py",
+                "file_path": "pipelines/probe.py",
+                "size": 363,
+                "encoding": "base64",
+                "content_sha256": "a6bdb0670c2d219def90cc07dde768b4db2e6095bfa96f033729529e2e6e5d4b",
+                "ref": "9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70",
+                "blob_id": "c167467181a85b059298d311158544d48a5267d9",
+                "commit_id": "9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70",
+                "last_commit_id": "9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70",
+                "content": "IiIiQSB0ZXN0IHBpcGVsaW5lLiIiIgoKZnJvbSB1bGJfcGlwZWxpbmVzIGltcG9ydCBwaXBlbGluZSwgc291cmNlLCBzcWwKCnBpcGVsaW5lKGtleT0iaGlkZGVuIiwgdGl0bGU9IlRlc3QiLCBzY2hlZHVsZT1Ob25lKQoKCkBzb3VyY2UoYXBpPSIvYXBpL3RpY2tldHMiLCBzZXJ2aWNlcz1bImNvbXBvbmVudDpkZWZhdWx0L29wYWMiXSkKZGVmIGJyb256ZV9oaWRkZW4oKTogLi4uCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX2hpZGRlbihicm9uemVfaGlkZGVuKToKICAgICIiIlJvd3MuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUIGNvdW50KCopIEFTIG4gRlJPTSB7YnJvbnplX2hpZGRlbn0KICAgICAgICAiIiIK"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fopac_tickets.py?ref=d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2",
+            "status": 200,
+            "body": {
+                "file_name": "opac_tickets.py",
+                "file_path": "pipelines/opac_tickets.py",
+                "size": 393,
+                "encoding": "base64",
+                "content_sha256": "b841905b6f038f024f8531bd8ed25db8c3b5d86f3a2695f874bdfeefad462332",
+                "ref": "d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2",
+                "blob_id": "76e3606264ba169e72c65c4ae5a0d3af14cc9952",
+                "commit_id": "d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2",
+                "last_commit_id": "d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2",
+                "content": "IiIiQSB0ZXN0IHBpcGVsaW5lLiIiIgoKZnJvbSB1bGJfcGlwZWxpbmVzIGltcG9ydCBwaXBlbGluZSwgc291cmNlLCBzcWwKCnBpcGVsaW5lKGtleT0ib3BhY19yZW5hbWVkIiwgdGl0bGU9IlRlc3QiLCBzY2hlZHVsZT1Ob25lKQoKCkBzb3VyY2UoYXBpPSIvYXBpL3RpY2tldHMiLCBzZXJ2aWNlcz1bImNvbXBvbmVudDpkZWZhdWx0L29wYWMiXSkKZGVmIGJyb256ZV9vcGFjX3JlbmFtZWQoKTogLi4uCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX29wYWNfcmVuYW1lZChicm9uemVfb3BhY19yZW5hbWVkKToKICAgICIiIlJvd3MuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUIGNvdW50KCopIEFTIG4gRlJPTSB7YnJvbnplX29wYWNfcmVuYW1lZH0KICAgICAgICAiIiIK"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fgone.py?ref=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 404,
+            "body": {
+                "message": "404 File Not Found"
+            }
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/commits/9c2e4f6a8b0d1c3e5f7a9b1d3f5e7c9a1b3d5f70/comments",
+            "status": 201,
+            "body": {
+                "note": "Recorded: GitLab answers with the note as sent.",
+                "path": null,
+                "line": null,
+                "line_type": null,
+                "author": {
+                    "id": 2,
+                    "username": "ulb-platform",
+                    "name": "ULB-Plattform",
+                    "state": "active"
+                },
+                "created_at": "2026-12-20T09:07:00.000Z"
+            }
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/commits/d4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d0e2/comments",
+            "status": 201,
+            "body": {
+                "note": "Recorded: GitLab answers with the note as sent.",
+                "path": null,
+                "line": null,
+                "line_type": null,
+                "author": {
+                    "id": 2,
+                    "username": "ulb-platform",
+                    "name": "ULB-Plattform",
+                    "state": "active"
+                },
+                "created_at": "2026-12-20T09:08:00.000Z"
+            }
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/commits/f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6e/comments",
+            "status": 201,
+            "body": {
+                "note": "Recorded: GitLab answers with the note as sent.",
+                "path": null,
+                "line": null,
+                "line_type": null,
+                "author": {
+                    "id": 2,
+                    "username": "ulb-platform",
+                    "name": "ULB-Plattform",
+                    "state": "active"
+                },
+                "created_at": "2026-12-20T09:09:00.000Z"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=512ca493fb5531e888f566c7a91760e780b36b67&refs[]=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+            "status": 200,
+            "body": {
+                "id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "short_id": "512ca493",
+                "created_at": "2026-12-20T10:00:00.000+01:00",
+                "parent_ids": [
+                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
+                ],
+                "title": "Entwurf verworfen",
+                "message": "Entwurf verworfen\n",
+                "author_name": "Max Muster",
+                "author_email": "mmuster@example.test",
+                "authored_date": "2026-12-20T10:00:00.000+01:00",
+                "committer_name": "Max Muster",
+                "committer_email": "mmuster@example.test",
+                "committed_date": "2026-12-20T10:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/512ca493fb5531e888f566c7a91760e780b36b67"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1&refs[]=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+            "status": 200,
+            "body": {
+                "id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "short_id": "c3a5e7f9",
+                "created_at": "2026-12-20T10:00:00.000+01:00",
+                "parent_ids": [
+                    "512ca493fb5531e888f566c7a91760e780b36b67"
+                ],
+                "title": "Tickets je Theke",
+                "message": "Tickets je Theke\n",
+                "author_name": "Max Muster",
+                "author_email": "mmuster@example.test",
+                "authored_date": "2026-12-20T10:00:00.000+01:00",
+                "committer_name": "Max Muster",
+                "committer_email": "mmuster@example.test",
+                "committed_date": "2026-12-20T10:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fopac_tickets.py?ref=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+            "status": 200,
+            "body": {
+                "file_name": "opac_tickets.py",
+                "file_path": "pipelines/opac_tickets.py",
+                "size": 1042,
+                "encoding": "base64",
+                "content_sha256": "53c73a5073e36ed035e773eb0e4a9d6a3f55f80997bd8e0bed0a1886a3aba63c",
+                "ref": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "blob_id": "bea8b76c56ac6dcfaccad2e5132594864d3d502d",
+                "commit_id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "last_commit_id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "execute_filemode": false,
+                "content": "IiIiVGlja2V0cyBvZiB0aGUgT1BBQyBwZXIgZGF5LCBzdGF0ZSBhbmQgY2hhbm5lbDogdGhlIGRlbW8gb2YgdGhlIG1lZGFsbGlvbiBsYXllcnMuIiIiCgpmcm9tIHVsYl9waXBlbGluZXMgaW1wb3J0IHBpcGVsaW5lLCBzb3VyY2UsIHNxbAoKcGlwZWxpbmUoa2V5PSJvcGFjX3RpY2tldHMiLCB0aXRsZT0iT1BBQyB0aWNrZXRzIHBlciBkYXkgYW5kIGRlc2siLCBzY2hlZHVsZT0iQGRhaWx5IikKCgpAc291cmNlKGFwaT0iL2FwaS90aWNrZXRzIiwgc2VydmljZXM9WyJjb21wb25lbnQ6ZGVmYXVsdC9vcGFjIl0pCmRlZiBicm9uemVfdGlja2V0cygpOgogICAgIiIiVGlja2V0cyBmcm9tIHRoZSBwbGF0Zm9ybSdzIFJFU1QgQVBJLCBvbmUgcmF3IEpTT04gZG9jdW1lbnQgcGVyIHJvdy4iIiIKCgpAc3FsKGxheWVyPSJzaWx2ZXIiKQpkZWYgc2lsdmVyX3RpY2tldHMoYnJvbnplX3RpY2tldHMpOgogICAgIiIiT25lIHJvdyBwZXIgdGlja2V0IHdpdGggaXRzIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUCiAgICAgICAgICAgIChkb2MtPj4naWQnKTo6YmlnaW50IEFTIGlkLAogICAgICAgICAgICAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksCiAgICAgICAgICAgIGRvYy0+PidzdGF0ZScgQVMgc3RhdGUsCiAgICAgICAgICAgIGRvYy0+PidjaGFubmVsJyBBUyBjaGFubmVsCiAgICAgICAgRlJPTSB7YnJvbnplX3RpY2tldHN9CiAgICAgICAgIiIiCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX29wYWNfdGlja2V0c19wZXJfZGF5KHNpbHZlcl90aWNrZXRzKToKICAgICIiIlRpY2tldHMgcGVyIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwgKHNlbWFudGljIG1vZGVsIG9mICM0MTEpLiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCBkYXksIHN0YXRlLCBjaGFubmVsLCBjb3VudCgqKSBBUyB0aWNrZXRfY291bnQKICAgICAgICBGUk9NIHtzaWx2ZXJfdGlja2V0c30KICAgICAgICBHUk9VUCBCWSBkYXksIHN0YXRlLCBjaGFubmVsCiAgICAgICAgIiIiCg=="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fteam%2Fopac_loans.py?ref=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+            "status": 200,
+            "body": {
+                "file_name": "opac_loans.py",
+                "file_path": "pipelines/team/opac_loans.py",
+                "size": 554,
+                "encoding": "base64",
+                "content_sha256": "ede99dab87f4feccaca749e9372279e9f8742d3eff6cb078250dc451d6b17490",
+                "ref": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "blob_id": "20b6bb94f58e14ac678bc58e4ec04afcd3858d8d",
+                "commit_id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "last_commit_id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "execute_filemode": false,
+                "content": "IiIiTG9hbnMgb2YgdGhlIE9QQUMgcGVyIGRheTogd3JpdHRlbiBieSBoYW5kIGluIGFuIElERS4iIiIKCmZyb20gdWxiX3BpcGVsaW5lcyBpbXBvcnQgcGlwZWxpbmUsIHNvdXJjZSwgc3FsCgpwaXBlbGluZShrZXk9J29wYWNfbG9hbnMnLCB0aXRsZT0nT1BBQyBsb2FucyBwZXIgZGF5Jywgc2NoZWR1bGU9J0BkYWlseScpCgoKCkBzb3VyY2UoYXBpPScvYXBpL3RpY2tldHMnLCBzZXJ2aWNlcz1bJ2NvbXBvbmVudDpkZWZhdWx0L29wYWMnXSkKZGVmIGJyb256ZV9sb2FucygpOgogICAgIiIiTG9hbnMgZnJvbSB0aGUgcGxhdGZvcm0ncyBSRVNUIEFQSS4iIiIKCgpAc3FsKGxheWVyPSdnb2xkJykKZGVmIGdvbGRfb3BhY19sb2Fuc19wZXJfZGF5KGJyb256ZV9sb2Fucyk6CiAgICAiIiJMb2FucyBwZXIgZGF5LiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksIGNvdW50KCopIEFTIGxvYW5fY291bnQKICAgICAgICBGUk9NIHticm9uemVfbG9hbnN9CiAgICAgICAgR1JPVVAgQlkgMQogICAgICAgICIiIgo="
+            }
+        },
+        {
+            "method": "POST",
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/commits/c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1/comments",
+            "status": 201,
+            "body": {
+                "note": "Recorded: GitLab answers with the note as sent.",
+                "path": null,
+                "line": null,
+                "line_type": null,
+                "author": {
+                    "id": 2,
+                    "username": "ulb-platform",
+                    "name": "ULB-Plattform",
+                    "state": "active"
+                },
+                "created_at": "2026-12-20T09:01:00.000Z"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/branches/trunk",
+            "status": 404,
+            "body": {
+                "message": "404 Branch Not Found"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=e5f7a9c1b3d5e7f9a1c3b5d7e9f1a3c5b7d9e1f3&refs[]=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 404,
+            "body": {
+                "message": "404 Commit Not Found"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5&refs[]=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 400,
+            "body": {
+                "message": "Could not find merge base"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/compare?from=0a14993621c79c41b0facc2961cb877d661615f3&to=68a01230473f74b29ba544714815b993e11dd197",
+            "status": 503,
+            "body": {
+                "message": "503 Service Unavailable"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/tree?path=pipelines&recursive=true&ref=512ca493fb5531e888f566c7a91760e780b36b67&per_page=100&page=1",
+            "status": 200,
+            "body": [
+                {
+                    "id": "8d8410a15b317aab66338f4b8ce22acc790dba24",
+                    "name": "opac_tickets.py",
+                    "type": "blob",
+                    "path": "pipelines/opac_tickets.py",
+                    "mode": "100644"
+                },
+                {
+                    "id": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad",
+                    "name": "README.md",
+                    "type": "blob",
+                    "path": "pipelines/README.md",
+                    "mode": "100644"
+                },
+                {
+                    "id": "7f1c0e9a4b2d6e8f0a1c3e5b7d9f1a3c5e7b9d0f",
+                    "name": "team",
+                    "type": "tree",
+                    "path": "pipelines/team",
+                    "mode": "040000"
+                },
+                {
+                    "id": "20b6bb94f58e14ac678bc58e4ec04afcd3858d8d",
+                    "name": "opac_loans.py",
+                    "type": "blob",
+                    "path": "pipelines/team/opac_loans.py",
+                    "mode": "100644"
+                }
+            ]
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1&refs[]=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 200,
+            "body": {
+                "id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "short_id": "512ca493",
+                "created_at": "2026-12-20T10:00:00.000+01:00",
+                "parent_ids": [
+                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
+                ],
+                "title": "Entwurf verworfen",
+                "message": "Entwurf verworfen\n",
+                "author_name": "Max Muster",
+                "author_email": "mmuster@example.test",
+                "authored_date": "2026-12-20T10:00:00.000+01:00",
+                "committer_name": "Max Muster",
+                "committer_email": "mmuster@example.test",
+                "committed_date": "2026-12-20T10:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/512ca493fb5531e888f566c7a91760e780b36b67"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=68a01230473f74b29ba544714815b993e11dd197&refs[]=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+            "status": 200,
+            "body": {
+                "id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "short_id": "512ca493",
+                "created_at": "2026-12-20T10:00:00.000+01:00",
+                "parent_ids": [
+                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
+                ],
+                "title": "Entwurf verworfen",
+                "message": "Entwurf verworfen\n",
+                "author_name": "Max Muster",
+                "author_email": "mmuster@example.test",
+                "authored_date": "2026-12-20T10:00:00.000+01:00",
+                "committer_name": "Max Muster",
+                "committer_email": "mmuster@example.test",
+                "committed_date": "2026-12-20T10:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/512ca493fb5531e888f566c7a91760e780b36b67"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/events?action=pushed&after=2026-12-19&per_page=100&page=1",
+            "status": 200,
+            "body": [
+                {
+                    "id": 5101,
+                    "project_id": 201,
+                    "action_name": "pushed to",
+                    "target_id": null,
+                    "target_iid": null,
+                    "target_type": null,
+                    "author_id": 41,
+                    "target_title": null,
+                    "created_at": "2026-12-20T08:00:05.000Z",
+                    "author": {
+                        "id": 41,
+                        "username": "jdoe",
+                        "name": "Jane Doe",
+                        "state": "active"
+                    },
+                    "author_username": "jdoe",
+                    "push_data": {
+                        "commit_count": 2,
+                        "action": "pushed",
+                        "ref_type": "branch",
+                        "commit_from": "0a14993621c79c41b0facc2961cb877d661615f3",
+                        "commit_to": "512ca493fb5531e888f566c7a91760e780b36b67",
+                        "ref": "main",
+                        "commit_title": "Entwurf verworfen",
+                        "ref_count": null
+                    }
+                },
+                {
+                    "id": 5102,
+                    "project_id": 201,
+                    "action_name": "pushed new",
+                    "target_id": null,
+                    "target_iid": null,
+                    "target_type": null,
+                    "author_id": 41,
+                    "target_title": null,
+                    "created_at": "2026-12-20T08:00:05.000Z",
+                    "author": {
+                        "id": 41,
+                        "username": "jdoe",
+                        "name": "Jane Doe",
+                        "state": "active"
+                    },
+                    "author_username": "jdoe",
+                    "push_data": {
+                        "commit_count": 0,
+                        "action": "created",
+                        "ref_type": "tag",
+                        "commit_from": null,
+                        "commit_to": "512ca493fb5531e888f566c7a91760e780b36b67",
+                        "ref": "v1.0",
+                        "commit_title": null,
+                        "ref_count": null
+                    }
+                },
+                {
+                    "id": 5103,
+                    "project_id": 201,
+                    "action_name": "pushed to",
+                    "target_id": null,
+                    "target_iid": null,
+                    "target_type": null,
+                    "author_id": 41,
+                    "target_title": null,
+                    "created_at": "2026-12-20T08:00:05.000Z",
+                    "author": {
+                        "id": 41,
+                        "username": "jdoe",
+                        "name": "Jane Doe",
+                        "state": "active"
+                    },
+                    "author_username": "jdoe",
+                    "push_data": {
+                        "commit_count": 0,
+                        "action": "created",
+                        "ref_type": "branch",
+                        "commit_from": null,
+                        "commit_to": "512ca493fb5531e888f566c7a91760e780b36b67",
+                        "ref": "feature/neu",
+                        "commit_title": "Entwurf verworfen",
+                        "ref_count": null
+                    }
+                },
+                {
+                    "id": 5104,
+                    "project_id": 201,
+                    "action_name": "pushed to",
+                    "target_id": null,
+                    "target_iid": null,
+                    "target_type": null,
+                    "author_id": 42,
+                    "target_title": null,
+                    "created_at": "2026-12-20T08:00:05.000Z",
+                    "author": {
+                        "id": 42,
+                        "username": "vreader",
+                        "name": "Vera Reader",
+                        "state": "active"
+                    },
+                    "author_username": "vreader",
+                    "push_data": {
+                        "commit_count": 1,
+                        "action": "pushed",
+                        "ref_type": "branch",
+                        "commit_from": "512ca493fb5531e888f566c7a91760e780b36b67",
+                        "commit_to": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                        "ref": "main",
+                        "commit_title": "Titel ergänzt",
+                        "ref_count": null
+                    }
+                }
+            ]
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/events?action=pushed&after=2026-12-20&per_page=100&page=1",
+            "status": 200,
+            "body": []
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/files/pipelines%2Fopac_tickets.py?ref=b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0",
+            "status": 200,
+            "body": {
+                "file_name": "opac_tickets.py",
+                "file_path": "pipelines/opac_tickets.py",
+                "size": 1033,
+                "encoding": "base64",
+                "content_sha256": "6069be0b55ba7ac61ec7e6cc7e9c6f5564c43d87cfe4438760791dec4e627d26",
+                "ref": "b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0",
+                "blob_id": "8d8410a15b317aab66338f4b8ce22acc790dba24",
+                "commit_id": "b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0",
+                "last_commit_id": "b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0",
+                "execute_filemode": false,
+                "content": "IiIiVGlja2V0cyBvZiB0aGUgT1BBQyBwZXIgZGF5LCBzdGF0ZSBhbmQgY2hhbm5lbDogdGhlIGRlbW8gb2YgdGhlIG1lZGFsbGlvbiBsYXllcnMuIiIiCgpmcm9tIHVsYl9waXBlbGluZXMgaW1wb3J0IHBpcGVsaW5lLCBzb3VyY2UsIHNxbAoKcGlwZWxpbmUoa2V5PSJvcGFjX3RpY2tldHMiLCB0aXRsZT0iT1BBQyB0aWNrZXRzIHBlciBkYXkiLCBzY2hlZHVsZT0iQGRhaWx5IikKCgpAc291cmNlKGFwaT0iL2FwaS90aWNrZXRzIiwgc2VydmljZXM9WyJjb21wb25lbnQ6ZGVmYXVsdC9vcGFjIl0pCmRlZiBicm9uemVfdGlja2V0cygpOgogICAgIiIiVGlja2V0cyBmcm9tIHRoZSBwbGF0Zm9ybSdzIFJFU1QgQVBJLCBvbmUgcmF3IEpTT04gZG9jdW1lbnQgcGVyIHJvdy4iIiIKCgpAc3FsKGxheWVyPSJzaWx2ZXIiKQpkZWYgc2lsdmVyX3RpY2tldHMoYnJvbnplX3RpY2tldHMpOgogICAgIiIiT25lIHJvdyBwZXIgdGlja2V0IHdpdGggaXRzIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwuIiIiCiAgICByZXR1cm4gIiIiCiAgICAgICAgU0VMRUNUCiAgICAgICAgICAgIChkb2MtPj4naWQnKTo6YmlnaW50IEFTIGlkLAogICAgICAgICAgICAoZG9jLT4+J2NyZWF0ZWRfYXQnKTo6ZGF0ZSBBUyBkYXksCiAgICAgICAgICAgIGRvYy0+PidzdGF0ZScgQVMgc3RhdGUsCiAgICAgICAgICAgIGRvYy0+PidjaGFubmVsJyBBUyBjaGFubmVsCiAgICAgICAgRlJPTSB7YnJvbnplX3RpY2tldHN9CiAgICAgICAgIiIiCgoKQHNxbChsYXllcj0iZ29sZCIpCmRlZiBnb2xkX29wYWNfdGlja2V0c19wZXJfZGF5KHNpbHZlcl90aWNrZXRzKToKICAgICIiIlRpY2tldHMgcGVyIGRheSwgc3RhdGUgYW5kIGNoYW5uZWwgKHNlbWFudGljIG1vZGVsIG9mICM0MTEpLiIiIgogICAgcmV0dXJuICIiIgogICAgICAgIFNFTEVDVCBkYXksIHN0YXRlLCBjaGFubmVsLCBjb3VudCgqKSBBUyB0aWNrZXRfY291bnQKICAgICAgICBGUk9NIHtzaWx2ZXJfdGlja2V0c30KICAgICAgICBHUk9VUCBCWSBkYXksIHN0YXRlLCBjaGFubmVsCiAgICAgICAgIiIiCg=="
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0&refs[]=b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0",
+            "status": 200,
+            "body": {
+                "id": "b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0",
+                "short_id": "b2d4f6a8",
+                "created_at": "2026-12-20T09:00:00.000+01:00",
+                "parent_ids": [
+                    "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1"
+                ],
+                "title": "Titel zurückgesetzt",
+                "message": "Titel zurückgesetzt\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:00:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0&refs[]=512ca493fb5531e888f566c7a91760e780b36b67",
+            "status": 200,
+            "body": {
+                "id": "512ca493fb5531e888f566c7a91760e780b36b67",
+                "short_id": "512ca493",
+                "created_at": "2026-12-20T09:00:00.000+01:00",
+                "parent_ids": [
+                    "e6698902db2df8964db82cc6646159b6e45e3ecc"
+                ],
+                "title": "Entwurf verworfen",
+                "message": "Entwurf verworfen\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:00:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/512ca493fb5531e888f566c7a91760e780b36b67"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1&refs[]=b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0",
+            "status": 200,
+            "body": {
+                "id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "short_id": "c3a5e7f9",
+                "created_at": "2026-12-20T09:00:00.000+01:00",
+                "parent_ids": [
+                    "512ca493fb5531e888f566c7a91760e780b36b67"
+                ],
+                "title": "Titel ergänzt",
+                "message": "Titel ergänzt\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:00:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1"
+            }
+        },
+        {
+            "target": "/api/v4/projects/bi%2Fpipelines/repository/merge_base?refs[]=b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0&refs[]=c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+            "status": 200,
+            "body": {
+                "id": "c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1",
+                "short_id": "c3a5e7f9",
+                "created_at": "2026-12-20T09:00:00.000+01:00",
+                "parent_ids": [
+                    "512ca493fb5531e888f566c7a91760e780b36b67"
+                ],
+                "title": "Titel ergänzt",
+                "message": "Titel ergänzt\n",
+                "author_name": "Jane Doe",
+                "author_email": "jdoe@example.test",
+                "authored_date": "2026-12-20T09:00:00.000+01:00",
+                "committer_name": "Jane Doe",
+                "committer_email": "jdoe@example.test",
+                "committed_date": "2026-12-20T09:00:00.000+01:00",
+                "web_url": "https://git.example.test/bi/pipelines/-/commit/c3a5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1"
+            }
+        }
+    ]
+}
