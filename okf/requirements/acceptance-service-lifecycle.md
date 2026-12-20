@@ -33,7 +33,7 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 | CLS-01.4 | KPI clearance below the data class gets only aggregates with every group at least the minimum rows | gap #706 |
 | CLS-01.5 | The service page shows the four class groups side by side | test |
 | CLS-01.6 | The catalog list shows the four class groups of each entry | test |
-| CLS-01.7 | A class change from or to V3 applies only after a second person's approval | gap #706 |
+| CLS-01.7 | A class change from or to V3 applies only after a second person's approval | test |
 | CLS-01.8 | A further class field in the definition appears in form, REST, MCP and page without code | test |
 | CLS-02.1 | A requirement carries a class; a new one takes its service's docs class, else V2 | gap #707 |
 | CLS-02.2 | A ticket carries a class; a new one takes its service's docs class, else V2 | gap #707 |

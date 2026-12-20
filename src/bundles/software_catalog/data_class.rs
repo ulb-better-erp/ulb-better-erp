@@ -49,6 +49,12 @@ pub async fn class_of_group(reference: &str, group: Governs) -> laravel::Result<
 pub async fn highest_class(reference: &str, given: Option<&Map<String, Value>>) -> laravel::Result<InformationClass> {
     let stored = meta::values_of(reference).await?;
     let mut classes: Vec<&str> = meta::classes_of(&stored).into_iter().map(|view| view.class).collect();
+    // A waiting class change (CLS-01.7) applies on approval: a write is
+    // cleared for it too, so an approval over a door cannot carry a class
+    // past the door's clearance.
+    if let Some(waiting) = meta::waiting_classes(reference).await? {
+        classes.extend(meta::classes_of(&waiting).into_iter().map(|view| view.class));
+    }
     if let Some(given) = given {
         // An empty value removes the field, which then takes its default:
         // class it as the store will, not as text.

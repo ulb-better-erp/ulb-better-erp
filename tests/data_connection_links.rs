@@ -60,6 +60,8 @@ struct Org {
     second: User,
     stranger: User,
     lead: User,
+    /// A second lead of Team: approves class changes from or to V3 (CLS-01.7).
+    co_lead: User,
     team: OrgUnit,
 }
 
@@ -126,6 +128,10 @@ async fn org() -> Org {
     app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, lead.id, team.id)
         .await
         .unwrap();
+    let co_lead = member(&team).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, co_lead.id, team.id)
+        .await
+        .unwrap();
     let second = holders.pop().unwrap();
     let first = holders.pop().unwrap();
     Org {
@@ -133,6 +139,7 @@ async fn org() -> Org {
         second,
         stranger,
         lead,
+        co_lead,
         team,
     }
 }
@@ -171,6 +178,17 @@ async fn set_class(app: &Application, org: &Org, reference: &str, class: &str) {
     input["values"] = values(org, class);
     let (status, body) = doors::rest(app, &org.lead, command("software_catalog.meta.update"), &input).await;
     assert_eq!(status, 200, "{reference} to {class}: {body}");
+    if body["meta"]["pending"].is_object() {
+        // From or to V3: the second lead approves (CLS-01.7).
+        let (status, body) = doors::rest(
+            app,
+            &org.co_lead,
+            command("software_catalog.meta.approve"),
+            &at(reference),
+        )
+        .await;
+        assert_eq!(status, 200, "{reference} to {class} approved: {body}");
+    }
 }
 
 fn command(name: &str) -> &'static Command {

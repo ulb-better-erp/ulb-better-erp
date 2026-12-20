@@ -160,7 +160,8 @@ fn entities_of(text: &str) -> Result<Vec<Entity>, String> {
 mod tests;
 
 /// The OPAC's extra information (#338): owned by Team 1.1.1, a person of
-/// that team and Team 1.1.2 as stakeholders.
+/// that team and Team 1.1.2 as stakeholders; a waiting class change of the
+/// harvester (CLS-01.7).
 async fn seed_meta() -> laravel::Result<()> {
     let unit = |reference: &'static str| async move {
         crate::org::unit_by_ref(reference)
@@ -184,5 +185,18 @@ async fn seed_meta() -> laravel::Result<()> {
     let values =
         ulb_bundle_software_catalog::meta::check(&definition, input.as_object().unwrap_or(&serde_json::Map::new()))
             .map_err(|refusals| laravel::abort_with(500, format!("demo meta: {refusals:?}")))?;
-    super::meta::store("component:default/opac", &values).await
+    super::meta::store("component:default/opac", &values).await?;
+    // CLS-01.7: the harvester's data class going up to V3 waits for a
+    // second person of Team 1.1.1 (asked by the OPAC's stakeholder).
+    // A request holds classes only.
+    let json = serde_json::json!({ "confidentiality_data": "V3", "confidentiality_kpi": "V3" }).to_string();
+    let (reference, requester, now) = ("component:default/harvester", person.id, laravel::now().timestamp());
+    laravel::db::query!(
+        "INSERT INTO catalog_class_requests (entity_ref, field_values, requested_by, created_at, updated_at)
+         VALUES ({reference}, CAST({json} AS jsonb), {requester}, {now}, {now})
+         ON CONFLICT (entity_ref) DO NOTHING"
+    )
+    .statement()
+    .await?;
+    Ok(())
 }

@@ -547,3 +547,48 @@ fn a_derived_class_without_its_source_takes_the_sources_default() {
     assert_eq!(class_in(&definition, &Map::new(), DATA_CLASS), InformationClass::V3);
     assert_eq!(class_in(&definition, &Map::new(), CODE_CLASS), InformationClass::V2);
 }
+
+#[test]
+fn a_change_from_or_to_v3_needs_a_second_person() {
+    let definition = bundled().unwrap();
+    let before = classes("V2", json!({}));
+    let changed = |key: &str, class: &str| {
+        let mut after = before.clone();
+        after.insert(key.to_owned(), json!(class));
+        class_changes(&definition, &before, &after)
+    };
+    assert_eq!(class_changes(&definition, &before, &before), []);
+    let to_v1 = changed(CODE_CLASS, "V1");
+    assert_eq!(
+        to_v1,
+        [ClassChange {
+            key: CODE_CLASS.to_owned(),
+            label: "Vertraulichkeitsklasse des Softwarecodes".to_owned(),
+            before: InformationClass::V2,
+            after: InformationClass::V1
+        }]
+    );
+    assert!(!needs_four_eyes(&to_v1));
+    for key in CLASS_FIELDS {
+        assert!(needs_four_eyes(&changed(key, "V3")), "{key} to V3");
+    }
+    let from_v3 = classes("V3", json!({}));
+    let mut lowered = from_v3.clone();
+    lowered.insert(DOCS_CLASS.to_owned(), json!("V2"));
+    assert!(
+        needs_four_eyes(&class_changes(&definition, &from_v3, &lowered)),
+        "from V3"
+    );
+    let mut stored_before = map(json!({ DATA_CLASS: "V3" }));
+    let derived_after = map(json!({ DATA_CLASS: "V3", KPI_CLASS: "V3" }));
+    assert!(
+        class_changes(&definition, &stored_before, &derived_after).is_empty(),
+        "a derived class read the same"
+    );
+    stored_before.insert(KPI_CLASS.to_owned(), json!("V1"));
+    assert!(needs_four_eyes(&class_changes(
+        &definition,
+        &stored_before,
+        &derived_after
+    )));
+}

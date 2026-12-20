@@ -76,6 +76,9 @@ struct Org {
     web: OrgUnit,
     data: OrgUnit,
     lead: User,
+    /// A second holder of the lead's keys on Web: approves class changes
+    /// from or to V3 (CLS-01.7).
+    second: User,
     member: User,
     above: User,
 }
@@ -90,7 +93,12 @@ async fn org() -> Org {
     app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, lead.id, web.id)
         .await
         .expect("role");
+    let second = join(&web).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, second.id, web.id)
+        .await
+        .expect("role");
     Org {
+        second,
         member: join(&web).await,
         above: join(&department).await,
         lead,
@@ -149,6 +157,15 @@ async fn update(app: &Application, user: &User, values: Value, mcp: bool) -> (u1
     }
 }
 
+/// A REST update that moves a class from or to V3 waits for a second
+/// person (CLS-01.7): the second lead approves it; the approval's answer.
+async fn update_approved(app: &Application, org: &Org, values: Value) -> (u16, Value) {
+    let (status, body) = update(app, &org.lead, values, false).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body["meta"]["pending"].is_object(), "waits for a second person: {body}");
+    doors::rest(app, &org.second, command("software_catalog.meta.approve"), &at(PORTAL)).await
+}
+
 #[laravel::test]
 async fn the_fields_come_from_the_definition_req_cat_04_1_c47e(app: Application) {
     let org = org().await;
@@ -185,11 +202,10 @@ async fn the_fields_come_from_the_definition_req_cat_04_1_c47e(app: Application)
         "the team's lead"
     );
 
-    let (status, body) = update(
+    let (status, body) = update_approved(
         &app,
-        &org.lead,
+        &org,
         classes("V3", "V1", "V2", json!({ "owning_unit": org.web.id })),
-        false,
     )
     .await;
     assert_eq!(status, 200, "{body}");
@@ -217,10 +233,10 @@ async fn v4_is_refused_and_v3_code_is_hidden_in_zone_n(app: Application) {
             (422, Some(format!("{field}: V4 is never processed by the platform")))
         );
     }
-    let (status, body) = update(&app, &org.lead, classes("V3", "V2", "V3", json!({})), false).await;
+    let (status, body) = update_approved(&app, &org, classes("V3", "V2", "V3", json!({}))).await;
     assert_eq!(status, 200, "V3 data and docs leave the entry shown: {body}");
     assert_eq!(body["has_docs"], false, "the portal has no docs annotation");
-    let (status, body) = update(&app, &org.lead, json!({ "confidentiality_code": "V3" }), false).await;
+    let (status, body) = update_approved(&app, &org, json!({ "confidentiality_code": "V3" })).await;
     assert_eq!(
         (status, body),
         (
@@ -551,7 +567,7 @@ async fn the_data_class_governs_data_and_a_change_is_announced_req_cat_04_2_e7e0
     assert_eq!(data_class(PORTAL).await.expect("class"), InformationClass::V1);
     assert_eq!(heard(PORTAL), ["V2->V1"]);
     // REST: the MCP door writes no V3 class (the_mcp_door_writes_no_class_above_its_clearance).
-    let (status, _) = update(&app, &org.lead, classes("V1", "V3", "V2", json!({})), false).await;
+    let (status, _) = update_approved(&app, &org, classes("V1", "V3", "V2", json!({}))).await;
     assert_eq!(status, 200);
     assert_eq!(
         heard(PORTAL),
@@ -633,7 +649,7 @@ async fn an_editor_sets_the_kpi_class_and_v4_is_refused_req_cls_01_1_e684(app: A
     );
     let mut values = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
     values["confidentiality_kpi"] = json!("V3");
-    let (status, body) = update(&app, &org.lead, values, false).await;
+    let (status, body) = update_approved(&app, &org, values).await;
     assert_eq!(
         (status, body["meta"]["values"]["confidentiality_kpi"].clone()),
         (200, json!("V3")),
@@ -650,11 +666,11 @@ async fn an_editor_sets_the_kpi_class_and_v4_is_refused_req_cls_01_1_e684(app: A
     app::bundles::software_catalog::meta::store(PORTAL, &stored)
         .await
         .expect("store");
-    let (status, body) = update(
+    // KPI V1 -> V3 waits for the second lead (CLS-01.7).
+    let (status, body) = update_approved(
         &app,
-        &org.lead,
+        &org,
         classes("V3", "V1", "V1", json!({ "owning_unit": org.web.id })),
-        false,
     )
     .await;
     assert_eq!(status, 200, "{body}");
@@ -676,7 +692,7 @@ async fn the_mcp_door_writes_no_class_above_its_clearance(app: Application) {
     let (status, body) = update(&app, &org.lead, values.clone(), true).await;
     assert_eq!(status, 403, "{body}");
     assert!(body.to_string().contains("held"), "{body}");
-    let (status, body) = update(&app, &org.lead, values, false).await;
+    let (status, body) = update_approved(&app, &org, values).await;
     assert_eq!(status, 200, "REST is no connection: {body}");
     let mut lower = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
     lower["confidentiality_kpi"] = json!("V1");
@@ -753,7 +769,7 @@ async fn the_service_page_shows_the_four_class_groups_req_cls_01_5_7772(app: App
     portal(&org.web).await;
     let mut values = classes("V2", "V1", "V3", json!({ "owning_unit": org.web.id }));
     values["confidentiality_kpi"] = json!("V1");
-    let (status, body) = update(&app, &org.lead, values, false).await;
+    let (status, body) = update_approved(&app, &org, values).await;
     assert_eq!(status, 200, "{body}");
     let response = app
         .get("/catalog/component/default/portal")
@@ -791,7 +807,7 @@ async fn the_catalog_list_shows_the_four_class_groups_req_cls_01_6_a6d7(app: App
     portal(&org.web).await;
     let mut values = classes("V2", "V1", "V1", json!({ "owning_unit": org.web.id }));
     values["confidentiality_kpi"] = json!("V3");
-    let (status, body) = update(&app, &org.lead, values, false).await;
+    let (status, body) = update_approved(&app, &org, values).await;
     assert_eq!(status, 200, "{body}");
     let response = app.get("/catalog").acting_as(&org.member).await;
     let page = response.assert_ok().assert_inertia();
@@ -868,5 +884,201 @@ async fn an_empty_class_value_is_classed_as_its_default(_app: Application) {
     assert_eq!(
         highest_class(PORTAL, raised.as_object()).await.expect("class"),
         InformationClass::V3
+    );
+}
+
+/// CLS-01.7: a change of a class group from or to V3 applies only after a
+/// second holder of the key approves it; until then the old value applies.
+/// Who asked cannot approve, nor can anyone without the key; other edits
+/// wait; below V3 the editor's key is enough.
+#[laravel::test]
+async fn a_class_change_from_or_to_v3_waits_for_a_second_person_req_cls_01_7_0df6(app: Application) {
+    use app::bundles::software_catalog::meta;
+    let org = org().await;
+    portal(&org.web).await;
+    let portal_at = at(PORTAL);
+    let approve =
+        async |user: &User| doors::rest(&app, user, command("software_catalog.meta.approve"), &portal_at).await;
+    let at_v2 = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
+    let (status, body) = update(&app, &org.lead, at_v2.clone(), false).await;
+    assert_eq!(
+        (status, body["meta"]["pending"].clone()),
+        (200, Value::Null),
+        "below V3: applies at once {body}"
+    );
+
+    let mut raised = at_v2.clone();
+    raised["confidentiality_kpi"] = json!("V3");
+    let (status, body) = update(&app, &org.lead, raised.clone(), false).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["meta"]["pending"],
+        json!({ "requested_by": org.lead.name, "own": true, "may_approve": false, "changes": [
+            { "key": "confidentiality_kpi", "label": "Vertraulichkeitsklasse der Kennzahlen", "before": "V2", "after": "V3" }
+        ] })
+    );
+    assert_eq!(
+        body["meta"]["values"]["confidentiality_kpi"], "V2",
+        "the old value applies"
+    );
+    assert_eq!(
+        meta::values_of(PORTAL).await.expect("values")["confidentiality_kpi"],
+        "V2"
+    );
+    let (status, seen) = show(&app, &org.second).await;
+    assert_eq!(
+        (status, seen["meta"]["pending"]["may_approve"].clone()),
+        (200, json!(true))
+    );
+    assert_eq!(
+        show(&app, &org.member).await.1["meta"]["pending"],
+        Value::Null,
+        "only who may edit sees it"
+    );
+
+    let (status, body) = update(&app, &org.second, at_v2.clone(), false).await;
+    assert_eq!(status, 409, "other edits wait: {body}");
+    let (status, body) = approve(&org.lead).await;
+    assert_eq!(status, 403, "not who asked: {body}");
+    let (status, _) = approve(&org.member).await;
+    assert_eq!(status, 403, "not without the key");
+    let (status, body) = approve(&org.second).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["meta"]["values"]["confidentiality_kpi"], "V3", "applies now");
+    assert_eq!(body["meta"]["pending"], Value::Null);
+    assert_eq!(approve(&org.second).await.0, 404, "approved once");
+
+    // Down from V3 waits too; withdrawn, nothing changes.
+    let (status, body) = update(&app, &org.lead, at_v2.clone(), false).await;
+    assert_eq!(
+        (status, body["meta"]["values"]["confidentiality_kpi"].clone()),
+        (200, json!("V3"))
+    );
+    assert_eq!(
+        doors::rest(
+            &app,
+            &org.member,
+            command("software_catalog.meta.withdraw"),
+            &at(PORTAL)
+        )
+        .await
+        .0,
+        403,
+        "not without the key"
+    );
+    let (status, body) = doors::rest(
+        &app,
+        &org.second,
+        command("software_catalog.meta.withdraw"),
+        &at(PORTAL),
+    )
+    .await;
+    assert_eq!(
+        (status, body["meta"]["pending"].clone()),
+        (200, Value::Null),
+        "rejected by the second"
+    );
+    assert_eq!(
+        meta::values_of(PORTAL).await.expect("values")["confidentiality_kpi"],
+        "V3"
+    );
+    assert_eq!(
+        doors::rest(
+            &app,
+            &org.member,
+            command("software_catalog.meta.withdraw"),
+            &at(PORTAL)
+        )
+        .await
+        .0,
+        403
+    );
+}
+
+/// Two approvals at once apply a waiting class change once (CLS-01.7).
+#[laravel::test]
+async fn two_approvals_at_once_apply_a_class_change_once(app: Application) {
+    let org = org().await;
+    portal(&org.web).await;
+    let third = join(&org.web).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, third.id, org.web.id)
+        .await
+        .expect("role");
+    let (status, body) = update(
+        &app,
+        &org.lead,
+        classes("V3", "V1", "V2", json!({ "owning_unit": org.web.id })),
+        false,
+    )
+    .await;
+    assert!(status == 200 && body["meta"]["pending"].is_object(), "{body}");
+    let approve = command("software_catalog.meta.approve");
+    let portal_at = at(PORTAL);
+    let (first, second) = tokio::join!(
+        doors::rest(&app, &org.second, approve, &portal_at),
+        doors::rest(&app, &third, approve, &portal_at),
+    );
+    let mut statuses = [first.0, second.0];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 404], "{first:?} {second:?}");
+}
+
+/// CLS-01.7: a request holds only the classes. The other fields of the same
+/// save apply at once; the approver sees and applies exactly the waiting
+/// classes over what is stored then; and approving over MCP is cleared for
+/// the classes it would set, so a door cleared up to V2 cannot approve V3.
+#[laravel::test]
+async fn only_the_classes_wait_and_an_approval_is_cleared_for_them(app: Application) {
+    use app::bundles::software_catalog::meta;
+    let org = org().await;
+    portal(&org.web).await;
+    let mut values = classes("V2", "V1", "V2", json!({ "owning_unit": org.web.id }));
+    values["confidentiality_kpi"] = json!("V3");
+    values["stakeholders"] = json!([{ "unit": org.data.id, "role": "Betrieb" }]);
+    let (status, body) = update(&app, &org.lead, values, false).await;
+    assert_eq!(status, 200, "{body}");
+    let stored = meta::values_of(PORTAL).await.expect("values");
+    assert_eq!(
+        stored["stakeholders"],
+        json!([{ "unit": org.data.id, "role": "Betrieb" }]),
+        "applies at once"
+    );
+    assert_eq!(
+        meta::class_for(&stored, ulb_bundle_software_catalog::meta::Governs::Kpi),
+        ulb_core::InformationClass::V2,
+        "the class waits"
+    );
+    let changes = show(&app, &org.second).await.1["meta"]["pending"]["changes"].clone();
+    let keys: Vec<&str> = changes
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|change| change["key"].as_str())
+        .collect();
+    assert_eq!(
+        keys,
+        ["confidentiality_code", "confidentiality_kpi"],
+        "the classes of the save wait together, nothing else"
+    );
+
+    let (status, body) = doors::tool(&app, &org.second, command("software_catalog.meta.approve"), &at(PORTAL)).await;
+    assert_eq!(status, 403, "the MCP door is cleared up to V2: {body}");
+    assert!(body.to_string().contains("held"), "{body}");
+    assert_eq!(
+        meta::class_for(
+            &meta::values_of(PORTAL).await.expect("values"),
+            ulb_bundle_software_catalog::meta::Governs::Kpi
+        ),
+        ulb_core::InformationClass::V2
+    );
+
+    let (status, body) = doors::rest(&app, &org.second, command("software_catalog.meta.approve"), &at(PORTAL)).await;
+    assert_eq!(status, 200, "{body}");
+    let stored = meta::values_of(PORTAL).await.expect("values");
+    assert_eq!(stored["confidentiality_kpi"], "V3");
+    assert_eq!(
+        stored["stakeholders"],
+        json!([{ "unit": org.data.id, "role": "Betrieb" }]),
+        "kept"
     );
 }

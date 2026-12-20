@@ -220,6 +220,15 @@ export interface MetaView {
     stakeholders: StakeholderView[];
     problems: string[];
     may_edit: boolean;
+    /** A class change from or to V3 that waits for a second person (CLS-01.7); only for who may edit. */
+    pending: PendingView | null;
+}
+
+export interface PendingView {
+    requested_by: string | null;
+    own: boolean;
+    may_approve: boolean;
+    changes: { key: string; label: string; before: string; after: string }[];
 }
 
 export interface Choice {
@@ -298,4 +307,9 @@ export function valuesOf(definition: MetaDefinition, form: MetaForm): Record<str
 /** The address of `software_catalog.meta.update` for a full reference `kind:namespace/name`. */
 export function metaPath(reference: string): string {
     return `/api${entityPath(reference)}/meta`;
+}
+
+/** Where a waiting class change is approved (POST) or withdrawn (DELETE). */
+export function requestPath(reference: string, approve: boolean): string {
+    return `${metaPath(reference)}/${approve ? 'approve' : 'request'}`;
 }

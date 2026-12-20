@@ -357,6 +357,19 @@ pub async fn update_meta(
         None => None,
     };
     meta::update(editor_id, &reference, source.as_ref(), input).await?;
+    shown_after_change(editor_id, &reference, kind, namespace, name).await
+}
+
+/// The entity after a change of its extra information: hidden when this
+/// zone no longer admits its entry.
+async fn shown_after_change(
+    editor_id: u64,
+    reference: &str,
+    kind: &str,
+    namespace: &str,
+    name: &str,
+) -> laravel::Result<Updated> {
+    let reference = reference.to_owned();
     let values = meta::values_of(&reference).await?;
     if !meta::admitted(Some(&values)) {
         let class = meta::class_for(&values, ulb_bundle_software_catalog::meta::Governs::Entry);
@@ -372,6 +385,36 @@ pub async fn update_meta(
     Ok(Updated::Shown(Box::new(
         detail(editor_id, kind, namespace, name).await?,
     )))
+}
+
+/// Approves or withdraws the class change that waits for a second person
+/// (CLS-01.7) of an entity, and shows the entity as
+/// [`update_meta`] does.
+///
+/// # Errors
+///
+/// `404` for an entity the catalog does not hold; as [`meta::approve`] and
+/// [`meta::withdraw`].
+pub async fn decide_class_request(
+    user_id: u64,
+    kind: &str,
+    namespace: &str,
+    name: &str,
+    approve: bool,
+) -> laravel::Result<Updated> {
+    let (entity, _) = find(kind, namespace, name).await?;
+    let reference = entity.reference.to_string();
+    let row = CatalogEntity::first_where(CatalogEntity::entity_ref.eq(reference.as_str())).await?;
+    let source = match &row {
+        Some(row) => CatalogSource::first_where(CatalogSource::source.eq(row.source.as_str())).await?,
+        None => None,
+    };
+    if approve {
+        meta::approve(user_id, &reference, source.as_ref()).await?;
+    } else {
+        meta::withdraw(user_id, &reference, source.as_ref()).await?;
+    }
+    shown_after_change(user_id, &reference, kind, namespace, name).await
 }
 
 /// What storing a source changed.
