@@ -27,7 +27,14 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 
 | Criterion | What is checked | Release 1 |
 |---|---|---|
-| CLS-01 | Klassengruppen je Dienst: Daten, Code, Kennzahlen, Doku (whole requirement, split into criteria when its slice is built) | gap #706 |
+| CLS-01.1 | An editor sets the KPI class field V1 to V3; V4 and a missing value are refused | gap #706 |
+| CLS-01.2 | A service saved before the KPI group reads its data class as KPI class | gap #706 |
+| CLS-01.3 | Metrics of a service are shown by the KPI class, also to whom the data class hides them | gap #706 |
+| CLS-01.4 | KPI clearance below the data class gets only aggregates with every group at least the minimum rows | gap #706 |
+| CLS-01.5 | The service page shows the four class groups side by side | gap #706 |
+| CLS-01.6 | The catalog list shows the four class groups of each entry | gap #706 |
+| CLS-01.7 | A class change from or to V3 applies only after a second person's approval | gap #706 |
+| CLS-01.8 | A further class field in the definition appears in form, REST, MCP and page without code | gap #706 |
 | CLS-02 | Vertraulichkeitsklasse je Artefakt im ERP (whole requirement, split into criteria when its slice is built) | gap #707 |
 | CLS-03 | KI-Freigabe nach Kontextklasse und Modell (whole requirement, split into criteria when its slice is built) | gap #708 |
 | DOC-01 | OKF-Bündel in jedem GitLab-Projekt (whole requirement, split into criteria when its slice is built) | gap #672 |
