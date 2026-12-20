@@ -708,7 +708,11 @@ async fn a_stakeholder_sees_where_each_section_can_be_looked_at_req_stk_01_2_e87
         section(&seen, "1")["environment"],
         json!({ "name": "review/filter", "url": "https://1.example.test" })
     );
-    assert_eq!(section(&seen, "2")["environment"], Value::Null, "a section without work items");
+    assert_eq!(
+        section(&seen, "2")["environment"],
+        Value::Null,
+        "a section without work items"
+    );
     // Live: production.
     environment(PROJECT, 3, "production", "production").await?;
     let (_, seen) = chain(&app, &org.stranger, &id).await;

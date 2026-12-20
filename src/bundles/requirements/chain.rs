@@ -254,7 +254,12 @@ async fn sections_of(
     let sections = version.as_ref().map(read_sections).unwrap_or_default();
     let (links, facts) = linked(requirement.id).await?;
     let released = requirement.released_version.is_some();
-    let staged: Vec<(ulb_bundle_requirements::Section, Stage, usize, Option<SectionEnvironment>)> = sections
+    let staged: Vec<(
+        ulb_bundle_requirements::Section,
+        Stage,
+        usize,
+        Option<SectionEnvironment>,
+    )> = sections
         .into_iter()
         .map(|section| {
             let linked: Vec<&Facts> = links
