@@ -7,7 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T13:00:00Z }
 x-ulb-issue: 707
 x-ulb-origin: conversation
 x-ulb-system: core
-x-ulb-aspects: open
+x-ulb-aspects: 117ac7e53c51c523
 sources:
   - id: owner-sm
     resource: project thread "Design docs-as-code concept for GitLab projects", 2026-12-17 12:13 UTC
@@ -34,15 +34,32 @@ Confluence-like functions, good requirements management and issues.
 
 ## Criteria
 
-- **CLS-02.1** Requirements, tickets, wiki pages, knowledge articles and chat spaces have a class field; the default is the docs class of their service (CLS-01), or V2 without service
-- **CLS-02.2** The class can be raised by anyone who may edit; lowering below the default needs the four-eyes approval and a reason
-- **CLS-02.3** On save a deterministic check looks for personal data patterns (names from the directory, matriculation numbers, mail addresses, birth dates, IBAN); a hit proposes raising to V3, a person decides
-- **CLS-02.4** Reading, search, palette, MCP and exports respect the artefact class like the data access rules (#366 ff.); a hidden artefact answers like a missing one
-- **CLS-02.5** The class is shown as a badge on every artefact and in lists
+The owner's five points, one criterion per aspect (split 2026-12-20).
+
+- **CLS-02.1** A requirement carries a class V1, V2 or V3; a new one takes the docs class of the service it names, or V2 without a service
+- **CLS-02.2** A ticket carries a class V1, V2 or V3; a new one takes the docs class of the service it names, or V2 without a service
+- **CLS-02.3** A wiki page carries a class V1, V2 or V3; a new one takes the docs class of the service it names, or V2 without a service
+- **CLS-02.4** A knowledge article carries a class V1, V2 or V3; a new one takes the docs class of the service it names, or V2 without a service
+- **CLS-02.5** A chat space carries the class of its space; a new space without one is V2
+- **CLS-02.6** A person who may edit an artefact raises its class at once, without approval
+- **CLS-02.7** Lowering an artefact's class below its default takes effect only after a second person with the key approves it, and the request names a reason
+- **CLS-02.8** Saving an artefact whose text holds a personal data pattern (a name from the directory, a matriculation number, a mail address, a birth date, an IBAN) proposes V3; the class changes only when a person accepts
+- **CLS-02.9** A person whose clearance does not reach an artefact's class gets the answer of a missing artefact (404) on its page, over REST and over MCP
+- **CLS-02.10** Search and the command palette leave out artefacts above the reader's clearance
+- **CLS-02.11** The MCP door answers a command on an artefact above its clearance as held (403)
+- **CLS-02.12** An export leaves out artefacts above the reader's clearance
+- **CLS-02.13** Every artefact page shows the artefact's class as a badge
+- **CLS-02.14** Every artefact list shows each row's class as a badge
 
 ## Decisions
 
 * **[E]** Owner 2026-12-17 12:57 UTC: code may be V1 while data mentioned in requirements is V3; separating this decides whether an AI agent may help.
+* **[V]** 2026-12-20: an artefact names its service by a catalog reference (`component:default/opac`); none named means V2. The default is set when the artefact is created; a later change of the service's docs class does not move existing artefacts, a lower default is only the bound below which four eyes apply.
+* **[V]** 2026-12-20: the clearance check is the data access rule of #366 (`may_view` with the class and the owning team of the artefact's space), the same as BI and metrics; the space's team stays the owner. A hidden artefact answers 404 like a missing one, as the V4 flag does.
+* **[V]** 2026-12-20: chat messages have no class of their own; the space is the chat's artefact, its existing `spaces.class` is its class (CLS-02.5).
+* **[V]** 2026-12-20: knowledge articles do not exist yet; CLS-02.4 is built with the knowledge base (KNW-01, #687). No export of artefacts exists yet; CLS-02.12 is built with the first one, the reports of DOC-05 (#676).
+* **[V]** 2026-12-20: the personal data check (CLS-02.8) is deterministic pattern matching on save (no AI): it only proposes; a person decides. Lowering (CLS-02.7) uses the same request table pattern as CLS-01.7, with a reason column.
+* **[V]** Slices: 1 = class, default, gate, search, MCP, badges for requirements, tickets, wiki and chat spaces (.1-.3, .5, .6, .9-.11, .13, .14); 2 = four eyes for lowering (.7); 3 = personal data check (.8).
 
 Origin: a conversation with the owner. In release 1 by the owner's
 decision of 2026-12-17 18:02 UTC (the concept is the central idea of the

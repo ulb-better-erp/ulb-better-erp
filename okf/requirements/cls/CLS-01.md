@@ -50,7 +50,8 @@ Confluence-like functions, good requirements management and issues.
 * **[E]** Owner 2026-12-17 14:11 UTC: classes grouped by data, code, KPIs and docs, for an AI-native platform.
 * **[V]** Extends CAT-04 and #338 (data, code, docs) by the KPI group; existing values copy the data class into the KPI class by migration.
 * **[V]** 2026-12-20, split into one criterion per aspect when the slice started: the class report of the original CLS-01.4 belongs to DOC-05 (#676) and the mirror into the repository to DOC-04 (#675), so they are criteria there, not here. Metrics reports (DORA) are counted from GitLab's delivery data, not from the service's data rows, so the KPI class governs them without the group minimum; the minimum (CLS-01.4) applies where an aggregate is computed over the service's data, the gold datasets of the BI platform.
-* **[V]** Four eyes from V3 on (CLS-01.7) go through the approvals bundle (#44) like the other four-eyes decisions of the catalog; below V3 the editor's key is enough, as before.
+* **[V]** Four eyes from V3 on (CLS-01.7): below V3 the editor's key is enough, as before. Changed 2026-12-20 while building: a request waits in its own table `catalog_class_requests` (classes only; the other fields apply at once) and a second holder of `software_catalog.manage` approves it, the requester may withdraw it. The approvals bundle (#44) was not used, since its rules are set per department and would have blocked a catalog without them.
+* **[V]** 2026-12-20: the group minimum of CLS-01.4 counts rows of the gold table (`HAVING COUNT(*)`), default 5, configurable by `ULB_BI_MIN_GROUP_ROWS`, never below 2. Open risk, not covered by the criterion: differences of two allowed queries and `min`/`max` measures can still reveal a small group.
 
 Origin: a conversation with the owner. In release 1 by the owner's
 decision of 2026-12-17 18:02 UTC (the concept is the central idea of the
