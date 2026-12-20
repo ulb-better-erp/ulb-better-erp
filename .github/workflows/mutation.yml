@@ -69,6 +69,7 @@ jobs:
         outputs:
             select: ${{ steps.mode.outputs.select }}
             shards: ${{ steps.shards.outputs.shards }}
+            coverage-seconds: ${{ steps.coverage.outputs.seconds }}
         services:
             postgres:
                 image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
@@ -120,8 +121,12 @@ jobs:
             # integration tests, without doc tests. A failing program still
             # counts: the map marks it to run for every mutant of its package.
             - name: Coverage of every test program
+              id: coverage
               if: steps.mode.outputs.select == 'true'
-              run: bash .github/scripts/mutation-coverage.sh
+              run: |
+                  start=$SECONDS
+                  bash .github/scripts/mutation-coverage.sh
+                  echo "seconds=$((SECONDS - start))" >> "$GITHUB_OUTPUT"
             - name: The test map
               if: steps.mode.outputs.select == 'true'
               run: |
@@ -306,6 +311,31 @@ jobs:
                     gh issue edit "$number" --body-file body.md
                   fi
 
+    # The merge queue runs the same coverage script (ci.yml, job
+    # mutation-map). On 2026-12-20 it had grown past that job's timeout
+    # unnoticed and every queue entry was cancelled (#667). The night
+    # measures it first: above half of the queue job's timeout the night is
+    # red and opens its issue, long before the queue cuts the job off. Test
+    # in crates/xtask/tests/queue_map_budget.rs.
+    queue-budget:
+        name: Coverage run within the merge queue's budget
+        needs: test-map
+        if: needs.test-map.outputs.select == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - name: The coverage run takes at most half the queue job's timeout
+              env:
+                  TOOK: ${{ needs.test-map.outputs.coverage-seconds }}
+                  # Half of timeout-minutes of ci.yml's job mutation-map, in seconds.
+                  BUDGET_SECONDS: 600
+              run: |
+                  echo "The coverage run took ${TOOK:-?} s, the budget is $BUDGET_SECONDS s."
+                  if [ -z "$TOOK" ] || [ "$TOOK" -gt "$BUDGET_SECONDS" ]; then
+                    echo "::error::The coverage run of the test map is above half the merge queue's timeout: make it faster (.github/scripts/mutation-coverage.sh) before the queue cancels its entries."
+                    exit 1
+                  fi
+
     # CodeQL belongs to the daily full run (okf/ops/way-of-working.md); a
     # red analysis fails the night like a red shard.
     codeql:
@@ -320,13 +350,14 @@ jobs:
     # issue, so floors are never hidden behind a broken run (reference #844).
     failure-issue:
         name: Issue for a night that failed before the gate
-        needs: [test-map, mutation-shard, mutation-v3, mutation, codeql]
+        needs: [test-map, queue-budget, mutation-shard, mutation-v3, mutation, codeql]
         # A job cut off by its timeout-minutes ends as cancelled, not failed:
         # that night opened no issue (#758, #615; test in
         # crates/xtask/tests/failed_or_cancelled.rs).
         if: >-
             always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
             (contains(fromJSON('["failure","cancelled"]'), needs.test-map.result) ||
+            contains(fromJSON('["failure","cancelled"]'), needs.queue-budget.result) ||
             contains(fromJSON('["failure","cancelled"]'), needs.mutation-shard.result) ||
             contains(fromJSON('["failure","cancelled"]'), needs.mutation-v3.result) ||
             contains(fromJSON('["failure","cancelled"]'), needs.codeql.result) ||
@@ -344,6 +375,7 @@ jobs:
                   RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
                   TITLE: Nightly mutation run failed before the gate
                   MAP: ${{ needs.test-map.result }}
+                  BUDGET: ${{ needs.queue-budget.result }}
                   SHARDS: ${{ needs.mutation-shard.result }}
                   V3: ${{ needs.mutation-v3.result }}
                   MERGE: ${{ needs.mutation.result }}
@@ -351,7 +383,7 @@ jobs:
               run: |
                   {
                     printf 'The nightly complete mutation run of main (%s) failed before the gate, so no file was checked against its floor:\n\n' "$RUN"
-                    printf -- '- Test map: %s\n' "$MAP"
+                    printf -- '- Test map: %s\n- Coverage run within the merge queue budget: %s\n' "$MAP" "$BUDGET"
                     printf -- '- Mutation shards: %s\n- Zone V3 build: %s\n- Merge and gate job: %s\n- CodeQL: %s\n' "$SHARDS" "$V3" "$MERGE" "$CODEQL"
                     printf '\nA cancelled shard ran into its timeout-minutes: lower per_shard of its plan in crates/xtask/src/mutation/shards.rs (okf/ops/ci.md). Find the failing step in the log of the run. Updated every night until the run is green; close this issue when it is.\n'
                   } > body.md
