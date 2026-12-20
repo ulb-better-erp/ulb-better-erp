@@ -154,11 +154,13 @@ function Entry({ entity, filter }: { entity: Listed; filter: Filter }) {
             )}
             {entity.tags.length > 0 && <span className={muted}>{entity.tags.join(', ')}</span>}
             {entity.classes.length > 0 && (
-                <ul aria-label={t('catalog.classes')} className={`${muted} flex w-full flex-wrap items-center gap-2`}>
-                    {entity.classes.map((group) => (
-                        <li key={group.key}>{t('catalog.classValue', { label: group.label, class: group.class })}</li>
-                    ))}
-                </ul>
+                // Text, not a nested list: an entry stays one list item of the catalog's list.
+                <p className={`${muted} w-full`}>
+                    <span className="sr-only">{t('catalog.classes')}: </span>
+                    {entity.classes
+                        .map((group) => t('catalog.classValue', { label: group.label, class: group.class }))
+                        .join(' · ')}
+                </p>
             )}
             {entity.suspended_connections > 0 && (
                 <span className="rounded border border-red-700 px-2 py-0.5 text-sm text-red-800 dark:border-red-400 dark:text-red-300">
