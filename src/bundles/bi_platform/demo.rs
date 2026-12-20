@@ -4,7 +4,8 @@
 //! clearance there; the harvester has no extra information, so it counts
 //! as V2 owned by the root. A dashboard over the OPAC model lies in the
 //! space of Team 1.1.1, imported like a certified file. A local LLM
-//! provider (#415) is configured with some usage of today.
+//! provider (#415) is configured with some usage of today and one audited
+//! chat turn (#416).
 
 use ulb_bundle_bi_platform::{self as rules, DatasetInput};
 
@@ -181,5 +182,27 @@ async fn seed_provider(admin_id: u64) -> laravel::Result<()> {
     })
     .map_err(|error| laravel::abort_with(500, format!("demo provider: {error}")))?;
     super::llm::store_provider(&provider).await?;
-    super::llm::count("lokal", admin_id, 120).await
+    super::llm::count("lokal", admin_id, 120).await?;
+    seed_turn(admin_id).await
+}
+
+/// One audited chat turn of the admin (#416) that proposed the demo
+/// dashboard, recorded like a real one.
+async fn seed_turn(admin_id: u64) -> laravel::Result<()> {
+    let tool = |tool: &str| super::chat::ToolRecord {
+        tool: tool.to_owned(),
+        status: 200,
+    };
+    let turn = super::chat::Turn {
+        provider: "lokal".to_owned(),
+        model: "llama3.2".to_owned(),
+        answer: Some("Ich schlage drei Kacheln vor.".to_owned()),
+        proposal: Some(demo_spec()),
+        errors: Vec::new(),
+        tool_calls: vec![tool("models"), tool("describe"), tool("query"), tool("propose")],
+        steps: 4,
+        tokens: 120,
+        stopped: None,
+    };
+    super::chat_audit::record(admin_id, "Wie viele OPAC-Tickets kamen je Woche und Kanal?", &turn).await
 }

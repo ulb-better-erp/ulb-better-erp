@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::KEY;
+use super::super::KEY;
 use super::secrets::{MAX_VALUE_BYTES, NAME_PATTERN, destroy, index, store};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, NeverForAgent, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,

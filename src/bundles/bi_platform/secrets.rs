@@ -22,7 +22,7 @@ use ulb_core::org::OrgTree;
 use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access::{self as access, Source};
 
-use super::pipelines::AUTHOR;
+use super::AUTHOR;
 use crate::org::load_tree;
 use crate::zones::ZONE;
 

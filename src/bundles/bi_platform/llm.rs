@@ -329,9 +329,93 @@ pub(super) async fn count(provider: &str, user_id: u64, tokens: u64) -> laravel:
     Ok(())
 }
 
+/// Reserves `tokens` of `user_id` at `provider` before a call: in one
+/// statement, so parallel calls of one person each see the reservations
+/// of the others (B16). Admitted while the person used less than the
+/// daily budget today and the provider less than its monthly budget.
+/// Answers the day the tokens are counted on.
+///
+/// [V] The monthly sum is read without a lock: parallel calls of
+/// different persons may pass it together, so a provider's month can end
+/// over its budget by at most one reservation per parallel call, which
+/// the request limits ([`rules::check_question`]) keep small.
+///
+/// # Errors
+///
+/// `429` naming the budget that is used up; a database error.
+async fn reserve(provider: &Provider, user_id: u64, tokens: u64) -> laravel::Result<String> {
+    let today = laravel::now().timestamp().strftime("%Y-%m-%d").to_string();
+    let name = &provider.name;
+    let add = i64::try_from(tokens).unwrap_or(i64::MAX);
+    let daily = i64::try_from(provider.daily_tokens_per_person).unwrap_or(i64::MAX);
+    let monthly = i64::try_from(provider.monthly_tokens).unwrap_or(i64::MAX);
+    let admitted: Option<i64> = laravel::db::query!(
+        "INSERT INTO bi_llm_usage (provider, user_id, day, tokens)
+         SELECT {name}, {user_id}, CAST({today} AS date), {add}
+          WHERE {daily} > 0
+            AND (SELECT coalesce(sum(tokens), 0) FROM bi_llm_usage
+                  WHERE provider = {name} AND day >= date_trunc('month', CAST({today} AS date))) < {monthly}
+         ON CONFLICT (provider, user_id, day) DO UPDATE SET tokens = bi_llm_usage.tokens + EXCLUDED.tokens
+          WHERE bi_llm_usage.tokens < {daily}
+         RETURNING tokens"
+    )
+    .scalar()
+    .await?;
+    if admitted.is_some() {
+        return Ok(today);
+    }
+    let (person, month) = (tokens_today(name, user_id).await?, tokens_this_month(name).await?);
+    let refusal = rules::allows(provider, person, month)
+        .err()
+        .unwrap_or(rules::BudgetError::Person {
+            used: person,
+            limit: provider.daily_tokens_per_person,
+        });
+    Err(laravel::abort_with(429, refusal.to_string()))
+}
+
+/// Corrects the tokens of `user_id` at `provider` on `day`, the day of the
+/// reservation, by `delta`: the tokens an answer cost minus the
+/// reservation, or the whole reservation back when no answer came.
+async fn settle(provider: &str, user_id: u64, day: &str, delta: i64) -> laravel::Result<()> {
+    laravel::db::query!(
+        "UPDATE bi_llm_usage SET tokens = GREATEST(tokens + {delta}, 0)
+          WHERE provider = {provider} AND user_id = {user_id} AND day = CAST({day} AS date)"
+    )
+    .statement()
+    .await?;
+    Ok(())
+}
+
+/// The class up to which result rows may go to `provider` (#369): its
+/// connection's clearance.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn cleared(provider: &Provider) -> laravel::Result<ulb_core::InformationClass> {
+    connections::cleared(&rules::kind(&provider.name)).await
+}
+
+/// Tokens `user_id` has left today at `provider`: the smaller of the
+/// person's daily and the provider's monthly rest.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn tokens_left(provider: &Provider, user_id: u64) -> laravel::Result<u64> {
+    let person = tokens_today(&provider.name, user_id).await?;
+    let month = tokens_this_month(&provider.name).await?;
+    Ok(provider
+        .daily_tokens_per_person
+        .saturating_sub(person)
+        .min(provider.monthly_tokens.saturating_sub(month)))
+}
+
 /// Sends `request` to `provider` for `user_id`: refused before sending when
-/// a budget is used up (`429`) or in zone V3 (`422`); the tokens of the
-/// answer are counted.
+/// a budget is used up (`429`) or in zone V3 (`422`). An estimate of the
+/// prompt plus the request's `max_tokens` ([`rules::reservation`]) is
+/// reserved before sending and settled to the tokens the answer cost.
 ///
 /// # Errors
 ///
@@ -344,14 +428,31 @@ pub async fn complete(user_id: u64, provider: &Provider, request: &ChatRequest) 
             format!("model: one of {}", provider.models.join(", ")),
         ));
     }
-    let (today, month) = (
-        tokens_today(&provider.name, user_id).await?,
-        tokens_this_month(&provider.name).await?,
-    );
-    rules::allows(provider, today, month).map_err(|error| laravel::abort_with(429, error.to_string()))?;
-    let answer = send(provider, request).await?;
-    count(&provider.name, user_id, answer.usage.total()).await?;
-    Ok(answer)
+    let reserved = rules::reservation(request);
+    let day = reserve(provider, user_id, reserved).await?;
+    let held = i64::try_from(reserved).unwrap_or(i64::MAX);
+    match send(provider, request).await {
+        Ok(answer) => {
+            let used = i64::try_from(rules::charge(answer.usage, reserved)).unwrap_or(i64::MAX);
+            settle(&provider.name, user_id, &day, used.saturating_sub(held)).await?;
+            Ok(answer)
+        }
+        Err(error) => {
+            settle(&provider.name, user_id, &day, -held).await?;
+            Err(error)
+        }
+    }
+}
+
+/// The short request of [`test`]: "OK" from the default model.
+#[must_use]
+pub fn test_request(provider: &Provider) -> ChatRequest {
+    ChatRequest {
+        model: provider.default_model.clone(),
+        messages: vec![Message::text(Role::User, "Antworte nur mit: OK")],
+        tools: Vec::new(),
+        max_tokens: 5,
+    }
 }
 
 /// Asks provider `name` for a short reply with its default model. Needs
@@ -363,12 +464,7 @@ pub async fn complete(user_id: u64, provider: &Provider, request: &ChatRequest) 
 pub async fn test(user_id: u64, name: &str) -> laravel::Result<TestAnswer> {
     require_manage(user_id).await?;
     let provider = provider(Some(name)).await?;
-    let request = ChatRequest {
-        model: provider.default_model.clone(),
-        messages: vec![Message::text(Role::User, "Antworte nur mit: OK")],
-        tools: Vec::new(),
-        max_tokens: 5,
-    };
+    let request = test_request(&provider);
     let started = Instant::now();
     let answer = complete(user_id, &provider, &request).await?;
     Ok(TestAnswer {

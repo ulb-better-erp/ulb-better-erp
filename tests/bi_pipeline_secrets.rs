@@ -591,7 +591,7 @@ async fn no_command_taking_a_secret_is_offered_to_the_agent(app: Application) {
             entry.command
         );
     }
-    let fields = app::bundles::bi_platform::secrets::VALUE_FIELDS;
+    let fields = app::bundles::bi_platform::pipelines::secrets::VALUE_FIELDS;
     for command in app::registry::commands() {
         let schema = (command.input_schema)();
         let takes_secret = schema["properties"]

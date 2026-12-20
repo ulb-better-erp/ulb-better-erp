@@ -82,7 +82,7 @@ pub fn configure() -> ApplicationBuilder {
                 panic!("{problem}");
             }
             // Secret values are stored exactly as given (PIPE-16).
-            let untrimmed = crate::bundles::bi_platform::secrets::VALUE_FIELDS;
+            let untrimmed = crate::bundles::bi_platform::pipelines::secrets::VALUE_FIELDS;
             middleware.replace(laravel::http::middleware::TrimStrings::except(untrimmed));
             middleware.replace(laravel::http::middleware::ConvertEmptyStringsToNull::except(untrimmed));
             middleware.prepend(zones::zone_networks);

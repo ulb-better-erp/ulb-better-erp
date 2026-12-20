@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 
 import Panel from '../../approvals/Panel';
 import Chain from '../../requirements/Chain';
+import Parties from '../../requirements/Parties';
 import PenpotLinks from '../../requirements/PenpotLinks';
 import { t } from '../../i18n';
 import Editor from '../../requirements/Editor';
@@ -145,6 +146,7 @@ export default function Show({ requirement, limits }: Props) {
                 <div className="self-start">
                     {requirement.sees_space && <Panel artifact={requirement.ref} />}
                     <Chain requirementId={requirement.id} />
+                    {requirement.sees_space && <Parties requirementId={requirement.id} />}
                     <PenpotLinks requirementId={requirement.id} sections={shown.sections} />
                 </div>
             </div>

@@ -143,6 +143,48 @@ pub fn feedback(title: &str, key: &str, heading: &str, stage: Stage) -> String {
     format!("{title}: {name} ist jetzt {}.", stage.label())
 }
 
+/// An environment of a linked work item, as [`place`] needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place<'a> {
+    /// Its name, such as `review/teil-1`.
+    pub name: &'a str,
+    /// Where it runs; an environment without one is nowhere to look.
+    pub url: Option<&'a str>,
+    /// GitLab reports it available.
+    pub available: bool,
+    /// Its tier is `production`.
+    pub production: bool,
+    /// It is the review app of a merge request that is still open.
+    pub open_review_app: bool,
+    /// The stage of its work item.
+    pub item: Stage,
+}
+
+/// Where a stakeholder looks at a section in `stage` (STK-01): on test,
+/// the review app of an open merge request of a work item on test, else
+/// another available environment of such a work item that is not
+/// production; live, a production environment of a live work item; before
+/// that, nowhere. Only available environments with an address count.
+#[must_use]
+pub fn place<'a>(stage: Stage, places: &[Place<'a>]) -> Option<(&'a str, &'a str)> {
+    let candidates = || {
+        places
+            .iter()
+            .filter(move |place| place.available && place.item == stage)
+            .filter_map(|place| place.url.map(|url| (place, url)))
+    };
+    let pick = |wanted: &dyn Fn(&Place<'a>) -> bool| {
+        candidates()
+            .find(|(place, _)| wanted(place))
+            .map(|(place, url)| (place.name, url))
+    };
+    match stage {
+        Stage::OnTest => pick(&|place| place.open_review_app).or_else(|| pick(&|place| !place.production)),
+        Stage::Live => pick(&|place| place.production),
+        Stage::Submitted | Stage::Released | Stage::InProgress => None,
+    }
+}
+
 #[cfg(test)]
 #[path = "chain_tests.rs"]
 mod tests;

@@ -50,6 +50,34 @@ Decided by Claude under the owner's delegation; overridable.
   must be a required property of the input schema (checked at start).
   The schema is the contract MCP clients read: a field the command needs
   must be `required` there (test `every_needed_field_is_declared_required`).
+* **Input check [V]** (#882): the dispatcher checks every call against the
+  input schema (`ulb_core::registry::input_errors`, `src/registry/gate.rs`),
+  last before `run`: after read-only, write limit, switches, space hooks
+  and the MCP clearance, as Laravel answers route binding and
+  authorization before validation. Rights checks stay in `run`, so an
+  unauthorised caller with invalid input gets `422`; the check is pure
+  (schema plus input), so it tells nothing about data. A broken rule is
+  `422` with German field errors ("Das Feld „x“ hat höchstens 200
+  Zeichen."), dotted paths for nested fields, never the value; a present
+  path parameter outside its rule is `404`, like a route whose constraint
+  does not match. Null and blank text pass: REST trims strings and turns
+  empty ones into null, and the command names an empty field in its own
+  words, alike on both doors (follow-up #888: MCP does not trim yet). A
+  non-negative whole number counts as its digits where a top-level field
+  allows only text (REST turns digit path and query values into numbers).
+  Enforced: `type`, `enum`, `const`, `pattern`, `minLength`, `maxLength`,
+  `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `items`,
+  `minItems`, `maxItems`, `uniqueItems`, `properties`, `required`,
+  `additionalProperties`; annotations only: `title`, `description`,
+  `default`, `examples`, `format`, `readOnly`, `writeOnly`, `deprecated`,
+  `$comment`, `contentEncoding`, `contentMediaType`. The start check
+  (`schema_problems`, `RegistryError::UnenforcedSchema`) refuses any other
+  keyword, a pattern that does not compile, a keyword value of the wrong
+  kind and `uniqueItems` without `maxItems` (the pairwise check must stay
+  bounded). Tests: `crates/core/src/registry_input_tests.rs` (every keyword
+  just inside and just outside its bound), `tests/input_schema.rs`
+  `every_declared_constraint_is_enforced_alike_on_both_doors` (every
+  command, every declared constraint, both doors).
 * **Errors:** the command fails with the HTTP status REST answers (`403`,
   `404`, `422`). MCP returns it as a tool error (`isError: true`,
   `structuredContent: {status, message}`, plus `errors` with the field
@@ -165,6 +193,8 @@ Decided by Claude under the owner's delegation; overridable.
 | R12 | A tool result breaks MCP clients: `structuredContent` must be an object | Only object values go into `structuredContent`, lists and empty results stay in the text block; the shared test helper asserts it for every call |
 | R13 | A command addresses an object by its own id (`/api/tickets/{ticket}`) and passes the switch of the object's space (security audit 2026-12-09, #205) | Every bundle command declares `Path`, `Object(hook)` or `Instance`; start check refuses a missing declaration and `Instance` with an object id; `execute` asks the hook; test `a_space_switch_blocks_commands_on_objects_of_that_space` (REST + MCP) |
 | R14 | The same gap for views: a view route with an object parameter but no `{space_id}` is checked only against the instance switch (#216) | Every view parameter declares `Object(hook)` or `Instance`; the middleware asks the hook and fails closed on an undeclared one; tests `a_space_switch_blocks_views_of_objects_of_that_space`, `every_view_parameter_of_a_bundle_declares_its_space`, `the_view_finds_one_object_or_fails_closed` |
+| R15 | A schema constraint (`pattern`, `maxLength`, `enum`, `minimum` ...) is documentation only and the command accepts what the schema forbids (#882: a key `Bad Name!` against `^[a-z][a-z0-9_]{0,63}$`) | Input check in the dispatcher for every command; start check refuses keywords it does not enforce; `every_declared_constraint_is_enforced_alike_on_both_doors` sends a value just outside every declared constraint on both doors |
+| R16 | The input check itself costs quadratic time (`uniqueItems` on an unbounded list, before the rights check) | Start check needs `maxItems` beside `uniqueItems`; a list over `maxItems` is not compared pairwise (`a_list_over_its_maximum_count_is_not_compared_pairwise`) |
 | R4 | Tool list leaks commands of switched-off bundles | Not listed; calling them returns the switch refusal |
 | R5 | Server errors leak internals through MCP | `5xx` maps to `-32603` without message (test) |
 | R6 | DNS rebinding against the endpoint | Origin check; session cookie needed |

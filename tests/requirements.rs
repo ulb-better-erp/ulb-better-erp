@@ -762,15 +762,22 @@ async fn the_page_shows_any_version_and_refuses_an_unknown_one_req_anf_01_1_61da
         .await
         .assert_inertia()
         .equals("spaces", json!([]));
-    for bad in [json!("x"), json!(-1), json!(1.5)] {
+    // No version of that number: as an unknown object. Not a version
+    // number at all: the schema refuses it (#882).
+    for (version, expected) in [
+        (json!(999), 404),
+        (json!("x"), 422),
+        (json!(-1), 422),
+        (json!(1.5), 422),
+    ] {
         let (status, _) = call(
             &app,
             &org.member,
             "requirements.show",
-            &json!({ "requirement_id": id, "version": bad }),
+            &json!({ "requirement_id": id, "version": version }),
         )
         .await;
-        assert_eq!(status, 404, "{bad}");
+        assert_eq!(status, expected, "{version}");
     }
     Ok(())
 }

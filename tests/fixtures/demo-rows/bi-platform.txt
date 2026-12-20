@@ -1,3 +1,4 @@
+bi_chat_turns 1
 bi_dashboard_versions 1
 bi_dashboards 1
 bi_datasets 2

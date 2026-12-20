@@ -486,7 +486,6 @@ async fn a_tile_query_answers_from_the_gold_table_through_the_gate(app: Applicat
 async fn a_broken_tile_query_names_the_path_and_the_rule(app: Application) {
     let (reader, member) = query_setup().await;
     for (query, path) in [
-        (json!({ "model": "opac_tickets_per_day", "measures": [] }), "measures"),
         (
             json!({ "model": "opac_tickets_per_day", "measures": ["ticket_count"] }),
             "measures[0]",
@@ -499,10 +498,6 @@ async fn a_broken_tile_query_names_the_path_and_the_rule(app: Application) {
             json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "time": { "grain": "hour" } }),
             "time.grain",
         ),
-        (
-            json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "limit": 0 }),
-            "limit",
-        ),
     ] {
         let (status, body) = doors::rest(&app, &reader, command("bi_platform.query"), &query).await;
         assert_eq!(status, 422, "{query}: {body}");
@@ -510,6 +505,21 @@ async fn a_broken_tile_query_names_the_path_and_the_rule(app: Application) {
         // A person who may not see the model learns nothing from the rule.
         let (status, body) = doors::tool(&app, &member, command("bi_platform.query"), &query).await;
         assert_eq!(status, 404, "{query}: {body}");
+    }
+    // A rule of the input schema (#882) answers before the model is looked
+    // up, alike for every person, so it tells nothing about the model.
+    for (query, path) in [
+        (json!({ "model": "opac_tickets_per_day", "measures": [] }), "measures"),
+        (
+            json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "limit": 0 }),
+            "limit",
+        ),
+    ] {
+        for person in [&reader, &member] {
+            let (status, body) = doors::tool(&app, person, command("bi_platform.query"), &query).await;
+            assert_eq!(status, 422, "{query}: {body}");
+            assert!(body["errors"].get(path).is_some(), "{query}: {body}");
+        }
     }
 }
 
