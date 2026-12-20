@@ -645,3 +645,27 @@ async fn no_command_taking_a_secret_is_offered_to_the_agent(app: Application) {
     assert_eq!(called, tools::Outcome::UnknownTool, "the agent cannot call it");
     let _ = app;
 }
+
+/// The name check of the command itself, behind the input schema (which
+/// answers first on both doors): every rule holds on its own, so a name
+/// breaking only one of them is refused (found by the mutation run: the
+/// doors never reach this check with a bad name).
+#[test]
+fn the_name_check_holds_each_rule_on_its_own() {
+    use app::bundles::bi_platform::pipelines::secrets::valid_name;
+    for (name, valid) in [
+        ("abc", true),
+        ("a_1", true),
+        ("a234567890123456789012345678901234567890", true),
+        ("ab", false),
+        ("a2345678901234567890123456789012345678901x", false),
+        ("Abc", false),
+        ("1abc", false),
+        ("_abc", false),
+        ("abC", false),
+        ("ab-c", false),
+        ("", false),
+    ] {
+        assert_eq!(valid_name(name), valid, "{name:?}");
+    }
+}
