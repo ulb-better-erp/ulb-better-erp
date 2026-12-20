@@ -1,3 +1,4 @@
+artifact_classes 2
 ticket_assignments 1
 ticket_desks 2
 ticket_entries 4

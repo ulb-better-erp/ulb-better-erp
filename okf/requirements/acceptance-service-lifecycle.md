@@ -35,12 +35,12 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 | CLS-01.6 | The catalog list shows the four class groups of each entry | test |
 | CLS-01.7 | A class change from or to V3 applies only after a second person's approval | test |
 | CLS-01.8 | A further class field in the definition appears in form, REST, MCP and page without code | test |
-| CLS-02.1 | A requirement carries a class; a new one takes its service's docs class, else V2 | gap #707 |
-| CLS-02.2 | A ticket carries a class; a new one takes its service's docs class, else V2 | gap #707 |
+| CLS-02.1 | A requirement carries a class; a new one takes its service's docs class, else V2 | test |
+| CLS-02.2 | A ticket carries a class; a new one takes its service's docs class, else V2 | test |
 | CLS-02.3 | A wiki page carries a class; a new one takes its service's docs class, else V2 | gap #707 |
 | CLS-02.4 | A knowledge article carries a class; a new one takes its service's docs class, else V2 | gap #687 |
 | CLS-02.5 | A chat space carries its space's class, V2 by default | gap #707 |
-| CLS-02.6 | An editor raises an artefact's class at once | gap #707 |
+| CLS-02.6 | An editor raises an artefact's class at once | test |
 | CLS-02.7 | Lowering below the default waits for a second person and names a reason | gap #707 |
 | CLS-02.8 | A personal data pattern on save proposes V3; a person decides | gap #707 |
 | CLS-02.9 | Below the class, the page, REST and MCP answer 404 like a missing artefact | gap #707 |

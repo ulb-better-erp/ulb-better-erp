@@ -46,6 +46,7 @@ pub use models::{
 
 use crate::bundles::approvals::Approval;
 use crate::bundles::files::SpaceFile;
+use crate::references::classes;
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
 use crate::spaces::Space;
@@ -237,10 +238,30 @@ fn json_of(sections: &[Section]) -> laravel::Result<String> {
 /// `404` for a hidden space, `403` without [`WRITE`], `422` with every
 /// problem of title and sections; a database error.
 pub async fn create(user_id: u64, space_id: u64, title: &str, sections: &Value) -> laravel::Result<Detail> {
+    create_classed(user_id, space_id, title, sections, &classes::Asked::default()).await
+}
+
+/// As [`create`], with the class asked for and the catalog service the
+/// requirement names (CLS-02.1): none asked, the service's docs class or
+/// V2.
+///
+/// # Errors
+///
+/// As [`create`]; `422` for a class below the default or not admitted
+/// here, or a service the catalog does not hold.
+pub async fn create_classed(
+    user_id: u64,
+    space_id: u64,
+    title: &str,
+    sections: &Value,
+    asked: &classes::Asked<'_>,
+) -> laravel::Result<Detail> {
     let space = crate::spaces::require_visible(user_id, space_id).await?;
     require_write(user_id, &space).await?;
     let (title, sections) = checked(&space, title, sections).await?;
-    let id = insert(space.id, &title, &sections, user_id, None).await?;
+    let class = classes::check(asked).await?;
+    classes::require_readable(user_id, space.team_id, class.class).await?;
+    let id = insert(space.id, &title, &sections, user_id, None, &class).await?;
     show(user_id, id, None).await
 }
 
@@ -252,6 +273,7 @@ async fn insert(
     sections: &[Section],
     user_id: u64,
     intake: Option<u64>,
+    class: &classes::Checked,
 ) -> laravel::Result<u64> {
     let json = json_of(sections)?;
     let id = db::transaction(async |_tx| {
@@ -269,6 +291,7 @@ async fn insert(
         )
         .statement()
         .await?;
+        classes::store(PREFIX, id.cast_unsigned(), space_id, class).await?;
         if let Some(intake) = intake {
             db::query!(
                 "INSERT INTO requirement_submissions (requirement_id, intake_id, submitted_by, created_at, updated_at)
@@ -389,6 +412,8 @@ pub struct Summary {
     /// RFC 3339.
     pub updated_at: String,
     pub url: String,
+    /// Its confidentiality class (CLS-02.14).
+    pub class: &'static str,
 }
 
 /// A space as the views name it.
@@ -434,6 +459,8 @@ pub struct Detail {
     pub sees_space: bool,
     /// Whether the viewer may save the next version.
     pub may_write: bool,
+    /// Its confidentiality class, default and service (CLS-02.13).
+    pub class: classes::ClassView,
 }
 
 /// A requirement submitted through an intake (#74).
@@ -546,6 +573,7 @@ pub async fn show(user_id: u64, id: u64, number: Option<i32>) -> laravel::Result
         state,
         sees_space,
         may_write,
+        class: classes::view(PREFIX, id).await?,
     })
 }
 
@@ -632,6 +660,7 @@ pub async fn index(user_id: u64, space_id: Option<u64>) -> laravel::Result<Vec<S
     }
     // A flagged or deleted requirement is no row for this viewer (#591).
     let rows = crate::v4_flags::retain_visible(user_id, PREFIX, rows, |row| row.id).await?;
+    let classes = classes::classes_of(PREFIX, &rows.iter().map(|row| row.id).collect::<Vec<_>>()).await?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -648,6 +677,7 @@ pub async fn index(user_id: u64, space_id: Option<u64>) -> laravel::Result<Vec<S
                 current_version: row.current_version,
                 released_version: row.released_version,
                 updated_at: rfc3339(row.updated_at),
+                class: classes.get(&row.id).copied().unwrap_or(classes::UNCLASSED).label(),
             })
         })
         .collect())

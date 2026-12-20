@@ -106,7 +106,9 @@ pub async fn is_reviewer(user_id: u64) -> laravel::Result<bool> {
 
 /// The numbers among `numbers` of type `prefix` that `user_id` may not see
 /// because of a flag: flagged ones for everyone but the review role,
-/// deleted ones for everyone. Without a flag among them it reads no rights.
+/// deleted ones for everyone; and those whose class is above the reader's
+/// clearance (CLS-02, `crate::references::classes::hidden`). Without a
+/// flag or a class above V2 among them it reads no rights.
 ///
 /// # Errors
 ///
@@ -115,22 +117,26 @@ pub async fn hidden(user_id: u64, prefix: &str, numbers: &[u64]) -> laravel::Res
     if numbers.is_empty() {
         return Ok(BTreeSet::new());
     }
+    // CLS-02.9: an artefact above the reader's clearance hides like a
+    // flagged one.
+    let mut hidden = crate::references::classes::hidden(user_id, prefix, numbers).await?;
     let rows = V4Flag::query()
         .filter(V4Flag::artifact_prefix.eq(prefix) & V4Flag::artifact_number.is_in(numbers))
         .get()
         .await?;
     if rows.is_empty() {
-        return Ok(BTreeSet::new());
+        return Ok(hidden);
     }
     let viewer = Viewer {
         id: user_id,
         is_reviewer: is_reviewer(user_id).await?,
     };
-    Ok(rows
-        .into_iter()
-        .filter(|row| !state_of(row).visible_to(viewer))
-        .map(|row| row.artifact_number)
-        .collect())
+    hidden.extend(
+        rows.into_iter()
+            .filter(|row| !state_of(row).visible_to(viewer))
+            .map(|row| row.artifact_number),
+    );
+    Ok(hidden)
 }
 
 /// `404` (the answer for an unknown number) when the artifact `prefix`-`number`

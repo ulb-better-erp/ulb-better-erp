@@ -33,6 +33,7 @@ pub use handling::set_sla_deadline;
 pub use models::{Ticket, TicketDesk, TicketEntry, TicketTextBlock};
 
 use crate::models::User;
+use crate::references::classes as artifact_classes;
 use crate::registry::BundleEntry;
 use crate::spaces::Space;
 
@@ -131,31 +132,64 @@ pub async fn open_ticket(
     body: &str,
     channel: Channel,
 ) -> laravel::Result<Ticket> {
+    open_ticket_classed(
+        space_id,
+        requester,
+        subject,
+        body,
+        channel,
+        &artifact_classes::Asked::default(),
+    )
+    .await
+}
+
+/// As [`open_ticket`], with the class asked for and the catalog service
+/// the ticket names (CLS-02.2): none asked, the service's docs class or V2.
+///
+/// # Errors
+///
+/// As [`open_ticket`]; `422` for a class below the default or not
+/// admitted here, or a service the catalog does not hold.
+pub async fn open_ticket_classed(
+    space_id: u64,
+    requester: Requester,
+    subject: &str,
+    body: &str,
+    channel: Channel,
+    asked: &artifact_classes::Asked<'_>,
+) -> laravel::Result<Ticket> {
     open_desk(space_id).await?;
+    let class = artifact_classes::check(asked).await?;
     let subject = rules::check_subject(subject).map_err(|error| rejected(&error))?;
     let body = rules::check_body(body).map_err(|error| rejected(&error))?;
     let (requester_id, requester_email) = match requester {
         Requester::Account(id) => (Some(id), None),
         Requester::Email(address) => (None, Some(address)),
     };
-    let ticket = create!(Ticket {
-        space_id: space_id,
-        requester_id: requester_id,
-        requester_email: requester_email,
-        subject: subject,
-        channel: channel.as_str(),
-        status: "new"
+    // One transaction: a ticket never stands without its class (a V3
+    // ticket must not read as V2 for a moment).
+    laravel::db::transaction(async |_tx| {
+        let ticket = create!(Ticket {
+            space_id: space_id,
+            requester_id: requester_id,
+            requester_email: requester_email,
+            subject: subject,
+            channel: channel.as_str(),
+            status: "new"
+        })
+        .await?;
+        create!(TicketEntry {
+            ticket_id: ticket.id,
+            side: Side::Requester.as_str(),
+            author_id: requester_id,
+            body: body,
+            internal: false
+        })
+        .await?;
+        artifact_classes::store(rules::PREFIX, ticket.id, space_id, &class).await?;
+        Ok(ticket)
     })
-    .await?;
-    create!(TicketEntry {
-        ticket_id: ticket.id,
-        side: Side::Requester.as_str(),
-        author_id: requester_id,
-        body: body,
-        internal: false
-    })
-    .await?;
-    Ok(ticket)
+    .await
 }
 
 /// How the caller stands to a ticket they may see.
@@ -273,7 +307,14 @@ async fn page_of(
     let more = rows.len() > limit;
     rows.truncate(limit);
     let rows = crate::v4_flags::retain_visible(user_id, ulb_bundle_tickets::rules::PREFIX, rows, |row| row.id).await?;
-    Ok(json!({ "tickets": summaries(rows).await?, "more": more }))
+    let classes =
+        artifact_classes::classes_of(rules::PREFIX, &rows.iter().map(|row| row.id).collect::<Vec<_>>()).await?;
+    let mut tickets = summaries(rows).await?;
+    for ticket in &mut tickets {
+        let class = ticket["id"].as_u64().and_then(|id| classes.get(&id).copied());
+        ticket["class"] = json!(class.unwrap_or(artifact_classes::UNCLASSED).label());
+    }
+    Ok(json!({ "tickets": tickets, "more": more }))
 }
 
 /// The largest id PostgreSQL's `bigint` holds; `before` beyond it means "all".
@@ -414,6 +455,7 @@ pub async fn detail(user_id: u64, ticket: &Ticket, role: Role) -> laravel::Resul
         view["category"] = category::view(ticket).await?;
     }
     view["entries"] = crate::registry::to_json(entries)?;
+    view["class"] = json!(artifact_classes::view(rules::PREFIX, ticket.id).await?);
     Ok(view)
 }
 

@@ -363,6 +363,8 @@ fn pull(call: Call) -> CommandFuture {
         }
         let (space_id, user) = (to_i64(space.id)?, to_i64(user_id)?);
         let now = laravel::now().timestamp();
+        // A V3 ticket only for a puller cleared for V3 on the team (CLS-02.9).
+        let cleared = crate::references::classes::cleared_for_v3(user_id, space.team_id).await?;
         // The oldest free new ticket that the caller did not ask for
         // themselves (they stay its requester, #49); a row another puller
         // locks is skipped, so two pulls at once take two tickets.
@@ -373,6 +375,8 @@ fn pull(call: Call) -> CommandFuture {
                AND t.requester_id IS DISTINCT FROM {user}
                AND NOT EXISTS (SELECT 1 FROM ticket_assignments a WHERE a.ticket_id = t.id)
                AND NOT EXISTS (SELECT 1 FROM v4_flags f WHERE f.artifact_prefix = 'TK' AND f.artifact_number = t.id)
+               AND ({cleared} OR NOT EXISTS (SELECT 1 FROM artifact_classes c
+                   WHERE c.artifact_prefix = 'TK' AND c.artifact_number = t.id AND c.class NOT IN ('V1', 'V2')))
              ORDER BY t.id LIMIT 1 FOR UPDATE SKIP LOCKED
              ON CONFLICT (ticket_id) DO NOTHING RETURNING id"
         )
@@ -457,6 +461,14 @@ fn route(call: Call) -> CommandFuture {
                 db::query!(tx, "DELETE FROM ticket_assignments WHERE ticket_id = {id}")
                     .statement()
                     .await?;
+                // The class goes with the ticket: the new team's clearance decides.
+                db::query!(
+                    tx,
+                    "UPDATE artifact_classes SET space_id = {to_id}, updated_at = {now} \
+                     WHERE artifact_prefix = 'TK' AND artifact_number = {id}"
+                )
+                .statement()
+                .await?;
             }
             Ok(moved == 1)
         })

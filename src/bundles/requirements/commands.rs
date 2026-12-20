@@ -10,7 +10,7 @@ use ulb_bundle_requirements::{
 };
 
 use super::intake::{open_intakes, space_of_intake, submit, update_intake};
-use super::{KEY, create, index, readable_space, show, update, visible};
+use super::{KEY, create_classed, index, readable_space, show, update, visible};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -54,7 +54,13 @@ fn all_schema() -> Value {
 fn store_schema() -> Value {
     json!({
         "type": "object",
-        "properties": { "space_id": id_property(), "title": title_property(), "sections": sections_property() },
+        "properties": {
+            "space_id": id_property(),
+            "title": title_property(),
+            "sections": sections_property(),
+            "class": crate::references::classes::class_property(),
+            "service": crate::references::classes::service_property(),
+        },
         "required": ["space_id", "title", "sections"],
         "additionalProperties": false,
     })
@@ -291,17 +297,25 @@ struct StoreInput {
     #[serde(default)]
     title: Option<String>,
     sections: Value,
+    #[serde(default)]
+    class: Option<String>,
+    #[serde(default)]
+    service: Option<String>,
 }
 
 fn run_store(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: StoreInput = call.input()?;
         to_json(
-            create(
+            create_classed(
                 call.user.id,
                 call.id("space_id")?,
                 input.title.as_deref().unwrap_or_default(),
                 &input.sections,
+                &crate::references::classes::Asked {
+                    class: input.class.as_deref(),
+                    service: input.service.as_deref(),
+                },
             )
             .await?,
         )
