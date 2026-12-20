@@ -167,6 +167,13 @@ pub fn disclosure(provider_cleared: InformationClass, data_class: InformationCla
     }
 }
 
+/// Whether the agent answers a message: it is on, the message is a
+/// person's (an agent message never starts an answer) and mentions it.
+#[must_use]
+pub fn answers(enabled: bool, name: &str, body: &str, by_agent: bool) -> bool {
+    enabled && !by_agent && mentions_agent(body, name)
+}
+
 /// Whether `text` mentions the agent as `@name` (case-insensitive), as a
 /// whole mention: not preceded by a letter, digit or `_`, not followed by
 /// a letter, digit, `_` or `-`. An empty name never matches.
@@ -231,3 +238,7 @@ pub fn check_name(name: &str) -> Result<String, NameError> {
 #[cfg(test)]
 #[path = "rules_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "answers_tests.rs"]
+mod answers_tests;

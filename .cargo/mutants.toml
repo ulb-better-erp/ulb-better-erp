@@ -22,6 +22,11 @@ exclude_globs = [
     "crates/pipeline/src/sample.rs",
 ]
 exclude_re = [
+    # Equivalent: the answer job re-checks every condition of this hook in
+    # `answer::run` (switch, mention, agent on), so a wrongly queued job ends
+    # quietly and only a needless queue entry differs; the pure rule
+    # `answers` and the switch have their own tests.
+    "replace \\|\\| with && in queue_if_mentioned",
     # Equivalent: the navigation gate's pre-check only spares the full rule's
     # queries; answering yes falls through to that rule, which decides alone
     # (tests/navigation_gates.rs). Only the time of a page differs.
