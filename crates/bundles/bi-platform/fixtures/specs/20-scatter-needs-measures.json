@@ -1,0 +1,24 @@
+{
+    "expect": ["tiles[0].chart.x: a scatter takes a measure of the query here, not `state`"],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": [
+            {
+                "id": "t1",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets", "days"],
+                    "dimensions": ["state"]
+                },
+                "chart": {
+                    "kind": "scatter",
+                    "x": "state",
+                    "y": "tickets",
+                    "color": "state"
+                }
+            }
+        ]
+    }
+}

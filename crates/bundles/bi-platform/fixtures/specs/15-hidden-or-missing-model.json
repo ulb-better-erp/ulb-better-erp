@@ -1,0 +1,21 @@
+{
+    "expect": ["tiles[0].query.model: no model `lead_time`"],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": [
+            {
+                "id": "t1",
+                "title": "Kachel",
+                "query": {
+                    "model": "lead_time",
+                    "measures": ["days"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            }
+        ]
+    }
+}

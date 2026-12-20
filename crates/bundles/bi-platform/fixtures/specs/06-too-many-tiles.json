@@ -1,0 +1,309 @@
+{
+    "expect": ["tiles: a list of 1 to 24 tiles"],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": [
+            {
+                "id": "t0",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t1",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t2",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t3",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t4",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t5",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t6",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t7",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t8",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t9",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t10",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t11",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t12",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t13",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t14",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t15",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t16",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t17",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t18",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t19",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t20",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t21",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t22",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t23",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            },
+            {
+                "id": "t24",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            }
+        ]
+    }
+}

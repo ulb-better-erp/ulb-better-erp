@@ -23,12 +23,12 @@ BI-07.1 stay on the main page.
 | BI-08.1 | Dashboards built by text chat on the gold layer: the model proposes a spec the validator accepts; saving is the person's click | gap #416 |
 | BI-09.1 | Models of the semantic layer are shown only with their visible dataset, never with table, column or SQL | test |
 | BI-09.2 | Builder and chat work only on the semantic layer | gap #414 |
-| BI-10.1 | A dashboard spec is checked against its schema and rules; every refusal names path and fix | gap #413 |
-| BI-11.1 | The admin configures several OpenAI-compatible providers; each answers through its endpoint with its key file | gap #415 |
+| BI-10.1 | A dashboard spec is checked against its schema and rules; every refusal names path and fix | test |
+| BI-11.1 | The admin configures several OpenAI-compatible providers; each answers through its endpoint with its key file | test |
 | BI-12.1 | Manual builder without LLM: it writes the same spec, checked by the same validator | gap #414 |
-| BI-13.1 | Every save appends a version that is never changed; history, diff and restore as a new version | gap #413 |
+| BI-13.1 | Every save appends a version that is never changed; history, diff and restore as a new version | test |
 | BI-13.2 | Certified dashboards are reviewed files in the repository: every file validates, a certified dashboard refuses save, a copy is editable | gap #417 |
-| BI-14.1 | A dashboard and each version are shown only with its space and every model any version names; else 404 | gap #413 |
-| BI-15.1 | A provider starts cleared for V1 and a call over budget is refused before it is sent | gap #415 |
+| BI-14.1 | A dashboard and each version are shown only with its space and every model any version names; else 404 | test |
+| BI-15.1 | A provider starts cleared for V1 and a call over budget is refused before it is sent | test |
 | BI-15.2 | The LLM sees only datasets the person may see, rows only up to the provider's class; every turn audited | gap #416 |
 | BI-16.1 | Every chat tool call answers as the same command on REST and MCP for the person | gap #416 |

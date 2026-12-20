@@ -1,0 +1,21 @@
+{
+    "expect": ["tiles[0].query.measures[0]: "],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": [
+            {
+                "id": "t1",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["ticket_count"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            }
+        ]
+    }
+}

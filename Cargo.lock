@@ -4585,6 +4585,7 @@ version = "0.0.0"
 name = "ulb-bundle-bi-platform"
 version = "0.0.0"
 dependencies = [
+ "serde",
  "serde_json",
  "thiserror",
  "ulb-bundle-software-catalog",

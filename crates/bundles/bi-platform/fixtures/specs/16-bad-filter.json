@@ -1,0 +1,26 @@
+{
+    "expect": ["filters[0].dimension: `model.dimension` of a model you may use, not `opac_tickets_per_day.day`"],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": [
+            {
+                "id": "t1",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"]
+                },
+                "chart": {
+                    "kind": "kpi",
+                    "y": "tickets"
+                }
+            }
+        ],
+        "filters": [
+            {
+                "dimension": "opac_tickets_per_day.day"
+            }
+        ]
+    }
+}

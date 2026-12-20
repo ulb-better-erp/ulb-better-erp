@@ -31,6 +31,13 @@ static MODELS: LazyLock<Vec<Model>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Every model of the build, whoever asks: for imports by the platform
+/// itself (demo and certified dashboards), never for a person's answer.
+#[must_use]
+pub fn all() -> &'static [Model] {
+    &MODELS
+}
+
 /// The problems of a layer of `files`: files that do not read, and the
 /// rules of the whole layer.
 #[must_use]
