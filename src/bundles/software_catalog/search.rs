@@ -4,7 +4,7 @@
 
 use super::{KEY, entities};
 use crate::models::User;
-use crate::registry::search::{Access, Hit, HitsFuture, SearchSource, matches};
+use crate::registry::search::{Access, CATALOG_GROUP, Hit, HitsFuture, SearchSource, matches};
 use crate::spaces::Space;
 
 /// One part of a catalog path, encoded as `encodeURIComponent` does
@@ -47,7 +47,7 @@ fn find<'a>(_user: &'a User, term: &'a str, _seen: &'a [Space]) -> HitsFuture<'a
     })
 }
 
-inventory::submit! { SearchSource { bundle: KEY, group: "Software-Katalog", find } }
+inventory::submit! { SearchSource { bundle: KEY, group: CATALOG_GROUP, find } }
 
 #[cfg(test)]
 mod tests {

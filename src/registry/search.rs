@@ -14,15 +14,17 @@
 //! `every_hit_opens_for_whoever_found_it` opens every hit as the account
 //! that searched, over the demo data, and expects the page.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::Pin;
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use ulb_core::registry::{self as rules, CORE};
 
 use super::{Call, Command, CommandFuture, Method, ShowsNoPersons, all_switches, depends_on, to_json};
 use crate::models::User;
+use crate::outbox::connections::answers::{CorrectedFuture, ServiceList};
 use crate::spaces::{Space, visible_spaces};
 
 /// Longest search term kept; matches the inputs' `maxLength`.
@@ -225,6 +227,71 @@ inventory::submit! {
     }
 }
 
+/// Over MCP the catalog's hits name services (#835): a hit whose service
+/// the door may not carry is left out, and a group left empty with it, so
+/// the answer does not tell that a held service matched.
+fn catalog_hits(answer: &mut Value) -> Option<&mut Vec<Value>> {
+    answer
+        .as_array_mut()?
+        .iter_mut()
+        .find(|group| group["group"] == CATALOG_GROUP)?
+        .get_mut("hits")?
+        .as_array_mut()
+}
+
+/// The group heading of the catalog's source (`software_catalog::search`).
+pub const CATALOG_GROUP: &str = "Software-Katalog";
+
+/// The catalog service a hit opens: its page `/catalog/{kind}/{namespace}/
+/// {name}` (each part encoded) names the entity reference; a hit whose
+/// page cannot be read names `None` and is left out.
+fn catalog_service(hit: &Value) -> Option<Vec<String>> {
+    let href = hit.get("href").and_then(Value::as_str).unwrap_or_default();
+    let mut parts = href.strip_prefix("/catalog/").unwrap_or_default().split('/');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(kind), Some(namespace), Some(name), None) => {
+            Some(vec![format!("{}:{}/{}", decode(kind), decode(namespace), decode(name))])
+        }
+        _ => None,
+    }
+}
+
+/// A part of a path decoded as `decodeURIComponent` does.
+fn decode(part: &str) -> String {
+    let bytes = part.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = bytes
+            .get(at + 1..at + 3)
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match (bytes[at], hex) {
+            (b'%', Some(byte)) => {
+                decoded.push(byte);
+                at += 3;
+            }
+            (byte, _) => {
+                decoded.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// `answer` without the groups that have no hit.
+fn without_empty_groups(mut answer: Value, _input: Map<String, Value>, _held: BTreeSet<String>) -> CorrectedFuture {
+    if let Some(groups) = answer.as_array_mut() {
+        groups.retain(|group| group["hits"].as_array().is_none_or(|hits| !hits.is_empty()));
+    }
+    Box::pin(async move { Ok(answer) })
+}
+
+inventory::submit! {
+    ServiceList { command: "search.index", entries: catalog_hits, services: catalog_service, after: without_empty_groups }
+}
+
 /// Spaces by name: the core's own source.
 fn spaces<'a>(_user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> {
     Box::pin(async move {
@@ -242,3 +309,77 @@ fn spaces<'a>(_user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'
 }
 
 inventory::submit! { SearchSource { bundle: CORE, group: "Räume", find: spaces } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The service of a catalog hit is read from its page, parts decoded;
+    /// a path of another shape names none.
+    #[test]
+    fn a_catalog_hit_names_the_service_of_its_page() {
+        let hit = |href: &str| json!({ "title": "t", "href": href });
+        assert_eq!(
+            catalog_service(&hit("/catalog/system/default/opac")),
+            Some(vec!["system:default/opac".to_owned()])
+        );
+        assert_eq!(
+            catalog_service(&hit("/catalog/component/default/a%40b%2Fc%C3%BC")),
+            Some(vec!["component:default/a@b/cü".to_owned()])
+        );
+        for href in ["/catalog/system/default", "/catalog/a/b/c/d", "/tickets/7", ""] {
+            assert_eq!(catalog_service(&hit(href)), None, "{href}");
+        }
+        assert_eq!(catalog_service(&json!({})), None);
+    }
+
+    /// `decodeURIComponent`: a lone or malformed `%` stays as written.
+    #[test]
+    fn parts_are_decoded_like_the_client() {
+        assert_eq!(decode("opac"), "opac");
+        assert_eq!(decode("a%20b"), "a b");
+        assert_eq!(decode("100%"), "100%");
+        assert_eq!(decode("%zz%4"), "%zz%4");
+    }
+
+    /// The hits of the catalog group are the entries; other groups and
+    /// answers of another shape have none.
+    #[test]
+    fn the_catalog_group_holds_the_entries() {
+        let mut answer = json!([
+            { "group": "Räume", "hits": [{ "title": "a", "href": "/spaces/1" }] },
+            { "group": CATALOG_GROUP, "hits": [{ "title": "b", "href": "/catalog/system/default/b" }] },
+        ]);
+        assert_eq!(catalog_hits(&mut answer).map(|hits| hits.len()), Some(1));
+        let mut other = json!([{ "group": "Räume", "hits": [] }]);
+        assert!(catalog_hits(&mut other).is_none());
+        let mut no_hits = json!([{ "group": CATALOG_GROUP }]);
+        assert!(catalog_hits(&mut no_hits).is_none());
+        assert!(catalog_hits(&mut json!({})).is_none());
+    }
+
+    /// A group without a hit goes (it would tell that a held service
+    /// matched); a group without a list of hits stays as it is.
+    #[tokio::test]
+    async fn a_group_left_without_hits_is_dropped() {
+        let answer = json!([
+            { "group": "A", "hits": [] },
+            { "group": "B", "hits": [{ "title": "b", "href": "/b" }] },
+            { "group": "C" },
+        ]);
+        let kept = without_empty_groups(answer, Map::new(), BTreeSet::new())
+            .await
+            .expect("answer");
+        assert_eq!(
+            kept,
+            json!([{ "group": "B", "hits": [{ "title": "b", "href": "/b" }] }, { "group": "C" }])
+        );
+        let object = json!({ "other": 1 });
+        assert_eq!(
+            without_empty_groups(object.clone(), Map::new(), BTreeSet::new())
+                .await
+                .expect("answer"),
+            object
+        );
+    }
+}

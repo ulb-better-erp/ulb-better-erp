@@ -4,7 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use super::{KEY, listing, metrics, now_ms, services};
-use crate::outbox::connections::answers::{ServiceAnswer, system_in};
+use crate::outbox::connections::answers::{ServiceAnswer, ServiceList, array_at, nothing_to_correct, system_in};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -23,6 +23,14 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "metrics_reports.index", space: SpaceOf::Instance } }
+inventory::submit! {
+    ServiceList {
+        command: "metrics_reports.index",
+        entries: |answer| array_at(answer, "services"),
+        services: |entry| entry.as_object().and_then(system_in).map(|service| vec![service]),
+        after: nothing_to_correct,
+    }
+}
 inventory::submit! {
     ShowsNoPersons { command: "metrics_reports.index", reason: "services and their owning teams, never an account" }
 }
