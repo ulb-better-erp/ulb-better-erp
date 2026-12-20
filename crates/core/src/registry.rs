@@ -8,6 +8,10 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
 
+#[path = "registry_input.rs"]
+mod input;
+pub use input::{InputError, input_errors, schema_problems};
+
 /// The key of the always-on core. Its commands and views have no switch.
 pub const CORE: &str = "core";
 
@@ -131,6 +135,10 @@ pub enum RegistryError {
         "command `{0}`: input property `{1}` must be an object with \"type\" of string, integer, number, boolean, object, array or null"
     )]
     UntypedProperty(String, String),
+    /// The input schema uses a keyword the input check does not enforce,
+    /// or a `pattern` that does not compile (#882).
+    #[error("command `{0}`: input schema cannot be enforced: {1}")]
+    UnenforcedSchema(String, String),
     /// Command names a bundle that is not registered.
     #[error("command `{0}`: bundle `{1}` is not registered")]
     UnknownBundle(String, String),
@@ -368,6 +376,11 @@ fn check_schema(command: &CommandSpec) -> Vec<RegistryError> {
             .flatten()
             .filter(|(_, property)| !is_typed(property))
             .map(|(key, _)| RegistryError::UntypedProperty(command.name.clone(), key.clone())),
+    );
+    errors.extend(
+        schema_problems(schema)
+            .into_iter()
+            .map(|problem| RegistryError::UnenforcedSchema(command.name.clone(), problem)),
     );
     errors
 }

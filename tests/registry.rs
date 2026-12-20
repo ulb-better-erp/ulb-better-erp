@@ -1276,7 +1276,9 @@ async fn every_needed_field_is_declared_required(app: Application) {
             .as_object()
             .into_iter()
             .flat_map(|errors| errors.keys())
-            .filter(|field| input.get(field.as_str()).is_none())
+            // A nested field (`definition.states`) is required by the
+            // schema of its parent (#882), which the input gives.
+            .filter(|field| input.get(field.split('.').next().unwrap_or_default()).is_none())
             .collect();
         assert!(
             undeclared.is_empty(),
