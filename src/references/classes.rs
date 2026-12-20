@@ -299,7 +299,7 @@ fn above_ceiling(ceiling: InformationClass) -> laravel::Error {
 fn below_default(default: InformationClass) -> laravel::Error {
     laravel::abort_with(
         422,
-        format!("class: below the default {default} only with a second person's approval"),
+        format!("class: below the default {default} only with a reason and a second person's approval"),
     )
 }
 
@@ -529,23 +529,40 @@ pub async fn view(prefix: &str, number: u64) -> laravel::Result<ClassView> {
     })
 }
 
-/// Sets the class of artefact `reference` (`REQ-12`) to `class` for
-/// `user_id`, who must be allowed to edit it (CLS-02.6). Raising applies
-/// at once; lowering to the default or above it too; below the default it
-/// is refused until four eyes exist (CLS-02.7).
-///
-/// # Errors
-///
-/// `404` for an artefact the user does not see; `403` without the right to
-/// edit; `422` for a class below the default or not admitted here; a
-/// database error.
-pub async fn set_class(user_id: u64, reference: &str, class: &str) -> laravel::Result<ClassView> {
+/// One artefact whose class someone changes, checked up to the class asked
+/// for: visible, editable by them, the class admitted here and under the
+/// type's ceiling.
+pub(crate) struct Target {
+    pub(crate) kind: &'static ClassedType,
+    pub(crate) number: u64,
+    pub(crate) wanted: InformationClass,
+    pub(crate) default: InformationClass,
+    pub(crate) space_id: u64,
+    pub(crate) team: u64,
+    /// Whether its space is V3, which keeps everything in it V3.
+    pub(crate) secret_space: bool,
+}
+
+/// `(prefix, number)` of an artefact ID such as `REQ-12`, if a classed type.
+pub(crate) fn classed_reference(reference: &str) -> laravel::Result<(&'static ClassedType, u64)> {
     let not_found = || laravel::abort_with(404, "no visible artefact");
     let (prefix, number) = reference
         .rsplit_once('-')
         .and_then(|(prefix, number)| Some((prefix, number.parse::<u64>().ok()?)))
         .ok_or_else(not_found)?;
-    let kind = classed_type(prefix).ok_or_else(not_found)?;
+    Ok((classed_type(prefix).ok_or_else(not_found)?, number))
+}
+
+/// The artefact `reference` as `user_id` changes it to `class`.
+///
+/// # Errors
+///
+/// `404` for an artefact the user does not see; `403` without the right to
+/// edit; `422` for a class not admitted here or above the type's ceiling; a
+/// database error.
+pub(crate) async fn target(user_id: u64, reference: &str, class: &str) -> laravel::Result<Target> {
+    let not_found = || laravel::abort_with(404, "no visible artefact");
+    let (kind, number) = classed_reference(reference)?;
     crate::v4_flags::ensure_visible(user_id, kind.prefix, number).await?;
     if !(kind.may_edit)(user_id, number).await? {
         return Err(laravel::abort(403));
@@ -563,13 +580,6 @@ pub async fn set_class(user_id: u64, reference: &str, class: &str) -> laravel::R
         .await?
         .remove(&number)
         .ok_or_else(not_found)?;
-    // In a V3 space the default is V3: nothing in it goes below.
-    let default = found.default;
-    if wanted < default {
-        return Err(below_default(default));
-    }
-    let now = laravel::now().timestamp();
-    let text = wanted.to_string();
     let space_id = match found.space_id {
         Some(space) => space,
         None => (kind.space_of)(number).await?.ok_or_else(not_found)?,
@@ -578,9 +588,28 @@ pub async fn set_class(user_id: u64, reference: &str, class: &str) -> laravel::R
         .await?
         .ok_or_else(not_found)?
         .team_id;
-    require_readable(user_id, team, wanted).await?;
-    let prefix = kind.prefix;
-    let default_text = default.to_string();
+    Ok(Target {
+        kind,
+        number,
+        wanted,
+        default: found.default,
+        space_id,
+        team,
+        secret_space: found.secret_team.is_some(),
+    })
+}
+
+/// Stores `class` as the class of `target`, keeping its default, in the
+/// caller's transaction.
+///
+/// # Errors
+///
+/// A database error.
+pub(crate) async fn write_class(target: &Target, class: InformationClass) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    let (prefix, number, space_id) = (target.kind.prefix, target.number, target.space_id);
+    let text = class.to_string();
+    let default_text = target.default.to_string();
     db::query!(
         "INSERT INTO artifact_classes \
             (artifact_prefix, artifact_number, space_id, class, default_class, created_at, updated_at) \
@@ -590,7 +619,34 @@ pub async fn set_class(user_id: u64, reference: &str, class: &str) -> laravel::R
     )
     .statement()
     .await?;
-    view(kind.prefix, number).await
+    Ok(())
+}
+
+/// Sets the class of artefact `reference` (`REQ-12`) to `class` for
+/// `user_id`, who must be allowed to edit it (CLS-02.6). Raising applies
+/// at once; lowering to the default or above it too; below the default it
+/// takes a request with a reason that a second person approves
+/// (CLS-02.7, [`super::lowering`]).
+///
+/// # Errors
+///
+/// `404` for an artefact the user does not see; `403` without the right to
+/// edit or above their own clearance; `422` for a class below the default
+/// or not admitted here; a database error.
+pub async fn set_class(user_id: u64, reference: &str, class: &str) -> laravel::Result<ClassView> {
+    let target = target(user_id, reference, class).await?;
+    if target.wanted < target.default {
+        return Err(below_default(target.default));
+    }
+    require_readable(user_id, target.team, target.wanted).await?;
+    db::transaction(async |_| {
+        // A class set directly replaces a lowering that still waits; the
+        // request row first, in the same order as an approval.
+        super::lowering::supersede(target.kind.prefix, target.number).await?;
+        write_class(&target, target.wanted).await
+    })
+    .await?;
+    view(target.kind.prefix, target.number).await
 }
 
 #[cfg(test)]

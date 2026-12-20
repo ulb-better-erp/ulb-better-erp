@@ -100,6 +100,14 @@ async fn a_ticket_keeps_the_class_of_a_raised_space_when_routed_out_and_takes_it
         .statement()
         .await
         .unwrap();
+    // A lowering asked by the old team does not follow the ticket.
+    let second_lead = join(&second).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, second_lead.id, second.id)
+        .await
+        .unwrap();
+    app::references::lowering::request(second_lead.id, &format!("TK-{incoming}"), "V1", Some("Harmlos"))
+        .await
+        .unwrap();
     for (ticket, to) in [(out, plain.id), (legacy, plain.id), (incoming, raised.id)] {
         run(
             "tickets.route",
@@ -121,6 +129,13 @@ async fn a_ticket_keeps_the_class_of_a_raised_space_when_routed_out_and_takes_it
         InformationClass::V3,
         "takes the class it enters"
     );
+    let left: Option<String> = laravel::db::query!(
+        "SELECT status FROM artifact_class_requests WHERE artifact_prefix = 'TK' AND artifact_number = {incoming}"
+    )
+    .scalar()
+    .await
+    .unwrap();
+    assert_eq!(left.as_deref(), Some("superseded"));
     let refused = run("tickets.show", &other, json!({ "ticket_id": out }), false)
         .await
         .unwrap_err();
@@ -196,6 +211,12 @@ async fn an_artefact_without_a_row_in_a_v3_space_counts_as_v3(_app: Application)
             .await
             .unwrap();
     }
+    // Nor with a reason and a second person: a V3 space keeps it V3.
+    let refused = app::references::lowering::request(lead.id, &reference, "V2", Some("Grund"))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.status().as_u16(), 422, "{refused}");
+    assert!(refused.to_string().contains("V3 space"), "{refused}");
 }
 
 async fn hidden_from(user: u64, ticket: u64) -> bool {
@@ -387,4 +408,49 @@ async fn gitlab_neither_fills_nor_receives_a_v3_space(app: Application) {
     .unwrap_err();
     assert_eq!(refused.status().as_u16(), 422, "{refused}");
     assert!(refused.to_string().contains("V3 space"), "{refused}");
+}
+
+#[laravel::test]
+async fn a_lowering_asked_before_the_space_was_raised_is_not_approved_after(_app: Application) {
+    let root = unit(None, "directorate").await;
+    let team = unit(Some(&root), "team").await;
+    let mut leads = Vec::new();
+    for _ in 0..2 {
+        let lead = join(&team).await;
+        app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, lead.id, team.id)
+            .await
+            .unwrap();
+        leads.push(lead);
+    }
+    let space = space_with_desk(&team, "Amt").await;
+    let sections = json!([{ "key": "1", "heading": "Ziel", "text": "Titel merken." }]);
+    let stored =
+        app::bundles::requirements::create_classed(leads[0].id, space.id, "Akte", &sections, &Asked::default())
+            .await
+            .unwrap();
+    let reference = format!("REQ-{}", stored.id);
+    app::references::lowering::request(leads[0].id, &reference, "V1", Some("Öffentlich"))
+        .await
+        .unwrap();
+    let id = app::references::lowering::waiting(leads[1].id, &reference)
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    run(
+        "spaces.update",
+        &leads[0],
+        json!({ "space_id": space.id, "class": "V3" }),
+        false,
+    )
+    .await
+    .unwrap();
+    let refused = app::references::lowering::approve(leads[1].id, &reference, id)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.status().as_u16(), 422, "{refused}");
+    assert_eq!(
+        classes_of("REQ", &[stored.id]).await.unwrap()[&stored.id],
+        InformationClass::V3
+    );
 }

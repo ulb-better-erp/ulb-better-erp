@@ -161,13 +161,20 @@ inventory::submit! {
         path: "/api/references/{reference}/class",
         status: 200,
         description: "Sets the confidentiality class (V1 to V3) of an ERP artefact such as REQ-12 (CLS-02). \
-            Whoever may edit the artefact raises it at once; below the artefact's default it is refused (422) \
-            until a second person approves. 404 for an unknown or hidden artefact, 403 without the right to edit.",
+            Whoever may edit the artefact raises it at once, and lowers it at once down to its default. Below the \
+            default, give a `reason`: the lowering then waits until a second person approves it \
+            (`references.class.approve`); without a reason it is refused (422). 404 for an unknown or hidden \
+            artefact, 403 without the right to edit, 409 while another lowering waits.",
         input_schema: || json!({
             "type": "object",
             "properties": {
                 "reference": { "type": "string", "description": "Artifact ID, e.g. `REQ-12`" },
                 "class": { "type": "string", "enum": ["V1", "V2", "V3"] },
+                "reason": {
+                    "type": "string",
+                    "maxLength": super::lowering::MAX_REASON,
+                    "description": "Why the class goes below the default; only for such a lowering",
+                },
             },
             "required": ["reference", "class"],
             "additionalProperties": false,
@@ -181,12 +188,133 @@ inventory::submit! {
 struct ClassInput {
     reference: Value,
     class: String,
+    reason: Option<String>,
 }
 
 fn update_class(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: ClassInput = call.input()?;
-        let view = super::classes::set_class(call.user.id, text(&input.reference), &input.class).await?;
+        let reference = text(&input.reference);
+        let view = match input.reason.as_deref() {
+            Some(reason) => super::lowering::request(call.user.id, reference, &input.class, Some(reason)).await?,
+            None => super::classes::set_class(call.user.id, reference, &input.class).await?,
+        };
+        Ok(json!({ "class": view }))
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: CORE,
+        name: "references.class.approve",
+        method: Method::Post,
+        path: "/api/references/{reference}/class/approve",
+        status: 200,
+        description: "Approves the lowering of an artefact's class that waits (CLS-02.7): the class goes down. \
+            The approver may edit the artefact, is not the person who asked and names the request they read. 404 \
+            for an unknown or hidden artefact or without a waiting lowering, 403 without the right to edit or for \
+            the person who asked, 409 when another request waits now.",
+        input_schema: || json!({
+            "type": "object",
+            "properties": {
+                "reference": { "type": "string", "description": "Artifact ID, e.g. `REQ-12`" },
+                "request_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The waiting lowering as `references.class.request` showed it",
+                },
+            },
+            "required": ["reference", "request_id"],
+            "additionalProperties": false,
+        }),
+        run: approve_class,
+    }
+}
+
+inventory::submit! {
+    Command {
+        bundle: CORE,
+        name: "references.class.withdraw",
+        method: Method::Delete,
+        path: "/api/references/{reference}/class/request",
+        status: 200,
+        description: "Withdraws the lowering of an artefact's class that waits (CLS-02.7); whoever may edit the \
+            artefact withdraws it. 404 for an unknown or hidden artefact or without a waiting lowering, 403 \
+            without the right to edit.",
+        input_schema: || json!({
+            "type": "object",
+            "properties": {
+                "reference": { "type": "string", "description": "Artifact ID, e.g. `REQ-12`" },
+            },
+            "required": ["reference"],
+            "additionalProperties": false,
+        }),
+        run: withdraw_class,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReferenceInput {
+    reference: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApproveInput {
+    reference: Value,
+    request_id: u64,
+}
+
+fn approve_class(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: ApproveInput = call.input()?;
+        let view = super::lowering::approve(call.user.id, text(&input.reference), input.request_id).await?;
+        Ok(json!({ "class": view }))
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: CORE,
+        name: "references.class.request",
+        method: Method::Get,
+        path: "/api/references/{reference}/class/request",
+        status: 200,
+        description: "The lowering of an artefact's class that waits for a second person (CLS-02.7), or null: its \
+            id, the class asked for, the reason and whether the reader asked; it names no person. Only for who \
+            may edit the artefact: 404 for an unknown or hidden artefact, 403 without the right to edit.",
+        input_schema: || json!({
+            "type": "object",
+            "properties": {
+                "reference": { "type": "string", "description": "Artifact ID, e.g. `REQ-12`" },
+            },
+            "required": ["reference"],
+            "additionalProperties": false,
+        }),
+        run: waiting_class,
+    }
+}
+
+inventory::submit! {
+    crate::registry::ShowsNoPersons {
+        command: "references.class.request",
+        reason: "a lowering request names its class, reason and whether the reader asked, never who asked",
+    }
+}
+
+fn waiting_class(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: ReferenceInput = call.input()?;
+        let waiting = super::lowering::waiting(call.user.id, text(&input.reference)).await?;
+        Ok(json!({ "waiting": waiting }))
+    })
+}
+
+fn withdraw_class(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: ReferenceInput = call.input()?;
+        let view = super::lowering::withdraw(call.user.id, text(&input.reference)).await?;
         Ok(json!({ "class": view }))
     })
 }

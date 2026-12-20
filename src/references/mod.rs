@@ -12,6 +12,7 @@
 pub mod classes;
 mod commands;
 pub(crate) mod links;
+pub mod lowering;
 mod org_units;
 mod views;
 
