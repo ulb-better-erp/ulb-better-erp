@@ -152,7 +152,13 @@ pub(crate) async fn readable(user_id: u64, id: u64) -> laravel::Result<(Requirem
         // A named party (#76) reads it like a submitter, under the name of
         // the space the team chose to involve them from.
         None if parties::is_party(user_id, id).await? => {
-            crate::spaces::Space::find(space_id).await?.ok_or_else(not_found)?.name
+            let space = crate::spaces::Space::find(space_id).await?.ok_or_else(not_found)?;
+            // The space of a team hidden by a flag "möglicherweise V4" hides
+            // its requirements from parties too (#600).
+            if crate::org::hidden_by_flag(user_id).await?.contains(&space.team_id) {
+                return Err(not_found());
+            }
+            space.name
         }
         None => return Err(not_found()),
     };
@@ -600,17 +606,26 @@ pub async fn index(user_id: u64, space_id: Option<u64>) -> laravel::Result<Vec<S
         // their space.
         let named = parties::named(user_id).await?;
         let known: BTreeSet<u64> = rows.iter().map(|row| row.id).collect();
-        let more: Vec<Requirement> = Requirement::query()
+        let mut more: Vec<Requirement> = Requirement::query()
             .filter(Requirement::id.is_in(named.into_iter().filter(|id| !known.contains(id)).collect::<Vec<_>>()))
             .get()
             .await?;
+        // Not those of a space whose team is hidden by a flag (#600).
+        let hidden = crate::org::hidden_by_flag(user_id).await?;
+        let mut hidden_spaces = BTreeSet::new();
         for row in &more {
-            if !names.iter().any(|(space, _)| *space == row.space_id)
-                && let Some(space) = Space::find(row.space_id).await?
-            {
-                names.push((space.id, space.name));
+            if hidden_spaces.contains(&row.space_id) {
+                continue;
+            }
+            if let Some(space) = Space::find(row.space_id).await? {
+                if hidden.contains(&space.team_id) {
+                    hidden_spaces.insert(space.id);
+                } else if !names.iter().any(|(known, _)| *known == space.id) {
+                    names.push((space.id, space.name));
+                }
             }
         }
+        more.retain(|row| !hidden_spaces.contains(&row.space_id));
         rows.extend(more);
         rows.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(b.id.cmp(&a.id)));
         rows.truncate(usize::try_from(LIST_LIMIT).unwrap_or(usize::MAX));
