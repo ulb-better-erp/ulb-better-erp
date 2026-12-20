@@ -17,7 +17,7 @@ The rule and the scopes are those of the [main page](/requirements/acceptance.md
 | Criterion | What is checked | Release 1 |
 |---|---|---|
 | STK-01.1 | A stakeholder who submitted a requirement gets a mail with the new stage when a section of it reaches another stage | test |
-| STK-01.2 | A stakeholder sees for each section the environment where its current state can be looked at, with its link | gap #76 |
+| STK-01.2 | A stakeholder sees for each section the environment where its current state can be looked at, with its link | test |
 | STK-02.1 | A stakeholder opens an own page that lists the requirements they submitted or are named stakeholder of, each with the stage of its sections | gap #76 |
 | STK-02.2 | The stakeholder page shows no ticket, board or work item, neither as a link, a badge nor a count | gap #76 |
 | STK-02.3 | An account of kind stakeholder outside the team cannot open the team's boards, tickets or work items, through the web and through MCP | gap #76 |

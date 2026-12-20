@@ -680,3 +680,49 @@ async fn the_submitter_gets_a_mail_with_the_new_stage_req_stk_01_1_6794(app: App
     assert!(!sent[0].payload.contains(&org.member.email));
     Ok(())
 }
+
+#[laravel::test]
+async fn a_stakeholder_sees_where_each_section_can_be_looked_at_req_stk_01_2_e87c(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = submitted(&app, &org).await;
+    release(&id).await?;
+    assert_eq!(link(&app, &org.lead, &id, "1", org.item.id).await.0, 201);
+    merge_request(&org.item, 6, "opened", "filter").await?;
+    // In progress: nothing to look at yet, though environments exist.
+    environment_in(PROJECT, 1, "review/filter", "development", "stopped").await?;
+    // "qa" comes first by name: the review app must win on its own merit.
+    environment(PROJECT, 2, "qa", "staging").await?;
+    let (status, seen) = chain(&app, &org.stranger, &id).await;
+    assert_eq!(status, 200, "{seen}");
+    assert_eq!(section(&seen, "1")["environment"], Value::Null, "{seen}");
+    // On test: the review app of the open merge request, with its link;
+    // a merged one's review app, though running and first by name, is old.
+    set_environment("review/filter", "available").await?;
+    merge_request(&org.item, 5, "merged", "alt").await?;
+    environment(PROJECT, 4, "review/alt", "development").await?;
+    let (_, seen) = chain(&app, &org.stranger, &id).await;
+    assert_eq!(stages(&seen)[0], "Auf Test");
+    assert_eq!(
+        section(&seen, "1")["environment"],
+        json!({ "name": "review/filter", "url": "https://1.example.test" })
+    );
+    assert_eq!(
+        section(&seen, "2")["environment"],
+        Value::Null,
+        "a section without work items"
+    );
+    // Live: production.
+    environment(PROJECT, 3, "production", "production").await?;
+    let (_, seen) = chain(&app, &org.stranger, &id).await;
+    assert_eq!(stages(&seen)[0], "Live");
+    assert_eq!(
+        section(&seen, "1")["environment"],
+        json!({ "name": "production", "url": "https://3.example.test" })
+    );
+    // The team reads the same place.
+    let (_, team) = chain(&app, &org.member, &id).await;
+    assert_eq!(section(&team, "1")["environment"], section(&seen, "1")["environment"]);
+    Ok(())
+}

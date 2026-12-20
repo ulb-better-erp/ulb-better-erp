@@ -200,6 +200,8 @@ export interface ChainSection {
     stage_label: string;
     /** Released, no work item linked, while other sections are under way (issue 289). */
     incomplete: boolean;
+    /** Where its current state can be looked at (STK-01), or null. */
+    environment: { name: string; url: string } | null;
     items: ChainItem[];
 }
 

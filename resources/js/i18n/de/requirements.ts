@@ -103,6 +103,7 @@ const texts = {
         add: 'Work Item verknüpfen',
         feedback: 'Rückmeldungen',
         incomplete: 'Kette unvollständig: kein Work Item verknüpft, während andere Abschnitte laufen',
+        place: 'Zu sehen auf {name}',
     },
 } as const;
 
