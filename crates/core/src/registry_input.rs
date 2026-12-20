@@ -85,7 +85,17 @@ fn walk_schema(schema: &Value, pointer: &str, problems: &mut Vec<String>) {
         if !ENFORCED.contains(&keyword.as_str()) && !ANNOTATIONS.contains(&keyword.as_str()) {
             problems.push(format!("`{pointer}/{keyword}` is not enforced"));
         }
+        // The root and its own properties declare their type as
+        // `check_schema` demands (`InvalidSchema`, `UntypedProperty`).
+        let checked_elsewhere = keyword == "type" && (pointer.is_empty() || is_top_property(pointer));
+        if !checked_elsewhere && !has_shape(keyword, value) {
+            problems.push(format!("`{pointer}/{keyword}` has a value of the wrong kind"));
+        }
         match keyword.as_str() {
+            "uniqueItems" if value == &Value::Bool(true) && !keywords.contains_key("maxItems") => {
+                // The check compares every pair; only a bounded list is cheap.
+                problems.push(format!("`{pointer}/uniqueItems` needs `maxItems`"));
+            }
             "pattern" => {
                 if value.as_str().is_none_or(|pattern| regex::Regex::new(pattern).is_err()) {
                     problems.push(format!("`{pointer}/pattern` does not compile"));
@@ -99,6 +109,36 @@ fn walk_schema(schema: &Value, pointer: &str, problems: &mut Vec<String>) {
             }
             _ => {}
         }
+    }
+}
+
+/// Whether `pointer` names a property of the input object itself.
+fn is_top_property(pointer: &str) -> bool {
+    pointer
+        .strip_prefix("/properties/")
+        .is_some_and(|name| !name.contains('/'))
+}
+
+/// Whether `value` is of the kind `keyword` takes, so the check can enforce
+/// it (a tuple `items` or a fractional `maxLength` would silently pass).
+fn has_shape(keyword: &str, value: &Value) -> bool {
+    match keyword {
+        "minLength" | "maxLength" | "minItems" | "maxItems" => value.is_u64(),
+        "minimum" | "maximum" | "exclusiveMinimum" | "exclusiveMaximum" => value.is_number(),
+        "uniqueItems" => value.is_boolean(),
+        "enum" | "required" => value.is_array(),
+        "items" | "properties" => value.is_object(),
+        "additionalProperties" => value.is_object() || value.is_boolean(),
+        "type" => {
+            let known = |name: &Value| {
+                ["string", "integer", "number", "boolean", "object", "array", "null"]
+                    .contains(&name.as_str().unwrap_or_default())
+            };
+            value
+                .as_array()
+                .map_or_else(|| known(value), |names| !names.is_empty() && names.iter().all(known))
+        }
+        _ => true,
     }
 }
 
@@ -306,7 +346,9 @@ fn check_items(schema: &Value, items: &[Value], field: &str, errors: &mut Vec<In
     {
         errors.push(error(field, &format!("hat höchstens {max} Einträge.")));
     }
+    // A list over `maxItems` is refused without comparing its pairs.
     if schema.get("uniqueItems") == Some(&Value::Bool(true))
+        && limit(schema, "maxItems").is_some_and(|max| items.len() <= max)
         && items
             .iter()
             .enumerate()

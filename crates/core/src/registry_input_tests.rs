@@ -452,23 +452,32 @@ fn one_item_above_the_maximum_count_is_refused() {
 
 #[test]
 fn distinct_items_are_unique() {
-    accepted(&json!({ "type": "array", "uniqueItems": true }), &json!([1, 2]));
+    accepted(
+        &json!({ "type": "array", "uniqueItems": true, "maxItems": 9 }),
+        &json!([1, 2]),
+    );
 }
 
 #[test]
 fn a_repeated_item_is_refused_when_items_must_be_unique() {
-    refused(&json!({ "type": "array", "uniqueItems": true }), &json!([1, 2, 1]));
+    refused(
+        &json!({ "type": "array", "uniqueItems": true, "maxItems": 9 }),
+        &json!([1, 2, 1]),
+    );
 }
 
 #[test]
 fn a_repeated_item_is_accepted_when_uniqueness_is_off() {
-    accepted(&json!({ "type": "array", "uniqueItems": false }), &json!([1, 1]));
+    accepted(
+        &json!({ "type": "array", "uniqueItems": false, "maxItems": 9 }),
+        &json!([1, 1]),
+    );
 }
 
 #[test]
 fn repeated_objects_are_not_unique() {
     refused(
-        &json!({ "type": "array", "uniqueItems": true }),
+        &json!({ "type": "array", "uniqueItems": true, "maxItems": 9 }),
         &json!([{ "a": 1 }, { "a": 1 }]),
     );
 }
@@ -632,7 +641,7 @@ fn a_fitting_input_has_no_error() {
         "properties": {
             "name": { "type": "string", "pattern": "^[a-z]+$", "minLength": 1, "maxLength": 8 },
             "count": { "type": "integer", "minimum": 0, "maximum": 9 },
-            "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 3, "uniqueItems": true },
+            "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 3, "uniqueItems": true, "maxItems": 9 },
         },
         "required": ["name"],
         "additionalProperties": false,
@@ -732,7 +741,7 @@ fn a_wrong_type_and_a_list_rule_are_named_in_german() {
             "hat höchstens 1 Einträge.",
         ),
         (
-            json!({ "type": "array", "uniqueItems": true }),
+            json!({ "type": "array", "uniqueItems": true, "maxItems": 9 }),
             json!([1, 1]),
             "enthält einen Eintrag doppelt.",
         ),
@@ -791,7 +800,7 @@ fn no_message_contains_the_given_value() {
             "short": { "type": "string", "minLength": 40 },
             "type": { "type": "integer" },
             "list": { "type": "array", "items": { "type": "integer" } },
-            "unique": { "type": "array", "uniqueItems": true },
+            "unique": { "type": "array", "uniqueItems": true, "maxItems": 9 },
             "small": { "type": "integer", "maximum": 1 },
         },
         "additionalProperties": false,
@@ -972,5 +981,103 @@ fn an_enum_compares_a_whole_number_with_a_fraction_by_value() {
 
 #[test]
 fn a_whole_number_and_the_same_fraction_are_one_item() {
-    refused(&json!({ "type": "array", "uniqueItems": true }), &json!([1, 1.0]));
+    refused(
+        &json!({ "type": "array", "uniqueItems": true, "maxItems": 9 }),
+        &json!([1, 1.0]),
+    );
+}
+
+#[test]
+fn unique_items_without_a_maximum_count_is_a_problem() {
+    let schema = json!({ "type": "object", "properties": { "l": { "type": "array", "uniqueItems": true } } });
+    let problems = schema_problems(&schema);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(names(&problems, "/properties/l", "maxItems"), "{problems:?}");
+}
+
+#[test]
+fn unique_items_off_needs_no_maximum_count() {
+    let schema = json!({ "type": "object", "properties": { "l": { "type": "array", "uniqueItems": false } } });
+    assert_eq!(schema_problems(&schema), Vec::<String>::new());
+}
+
+#[test]
+fn a_list_over_its_maximum_count_is_not_compared_pairwise() {
+    let property = json!({ "type": "array", "uniqueItems": true, "maxItems": 2 });
+    let messages = messages(&property, &json!([1, 1, 1]));
+    assert_eq!(messages, ["Das Feld „x“ hat höchstens 2 Einträge."]);
+}
+
+#[test]
+fn a_list_at_its_maximum_count_is_compared_pairwise() {
+    refused(
+        &json!({ "type": "array", "uniqueItems": true, "maxItems": 2 }),
+        &json!([1, 1]),
+    );
+}
+
+#[test]
+fn a_keyword_value_of_the_wrong_kind_is_a_problem() {
+    let wrong = [
+        ("minLength", json!(1.5)),
+        ("maxLength", json!(-1)),
+        ("minItems", json!("1")),
+        ("maxItems", json!(null)),
+        ("minimum", json!("0")),
+        ("maximum", json!([])),
+        ("exclusiveMinimum", json!(true)),
+        ("exclusiveMaximum", json!({})),
+        ("uniqueItems", json!(1)),
+        ("pattern", json!(1)),
+        ("enum", json!("a")),
+        ("required", json!("a")),
+        ("items", json!([{ "type": "string" }])),
+        ("properties", json!([])),
+        ("additionalProperties", json!(0)),
+        ("type", json!("text")),
+        ("type", json!([])),
+        ("type", json!(["string", "text"])),
+        ("type", json!(1)),
+    ];
+    for (keyword, value) in wrong {
+        let mut property = serde_json::Map::new();
+        property.insert(keyword.to_owned(), value.clone());
+        // Nested: the type of a top-level property is `check_schema`'s.
+        let schema =
+            json!({ "type": "object", "properties": { "o": { "type": "object", "properties": { "a": property } } } });
+        let problems = schema_problems(&schema);
+        assert!(
+            names(&problems, "/properties/o/properties/a", keyword),
+            "{keyword} {value}: {problems:?}"
+        );
+    }
+}
+
+#[test]
+fn keyword_values_of_the_right_kind_are_no_problem() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "a": { "type": ["integer", "null"], "minimum": 1.5, "maximum": 2, "exclusiveMinimum": 0, "exclusiveMaximum": 3 },
+            "b": { "type": "array", "items": { "type": "string" }, "minItems": 0, "maxItems": 2, "uniqueItems": true },
+            "c": { "type": "object", "properties": {}, "required": [], "additionalProperties": { "type": "integer" } },
+            "d": { "type": "string", "enum": ["x"], "pattern": "x", "minLength": 0, "maxLength": 1 },
+        },
+        "additionalProperties": false,
+    });
+    assert_eq!(schema_problems(&schema), Vec::<String>::new());
+}
+
+#[test]
+fn the_type_of_a_top_level_property_is_left_to_the_registry_check() {
+    // `check_schema` names it as `UntypedProperty`; one report is enough.
+    let schema = json!({ "type": "object", "properties": { "a": { "type": "text" } } });
+    assert_eq!(schema_problems(&schema), Vec::<String>::new());
+}
+
+#[test]
+fn the_type_of_a_nested_property_is_checked() {
+    let schema = json!({ "type": "object", "properties": { "a": { "type": "object", "properties": { "b": { "type": "text" } } } } });
+    let problems = schema_problems(&schema);
+    assert!(names(&problems, "/properties/a/properties/b", "type"), "{problems:?}");
 }

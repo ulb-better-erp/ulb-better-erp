@@ -426,3 +426,20 @@ async fn a_name_inside_its_pattern_reaches_the_command(app: Application) {
 async fn every_real_schema_uses_only_enforced_keywords(_app: Application) {
     assert_eq!(registry::check(), Ok(()));
 }
+
+/// `uniqueItems` needs `maxItems` (#882); the role's bound must still let a
+/// role hold every permission the code declares (the administrator does).
+#[laravel::test]
+async fn a_role_can_hold_every_declared_permission(_app: Application) {
+    let declared = app::roles::permissions().len();
+    for name in ["core.roles.store", "core.roles.update"] {
+        let schema = (registry::command(name).unwrap().input_schema)();
+        let max = schema["properties"]["permissions"]["maxItems"]
+            .as_u64()
+            .unwrap_or_default();
+        assert!(
+            usize::try_from(max).unwrap_or_default() >= declared,
+            "{name}: {max} < {declared}"
+        );
+    }
+}
