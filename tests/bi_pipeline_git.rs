@@ -936,6 +936,25 @@ async fn proposals_are_limited_per_account_and_hour(app: Application) {
     assert_eq!(status, 429, "{body}");
 }
 
+/// The limit counts each account's own proposals: another author's do not
+/// use up A's 20, and A at the limit does not stop B.
+#[laravel::test(app = with_git)]
+async fn the_proposal_limit_counts_each_account_alone(app: Application) {
+    let org = org().await;
+    let other = person(&org.root, &[AUTHOR]).await;
+    let input = json!({ "key": "opac_new", "file": file("opac_new", OPAC) });
+    let (status, body) = rest(&app, &other, PROPOSE, input.clone()).await;
+    assert_eq!(status, 202, "B's first: {body}");
+    for index in 0..20 {
+        let (status, body) = rest(&app, &org.author, PROPOSE, input.clone()).await;
+        assert_eq!(status, 202, "A's {index}: B's proposal is not counted for A: {body}");
+    }
+    let (status, body) = rest(&app, &org.author, PROPOSE, input.clone()).await;
+    assert_eq!(status, 429, "A's 21st: {body}");
+    let (status, body) = rest(&app, &other, PROPOSE, input).await;
+    assert_eq!(status, 202, "B's second: A's limit is not B's: {body}");
+}
+
 #[laravel::test(app = without_git)]
 async fn without_git_sync_the_webhook_ignores_pushes_and_proposals_are_409(app: Application) {
     let org = org().await;
