@@ -17,7 +17,7 @@ pub const DASHBOARD_READS: [&str; 6] = [
 ];
 
 /// Reads that show no data of a dataset, with the reason.
-pub const UNGATED_READS: [(&str, &str); 3] = [
+pub const UNGATED_READS: [(&str, &str); 4] = [
     (
         "bi_platform.chat.turns",
         "the caller's own questions, no data of a dataset",
@@ -27,17 +27,23 @@ pub const UNGATED_READS: [(&str, &str); 3] = [
         "provider configuration for holders of bi_platform.llm.manage, no data",
     ),
     (
+        "bi_platform.secrets.index",
+        "names and classes of import secrets within the caller's clearance, never a value (PIPE-16)",
+    ),
+    (
         "bi_platform.spec.schema",
         "the JSON Schema of the format, the same for everyone",
     ),
 ];
 
-/// The writes of the dashboards and the LLM providers (#413, #415), beside
-/// [`super::WRITES`].
-pub const DASHBOARD_WRITES: [&str; 5] = [
+/// The writes of the dashboards, the LLM providers (#413, #415) and the
+/// import secrets (PIPE-16), beside [`super::WRITES`].
+pub const DASHBOARD_WRITES: [&str; 7] = [
     "bi_platform.dashboards.restore",
     "bi_platform.dashboards.save",
     "bi_platform.dashboards.store",
     "bi_platform.llm.providers.save",
     "bi_platform.llm.providers.test",
+    "bi_platform.secrets.destroy",
+    "bi_platform.secrets.store",
 ];
