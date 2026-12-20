@@ -201,3 +201,38 @@ fn a_query_holds_up_to_the_filter_limit_and_no_more() {
         format!("where: at most {MAX_FILTERS} filters")
     );
 }
+
+/// CLS-01.4: with a minimum, every group (or the whole result without a
+/// grouping) of fewer rows is left out, after the grouping and before the
+/// order; without one the SQL is that of `compile`.
+#[test]
+fn a_minimum_leaves_out_groups_of_fewer_rows() {
+    let grouped = check(
+        &model(),
+        &input(json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "dimensions": ["state"] })),
+    )
+    .expect("valid");
+    let with = compile_with_minimum(&model(), &grouped, "2026-12-16", Some(5));
+    assert!(
+        with.sql
+            .contains("GROUP BY \"state\" HAVING COUNT(*) >= 5 ORDER BY \"state\""),
+        "{}",
+        with.sql
+    );
+    assert_eq!(
+        compile_with_minimum(&model(), &grouped, "2026-12-16", None),
+        compile(&model(), &grouped, "2026-12-16")
+    );
+    let whole = check(
+        &model(),
+        &input(json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] })),
+    )
+    .expect("valid");
+    let with = compile_with_minimum(&model(), &whole, "2026-12-16", Some(7));
+    assert!(
+        with.sql
+            .ends_with("FROM \"gold_v2\".\"opac_tickets_per_day\" HAVING COUNT(*) >= 7 LIMIT 5000) q"),
+        "{}",
+        with.sql
+    );
+}

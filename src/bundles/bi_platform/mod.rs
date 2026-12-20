@@ -38,7 +38,7 @@ pub mod warehouse;
 use ulb_core::{Classified, InformationClass};
 
 pub use command_lists::{DASHBOARD_READS, DASHBOARD_WRITES, UNGATED_READS};
-pub use datasets::{DatasetView, index, register, show, store, visible};
+pub use datasets::{Access, DatasetView, access, index, register, show, store, visible};
 pub use models::{BiDashboard, BiDashboardVersion, BiDataset, BiLlmProvider, BiPipeline, BiPipelineVersion};
 pub use writes::{Write, writes};
 

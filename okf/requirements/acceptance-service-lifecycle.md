@@ -30,7 +30,7 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 | CLS-01.1 | An editor sets the KPI class field V1 to V3; V4 is refused, a missing value takes the data class | test |
 | CLS-01.2 | A service saved before the KPI group reads its data class as KPI class | test |
 | CLS-01.3 | Metrics of a service are shown by the KPI class, also to whom the data class hides them | test |
-| CLS-01.4 | KPI clearance below the data class gets only aggregates with every group at least the minimum rows | gap #706 |
+| CLS-01.4 | KPI clearance below the data class gets only aggregates with every group at least the minimum rows | test |
 | CLS-01.5 | The service page shows the four class groups side by side | test |
 | CLS-01.6 | The catalog list shows the four class groups of each entry | test |
 | CLS-01.7 | A class change from or to V3 applies only after a second person's approval | test |

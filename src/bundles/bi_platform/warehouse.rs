@@ -29,6 +29,32 @@ pub struct Warehouse {
     pub v2_url_file: Option<String>,
 }
 
+/// The group minimum of aggregates (CLS-01.4).
+#[derive(Debug, Clone, Section)]
+pub struct GroupMinimum {
+    /// The fewest rows a group must hold for a person cleared only for the
+    /// KPI class of its sources; 5 when unset.
+    #[env("ULB_BI_MIN_GROUP_ROWS")]
+    pub min_group_rows: Option<u64>,
+}
+
+/// The default of [`GroupMinimum::min_group_rows`] (CLS-01.4) [V].
+pub const MIN_GROUP_ROWS: u64 = 5;
+
+/// The fewest rows of a group for a person cleared only for the KPI class
+/// (CLS-01.4): the configured value, at least 2, else [`MIN_GROUP_ROWS`].
+#[must_use]
+pub fn min_group_rows() -> u64 {
+    minimum_of(laravel::config().section::<GroupMinimum>().min_group_rows)
+}
+
+/// The group minimum for a `configured` value: at least 2, else
+/// [`MIN_GROUP_ROWS`].
+#[must_use]
+pub fn minimum_of(configured: Option<u64>) -> u64 {
+    configured.map_or(MIN_GROUP_ROWS, |least| least.max(2))
+}
+
 /// One pool per secret file, opened on first use.
 static POOLS: LazyLock<Mutex<BTreeMap<String, PgPool>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 

@@ -384,6 +384,15 @@ fn conditions(model: &Model, query: &TileQuery, today: &str, params: &mut Vec<St
 /// Compiles `query` for `model`; `today` (`YYYY-MM-DD`) anchors the range.
 #[must_use]
 pub fn compile(model: &Model, query: &TileQuery, today: &str) -> Compiled {
+    compile_with_minimum(model, query, today, None)
+}
+
+/// Compiles `query` as [`compile`]; with `min_rows` every group (or the
+/// whole result without a grouping) that holds fewer rows is left out
+/// (CLS-01.4: a person cleared only for the KPI class gets aggregates of at
+/// least that many rows).
+#[must_use]
+pub fn compile_with_minimum(model: &Model, query: &TileQuery, today: &str, min_rows: Option<u64>) -> Compiled {
     let mut params: Vec<String> = Vec::new();
     let (select, group) = columns(model, query);
     let conditions = conditions(model, query, today, &mut params);
@@ -396,9 +405,12 @@ pub fn compile(model: &Model, query: &TileQuery, today: &str) -> Compiled {
     if !conditions.is_empty() {
         sql = format!("{sql} WHERE {}", conditions.join(" AND "));
     }
-    if !group.is_empty() {
+    let having = min_rows.map_or_else(String::new, |least| format!(" HAVING COUNT(*) >= {least}"));
+    if group.is_empty() {
+        sql.push_str(&having);
+    } else {
         let names = group.join(", ");
-        sql = format!("{sql} GROUP BY {names} ORDER BY {names}");
+        sql = format!("{sql} GROUP BY {names}{having} ORDER BY {names}");
     }
     Compiled {
         sql: format!(

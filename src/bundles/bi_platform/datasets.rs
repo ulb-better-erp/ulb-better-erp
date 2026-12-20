@@ -6,7 +6,10 @@
 //! person's clearance on every source's owning unit reaches that source's
 //! class (`ulb_core::zone::data_access::may_view`). Every read of the bundle
 //! goes through it; a hidden dataset answers `404` like a missing one and
-//! is left out of lists without a count.
+//! is left out of lists without a count. [`access`] adds one way for tile
+//! queries only (CLS-01.4): a person cleared for the KPI class of every
+//! source, though not the data class, reads aggregates whose every group
+//! holds at least the configured minimum of rows.
 
 use serde::Serialize;
 use ulb_bundle_bi_platform::{self as rules, DatasetInput, MAX_DATASETS};
@@ -37,6 +40,34 @@ async fn sources_of(references: &[String], tree: &OrgTree) -> laravel::Result<Ve
         sources.push(data_class::source(reference, tree).await?);
     }
     Ok(sources)
+}
+
+/// How a person may read a dataset (CLS-01.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Cleared for the data class of every source: every query.
+    Full,
+    /// Cleared only for the KPI classes: aggregates whose every group holds
+    /// at least the configured minimum of rows.
+    Aggregates,
+}
+
+/// How `actor` may read a dataset computed from `references`, if at all:
+/// in full by the data classes (BI-06), else as aggregates by the KPI
+/// classes (CLS-01.4). No source, no read.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn access(actor: &Actor, tree: &OrgTree, references: &[String]) -> laravel::Result<Option<Access>> {
+    if visible(actor, tree, references).await? {
+        return Ok(Some(Access::Full));
+    }
+    let mut sources = Vec::with_capacity(references.len());
+    for reference in references {
+        sources.push(data_class::kpi_source(reference, tree).await?);
+    }
+    Ok(access::may_view(actor, tree, ZONE, &sources).then_some(Access::Aggregates))
 }
 
 /// Whether `actor` may see a dataset computed from `references`: the one

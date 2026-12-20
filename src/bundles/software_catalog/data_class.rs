@@ -93,6 +93,18 @@ pub async fn source(reference: &str, tree: &ulb_core::org::OrgTree) -> laravel::
     })
 }
 
+/// The service `reference` as a source of a dataset read only as
+/// aggregates (CLS-01.4): as [`source`], with its KPI class.
+///
+/// # Errors
+///
+/// A database error; `500` without an organisation.
+pub async fn kpi_source(reference: &str, tree: &ulb_core::org::OrgTree) -> laravel::Result<Source> {
+    let mut found = source(reference, tree).await?;
+    found.class = class_of_group(reference, Governs::Kpi).await?;
+    Ok(found)
+}
+
 /// The data class in stored or checked `values`.
 #[must_use]
 pub fn class_in(values: &Map<String, Value>) -> InformationClass {
