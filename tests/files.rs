@@ -342,7 +342,12 @@ async fn the_list_sorts_by_name_newest_or_largest_req_cht_07_1_4c5b(app: Applica
     };
     assert_eq!(names("name").await, [json!("A.txt"), json!("b.txt"), json!("c.txt")]);
     assert_eq!(names("largest").await, [json!("A.txt"), json!("b.txt"), json!("c.txt")]);
-    assert_eq!(names("unknown").await, [json!("A.txt"), json!("b.txt"), json!("c.txt")]);
+    // The schema names the orders (#882); another one is refused.
+    app.get(format!("/api/spaces/{}/files?sort=unknown", org.space.id))
+        .acting_as(&org.member)
+        .header("accept", "application/json")
+        .await
+        .assert_unprocessable();
     // Same second: ties go by id, so newest is the upload order reversed
     // only where the clock moved; the oldest id comes first on a tie.
     let newest = names("newest").await;
