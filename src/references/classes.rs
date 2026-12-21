@@ -303,7 +303,12 @@ pub fn needs_clearance(class: InformationClass) -> bool {
 ///
 /// A database error.
 pub async fn hidden(user_id: u64, prefix: &str, numbers: &[u64]) -> laravel::Result<BTreeSet<u64>> {
-    if numbers.is_empty() || classed_type(prefix).is_none() {
+    // Shortcuts only: without numbers, or for a type without classes, no
+    // row exists to hide anything.
+    let Some(kind) = classed_type(prefix) else {
+        return Ok(BTreeSet::new());
+    };
+    if numbers.is_empty() {
         return Ok(BTreeSet::new());
     }
     let above: Vec<ArtifactClass> = rows(prefix, numbers)
@@ -332,10 +337,7 @@ pub async fn hidden(user_id: u64, prefix: &str, numbers: &[u64]) -> laravel::Res
                 }],
             )
         });
-        let exempt = match classed_type(prefix) {
-            Some(kind) if !readable => (kind.reads_anyway)(user_id, row.artifact_number).await?,
-            _ => false,
-        };
+        let exempt = !readable && (kind.reads_anyway)(user_id, row.artifact_number).await?;
         if !readable && !exempt {
             hidden.insert(row.artifact_number);
         }
