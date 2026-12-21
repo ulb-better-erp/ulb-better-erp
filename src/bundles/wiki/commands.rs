@@ -7,7 +7,7 @@ use ulb_bundle_files::{self as file_rules, MAX_API_BYTES, MAX_NAME_BYTES};
 use ulb_bundle_wiki::{MAX_CONTENT, MAX_TITLE};
 
 use super::links::{attach, item_pages, link, page_links, require_attach, unlink};
-use super::{Edit, KEY, change, create, page, wiki};
+use super::{Edit, KEY, change, create_classed, page, wiki};
 use crate::bundles::work_items::item_space;
 use crate::registry::{Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceOf, to_json};
 
@@ -82,6 +82,10 @@ struct StoreInput {
     /// A blank title arrives as `null` (empty strings become null).
     title: Option<String>,
     content: Option<String>,
+    #[serde(default)]
+    class: Option<String>,
+    #[serde(default)]
+    service: Option<String>,
 }
 
 inventory::submit! {
@@ -92,7 +96,13 @@ inventory::submit! {
             422 while the team is not linked to a GitLab group, 409 for a title the wiki has already.",
         input_schema: || json!({
             "type": "object",
-            "properties": { "space_id": id_property(), "title": title_property(), "content": content_property() },
+            "properties": {
+                "space_id": id_property(),
+                "title": title_property(),
+                "content": content_property(),
+                "class": crate::references::classes::class_property(),
+                "service": crate::references::classes::service_property(),
+            },
             "required": ["space_id", "title"],
             "additionalProperties": false,
         }),
@@ -106,11 +116,15 @@ fn store(call: Call) -> CommandFuture {
         let input: StoreInput = call.input()?;
         let content = input.content.unwrap_or_default();
         to_json(
-            create(
+            create_classed(
                 call.user.id,
                 call.id("space_id")?,
                 input.title.as_deref().unwrap_or_default(),
                 &content,
+                &crate::references::classes::Asked {
+                    class: input.class.as_deref(),
+                    service: input.service.as_deref(),
+                },
             )
             .await?,
         )

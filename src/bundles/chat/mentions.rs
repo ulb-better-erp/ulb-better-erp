@@ -98,7 +98,8 @@ pub async fn notify(message_id: u64, space: &Space, ids: &[u64]) -> laravel::Res
 ///
 /// A database error.
 pub async fn mail(space: &Space, mentions: &[(u64, u64)]) -> laravel::Result<()> {
-    if mentions.is_empty() {
+    // Mail is cleared up to V2: a V3 space sends no mail, not even its name.
+    if mentions.is_empty() || crate::spaces::class_of(space) > crate::references::classes::MAIL {
         return Ok(());
     }
     let link = format!(

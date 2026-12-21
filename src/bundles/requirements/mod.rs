@@ -259,7 +259,7 @@ pub async fn create_classed(
     let space = crate::spaces::require_visible(user_id, space_id).await?;
     require_write(user_id, &space).await?;
     let (title, sections) = checked(&space, title, sections).await?;
-    let class = classes::check(asked).await?;
+    let class = classes::check(asked, crate::spaces::class_of(&space), InformationClass::V3).await?;
     classes::require_readable(user_id, space.team_id, class.class).await?;
     let id = insert(space.id, &title, &sections, user_id, None, &class).await?;
     show(user_id, id, None).await

@@ -110,13 +110,21 @@ pub async fn visible_spaces(user_id: u64) -> laravel::Result<Vec<Space>> {
     if sight.units.is_empty() {
         return Ok(Vec::new());
     }
-    let mut spaces: Vec<Space> = Space::query()
+    let tree = load_tree().await?;
+    let seen: Vec<Space> = Space::query()
         .order_by(Space::id)
         .get()
         .await?
         .into_iter()
         .filter(|space| sight.can_see(space.team_id))
         .collect();
+    let mut spaces = Vec::with_capacity(seen.len());
+    let mut actor = None;
+    for space in seen {
+        if class_admits(user_id, &tree, &mut actor, &space).await? {
+            spaces.push(space);
+        }
+    }
     spaces.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
     Ok(spaces)
 }
@@ -143,7 +151,49 @@ pub async fn find_visible(user_id: u64, space_id: u64) -> laravel::Result<Option
     let Some(space) = Space::find(space_id).await? else {
         return Ok(None);
     };
-    Ok(sight(user_id).await?.can_see(space.team_id).then_some(space))
+    if !sight(user_id).await?.can_see(space.team_id) {
+        return Ok(None);
+    }
+    let tree = load_tree().await?;
+    if !class_admits(user_id, &tree, &mut None, &space).await? {
+        return Ok(None);
+    }
+    Ok(Some(space))
+}
+
+/// Whether the class of `space` lets `user_id` in (CLS-02.5, .9): up to V2
+/// the sight of the team is enough; a V3 space, its chat and everything in
+/// it, needs the V3 clearance on the team in a zone that admits V3. The
+/// actor is read once per call site.
+async fn class_admits(
+    user_id: u64,
+    tree: &ulb_core::org::OrgTree,
+    actor: &mut Option<ulb_core::org::roles::Actor>,
+    space: &Space,
+) -> laravel::Result<bool> {
+    let class = class_of(space);
+    // Behind the MCP door a space above its clearance is hidden like a
+    // missing one, whoever asks (CLS-02.11).
+    if crate::references::classes::beyond_door(class) {
+        return Ok(false);
+    }
+    if !crate::references::classes::needs_clearance(class) {
+        return Ok(true);
+    }
+    if actor.is_none() {
+        *actor = Some(crate::roles::actor(user_id).await?);
+    }
+    Ok(actor.as_ref().is_some_and(|actor| {
+        ulb_core::zone::data_access::may_view(
+            actor,
+            tree,
+            crate::zones::ZONE,
+            &[ulb_core::zone::data_access::Source {
+                class,
+                owner: space.team_id,
+            }],
+        )
+    }))
 }
 
 /// Create, rename and classify spaces of teams in the scope, and keep their

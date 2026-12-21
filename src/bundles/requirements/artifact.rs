@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use super::{KEY, PREFIX, Requirement, RequirementVersion};
 use crate::bundles::approvals::{WriterSource, WritersFuture};
 use crate::bundles::workflows::{HookCall, HookFuture, PostHook};
-use crate::references::classes::{BoolFuture, ClassedType, SpaceFuture, UNCLASSED, classes_of, nobody};
+use crate::references::classes::{BoolFuture, ClassedType, NumbersFuture, SpaceFuture, UNCLASSED, classes_of};
 use crate::references::{ArtifactType, Badge, Lookup, ResolveFuture};
 
 inventory::submit! {
@@ -21,7 +21,7 @@ inventory::submit! {
 }
 
 inventory::submit! {
-    ClassedType { prefix: PREFIX, may_edit, space_of, reads_anyway: nobody }
+    ClassedType { prefix: PREFIX, may_edit, space_of, in_space, reads_anyway: submitter_reads, ceiling: ulb_core::InformationClass::V3 }
 }
 
 /// Whether `user_id` may save the next version of requirement `number`.
@@ -32,8 +32,35 @@ fn may_edit(user_id: u64, number: u64) -> BoolFuture {
     })
 }
 
+/// Who submitted a requirement through an intake reads it whatever its
+/// class, like the requester of a ticket [V].
+fn submitter_reads(user_id: u64, number: u64) -> BoolFuture {
+    Box::pin(async move {
+        Ok(super::RequirementSubmission::query()
+            .filter(
+                super::RequirementSubmission::requirement_id.eq(number)
+                    & super::RequirementSubmission::submitted_by.eq(user_id),
+            )
+            .first()
+            .await?
+            .is_some())
+    })
+}
+
 fn space_of(number: u64) -> SpaceFuture {
     Box::pin(async move { Ok(Requirement::find(number).await?.map(|row| row.space_id)) })
+}
+
+fn in_space(space_id: u64) -> NumbersFuture {
+    Box::pin(async move {
+        Ok(Requirement::query()
+            .filter(Requirement::space_id.eq(space_id))
+            .get()
+            .await?
+            .into_iter()
+            .map(|row| row.id)
+            .collect())
+    })
 }
 
 fn resolve(lookup: Lookup) -> ResolveFuture {

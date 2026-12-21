@@ -5,7 +5,7 @@
 use ulb_bundle_tickets::rules::PREFIX;
 
 use super::{KEY, Ticket, role_of};
-use crate::references::classes::{BoolFuture, ClassedType, SpaceFuture, UNCLASSED, classes_of};
+use crate::references::classes::{BoolFuture, ClassedType, NumbersFuture, SpaceFuture, UNCLASSED, classes_of};
 use crate::references::{ArtifactType, Badge, Lookup, ResolveFuture};
 
 inventory::submit! {
@@ -19,7 +19,7 @@ inventory::submit! {
 }
 
 inventory::submit! {
-    ClassedType { prefix: PREFIX, may_edit, space_of, reads_anyway }
+    ClassedType { prefix: PREFIX, may_edit, space_of, in_space, reads_anyway, ceiling: ulb_core::InformationClass::V3 }
 }
 
 /// Whether `user_id` may handle ticket `number`: its team (the requester
@@ -42,6 +42,18 @@ fn reads_anyway(user_id: u64, number: u64) -> BoolFuture {
 
 fn space_of(number: u64) -> SpaceFuture {
     Box::pin(async move { Ok(Ticket::find(number).await?.map(|ticket| ticket.space_id)) })
+}
+
+fn in_space(space_id: u64) -> NumbersFuture {
+    Box::pin(async move {
+        Ok(Ticket::query()
+            .filter(Ticket::space_id.eq(space_id))
+            .get()
+            .await?
+            .into_iter()
+            .map(|ticket| ticket.id)
+            .collect())
+    })
 }
 
 fn resolve(lookup: Lookup) -> ResolveFuture {

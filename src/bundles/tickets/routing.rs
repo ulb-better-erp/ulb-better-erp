@@ -449,6 +449,10 @@ fn route(call: Call) -> CommandFuture {
         }
         let (id, from_id, to_id) = (to_i64(ticket.id)?, to_i64(from.id)?, to_i64(to.id)?);
         let now = laravel::now().timestamp();
+        let floor = crate::spaces::class_of(&from)
+            .max(crate::spaces::class_of(&to))
+            .max(crate::references::classes::UNCLASSED)
+            .to_string();
         let moved = db::transaction(async |tx| {
             let moved = db::query!(
                 tx,
@@ -461,11 +465,19 @@ fn route(call: Call) -> CommandFuture {
                 db::query!(tx, "DELETE FROM ticket_assignments WHERE ticket_id = {id}")
                     .statement()
                     .await?;
-                // The class goes with the ticket: the new team's clearance decides.
+                // The class goes with the ticket: the new team's clearance
+                // decides. It never sinks on the way: at least the class of
+                // the space it leaves and of the one it enters (CLS-02.5).
                 db::query!(
                     tx,
-                    "UPDATE artifact_classes SET space_id = {to_id}, updated_at = {now} \
-                     WHERE artifact_prefix = 'TK' AND artifact_number = {id}"
+                    "INSERT INTO artifact_classes \
+                        (artifact_prefix, artifact_number, space_id, class, default_class, created_at, updated_at) \
+                     VALUES ('TK', {id}, {to_id}, {floor}, {floor}, {now}, {now}) \
+                     ON CONFLICT (artifact_prefix, artifact_number) DO UPDATE SET \
+                        space_id = EXCLUDED.space_id, \
+                        class = GREATEST(artifact_classes.class, EXCLUDED.class), \
+                        default_class = GREATEST(artifact_classes.default_class, EXCLUDED.default_class), \
+                        updated_at = EXCLUDED.updated_at"
                 )
                 .statement()
                 .await?;
