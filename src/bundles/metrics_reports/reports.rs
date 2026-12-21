@@ -11,7 +11,7 @@
 //!   Grafana's last values). Later reads change nothing.
 //! * **Who reads:** by the nearest grant of [`REPORTS`] (the role
 //!   "Leitung" holds it) on the unit or above it; and per service only who
-//!   is cleared for its data class (`data_access::may_view`). Everyone
+//!   is cleared for its KPI class (`data_access::may_view`). Everyone
 //!   else gets `404`.
 
 use std::collections::BTreeMap;
@@ -54,7 +54,7 @@ inventory::submit! {
     }
 }
 
-/// Metrics of services frozen at the release; their data class is kept
+/// Metrics of services frozen at the release; their KPI class is kept
 /// per service and checked at every read [D].
 impl Classified for MetricsReport {
     const CLASS: InformationClass = InformationClass::V2;
@@ -82,7 +82,7 @@ inventory::submit! {
         bundle: KEY, name: "metrics_reports.reports.show", method: Method::Get,
         path: "/api/service-metrics/reports/{report_id}", status: 200,
         description: "Shows a released metrics report: the unit, the period, the release day and its services \
-            with the metrics as of that day (only services whose data class you are cleared for). 404 if it does \
+            with the metrics as of that day (only services whose KPI class you are cleared for). 404 if it does \
             not exist or your level does not see it.",
         input_schema: || json!({
             "type": "object",

@@ -28,6 +28,46 @@ pub async fn data_class(reference: &str) -> laravel::Result<InformationClass> {
     Ok(class_in(&meta::values_of(reference).await?))
 }
 
+/// The class of group `group` of the service `reference` (CLS-01: data or
+/// KPIs; the KPI class is the data class unless set); V2 without an entry
+/// or a value.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn class_of_group(reference: &str, group: Governs) -> laravel::Result<InformationClass> {
+    Ok(meta::class_for(&meta::values_of(reference).await?, group))
+}
+
+/// The highest class of every class group of the service `reference`, and
+/// of `given` values about to be stored (a write through a connection must
+/// be cleared for all of them, CLS-01).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn highest_class(reference: &str, given: Option<&Map<String, Value>>) -> laravel::Result<InformationClass> {
+    let stored = meta::values_of(reference).await?;
+    let mut classes: Vec<&str> = meta::classes_of(&stored).into_iter().map(|view| view.class).collect();
+    if let Some(given) = given {
+        // An empty value removes the field, which then takes its default:
+        // class it as the store will, not as text.
+        let given: Map<String, Value> = given
+            .iter()
+            .filter(|(_, value)| {
+                !matches!(value, Value::Null) && value.as_str().is_none_or(|text| !text.trim().is_empty())
+            })
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        classes.extend(meta::classes_of(&given).into_iter().map(|view| view.class));
+    }
+    Ok(classes
+        .into_iter()
+        .filter_map(|label| label.parse().ok())
+        .max()
+        .unwrap_or_default())
+}
+
 /// The service `reference` as a source of a dataset (#370): its data class
 /// and the unit whose clearance decides, its owning team; without one the
 /// root, so only a clearance on the whole organisation reads it.

@@ -289,7 +289,7 @@ fn without_empty_groups(mut answer: Value, _asked: Asked, _held: BTreeSet<String
 }
 
 inventory::submit! {
-    ServiceList { command: "search.index", entries: catalog_hits, services: catalog_service, after: without_empty_groups }
+    ServiceList { command: "search.index", group: ulb_bundle_software_catalog::meta::Governs::Data, entries: catalog_hits, services: catalog_service, after: without_empty_groups }
 }
 
 /// Spaces by name: the core's own source.

@@ -2,6 +2,7 @@
 //! for REST and MCP (`okf/architecture/registry.md`).
 
 use serde_json::{Map, Value, json};
+use ulb_bundle_software_catalog::meta::Governs;
 use ulb_bundle_software_catalog::view::{Filter, MAX_QUERY};
 
 use std::collections::BTreeSet;
@@ -59,6 +60,7 @@ inventory::submit! { CommandSpace { command: "software_catalog.index", space: Sp
 inventory::submit! {
     ServiceList {
         command: "software_catalog.index",
+        group: Governs::Data,
         entries: |answer| array_at(answer, "entities"),
         services: |entry| entry.get("ref").and_then(Value::as_str).map(|reference| vec![reference.to_owned()]),
         after: list_without_held,
@@ -90,7 +92,7 @@ inventory::submit! {
 }
 inventory::submit! { CommandSpace { command: "software_catalog.show", space: SpaceOf::Object(no_space_of_entity) } }
 inventory::submit! {
-    ServiceAnswer { command: "software_catalog.show", service: entity_in }
+    ServiceAnswer { command: "software_catalog.show", service: entity_in, group: Governs::Data }
 }
 inventory::submit! {
     ServiceCorrection { command: "software_catalog.show", after: show_without_held }
@@ -189,7 +191,7 @@ fn meta_schema() -> Value {
             "values": {
                 "type": "object",
                 "description": "The values of the fields of the definition catalog-entity-meta (software_catalog.show \
-                    returns it under meta.definition): confidentiality_data, confidentiality_code and confidentiality_docs (confidentiality classes V1 to V3 of the service's data, software code and documentation), owning_unit (an organisation unit \
+                    returns it under meta.definition): confidentiality_data, confidentiality_code, confidentiality_kpi and confidentiality_docs (confidentiality classes V1 to V3 of the service's data, software code, KPIs and documentation; without confidentiality_kpi the KPIs take the data class), owning_unit (an organisation unit \
                     id), stakeholders as a list of {person: account id or unit: unit id, role}. Replaces all values; \
                     an empty value removes a field.",
             },
@@ -204,7 +206,7 @@ inventory::submit! {
         bundle: KEY, name: "software_catalog.meta.update", method: Method::Put,
         path: "/api/catalog/{kind}/{namespace}/{name}/meta", status: 200,
         description: "Replaces the extra information of a catalog entity: the confidentiality classes of its data, \
-            software code and documentation (V1 to V3 each; V4 is refused), owning team, stakeholders and the other fields of the definition. Needs \
+            software code, KPIs and documentation (V1 to V3 each; V4 is refused), owning team, stakeholders and the other fields of the definition. Needs \
             software_catalog.manage on the owning team (and on a new one). Returns the entity as \
             software_catalog.show does.",
         input_schema: meta_schema, run: run_meta_update,
@@ -214,7 +216,7 @@ inventory::submit! {
     CommandSpace { command: "software_catalog.meta.update", space: SpaceOf::Object(no_space_of_entity) }
 }
 inventory::submit! {
-    ServiceAnswer { command: "software_catalog.meta.update", service: entity_in }
+    ServiceAnswer { command: "software_catalog.meta.update", service: entity_in, group: Governs::Data }
 }
 inventory::submit! {
     // The edit answers the page, as `show` does.
@@ -275,7 +277,7 @@ inventory::submit! {
     CommandSpace { command: "software_catalog.change", space: SpaceOf::Object(no_space_of_entity) }
 }
 inventory::submit! {
-    ServiceAnswer { command: "software_catalog.change", service: entity_in }
+    ServiceAnswer { command: "software_catalog.change", service: entity_in, group: Governs::Data }
 }
 
 fn run_change(call: Call) -> CommandFuture {
@@ -319,7 +321,7 @@ inventory::submit! {
     CommandSpace { command: "software_catalog.docs", space: SpaceOf::Object(no_space_of_entity) }
 }
 inventory::submit! {
-    ServiceAnswer { command: "software_catalog.docs", service: entity_in }
+    ServiceAnswer { command: "software_catalog.docs", service: entity_in, group: Governs::Data }
 }
 inventory::submit! {
     ShowsNoPersons {

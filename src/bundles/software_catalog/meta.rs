@@ -85,14 +85,48 @@ pub async fn values_of(reference: &str) -> laravel::Result<Map<String, Value>> {
 /// then the default class applies).
 #[must_use]
 pub fn governing(what: rules::Governs) -> Option<&'static str> {
-    static BUNDLED: std::sync::LazyLock<Option<Definition>> = std::sync::LazyLock::new(|| rules::bundled().ok());
-    BUNDLED.as_ref().and_then(|definition| definition.governing(what))
+    bundled().and_then(|definition| definition.governing(what))
 }
 
-/// The class of `values` in the field governing `what`.
+fn bundled() -> Option<&'static Definition> {
+    static BUNDLED: std::sync::LazyLock<Option<Definition>> = std::sync::LazyLock::new(|| rules::bundled().ok());
+    BUNDLED.as_ref()
+}
+
+/// The class of `values` in the field governing `what`; a field without a
+/// value takes the one it is derived from (the KPI class is the data class
+/// unless set, CLS-01.2).
 #[must_use]
 pub fn class_for(values: &Map<String, Value>, what: rules::Governs) -> ulb_core::InformationClass {
-    governing(what).map_or_else(Default::default, |key| rules::class_of(values, key))
+    match (bundled(), governing(what)) {
+        (Some(definition), Some(key)) => rules::class_in(definition, values, key),
+        _ => ulb_core::InformationClass::default(),
+    }
+}
+
+/// One class group of an entity as lists show it (CLS-01.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClassView {
+    pub key: String,
+    pub label: String,
+    /// Such as `V2`.
+    pub class: &'static str,
+}
+
+/// Every confidentiality class of `values`, in the order of the
+/// definition: groups are data of the definition (CLS-01.8).
+#[must_use]
+pub fn classes_of(values: &Map<String, Value>) -> Vec<ClassView> {
+    bundled().map_or_else(Vec::new, |definition| {
+        rules::classes_in(definition, values)
+            .into_iter()
+            .map(|(key, label, class)| ClassView {
+                key,
+                label,
+                class: class.label(),
+            })
+            .collect()
+    })
 }
 
 /// Whether this build's zone admits the catalog entry of an entity with
@@ -198,6 +232,15 @@ pub async fn view(viewer_id: u64, reference: &str, source: Option<&CatalogSource
     let shown_fields = stakeholder_fields(&definition);
     let mut values = rules::check(&definition, &Map::new()).unwrap_or_default();
     values.extend(stored.clone());
+    // A class stored before its field existed reads from its source (CLS-01.2).
+    for field in &definition.fields {
+        if let Some(from) = &field.default_from
+            && !stored.contains_key(&field.key)
+            && let Some(value) = values.get(from).cloned()
+        {
+            values.insert(field.key.clone(), value);
+        }
+    }
     let mut entries: Vec<(String, Stakeholder)> = Vec::new();
     for field in &shown_fields {
         values.remove(*field);

@@ -1,7 +1,13 @@
 //! Commands whose answer is the data of one catalog service (#369): the
 //! MCP door answers them only while the connection `mcp-client` is cleared
-//! for that service's data class. Every other command's answer counts as
-//! intranet data (V2).
+//! for that service's class of the group the answer belongs to: its data,
+//! or its KPIs (CLS-01.3: metrics go by the KPI class). Every other
+//! command's answer counts as intranet data (V2).
+//! * A write (any method but `GET`) of such a command carries the highest
+//!   class of every group of its service, stored or given, so a door
+//!   cleared up to V2 neither lowers nor raises nor touches a V3 class
+//!   (CLS-01, `the_mcp_door_writes_no_class_above_its_clearance`,
+//!   `the_mcp_door_asks_for_no_change_of_a_service_with_a_class_above_it`).
 //!
 //! * A command whose path names a service (`{namespace}/{name}`) declares a
 //!   [`ServiceAnswer`] next to it; a test fails for one that does not.
@@ -26,8 +32,10 @@ use serde_json::{Map, Value};
 use ulb_core::InformationClass;
 
 use super::{Connection, MCP_KIND, held};
+use ulb_bundle_software_catalog::meta::Governs;
+
 use crate::bundles::software_catalog::CatalogEntity;
-use crate::bundles::software_catalog::data_class::{class_in, data_class};
+use crate::bundles::software_catalog::data_class::{class_of_group, highest_class};
 use crate::bundles::software_catalog::meta;
 use crate::models::User;
 use crate::registry::{BeforeRunFuture, Call, Command, Method, execute, execute_checked};
@@ -41,6 +49,9 @@ pub struct ServiceAnswer {
     /// The entity reference of the service the input names, such as
     /// `system:default/opac`; `None` when the input names none.
     pub service: fn(&Map<String, Value>) -> Option<String>,
+    /// Which class of the service the answer carries: `Governs::Data`, or
+    /// `Governs::Kpi` for metrics (CLS-01.3).
+    pub group: Governs,
 }
 
 inventory::collect!(ServiceAnswer);
@@ -80,6 +91,9 @@ pub struct ServiceList {
     pub command: &'static str,
     /// The array of entries in the answer.
     pub entries: fn(&mut Value) -> Option<&mut Vec<Value>>,
+    /// Which class of a listed service counts: `Governs::Data`, or
+    /// `Governs::Kpi` for a list of metrics (CLS-01.3).
+    pub group: Governs,
     /// Every service one entry names (the entry is left out when the door
     /// may not carry any of them); `None` when the entry's service cannot
     /// be read, so the entry is left out too (fail closed), and `Some` of
@@ -156,10 +170,15 @@ pub fn system_in(input: &Map<String, Value>) -> Option<String> {
 /// own [`ServiceAnswer`]; `None` for a command that declares none.
 #[must_use]
 pub fn service_of(command: &str, input: &Map<String, Value>) -> Option<String> {
+    answer_of(command, input).map(|(service, _)| service)
+}
+
+/// The service and the class group `command` answers for `input`.
+fn answer_of(command: &str, input: &Map<String, Value>) -> Option<(String, Governs)> {
     service_answers()
         .into_iter()
         .find(|answer| answer.command == command)
-        .and_then(|answer| (answer.service)(input))
+        .and_then(|answer| (answer.service)(input).map(|service| (service, answer.group)))
 }
 
 /// The reason the door may not carry `class`, or `None`.
@@ -171,15 +190,18 @@ async fn held_at(class: InformationClass) -> Option<String> {
     .await
 }
 
-/// The class of a service; one that cannot be read is V4 and passes
-/// nowhere.
-async fn class_of(reference: &str) -> InformationClass {
-    data_class(reference).await.unwrap_or(InformationClass::V4)
-}
-
 async fn held_by_door(command: &Command, input: &Map<String, Value>) -> Option<String> {
-    let class = match service_of(command.name, input) {
-        Some(reference) => class_of(&reference).await,
+    let class = match answer_of(command.name, input) {
+        // A write may change any class of the service (CLS-01: a V2 door
+        // must not lower a V3 KPI class and then read the metrics), so it
+        // carries the highest class stored or given. A class that cannot be
+        // read is held (V4 passes nowhere).
+        Some((reference, _)) if command.method != Method::Get => {
+            highest_class(&reference, input.get("values").and_then(Value::as_object))
+                .await
+                .unwrap_or(InformationClass::V4)
+        }
+        Some((reference, group)) => class_of_group(&reference, group).await.unwrap_or(InformationClass::V4),
         None => InformationClass::V2,
     };
     held_at(class).await
@@ -198,7 +220,7 @@ async fn held_by_door(command: &Command, input: &Map<String, Value>) -> Option<S
 /// # Errors
 ///
 /// A database error.
-pub async fn held_services() -> laravel::Result<BTreeSet<String>> {
+pub async fn held_services(group: Governs) -> laravel::Result<BTreeSet<String>> {
     let values = meta::all_values().await?;
     let mut references: BTreeSet<String> = values.keys().cloned().collect();
     references.extend(
@@ -210,7 +232,7 @@ pub async fn held_services() -> laravel::Result<BTreeSet<String>> {
     let mut verdicts: HashMap<InformationClass, bool> = HashMap::new();
     let mut held_set = BTreeSet::new();
     for reference in references {
-        let class = class_in(values.get(&reference).unwrap_or(&none));
+        let class = meta::class_for(values.get(&reference).unwrap_or(&none), group);
         let held = match verdicts.get(&class) {
             Some(held) => *held,
             None => {
@@ -286,10 +308,15 @@ async fn corrected(command: &Command, mut value: Value, asked: Asked) -> laravel
     }
     // One snapshot for the whole call, so the entries and the corrections
     // agree on what is held.
-    let held = held_services().await?;
+    let held = held_services(Governs::Data).await?;
     if let Some(list) = list {
+        // A list of metrics goes by the KPI class (CLS-01.3).
+        let held = match list.group {
+            Governs::Data => held.clone(),
+            group => held_services(group).await?,
+        };
         leave_out_held(list, &mut value, &held);
-        value = (list.after)(value, asked.clone(), held.clone()).await?;
+        value = (list.after)(value, asked.clone(), held).await?;
     }
     if let Some(correction) = correction {
         value = (correction.after)(value, asked, held).await?;
@@ -399,6 +426,7 @@ mod tests {
     fn an_entry_naming_any_held_service_or_none_readable_is_left_out() {
         let held = BTreeSet::from(["system:default/geheim".to_owned()]);
         let list = ServiceList {
+            group: Governs::Data,
             command: "test.index",
             entries: |answer| array_at(answer, "datasets"),
             services: |entry| {
