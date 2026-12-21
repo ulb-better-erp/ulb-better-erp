@@ -355,6 +355,45 @@ fn default_class(field: Option<&Field>) -> InformationClass {
         .unwrap_or_default()
 }
 
+/// A class group whose value a change moves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassChange {
+    pub key: String,
+    pub label: String,
+    pub before: InformationClass,
+    pub after: InformationClass,
+}
+
+/// The class groups `after` changes against `before`, each read as
+/// [`class_in`] reads it (a derived class follows its source).
+#[must_use]
+pub fn class_changes(
+    definition: &Definition,
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+) -> Vec<ClassChange> {
+    classes_in(definition, before)
+        .into_iter()
+        .zip(classes_in(definition, after))
+        .filter(|((_, _, old), (_, _, new))| old != new)
+        .map(|((key, label, before), (_, _, after))| ClassChange {
+            key,
+            label,
+            before,
+            after,
+        })
+        .collect()
+}
+
+/// Whether a change needs a second person (CLS-01.7): it moves a class
+/// from or to V3.
+#[must_use]
+pub fn needs_four_eyes(changes: &[ClassChange]) -> bool {
+    changes
+        .iter()
+        .any(|change| change.before == InformationClass::V3 || change.after == InformationClass::V3)
+}
+
 /// Every confidentiality class of `values`, by key and label in the order
 /// of `definition` (CLS-01.6, CLS-01.8: groups are data of the definition).
 #[must_use]

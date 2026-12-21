@@ -25,7 +25,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use ulb_bundle_software_catalog::meta::{self as rules, Definition, FieldType, Party, Stakeholder};
 
-use super::models::{CatalogEntityMeta, CatalogSource};
+use super::models::{CatalogClassRequest, CatalogEntityMeta, CatalogSource};
 use crate::models::User;
 use crate::org::{OrgUnit, OrgUnitMember, load_tree, persons_seen_by};
 use crate::roles::PermissionEntry;
@@ -175,6 +175,30 @@ pub struct MetaView {
     pub problems: Vec<String>,
     /// Whether the viewer may edit it.
     pub may_edit: bool,
+    /// A class change that waits for a second person (CLS-01.7), shown to
+    /// who may edit.
+    pub pending: Option<PendingView>,
+}
+
+/// A class group a waiting change moves, as the page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PendingChange {
+    pub key: String,
+    pub label: String,
+    pub before: &'static str,
+    pub after: &'static str,
+}
+
+/// A class change that waits for a second person (CLS-01.7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PendingView {
+    /// The requester's name, when the viewer sees that person (RCH-02).
+    pub requested_by: Option<String>,
+    /// Whether the viewer asked for it (then they may only withdraw it).
+    pub own: bool,
+    pub changes: Vec<PendingChange>,
+    /// Whether the viewer may approve it: another holder of the key.
+    pub may_approve: bool,
 }
 
 fn stakeholder_fields(definition: &Definition) -> Vec<&str> {
@@ -274,6 +298,11 @@ pub async fn view(viewer_id: u64, reference: &str, source: Option<&CatalogSource
     }
     let problems = owner_problems(&values, source, &units, &hidden).await?;
     let may_edit = manages(viewer_id, deciding_unit(&stored, source).await?).await?;
+    let pending = if may_edit {
+        pending_view(viewer_id, &definition, reference, &stored).await?
+    } else {
+        None
+    };
     Ok(MetaView {
         definition,
         values,
@@ -281,7 +310,43 @@ pub async fn view(viewer_id: u64, reference: &str, source: Option<&CatalogSource
         stakeholders,
         problems,
         may_edit,
+        pending,
     })
+}
+
+async fn pending_view(
+    viewer_id: u64,
+    definition: &Definition,
+    reference: &str,
+    stored: &Map<String, Value>,
+) -> laravel::Result<Option<PendingView>> {
+    let Some(request) = CatalogClassRequest::first_where(CatalogClassRequest::entity_ref.eq(reference)).await? else {
+        return Ok(None);
+    };
+    let own = request.requested_by == viewer_id;
+    let seen = persons_seen_by(viewer_id, &BTreeSet::from([request.requested_by])).await?;
+    let requested_by = if seen.contains(&request.requested_by) {
+        User::find(request.requested_by).await?.map(|user| user.name)
+    } else {
+        None
+    };
+    let mut after = stored.clone();
+    after.extend(request.field_values.0);
+    let changes = rules::class_changes(definition, stored, &after)
+        .into_iter()
+        .map(|change| PendingChange {
+            key: change.key,
+            label: change.label,
+            before: change.before.label(),
+            after: change.after.label(),
+        })
+        .collect();
+    Ok(Some(PendingView {
+        requested_by,
+        own,
+        changes,
+        may_approve: !own,
+    }))
 }
 
 async fn stakeholder_views(
@@ -461,8 +526,143 @@ pub async fn update(
         ));
     }
     keep_unseen(editor_id, &definition, &stored, &mut values).await?;
-    let changed = super::data_class::change(reference, &stored, &values, editor_id);
+    if CatalogClassRequest::first_where(CatalogClassRequest::entity_ref.eq(reference))
+        .await?
+        .is_some()
+    {
+        return Err(laravel::abort_with(
+            409,
+            "a class change of this entity waits for a second person: approve or withdraw it first",
+        ));
+    }
+    if rules::needs_four_eyes(&rules::class_changes(&definition, &stored, &values)) {
+        // Only the classes wait (the approver sees exactly what they
+        // approve); the other fields apply now with the editor's key, the
+        // classes as stored.
+        let (now, classes) = split_classes(&definition, &stored, &values);
+        apply(editor_id, reference, &stored, &now).await?;
+        return request(editor_id, reference, &classes).await;
+    }
+    apply(editor_id, reference, &stored, &values).await
+}
+
+/// `values` with the classes as `stored` holds them, and the class values
+/// of `values` alone (CLS-01.7: a request holds only classes).
+fn split_classes(
+    definition: &Definition,
+    stored: &Map<String, Value>,
+    values: &Map<String, Value>,
+) -> (Map<String, Value>, Map<String, Value>) {
+    let mut now = values.clone();
+    let mut classes = Map::new();
+    for field in &definition.fields {
+        if !matches!(field.kind, FieldType::Confidentiality { .. }) {
+            continue;
+        }
+        if let Some(value) = values.get(&field.key) {
+            classes.insert(field.key.clone(), value.clone());
+        }
+        match stored.get(&field.key) {
+            Some(value) => now.insert(field.key.clone(), value.clone()),
+            None => now.remove(&field.key),
+        };
+    }
+    (now, classes)
+}
+
+/// Stores a change that moves a class from or to V3 as a request for a
+/// second person (CLS-01.7); `409` when one waits already (one statement,
+/// so two requests at once leave one).
+async fn request(editor_id: u64, reference: &str, values: &Map<String, Value>) -> laravel::Result<()> {
+    let json = serde_json::to_string(values).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    let now = laravel::now().timestamp();
+    let inserted = laravel::db::query!(
+        "INSERT INTO catalog_class_requests (entity_ref, field_values, requested_by, created_at, updated_at)
+         VALUES ({reference}, CAST({json} AS jsonb), {editor_id}, {now}, {now})
+         ON CONFLICT (entity_ref) DO NOTHING"
+    )
+    .statement()
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Err(laravel::abort_with(
+            409,
+            "a class change of this entity waits for a second person already",
+        ));
+    }
+    Ok(())
+}
+
+/// Stores `values` for `reference` and announces a data class change, in
+/// one transaction.
+async fn apply(
+    editor_id: u64,
+    reference: &str,
+    stored: &Map<String, Value>,
+    values: &Map<String, Value>,
+) -> laravel::Result<()> {
+    let changed = super::data_class::change(reference, stored, values, editor_id);
     laravel::db::transaction(async |_| {
+        store(reference, values).await?;
+        if let Some(changed) = &changed {
+            super::data_class::announce(changed).await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+}
+
+/// The classes a waiting change of `reference` would set (CLS-01.7), over
+/// what is stored.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn waiting_classes(reference: &str) -> laravel::Result<Option<Map<String, Value>>> {
+    let Some(request) = CatalogClassRequest::first_where(CatalogClassRequest::entity_ref.eq(reference)).await? else {
+        return Ok(None);
+    };
+    let mut values = values_of(reference).await?;
+    values.extend(request.field_values.0);
+    Ok(Some(values))
+}
+
+/// Approves the waiting class change of `reference` (CLS-01.7): another
+/// holder of [`MANAGE`] on the deciding unit than who asked. The request is
+/// taken in one statement, so two approvers at once apply it once.
+///
+/// # Errors
+///
+/// `404` without a waiting change, `403` for the requester or without the
+/// key; a database error.
+pub async fn approve(approver_id: u64, reference: &str, source: Option<&CatalogSource>) -> laravel::Result<()> {
+    let stored = values_of(reference).await?;
+    if !manages(approver_id, deciding_unit(&stored, source).await?).await? {
+        return Err(laravel::abort_with(403, format!("needs {MANAGE} on the owning team")));
+    }
+    let request = CatalogClassRequest::first_where(CatalogClassRequest::entity_ref.eq(reference))
+        .await?
+        .ok_or_else(|| laravel::abort_with(404, "no class change waits for approval"))?;
+    if request.requested_by == approver_id {
+        return Err(laravel::abort_with(
+            403,
+            "a second person approves a class change, not who asked for it",
+        ));
+    }
+    // The waiting classes over what is stored now: other fields changed
+    // since stay as they are.
+    let mut values = stored.clone();
+    values.extend(request.field_values.0);
+    let changed = super::data_class::change(reference, &stored, &values, approver_id);
+    laravel::db::transaction(async |tx| {
+        let id = request.id;
+        let taken = laravel::db::query!(tx, "DELETE FROM catalog_class_requests WHERE id = {id}")
+            .statement()
+            .await?
+            .rows_affected();
+        if taken == 0 {
+            return Err(laravel::abort_with(404, "no class change waits for approval"));
+        }
         store(reference, &values).await?;
         if let Some(changed) = &changed {
             super::data_class::announce(changed).await?;
@@ -470,6 +670,32 @@ pub async fn update(
         Ok::<_, laravel::Error>(())
     })
     .await
+}
+
+/// Withdraws the waiting class change of `reference`: who asked for it
+/// (also after losing the key), or any holder of [`MANAGE`] on the deciding
+/// unit (a rejection). An approval does not ask whether the requester still
+/// holds the key: the approver carries the decision.
+///
+/// # Errors
+///
+/// `404` without a waiting change, `403` without the key; a database error.
+pub async fn withdraw(user_id: u64, reference: &str, source: Option<&CatalogSource>) -> laravel::Result<()> {
+    let stored = values_of(reference).await?;
+    let own = CatalogClassRequest::first_where(CatalogClassRequest::entity_ref.eq(reference))
+        .await?
+        .is_some_and(|request| request.requested_by == user_id);
+    if !own && !manages(user_id, deciding_unit(&stored, source).await?).await? {
+        return Err(laravel::abort_with(403, format!("needs {MANAGE} on the owning team")));
+    }
+    let taken = laravel::db::query!("DELETE FROM catalog_class_requests WHERE entity_ref = {reference}")
+        .statement()
+        .await?
+        .rows_affected();
+    if taken == 0 {
+        return Err(laravel::abort_with(404, "no class change waits for approval"));
+    }
+    Ok(())
 }
 
 /// Stores checked `values` for `reference` (one statement).

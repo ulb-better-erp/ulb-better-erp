@@ -8,12 +8,14 @@ import { primaryAction } from '../ui/surfaces';
 import {
     formOf,
     metaPath,
+    requestPath,
     shownValue,
     valuesOf,
     type Choices,
     type MetaField,
     type MetaForm,
     type MetaView,
+    type PendingView,
     type StakeholderRow,
     type StakeholderView,
 } from './types';
@@ -260,6 +262,65 @@ function EditForm({ reference, meta, choices }: { reference: string; meta: MetaV
     );
 }
 
+/** A class change from or to V3 that waits for a second person (CLS-01.7). */
+function Pending({ reference, pending }: { reference: string; pending: PendingView }) {
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    async function decide(approve: boolean) {
+        setBusy(true);
+        setError(null);
+        try {
+            await command(approve ? 'POST' : 'DELETE', requestPath(reference, approve), {});
+            router.reload();
+        } catch (failure) {
+            setError(t('catalog.meta.failed', { message: (failure as Error).message }));
+        }
+        setBusy(false);
+    }
+
+    const disabled = busy ? t('catalog.meta.saving') : null;
+    return (
+        <section
+            aria-label={t('catalog.meta.pending')}
+            className="mt-4 rounded-md border border-zinc-300 p-3 dark:border-zinc-700"
+        >
+            <h3 className="mb-2 font-semibold">{t('catalog.meta.pending')}</h3>
+            <p className={muted}>{t('catalog.meta.pendingIntro')}</p>
+            <p>
+                {pending.requested_by === null
+                    ? t('catalog.meta.pendingByHidden')
+                    : t('catalog.meta.pendingBy', { name: pending.requested_by })}
+            </p>
+            <ul className="mb-2">
+                {pending.changes.map((change) => (
+                    <li key={change.key}>{t('catalog.meta.pendingChange', change)}</li>
+                ))}
+            </ul>
+            {pending.own && <p className={muted}>{t('catalog.meta.ownRequest')}</p>}
+            {error !== null && <Alert className="mb-2">{error}</Alert>}
+            <div className="flex flex-wrap items-center gap-2">
+                {pending.may_approve && (
+                    <ActionButton
+                        uiId="catalog.meta.approve"
+                        label={t('catalog.meta.approve')}
+                        onPress={() => void decide(true)}
+                        disabledReason={disabled}
+                        className={`${primaryAction} px-4 py-2`}
+                    />
+                )}
+                <ActionButton
+                    uiId="catalog.meta.withdraw"
+                    label={pending.own ? t('catalog.meta.withdraw') : t('catalog.meta.reject')}
+                    onPress={() => void decide(false)}
+                    disabledReason={disabled}
+                    className="inline-flex py-1 underline"
+                />
+            </div>
+        </section>
+    );
+}
+
 // The extra information of a catalog entity (issue 338, CAT-04): confidentiality classes, owning team, stakeholders.
 export default function Meta({
     reference,
@@ -281,7 +342,10 @@ export default function Meta({
                     ))}
                 </ul>
             )}
-            {meta.may_edit && choices !== null && <EditForm reference={reference} meta={meta} choices={choices} />}
+            {meta.pending !== null && <Pending reference={reference} pending={meta.pending} />}
+            {meta.may_edit && choices !== null && meta.pending === null && (
+                <EditForm reference={reference} meta={meta} choices={choices} />
+            )}
         </section>
     );
 }

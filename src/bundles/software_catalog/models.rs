@@ -104,3 +104,17 @@ pub struct CatalogDocBlob {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A change of the extra information that waits for a second person
+/// because it changes a confidentiality class from or to V3 (CLS-01.7).
+#[model(table = "catalog_class_requests")]
+pub struct CatalogClassRequest {
+    pub id: u64,
+    /// `kind:namespace/name`, lower case; one open request per entity.
+    pub entity_ref: String,
+    /// The checked values that apply on approval.
+    pub field_values: Json<Map<String, Value>>,
+    pub requested_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

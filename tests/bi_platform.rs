@@ -1156,3 +1156,80 @@ async fn an_import_answers_the_new_dashboard(_app: Application) {
     .unwrap_err();
     assert_eq!(refused.status().as_u16(), 422);
 }
+
+/// Service `reference` with data class `data` and KPI class `kpi`.
+async fn service_with_kpi(reference: &str, data: &str, kpi: &str, owner: &OrgUnit) {
+    let mut values = Map::new();
+    values.insert("confidentiality_data".to_owned(), json!(data));
+    values.insert("confidentiality_code".to_owned(), json!("V1"));
+    values.insert("confidentiality_docs".to_owned(), json!("V1"));
+    values.insert("confidentiality_kpi".to_owned(), json!(kpi));
+    values.insert("owning_unit".to_owned(), json!(owner.id));
+    app::bundles::software_catalog::meta::store(reference, &values)
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn a_reader_of_the_kpi_class_only_gets_groups_of_the_minimum_req_cls_01_4_ab80(app: Application) {
+    let org = org().await;
+    let [a, _] = &org.teams;
+    service_with_kpi("component:default/opac", "V2", "V1", a).await;
+    dataset("opac_tickets_per_day", &["component:default/opac"]).await;
+    gold_table().await;
+    let full = person(a, &[READ_V2], a, &org.root).await;
+    let kpi_only = person(a, &[], a, &org.root).await;
+    // Mail holds 3 open and 2 solved days, the portal 17 and 18.
+    let grouped = json!({
+        "model": "opac_tickets_per_day",
+        "measures": ["days_with_tickets"],
+        "dimensions": ["channel", "state"],
+    });
+    let (status, body) = asked(&app, &full, grouped.clone()).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["row_count"], 4, "cleared for the data class: every group");
+    let (status, body) = asked(&app, &kpi_only, grouped).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["rows"],
+        json!([
+            { "channel": "portal", "state": "open", "days_with_tickets": 17 },
+            { "channel": "portal", "state": "solved", "days_with_tickets": 18 },
+        ]),
+        "groups of fewer than 5 rows are left out"
+    );
+    // A group of exactly the minimum stays.
+    let five = json!({
+        "model": "opac_tickets_per_day",
+        "measures": ["days_with_tickets"],
+        "where": [{ "dimension": "channel", "op": "in", "values": ["mail"] }],
+    });
+    let (_, body) = asked(&app, &kpi_only, five).await;
+    assert_eq!(body["rows"], json!([{ "days_with_tickets": 5 }]));
+    // A total over fewer rows than the minimum is left out as well.
+    let small = json!({
+        "model": "opac_tickets_per_day",
+        "measures": ["tickets"],
+        "where": [{ "dimension": "channel", "op": "in", "values": ["mail"] }, { "dimension": "state", "op": "in", "values": ["solved"] }],
+    });
+    let (_, body) = asked(&app, &full, small.clone()).await;
+    assert_eq!(body["rows"], json!([{ "tickets": 6 }]));
+    let (status, body) = asked(&app, &kpi_only, small).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["row_count"], 0, "{body}");
+    // Below the KPI class: no read at all.
+    service_with_kpi("component:default/opac", "V2", "V2", a).await;
+    let question = json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] });
+    assert_eq!(asked(&app, &kpi_only, question).await.0, 404);
+}
+
+#[test]
+fn the_group_minimum_is_five_unless_configured_and_never_below_two() {
+    use app::bundles::bi_platform::warehouse::{MIN_GROUP_ROWS, minimum_of};
+    assert_eq!(MIN_GROUP_ROWS, 5);
+    assert_eq!(minimum_of(None), 5);
+    assert_eq!(minimum_of(Some(10)), 10);
+    assert_eq!(minimum_of(Some(2)), 2);
+    assert_eq!(minimum_of(Some(1)), 2);
+    assert_eq!(minimum_of(Some(0)), 2);
+}

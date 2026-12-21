@@ -7,7 +7,7 @@ use ulb_bundle_software_catalog::view::{Filter, MAX_QUERY};
 
 use std::collections::BTreeSet;
 
-use super::{KEY, change, detail, find, listing, listing_without, update_meta};
+use super::{KEY, change, decide_class_request, detail, find, listing, listing_without, update_meta};
 use crate::outbox::connections::answers::{
     Asked, CorrectedFuture, ServiceAnswer, ServiceCorrection, ServiceList, array_at, entity_in,
 };
@@ -221,6 +221,84 @@ inventory::submit! {
 inventory::submit! {
     // The edit answers the page, as `show` does.
     ServiceCorrection { command: "software_catalog.meta.update", after: show_without_held }
+}
+
+fn entity_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "kind": text_property("Kind of the entity, such as component"),
+            "namespace": text_property("Namespace, usually default"),
+            "name": text_property("Name of the entity"),
+        },
+        "required": ["kind", "namespace", "name"],
+        "additionalProperties": false,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "software_catalog.meta.approve", method: Method::Post,
+        path: "/api/catalog/{kind}/{namespace}/{name}/meta/approve", status: 200,
+        description: "Approves the change of the extra information that waits for a second person because it \
+            moves a confidentiality class from or to V3 (CLS-01.7); it applies then. Needs \
+            software_catalog.manage on the owning team; who asked for it cannot approve it. Returns the entity \
+            as software_catalog.show does.",
+        input_schema: entity_schema, run: run_meta_approve,
+    }
+}
+inventory::submit! {
+    CommandSpace { command: "software_catalog.meta.approve", space: SpaceOf::Object(no_space_of_entity) }
+}
+inventory::submit! {
+    ServiceAnswer { command: "software_catalog.meta.approve", service: entity_in, group: Governs::Data }
+}
+inventory::submit! {
+    // Answers the page, as `show` does.
+    ServiceCorrection { command: "software_catalog.meta.approve", after: show_without_held }
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "software_catalog.meta.withdraw", method: Method::Delete,
+        path: "/api/catalog/{kind}/{namespace}/{name}/meta/request", status: 200,
+        description: "Withdraws or rejects the change of the extra information that waits for a second person \
+            (CLS-01.7); nothing changes. Needs software_catalog.manage on the owning team. Returns the entity as \
+            software_catalog.show does.",
+        input_schema: entity_schema, run: run_meta_withdraw,
+    }
+}
+inventory::submit! {
+    CommandSpace { command: "software_catalog.meta.withdraw", space: SpaceOf::Object(no_space_of_entity) }
+}
+inventory::submit! {
+    ServiceAnswer { command: "software_catalog.meta.withdraw", service: entity_in, group: Governs::Data }
+}
+inventory::submit! {
+    // Answers the page, as `show` does.
+    ServiceCorrection { command: "software_catalog.meta.withdraw", after: show_without_held }
+}
+
+fn run_meta_approve(call: Call) -> CommandFuture {
+    Box::pin(async move { run_decision(&call, true).await })
+}
+
+fn run_meta_withdraw(call: Call) -> CommandFuture {
+    Box::pin(async move { run_decision(&call, false).await })
+}
+
+async fn run_decision(call: &Call, approve: bool) -> laravel::Result<Value> {
+    let part = |name: &str| text_of(&call.input, name).ok_or_else(|| laravel::abort(404));
+    to_json(
+        decide_class_request(
+            call.user.id,
+            &part("kind")?,
+            &part("namespace")?,
+            &part("name")?,
+            approve,
+        )
+        .await?,
+    )
 }
 
 fn run_meta_update(call: Call) -> CommandFuture {

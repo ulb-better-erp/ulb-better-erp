@@ -18,6 +18,7 @@ mod commands;
 pub mod data_class;
 mod demo;
 pub mod docs;
+mod edit;
 pub mod meta;
 mod models;
 mod page;
@@ -31,6 +32,7 @@ use ulb_bundle_software_catalog::view::{self, Detail, Facets, Filter, Summary};
 use ulb_bundle_software_catalog::{self as rules, Entity, EntityRef};
 use ulb_core::{Classified, InformationClass};
 
+pub use edit::{Updated, decide_class_request, update_meta};
 pub use models::{CatalogChange, CatalogDocBlob, CatalogDocSite, CatalogEntity, CatalogEntityMeta, CatalogSource};
 
 use crate::org::OrgUnit;
@@ -331,56 +333,6 @@ pub async fn find(kind: &str, namespace: &str, name: &str) -> laravel::Result<(E
         .cloned()
         .ok_or_else(|| laravel::abort(404))?;
     Ok((entity, all))
-}
-
-/// What an edit answers: the entity as shown, or that this zone no longer
-/// shows it (its new class is not admitted here, such as V3 in zone N).
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(untagged)]
-pub enum Updated {
-    Shown(Box<Shown>),
-    Hidden {
-        r#ref: String,
-        hidden: bool,
-        reason: String,
-    },
-}
-
-/// Replaces the extra information of an entity (#338): see [`meta::update`].
-///
-/// # Errors
-///
-/// `404` for an entity the catalog does not hold; as [`meta::update`].
-pub async fn update_meta(
-    editor_id: u64,
-    kind: &str,
-    namespace: &str,
-    name: &str,
-    input: &serde_json::Map<String, serde_json::Value>,
-) -> laravel::Result<Updated> {
-    let (entity, _) = find(kind, namespace, name).await?;
-    let reference = entity.reference.to_string();
-    let row = CatalogEntity::first_where(CatalogEntity::entity_ref.eq(reference.as_str())).await?;
-    let source = match &row {
-        Some(row) => CatalogSource::first_where(CatalogSource::source.eq(row.source.as_str())).await?,
-        None => None,
-    };
-    meta::update(editor_id, &reference, source.as_ref(), input).await?;
-    let values = meta::values_of(&reference).await?;
-    if !meta::admitted(Some(&values)) {
-        let class = meta::class_for(&values, ulb_bundle_software_catalog::meta::Governs::Entry);
-        return Ok(Updated::Hidden {
-            reason: format!(
-                "zone {} does not admit the entry's confidentiality class {class}: the entity is no longer shown here",
-                crate::zones::ZONE
-            ),
-            r#ref: reference,
-            hidden: true,
-        });
-    }
-    Ok(Updated::Shown(Box::new(
-        detail(editor_id, kind, namespace, name).await?,
-    )))
 }
 
 /// What storing a source changed.

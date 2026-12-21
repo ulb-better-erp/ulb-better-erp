@@ -102,6 +102,16 @@ const texts = {
         save: 'Zusatzangaben speichern',
         saving: 'Wird gespeichert …',
         failed: 'Speichern fehlgeschlagen: {message}',
+        pending: 'Klassenänderung wartet auf eine zweite Person',
+        pendingIntro:
+            'Eine Änderung von oder auf V3 gilt erst, wenn eine zweite Person mit dem Recht zur Pflege sie freigibt. Bis dahin gelten die bisherigen Klassen.',
+        pendingBy: 'Beantragt von {name}',
+        pendingByHidden: 'Beantragt von einer Person, die Sie nicht sehen',
+        pendingChange: '{label}: {before} → {after}',
+        approve: 'Klassenänderung freigeben',
+        withdraw: 'Klassenänderung zurückziehen',
+        reject: 'Klassenänderung ablehnen',
+        ownRequest: 'Sie haben die Änderung beantragt; freigeben muss eine andere Person.',
     },
     change: {
         title: 'Änderung über GitLab vorschlagen',

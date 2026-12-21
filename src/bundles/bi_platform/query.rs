@@ -7,7 +7,7 @@
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use ulb_bundle_bi_platform::query::{check, compile};
+use ulb_bundle_bi_platform::query::{check, compile_with_minimum};
 
 /// The answer of a tile query.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -35,9 +35,11 @@ fn today() -> String {
 /// the input breaks, `503`/`504` from the warehouse; a database error.
 pub async fn run(user_id: u64, input: &Map<String, Value>) -> laravel::Result<Answer> {
     let name = input.get("model").and_then(Value::as_str).unwrap_or_default();
-    let model = super::semantic::model(user_id, name).await?;
+    let (model, access) = super::semantic::model_with_access(user_id, name).await?;
     let query = check(model, input).map_err(|error| laravel::abort_with(422, error.to_string()))?;
-    let compiled = compile(model, &query, &today());
+    // CLS-01.4: cleared only for the KPI classes, small groups are left out.
+    let least = (access == super::Access::Aggregates).then(super::warehouse::min_group_rows);
+    let compiled = compile_with_minimum(model, &query, &today(), least);
     let rows = super::warehouse::run(&model.schema, &compiled).await?;
     let row_count = rows.as_array().map_or(0, Vec::len);
     let mut columns = Vec::new();

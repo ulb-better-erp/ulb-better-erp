@@ -1,6 +1,8 @@
 //! The semantic layer at run time (#411, BI-09): the models of
 //! `bi/semantic/`, embedded at build time, shown to a person only when the
-//! dataset each names is registered and [`super::visible`] to them. They are
+//! dataset each names is registered and readable to them by
+//! [`super::access`] (in full, or as aggregates by the KPI classes,
+//! CLS-01.4). They are
 //! what the builder and the LLM may ask for (#412-#416); a model of a
 //! missing or hidden dataset answers `404` like a missing model.
 
@@ -111,35 +113,57 @@ fn view(model: &Model) -> ModelView {
 }
 
 /// The models `user_id` may see, by name: their dataset is registered and
-/// visible to them.
+/// readable to them, in full or as aggregates only. Never run SQL on a
+/// model from here: [`model_with_access`] carries the group minimum.
 ///
 /// # Errors
 ///
 /// A database error.
 pub async fn visible_models(user_id: u64) -> laravel::Result<Vec<&'static Model>> {
+    Ok(models_with_access(user_id)
+        .await?
+        .into_iter()
+        .map(|(model, _)| model)
+        .collect())
+}
+
+/// The models `user_id` may read, each with how (CLS-01.4: in full, or as
+/// aggregates only).
+async fn models_with_access(user_id: u64) -> laravel::Result<Vec<(&'static Model, super::Access)>> {
     let tree = load_tree().await?;
     let actor = crate::roles::actor(user_id).await?;
     let mut shown = Vec::new();
     for model in MODELS.iter() {
         if let Some(dataset) = BiDataset::first_where(BiDataset::key.eq(model.dataset.as_str())).await?
-            && super::visible(&actor, &tree, &dataset.sources.0).await?
+            && let Some(access) = super::access(&actor, &tree, &dataset.sources.0).await?
         {
-            shown.push(model);
+            shown.push((model, access));
         }
     }
     Ok(shown)
 }
 
 /// The model `name` for `user_id`; `404` when it is missing or hidden.
+/// Like [`visible_models`], never run SQL on the answer.
 ///
 /// # Errors
 ///
 /// `404`; a database error.
 pub async fn model(user_id: u64, name: &str) -> laravel::Result<&'static Model> {
-    visible_models(user_id)
+    Ok(model_with_access(user_id, name).await?.0)
+}
+
+/// The model `name` for `user_id` and how they may read it; `404` when it
+/// is missing or hidden.
+///
+/// # Errors
+///
+/// `404`; a database error.
+pub async fn model_with_access(user_id: u64, name: &str) -> laravel::Result<(&'static Model, super::Access)> {
+    models_with_access(user_id)
         .await?
         .into_iter()
-        .find(|model| model.name == name)
+        .find(|(model, _)| model.name == name)
         .ok_or_else(|| laravel::abort(404))
 }
 
