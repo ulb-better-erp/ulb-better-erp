@@ -362,7 +362,7 @@ async fn a_v3_ticket_is_pulled_only_by_whoever_is_cleared(app: Application) {
 }
 
 #[laravel::test]
-async fn a_wiki_page_carries_a_class_from_its_service_or_v2_req_cls_02_3_a550(app: Application) {
+async fn a_wiki_page_carries_a_class_from_its_service_or_v2_req_cls_02_3_db55(app: Application) {
     let org = org(&app).await;
     create!(GitLabGroupLink {
         org_unit_id: org.team.id,
