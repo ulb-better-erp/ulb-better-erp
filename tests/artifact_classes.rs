@@ -276,3 +276,28 @@ async fn a_service_whose_docs_class_this_zone_does_not_admit_is_refused(app: App
     assert_eq!(status, 422, "{body}");
     assert!(body.to_string().contains("docs class V3"), "{body}");
 }
+
+/// A row above V2 that reached the table without a door (a backup, a
+/// raised space) hides the artefact from whoever lacks the clearance: the
+/// member without a role reads the V2 requirement, not the V3 one.
+#[laravel::test]
+async fn a_stored_v3_row_hides_the_artefact_from_whoever_lacks_the_clearance(app: Application) {
+    let org = org(&app).await;
+    let (_, created) = requirement(&app, &org, &json!({})).await;
+    let id = created["id"].as_u64().unwrap();
+    let show = json!({ "requirement_id": id });
+    let (status, body) = call(&app, &org.member, "requirements.show", &show).await;
+    assert_eq!(status, 200, "{body}");
+    laravel::db::query!(
+        "UPDATE artifact_classes SET class = 'V3' WHERE artifact_prefix = 'REQ' AND artifact_number = {id}"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let (status, body) = call(&app, &org.member, "requirements.show", &show).await;
+    assert_eq!(status, 404, "{body}");
+    let hidden = app::references::classes::hidden(org.member.id, "REQ", &[id])
+        .await
+        .unwrap();
+    assert!(hidden.contains(&id), "{hidden:?}");
+}
