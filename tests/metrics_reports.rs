@@ -860,3 +860,69 @@ async fn the_hourly_job_stores_what_the_read_brings_req_kpi_01_1_ab94(_app: Appl
         .expect("job");
     assert_eq!(MetricsDeployment::query().count().await.expect("count"), 3);
 }
+
+/// Sets the classes of `reference`: data and, when given, KPIs (CLS-01).
+async fn classes_of(reference: &str, data: &str, kpi: Option<&str>) {
+    let mut values = meta::values_of(reference).await.expect("meta");
+    values.insert("confidentiality_data".to_owned(), json!(data));
+    match kpi {
+        Some(kpi) => values.insert("confidentiality_kpi".to_owned(), json!(kpi)),
+        None => values.remove("confidentiality_kpi"),
+    };
+    meta::store(reference, &values).await.expect("meta");
+}
+
+/// CLS-01.3: the KPI class decides who sees a service's metrics, on every
+/// door; the data class no longer does. A V3 data class with a V2 KPI
+/// class shows the metrics to who is cleared for V2; a V3 KPI class hides
+/// them like a missing service (zone N never shows V3).
+#[laravel::test(app = with_gitlab)]
+async fn the_kpi_class_decides_who_sees_a_services_metrics_req_cls_01_3_ef16(app: Application) {
+    let org = org().await;
+    recent_deliveries().await;
+    app::roles::give_root_role(
+        "Kennzahlen und V2",
+        |entry| entry.key == "metrics_reports.view" || entry.key == "data_access.read.v2",
+        org.member.id,
+        org.web.id,
+    )
+    .await
+    .expect("role");
+    classes_of("system:default/portal", "V3", Some("V2")).await;
+    let (status, listing) = both(&app, &org.member, "metrics_reports.index", &json!({})).await;
+    assert_eq!((status, names(&listing)), (200, vec!["portal".to_owned()]), "{listing}");
+    let (status, _) = both(&app, &org.member, "metrics_reports.show", &portal()).await;
+    assert_eq!(status, 200, "V2 KPIs of a service with V3 data");
+    app.get("/service-metrics?service=default/portal")
+        .acting_as(&org.member)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("metrics.service.name", "portal");
+
+    classes_of("system:default/portal", "V2", Some("V3")).await;
+    let missing = json!({ "namespace": "default", "name": "nothing" });
+    let (unknown, unknown_body) = both(&app, &org.member, "metrics_reports.show", &missing).await;
+    let (status, body) = both(&app, &org.member, "metrics_reports.show", &portal()).await;
+    assert_eq!(
+        (status, body),
+        (unknown, unknown_body),
+        "V3 KPIs hidden like a missing service"
+    );
+    let (status, listing) = both(&app, &org.member, "metrics_reports.index", &json!({})).await;
+    assert_eq!((status, listing), (200, json!({ "services": [] })));
+    let (status, listing) = both(&app, &org.head, "metrics_reports.index", &json!({})).await;
+    assert_eq!(
+        (status, names(&listing)),
+        (200, Vec::<String>::new()),
+        "also for the department head"
+    );
+
+    // Stored before the KPI class: the data class decides (CLS-01.2).
+    classes_of("system:default/portal", "V3", None).await;
+    let (status, _) = both(&app, &org.member, "metrics_reports.show", &portal()).await;
+    assert_eq!(status, 404);
+    classes_of("system:default/portal", "V2", None).await;
+    let (status, _) = both(&app, &org.member, "metrics_reports.show", &portal()).await;
+    assert_eq!(status, 200);
+}

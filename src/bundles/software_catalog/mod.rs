@@ -117,6 +117,8 @@ pub struct Listed {
     #[serde(flatten)]
     pub summary: Summary,
     pub suspended_connections: usize,
+    /// Its confidentiality classes, one per group of the definition (CLS-01.6).
+    pub classes: Vec<meta::ClassView>,
 }
 
 /// A source as the pages show it.
@@ -207,6 +209,8 @@ pub async fn listing_without(viewer_id: u64, filter: &Filter, hidden: &BTreeSet<
         .map(|entity| unnamed(view::summary(entity), hidden))
         .collect();
     let suspended = crate::outbox::connections::links::suspended_counts().await?;
+    let values = meta::all_values().await?;
+    let none = serde_json::Map::new();
     Ok(Listing {
         facets: view::facets_of(&summaries),
         total: all.len(),
@@ -214,6 +218,7 @@ pub async fn listing_without(viewer_id: u64, filter: &Filter, hidden: &BTreeSet<
             .into_iter()
             .map(|summary| Listed {
                 suspended_connections: suspended.get(&summary.reference).copied().unwrap_or(0),
+                classes: meta::classes_of(values.get(&summary.reference).unwrap_or(&none)),
                 summary,
             })
             .collect(),

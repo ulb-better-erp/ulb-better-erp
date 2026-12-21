@@ -32,4 +32,10 @@ exclude_re = [
     "replace \\| with \\^ in base64",
     # Equivalent: two Instants of a run are never equal to the nanosecond.
     "replace < with <= in User<'_>::live",
+    # Equivalent under the bundled definition: a blank or null class given to a
+    # write classes as the default V2 whether it is kept or dropped (every
+    # class field defaults to V2, the KPI class to the data class, which the
+    # maximum already holds); the filter keeps a definition with another
+    # default honest (CLS-01, data_class::highest_class).
+    "replace && with \\|\\| in highest_class",
 ]

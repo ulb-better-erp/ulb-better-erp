@@ -72,8 +72,8 @@ test('an entity whose file is gone stays as an orphan and says why', async ({ pa
 test('the lead of the owning team edits the extra information of an entity @CAT-04.1:c47e', async ({ page }) => {
     await page.goto('/catalog/component/default/opac');
     const meta = page.getByRole('region', { name: 'Zusatzangaben' });
-    // One confidentiality class each for data, software code and documentation.
-    await expect(meta.getByRole('definition').filter({ hasText: 'V2' })).toHaveCount(1);
+    // One confidentiality class each for data, software code, KPIs (the data class unless set) and documentation.
+    await expect(meta.getByRole('definition').filter({ hasText: 'V2' })).toHaveCount(2);
     await expect(meta.getByRole('definition').filter({ hasText: 'V1' })).toHaveCount(2);
     await expect(meta.getByRole('definition').filter({ hasText: 'Team 1.1.1' })).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -81,6 +81,7 @@ test('the lead of the owning team edits the extra information of an entity @CAT-
     const form = meta.getByRole('form', { name: 'Zusatzangaben bearbeiten' });
     await expect(form.getByLabel('Vertraulichkeitsklasse der Daten')).toHaveValue('V2');
     await expect(form.getByLabel('Vertraulichkeitsklasse des Softwarecodes')).toHaveValue('V1');
+    await expect(form.getByLabel('Vertraulichkeitsklasse der Kennzahlen')).toHaveValue('V2');
     await expect(form.getByLabel('Vertraulichkeitsklasse der Dokumentation')).toHaveValue('V1');
     // One project edits: the form saves the whole list, so two parallel edits of the OPAC would overwrite each other.
     if (test.info().project.name !== 'desktop') return;

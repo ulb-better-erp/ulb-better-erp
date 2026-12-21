@@ -20,6 +20,15 @@ export interface Summary {
 /** A row of the list: the entity and how many of its connections are suspended (issue 369). */
 export interface Listed extends Summary {
     suspended_connections: number;
+    /** Its confidentiality classes, one per group of the definition (CLS-01.6). */
+    classes: ClassView[];
+}
+
+/** One class group of an entity: data, code, KPIs, docs or a further one of the definition. */
+export interface ClassView {
+    key: string;
+    label: string;
+    class: string;
 }
 
 /** A link of a service to a connection kind, as its page shows it (issue 369). */
@@ -178,7 +187,8 @@ export type MetaField =
           default: unknown;
           type: 'confidentiality';
           options: string[];
-          governs?: 'entry' | 'docs';
+          governs?: 'entry' | 'docs' | 'data' | 'kpi';
+          default_from?: string;
       }
     | { key: string; label: string; required: boolean; default: unknown; type: 'org_unit' }
     | { key: string; label: string; required: boolean; default: unknown; type: 'stakeholders' };

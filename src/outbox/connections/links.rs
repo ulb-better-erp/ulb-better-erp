@@ -15,6 +15,7 @@ use laravel::model::model;
 use laravel::time::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use ulb_bundle_software_catalog::meta::Governs;
 use ulb_core::registry::CORE;
 use ulb_core::zone::data_access::{self as rules, LinkState};
 use ulb_core::{Classified, InformationClass};
@@ -282,6 +283,7 @@ inventory::submit! {
 inventory::submit! {
     ServiceList {
         command: "data_access.links.index",
+        group: Governs::Data,
         entries: |answer| array_at(answer, "links"),
         services: |link| link.get("service").and_then(Value::as_str).map(|service| vec![service.to_owned()]),
         after: nothing_to_correct,

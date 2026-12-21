@@ -2,6 +2,7 @@
 //! for REST and MCP (`okf/architecture/registry.md`).
 
 use serde_json::{Map, Value, json};
+use ulb_bundle_software_catalog::meta::Governs;
 
 use super::{KEY, listing, metrics, now_ms, services};
 use crate::outbox::connections::answers::{ServiceAnswer, ServiceList, array_at, nothing_to_correct, system_in};
@@ -17,7 +18,7 @@ inventory::submit! {
     Command {
         bundle: KEY, name: "metrics_reports.index", method: Method::Get, path: "/api/service-metrics", status: 200,
         description: "Lists the services whose metrics you may see (a System of the software catalog with an owning \
-            team; you need metrics_reports.view on that team and clearance for the service's data class).",
+            team; you need metrics_reports.view on that team and clearance for the service's KPI class).",
         input_schema: || json!({ "type": "object", "additionalProperties": false }),
         run: run_index,
     }
@@ -26,6 +27,7 @@ inventory::submit! { CommandSpace { command: "metrics_reports.index", space: Spa
 inventory::submit! {
     ServiceList {
         command: "metrics_reports.index",
+        group: Governs::Kpi,
         entries: |answer| array_at(answer, "services"),
         services: |entry| entry.as_object().and_then(system_in).map(|service| vec![service]),
         after: nothing_to_correct,
@@ -58,7 +60,7 @@ inventory::submit! {
 }
 inventory::submit! { CommandSpace { command: "metrics_reports.show", space: SpaceOf::Object(no_space_of_service) } }
 inventory::submit! {
-    ServiceAnswer { command: "metrics_reports.show", service: system_in }
+    ServiceAnswer { command: "metrics_reports.show", service: system_in, group: Governs::Kpi }
 }
 inventory::submit! {
     ShowsNoPersons {
