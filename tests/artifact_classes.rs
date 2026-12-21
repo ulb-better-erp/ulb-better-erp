@@ -323,3 +323,33 @@ async fn the_requester_reads_their_own_ticket_at_any_class(app: Application) {
         .unwrap();
     assert!(hidden.is_empty(), "{hidden:?}");
 }
+
+/// A puller without the V3 clearance on the team never takes a V3 ticket;
+/// the same ticket at V2 is the next one pulled (CLS-02.9).
+#[laravel::test]
+async fn a_v3_ticket_is_pulled_only_by_whoever_is_cleared(app: Application) {
+    let org = org(&app).await;
+    let (status, opened) = ticket(&app, &org.member, &json!({})).await;
+    assert_eq!(status, 201, "{opened}");
+    let id = opened["id"].as_u64().unwrap();
+    let set = |class: &'static str| async move {
+        laravel::db::query!(
+            "UPDATE artifact_classes SET class = {class} WHERE artifact_prefix = 'TK' AND artifact_number = {id}"
+        )
+        .statement()
+        .await
+        .unwrap();
+    };
+    set("V3").await;
+    let pull = json!({ "space_id": org.space.id });
+    // The lead holds the V3 clearance, which only a zone admitting V3 grants.
+    let lead_cleared = app::zones::ZONE.admits(ulb_core::InformationClass::V3);
+    if !lead_cleared {
+        let (status, body) = doors::rest(&app, &org.lead, command("tickets.pull"), &pull).await;
+        assert_eq!(status, 404, "a V3 ticket for an uncleared puller: {body}");
+        set("V2").await;
+    }
+    let (status, body) = doors::rest(&app, &org.lead, command("tickets.pull"), &pull).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["ticket_id"], json!(id), "{body}");
+}
