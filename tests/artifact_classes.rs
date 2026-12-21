@@ -319,8 +319,12 @@ async fn the_requester_reads_their_own_ticket_at_any_class(app: Application) {
     .statement()
     .await
     .unwrap();
-    let (status, body) = call(&app, &org.member, "tickets.show", &json!({ "ticket_id": id })).await;
+    // Over REST: behind the MCP door a V3 artefact stays hidden (CLS-02.11).
+    let show = json!({ "ticket_id": id });
+    let (status, body) = doors::rest(&app, &org.member, command("tickets.show"), &show).await;
     assert_eq!(status, 200, "{body}");
+    let (status, body) = doors::tool(&app, &org.member, command("tickets.show"), &show).await;
+    assert_eq!(status, 404, "behind the MCP door even the requester: {body}");
     let hidden = app::references::classes::hidden(org.member.id, "TK", &[id])
         .await
         .unwrap();
