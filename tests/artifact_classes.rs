@@ -413,3 +413,168 @@ async fn a_wiki_page_carries_a_class_from_its_service_or_v2_req_cls_02_3_a550(ap
     let (status, body) = call(&app, &org.lead, "references.class.update", &raise("V3")).await;
     assert_eq!(status, 422, "{body}");
 }
+
+/// A space stored as V3 (a backup, a raise in zone V3) is hidden from
+/// whoever lacks the V3 clearance on its team: listed and shown at V2, not
+/// at V3.
+#[laravel::test]
+async fn a_v3_space_is_hidden_from_whoever_lacks_the_clearance(app: Application) {
+    let org = org(&app).await;
+    let show = json!({ "space_id": org.space.id });
+    let (status, listed) = call(&app, &org.member, "spaces.index", &json!({})).await;
+    assert_eq!(status, 200, "{listed}");
+    assert!(listed.to_string().contains("Discovery"), "{listed}");
+    assert_eq!(call(&app, &org.member, "spaces.show", &show).await.0, 200);
+    let id = org.space.id;
+    laravel::db::query!("UPDATE spaces SET class = 'V3' WHERE id = {id}")
+        .statement()
+        .await
+        .unwrap();
+    let (status, listed) = call(&app, &org.member, "spaces.index", &json!({})).await;
+    assert_eq!(status, 200, "{listed}");
+    assert!(
+        !listed.to_string().contains("Discovery"),
+        "the V3 space is left out: {listed}"
+    );
+    let (status, body) = call(&app, &org.member, "spaces.show", &show).await;
+    assert_eq!(status, 404, "{body}");
+}
+
+/// GitLab is cleared up to V2: a V3 space has no wiki, a V2 space has one.
+#[laravel::test]
+async fn only_a_space_up_to_v2_has_a_gitlab_wiki(app: Application) {
+    let org = org(&app).await;
+    assert!(!app::bundles::wiki::secret_space(&org.space));
+    assert!(app::bundles::wiki::refuse_secret_space(&org.space).is_ok());
+    let mut secret = org.space.clone();
+    secret.class = "V3".to_owned();
+    assert!(app::bundles::wiki::secret_space(&secret));
+    let refused = app::bundles::wiki::refuse_secret_space(&secret).unwrap_err();
+    assert_eq!(refused.status().as_u16(), 422);
+}
+
+/// Raising a space raises every artefact in it to at least the new class,
+/// its default too; nothing is lowered.
+#[laravel::test]
+async fn raising_a_space_raises_what_lies_in_it(app: Application) {
+    let org = org(&app).await;
+    let (_, low) = requirement(&app, &org, &json!({ "service": "component:default/opac" })).await;
+    assert_eq!(low["class"]["class"], "V1", "{low}");
+    let low = low["id"].as_u64().unwrap();
+    app::references::classes::raise_space(org.space.id, ulb_core::InformationClass::V2)
+        .await
+        .unwrap();
+    let (_, shown) = call(&app, &org.lead, "requirements.show", &json!({ "requirement_id": low })).await;
+    assert_eq!(shown["class"]["class"], "V2", "{shown}");
+    assert_eq!(shown["class"]["default_class"], "V2", "{shown}");
+    app::references::classes::raise_space(org.space.id, ulb_core::InformationClass::V1)
+        .await
+        .unwrap();
+    let (_, shown) = call(&app, &org.lead, "requirements.show", &json!({ "requirement_id": low })).await;
+    assert_eq!(shown["class"]["class"], "V2", "never lowered: {shown}");
+}
+
+/// An artefact without a class row in a V3 space is V3: the space decides
+/// where no row does.
+#[laravel::test]
+async fn a_row_less_artefact_in_a_v3_space_is_v3(app: Application) {
+    let org = org(&app).await;
+    let (_, created) = requirement(&app, &org, &json!({})).await;
+    let id = created["id"].as_u64().unwrap();
+    let space = org.space.id;
+    laravel::db::query!("DELETE FROM artifact_classes WHERE artifact_prefix = 'REQ' AND artifact_number = {id}")
+        .statement()
+        .await
+        .unwrap();
+    laravel::db::query!("UPDATE spaces SET class = 'V3' WHERE id = {space}")
+        .statement()
+        .await
+        .unwrap();
+    let classes = app::references::classes::classes_of("REQ", &[id]).await.unwrap();
+    assert_eq!(classes.get(&id), Some(&ulb_core::InformationClass::V3));
+    let hidden = app::references::classes::hidden(org.member.id, "REQ", &[id])
+        .await
+        .unwrap();
+    assert!(hidden.contains(&id), "{hidden:?}");
+}
+
+/// The MCP door hides what lies above its clearance: held down to V1, a V2
+/// requirement is unknown over MCP and stays readable over REST.
+#[laravel::test]
+async fn an_mcp_door_held_at_v1_hides_v2_artefacts(app: Application) {
+    let org = org(&app).await;
+    let (_, created) = requirement(&app, &org, &json!({})).await;
+    let show = json!({ "requirement_id": created["id"] });
+    assert_eq!(call(&app, &org.lead, "requirements.show", &show).await.0, 200);
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) \
+         VALUES ('mcp-client', 'V1', {now}, {now})"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let (status, body) = doors::tool(&app, &org.lead, command("requirements.show"), &show).await;
+    assert_eq!(status, 404, "{body}");
+    let (status, body) = doors::rest(&app, &org.lead, command("requirements.show"), &show).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+/// Raising a space through its door raises what lies in it; a change that
+/// keeps the class (a new name) raises nothing.
+#[laravel::test]
+async fn only_a_raised_space_raises_its_artefacts(app: Application) {
+    let org = org(&app).await;
+    let (_, low) = requirement(&app, &org, &json!({ "service": "component:default/opac" })).await;
+    assert_eq!(low["class"]["class"], "V1", "{low}");
+    let show = json!({ "requirement_id": low["id"] });
+    let id = org.space.id;
+    let (status, body) = call(
+        &app,
+        &org.lead,
+        "spaces.update",
+        &json!({ "space_id": id, "name": "Neu" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let (_, shown) = call(&app, &org.lead, "requirements.show", &show).await;
+    assert_eq!(shown["class"]["class"], "V1", "a new name raises nothing: {shown}");
+    laravel::db::query!("UPDATE spaces SET class = 'V1' WHERE id = {id}")
+        .statement()
+        .await
+        .unwrap();
+    let (status, body) = call(
+        &app,
+        &org.lead,
+        "spaces.update",
+        &json!({ "space_id": id, "class": "V2" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let (_, shown) = call(&app, &org.lead, "requirements.show", &show).await;
+    assert_eq!(shown["class"]["class"], "V2", "raised with its space: {shown}");
+}
+
+/// Who submitted a requirement through the intake reads that one at any
+/// class, not every requirement of the space.
+#[laravel::test]
+async fn a_submitter_reads_only_their_own_requirement_at_v3(app: Application) {
+    let org = org(&app).await;
+    let intake = json!({ "space_id": org.space.id, "name": "Eingang", "open": true });
+    let (status, intake) = call(&app, &org.lead, "requirements.intake.update", &intake).await;
+    assert_eq!(status, 200, "{intake}");
+    let sections = json!([{ "key": "1", "heading": "Ziel", "text": "Titel merken." }]);
+    let submit = json!({ "intake_id": intake["id"], "title": "Wunsch", "sections": sections });
+    let (status, own) = call(&app, &org.member, "requirements.submit", &submit).await;
+    assert_eq!(status, 201, "{own}");
+    let (_, other) = requirement(&app, &org, &json!({})).await;
+    let (own, other) = (own["id"].as_u64().unwrap(), other["id"].as_u64().unwrap());
+    laravel::db::query!("UPDATE artifact_classes SET class = 'V3' WHERE artifact_prefix = 'REQ'")
+        .statement()
+        .await
+        .unwrap();
+    let hidden = app::references::classes::hidden(org.member.id, "REQ", &[own, other])
+        .await
+        .unwrap();
+    assert_eq!(hidden.into_iter().collect::<Vec<_>>(), [other]);
+}

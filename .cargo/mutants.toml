@@ -45,4 +45,12 @@ exclude_re = [
     "replace cleared_for_v3 -> laravel::Result<bool> with Ok\\(false\\)",
     "replace require_readable -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
     "delete ! in require_readable",
+    # Equivalent in zone N: only a V3-cleared reader reaches this arm, and
+    # zone N clears no one for V3; tests/artifact_classes_v3 pins it.
+    "delete match arm \\(Some\\(\\(tree, actor\\)\\), Some\\(owner\\)\\) in hidden",
+    # Equivalent in zone N: a mention mail is only reached in a space the
+    # author sees, and zone N shows no V3 space; tests/artifact_classes_v3
+    # (`a_mention_in_a_v3_space_sends_no_mail`) pins it.
+    "replace \\|\\| with && in mail$",
+    "replace > with < in mail$",
 ]

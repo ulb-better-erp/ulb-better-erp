@@ -253,10 +253,11 @@ fn update_space(call: Call) -> CommandFuture {
             // to V2 (CLS-02.3).
             if crate::references::classes::needs_clearance(class) {
                 let id = space.id;
-                let pages: Option<i64> = laravel::db::query!("SELECT count(*) FROM wiki_pages WHERE space_id = {id}")
-                    .scalar()
-                    .await?;
-                if pages.unwrap_or(0) > 0 {
+                let pages: Option<bool> =
+                    laravel::db::query!("SELECT EXISTS (SELECT 1 FROM wiki_pages WHERE space_id = {id})")
+                        .scalar()
+                        .await?;
+                if pages.unwrap_or(false) {
                     return Err(laravel::abort_with(
                         422,
                         "class: a V3 space has no wiki pages (they live in GitLab, cleared up to V2); move them first",
