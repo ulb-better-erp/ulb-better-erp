@@ -317,7 +317,7 @@ async fn a_chat_space_carries_its_space_class_and_v3_needs_the_clearance_req_cls
     input.insert("name".to_owned(), json!("Prüfungsamt"));
     input.insert("class".to_owned(), json!("V3"));
     let secret = app::registry::execute(store, lead.clone(), input).await.unwrap();
-    assert_eq!(secret["class"], "V3", "{secret}");
+    assert_eq!(secret["class"], "V3", "a space asked as V3 is stored as V3");
     let secret_id = secret["id"].as_u64().unwrap();
     let plain_id = plain["id"].as_u64().unwrap();
     // The chat of a space is read through the space: a V3 space needs the
