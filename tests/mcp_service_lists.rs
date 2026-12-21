@@ -52,6 +52,9 @@ spec:
 
 struct Org {
     first: User,
+    /// A second administrator: approves a class change from or to V3,
+    /// which waits for a second person (CLS-01.7).
+    second: User,
     team: OrgUnit,
 }
 
@@ -83,7 +86,11 @@ async fn org() -> Org {
     app::roles::give_root_role(app::roles::ADMINISTRATION, |_| true, first.id, root.id)
         .await
         .expect("role");
-    let org = Org { first, team };
+    let second = admission::member().await;
+    app::roles::give_root_role(app::roles::ADMINISTRATION, |_| true, second.id, root.id)
+        .await
+        .expect("role");
+    let org = Org { first, second, team };
     for (reference, class) in [(SECRET_REF, "V3"), (OPEN_REF, "V2")] {
         let stored = values(&org, class);
         meta::store(reference, stored.as_object().expect("object"))
@@ -188,7 +195,7 @@ async fn a_service_lowered_to_the_door_returns_to_the_mcp_list(app: Application)
 
     let mut input = json!({ "kind": "system", "namespace": "default", "name": SECRET });
     input["values"] = values(&org, "V2");
-    let (status, body) = doors::rest(&app, &org.first, command("software_catalog.meta.update"), &input).await;
+    let (status, body) = class_change(&app, &org, &input).await;
     assert_eq!(status, 200, "lowered to V2: {body}");
     let (status, mcp) = doors::tool(&app, &org.first, command("software_catalog.index"), &json!({})).await;
     assert_eq!(status, 200, "{mcp}");
@@ -419,8 +426,25 @@ async fn wider(app: &Application, org: &Org) {
     assert!(matches!(status, 200 | 201), "linked while V2: {body}");
     let mut raise = json!({ "kind": "system", "namespace": "default", "name": SECRET });
     raise["values"] = values(org, "V3");
-    let (status, body) = doors::rest(app, &org.first, command("software_catalog.meta.update"), &raise).await;
+    let (status, body) = class_change(app, org, &raise).await;
     assert_eq!(status, 200, "raised to V3 again, the link suspended: {body}");
+}
+
+/// A change of the extra information that moves a class from or to V3:
+/// the first administrator asks, the second approves (CLS-01.7); the
+/// approval's answer.
+async fn class_change(app: &Application, org: &Org, input: &Value) -> (u16, Value) {
+    let (status, body) = doors::rest(app, &org.first, command("software_catalog.meta.update"), input).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(
+        !body["meta"]["pending"].is_null(),
+        "a class change from or to V3 waits: {body}"
+    );
+    let mut entity = input.clone();
+    if let Some(entity) = entity.as_object_mut() {
+        entity.remove("values");
+    }
+    doors::rest(app, &org.second, command("software_catalog.meta.approve"), &entity).await
 }
 
 /// The catalog list names its sources with something to say, such as a
