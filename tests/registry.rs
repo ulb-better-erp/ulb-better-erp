@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 mod doors;
+mod parts;
 use doors::{MODERN, mcp, mcp_request, rest, tool};
 
 const BUNDLE: &str = "demo-notes";
@@ -466,18 +467,46 @@ fn with_the_highest_write_limit() -> Application {
 
 #[laravel::test(app = with_the_highest_write_limit)]
 async fn a_switched_off_bundle_switches_off_exactly_the_bundles_that_need_it(app: Application) {
+    walk_every_pair(&app, 0).await;
+}
+
+#[laravel::test(app = with_the_highest_write_limit)]
+async fn a_switched_off_bundle_switches_off_exactly_the_bundles_that_need_it_part_2(app: Application) {
+    walk_every_pair(&app, 1).await;
+}
+
+#[laravel::test(app = with_the_highest_write_limit)]
+async fn a_switched_off_bundle_switches_off_exactly_the_bundles_that_need_it_part_3(app: Application) {
+    walk_every_pair(&app, 2).await;
+}
+
+#[laravel::test(app = with_the_highest_write_limit)]
+async fn a_switched_off_bundle_switches_off_exactly_the_bundles_that_need_it_part_4(app: Application) {
+    walk_every_pair(&app, 3).await;
+}
+
+/// The parts of the walk over every pair of bundles.
+const PAIR_PARTS: usize = 4;
+
+#[test]
+fn every_part_of_the_pair_walk_is_a_test() {
+    parts::assert_every_part_runs(include_str!("registry.rs"), "walk_every_pair(&app, ", PAIR_PARTS);
+    let bundles = registry::bundles();
+    assert!(
+        bundles.iter().any(|bundle| !needs(bundle.key).is_empty()),
+        "no bundle with a dependency is walked"
+    );
+}
+
+async fn walk_every_pair(app: &Application, part: usize) {
     let user = User::factory().create().await.unwrap();
     spaces_7_and_8(&user).await;
     let bundles = registry::bundles();
-    let mut dependents_seen = 0;
-    for off in &bundles {
+    for off in parts::part_of(&bundles, part, PAIR_PARTS) {
         registry::set_switch(off.key, 0, false).await.unwrap();
-        let listed = tool_names(&app, &user).await;
+        let listed = tool_names(app, &user).await;
         for bundle in &bundles {
             let gone = bundle.key == off.key || needs(bundle.key).contains(off.key);
-            if gone && bundle.key != off.key {
-                dependents_seen += 1;
-            }
             let message = if bundle.key == off.key {
                 format!("bundle `{}` is switched off", bundle.key)
             } else {
@@ -488,7 +517,7 @@ async fn a_switched_off_bundle_switches_off_exactly_the_bundles_that_need_it(app
                 .filter(|command| command.bundle == bundle.key)
             {
                 let input = generic_input(command);
-                let (status, body) = tool(&app, &user, command, &input).await;
+                let (status, body) = tool(app, &user, command, &input).await;
                 let refused = status == 403
                     && body["message"]
                         .as_str()
@@ -500,7 +529,7 @@ async fn a_switched_off_bundle_switches_off_exactly_the_bundles_that_need_it(app
                 );
                 if gone {
                     assert_eq!(body["message"], json!(message), "{}", command.name);
-                    assert_eq!(rest(&app, &user, command, &input).await.0, 403, "REST {}", command.name);
+                    assert_eq!(rest(app, &user, command, &input).await.0, 403, "REST {}", command.name);
                 }
                 assert_eq!(
                     listed.contains(&command.name.to_owned()),
@@ -510,9 +539,9 @@ async fn a_switched_off_bundle_switches_off_exactly_the_bundles_that_need_it(app
                 );
             }
             for views in registry::views().into_iter().filter(|views| views.bundle == bundle.key) {
-                for (path, _) in view_paths(&app, views.prefix) {
+                for (path, _) in view_paths(app, views.prefix) {
                     assert_eq!(
-                        switch_refuses_view(&app, &user, &path).await,
+                        switch_refuses_view(app, &user, &path).await,
                         gone,
                         "{} off: {path}",
                         off.key
@@ -522,7 +551,6 @@ async fn a_switched_off_bundle_switches_off_exactly_the_bundles_that_need_it(app
         }
         registry::set_switch(off.key, 0, true).await.unwrap();
     }
-    assert!(dependents_seen > 0, "no bundle with a dependency was walked");
 }
 
 /// A space switch of a dependency switches its dependents off in that space
@@ -1381,7 +1409,8 @@ fn every_walk_over_all_commands_sets_its_write_limit() {
         .skip(1)
         .filter(|block| {
             let body = block.split("\n}\n").next().unwrap_or_default();
-            body.contains("registry::commands()") && (body.contains("rest(&app") || body.contains("tool(&app"))
+            body.contains("walk_every_pair(&app")
+                || body.contains("registry::commands()") && (body.contains("rest(&app") || body.contains("tool(&app"))
         })
         .filter(|block| {
             !block.starts_with("(app = with_the_highest_write_limit)")
