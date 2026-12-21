@@ -206,6 +206,9 @@ async fn a_card_shows_where_gitlab_puts_it_and_counts_only_its_own_checklist_req
         .await?;
     }
     let shown = board(&app, &org.lead, &org.space).await;
-    assert_eq!(shown["lanes"][0]["fields"][1]["parts"][1]["cards"][0]["checklist"], json!([1, 1]));
+    assert_eq!(
+        shown["lanes"][0]["fields"][1]["parts"][1]["cards"][0]["checklist"],
+        json!([1, 1])
+    );
     Ok(())
 }

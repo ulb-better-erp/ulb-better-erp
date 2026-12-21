@@ -573,7 +573,9 @@ async fn place(app: &Application, user: &User, item: &WorkItem, column: u64, lan
 }
 
 #[laravel::test]
-async fn managers_add_lanes_and_merge_cells_in_both_directions_req_brd_01_1_af69(app: Application) -> laravel::Result<()> {
+async fn managers_add_lanes_and_merge_cells_in_both_directions_req_brd_01_1_af69(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let shown = board(&app, &org.lead, &org.space).await;
     let all = lane_id(&shown, "Alle Karten");
@@ -701,7 +703,9 @@ async fn managers_add_lanes_and_merge_cells_in_both_directions_req_brd_01_1_af69
 }
 
 #[laravel::test]
-async fn cards_in_a_merged_cell_stand_together_under_its_own_limit_req_brd_01_2_4f19(app: Application) -> laravel::Result<()> {
+async fn cards_in_a_merged_cell_stand_together_under_its_own_limit_req_brd_01_2_4f19(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let shown = board(&app, &org.lead, &org.space).await;
     let all = lane_id(&shown, "Alle Karten");

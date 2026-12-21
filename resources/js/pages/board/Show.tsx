@@ -68,7 +68,7 @@ export default function Show({ board }: Props) {
                     const id = draggedCard(event.dataTransfer.getData(CARD_TYPE));
                     if (id !== null && board.may_move) void move(id, { ...place, part: part.key });
                 }}
-                className="flex min-h-12 grow flex-col gap-2"
+                className="flex grow flex-col gap-2 py-2"
             >
                 {split && <h2 className="text-xs font-medium">{part.label}</h2>}
                 {part.cards.length === 0 ? (
@@ -105,7 +105,7 @@ export default function Show({ board }: Props) {
             />
             {error !== null && <Alert className="mb-4">{error}</Alert>}
             <div className="overflow-x-auto pb-2">
-                <table aria-label={t('board.columns')} className="border-separate border-spacing-1 text-left">
+                <table aria-label={t('board.columns')} className="text-left">
                     <thead>
                         <tr>
                             <th scope="col" className={several ? 'w-32 p-2 text-sm' : 'sr-only'}>
@@ -132,7 +132,7 @@ export default function Show({ board }: Props) {
                             <tr key={lane.id}>
                                 <th scope="row" className={several ? 'p-2 align-top text-sm font-semibold' : 'sr-only'}>
                                     {lane.name}
-                                    <span className="block text-xs font-normal">
+                                    <span className="block text-xs font-medium">
                                         {t('board.laneCount', { count: String(lane.count) })}
                                     </span>
                                 </th>
