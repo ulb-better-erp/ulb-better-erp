@@ -53,6 +53,13 @@ inventory::submit! {
 /// Transaction lock of every flag change (other keys: org 7, spaces 10).
 const V4_FLAGS_LOCK: i64 = 116;
 
+/// Artifact types that refuse flags, with the message. A flag hides an
+/// artifact only through the doors that call [`hidden`]; a type whose doors
+/// do not yet would stay readable while the review role believes it hidden.
+/// Remove a type here when its doors check flags
+/// (`tests/v4_flags_doors.rs` lists the types without doors).
+const NOT_FLAGGABLE: &[(&str, &str)] = &[("CE", "catalog entries cannot be flagged yet (#860)")];
+
 /// Why a flag step is refused; each maps to one HTTP status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
@@ -67,6 +74,9 @@ pub enum Refusal {
     Root,
     /// The class is not one the reviewer may lower to (422).
     Class(String),
+    /// The type has no door that checks flags yet, so a flag would hide
+    /// nothing; the text says why (422).
+    NotFlaggable(&'static str),
 }
 
 impl Refusal {
@@ -78,6 +88,7 @@ impl Refusal {
             Self::AlreadyFlagged => laravel::abort_with(409, "the artifact is flagged already"),
             Self::Root => laravel::abort_with(422, "the root unit of the organisation cannot be flagged"),
             Self::Class(class) => laravel::abort_with(422, format!("the artifact cannot be lowered to `{class}`")),
+            Self::NotFlaggable(why) => laravel::abort_with(422, why),
         }
     }
 }
@@ -238,6 +249,11 @@ pub async fn flag(user_id: u64, reference: &str) -> laravel::Result<Result<Strin
     };
     if references::resolve_one(user_id, &id).await?.is_none() {
         return Ok(Err(Refusal::NotFound));
+    }
+    // After the resolve: an unknown or hidden ID stays a 404, so the refusal
+    // does not tell whether it exists.
+    if let Some((_, why)) = NOT_FLAGGABLE.iter().find(|(prefix, _)| *prefix == id.prefix()) {
+        return Ok(Err(Refusal::NotFlaggable(why)));
     }
     if id.prefix() == "ORG" && load_tree().await?.root() == Some(id.number()) {
         return Ok(Err(Refusal::Root));
