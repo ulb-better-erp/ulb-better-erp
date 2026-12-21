@@ -32,19 +32,7 @@ fn unit() -> Value {
 /// The unit of the call; `404` also for a unit hidden by a flag
 /// "möglicherweise V4" (#116).
 async fn load_unit(call: &Call) -> laravel::Result<OrgUnit> {
-    let id = call.id("org_unit")?;
-    refuse_hidden(call, Some(id)).await?;
-    OrgUnit::find_or_fail(id).await
-}
-
-/// `404` when `unit` is hidden from the caller by a flag (#116), so a
-/// hidden unit can neither be read nor used as a new parent.
-async fn refuse_hidden(call: &Call, unit: Option<u64>) -> laravel::Result<()> {
-    let Some(unit) = unit else { return Ok(()) };
-    if super::hidden_by_flag(call.user.id).await?.contains(&unit) {
-        return Err(laravel::abort_with(404, "no organisation unit with this id"));
-    }
-    Ok(())
+    super::require_unit(call.user.id, call.id("org_unit")?).await
 }
 
 inventory::submit! {
@@ -111,8 +99,8 @@ inventory::submit! {
 }
 fn units_store(call: Call) -> CommandFuture {
     Box::pin(async move {
-        let input: NewUnit = call.valid().await?;
-        refuse_hidden(&call, Some(input.parent_id)).await?;
+        // A hidden parent fails the `exists` rule like an unknown one.
+        let input: NewUnit = super::valid_as_seen(&call, &["parent_id"]).await?;
         to_json(handlers::units_store(call.user, input).await?)
     })
 }
@@ -141,8 +129,7 @@ inventory::submit! {
 fn units_update(call: Call) -> CommandFuture {
     Box::pin(async move {
         let org_unit = load_unit(&call).await?;
-        refuse_hidden(&call, call.input.get("parent_id").and_then(Value::as_u64)).await?;
-        let input: EditUnit = call.valid().await?;
+        let input: EditUnit = super::valid_as_seen(&call, &["parent_id"]).await?;
         to_json(handlers::units_update(call.user, org_unit, input).await?)
     })
 }
@@ -240,7 +227,7 @@ inventory::submit! {
 }
 fn shares_store(call: Call) -> CommandFuture {
     Box::pin(async move {
-        let input: NewShare = call.valid().await?;
+        let input: NewShare = super::valid_as_seen(&call, &["from_unit_id", "to_unit_id"]).await?;
         to_json(handlers::shares_store(call.user, input).await?)
     })
 }
@@ -255,7 +242,19 @@ inventory::submit! {
 }
 fn shares_destroy(call: Call) -> CommandFuture {
     Box::pin(async move {
-        let share = OrgUnitShare::find_or_fail(call.id("org_unit_share")?).await?;
+        let id = call.id("org_unit_share")?;
+        // A release of a hidden unit is hidden with it: the same answer, down
+        // to the text, as for a release that does not exist.
+        let hidden = super::hidden_by_flag(call.user.id).await?;
+        let share = OrgUnitShare::find(id)
+            .await?
+            .filter(|share| !hidden.contains(&share.from_unit_id) && !hidden.contains(&share.to_unit_id))
+            .ok_or_else(|| {
+                laravel::abort_with(
+                    404,
+                    format!("No query results for model `OrgUnitShare` with the key `{id}`."),
+                )
+            })?;
         handlers::shares_destroy(call.user, share).await?;
         Ok(Value::Null)
     })

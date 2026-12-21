@@ -1,0 +1,18 @@
+{
+    "name": "my-requirements",
+    "goal": "Someone who asked for something sees how far each part of their requirements is, without the team's work items.",
+    "requirements": ["STK-02", "STK-05"],
+    "persona": "staff",
+    "optimalSteps": 1,
+    "pagesNeeded": 2,
+    "steps": [
+        {
+            "press": "shell.nav:portal"
+        },
+        {
+            "expect": {
+                "page": "portal/Index"
+            }
+        }
+    ]
+}

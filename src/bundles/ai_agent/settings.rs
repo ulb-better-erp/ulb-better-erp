@@ -72,6 +72,16 @@ pub async fn save(user_id: u64, input: &SettingsInput) -> laravel::Result<Settin
             format!("„{unknown}“ ist kein Befehl der Plattform."),
         ));
     }
+    if let Some(secret) = settings
+        .allow_list
+        .iter()
+        .find(|name| crate::registry::never_for_agent(name))
+    {
+        return Err(laravel::abort_with(
+            422,
+            format!("„{secret}“ nimmt ein Secret entgegen und wird dem Agenten nie angeboten."),
+        ));
+    }
     persist(user_id, &settings).await?;
     Ok(settings)
 }

@@ -5,8 +5,12 @@ use serde_json::{Map, Value, json};
 use ulb_bundle_software_catalog::meta::Governs;
 use ulb_bundle_software_catalog::view::{Filter, MAX_QUERY};
 
-use super::{KEY, change, detail, find, listing, update_meta};
-use crate::outbox::connections::answers::{ServiceAnswer, entity_in};
+use std::collections::BTreeSet;
+
+use super::{KEY, change, detail, find, listing, listing_without, update_meta};
+use crate::outbox::connections::answers::{
+    Asked, CorrectedFuture, ServiceAnswer, ServiceCorrection, ServiceList, array_at, entity_in,
+};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -54,6 +58,22 @@ inventory::submit! {
 }
 inventory::submit! { CommandSpace { command: "software_catalog.index", space: SpaceOf::Instance } }
 inventory::submit! {
+    ServiceList {
+        command: "software_catalog.index",
+        group: Governs::Data,
+        entries: |answer| array_at(answer, "entities"),
+        services: |entry| entry.get("ref").and_then(Value::as_str).map(|reference| vec![reference.to_owned()]),
+        after: list_without_held,
+    }
+}
+
+/// Over MCP the list is made again from the catalog without the held
+/// services (#835), not patched: its total, its facets and its sources
+/// would name them otherwise (see [`listing_without`]).
+fn list_without_held(_answer: Value, asked: Asked, held: BTreeSet<String>) -> CorrectedFuture {
+    Box::pin(async move { to_json(listing_without(asked.user_id, &filter_of(&asked.input), &held).await?) })
+}
+inventory::submit! {
     ShowsNoPersons {
         command: "software_catalog.index",
         reason: "entities name teams and Backstage references from repositories, never a platform account",
@@ -73,6 +93,47 @@ inventory::submit! {
 inventory::submit! { CommandSpace { command: "software_catalog.show", space: SpaceOf::Object(no_space_of_entity) } }
 inventory::submit! {
     ServiceAnswer { command: "software_catalog.show", service: entity_in, group: Governs::Data }
+}
+inventory::submit! {
+    ServiceCorrection { command: "software_catalog.show", after: show_without_held }
+}
+
+/// Over MCP the page of a service that stays names no held service (#835):
+/// not as its system or owner, not in a relation, not as a conflict of its
+/// source.
+fn show_without_held(mut answer: Value, _asked: Asked, held: BTreeSet<String>) -> CorrectedFuture {
+    Box::pin(async move {
+        unname_shown(&mut answer, &held);
+        Ok(answer)
+    })
+}
+
+/// Takes the held services out of the page. The page's `yaml` is the
+/// entity's file as written, which cannot be corrected line by line (a
+/// service is written in many ways), so it fails closed: it is `null`
+/// whenever the page named a held service before the correction.
+fn unname_shown(answer: &mut Value, held: &BTreeSet<String>) {
+    let names = |value: &Value| value.as_str().is_some_and(|reference| held.contains(reference));
+    let mut named = false;
+    for field in ["part_of", "owner"] {
+        if answer.get(field).is_some_and(names) {
+            answer[field] = Value::Null;
+            named = true;
+        }
+    }
+    if let Some(relations) = answer.get_mut("relations").and_then(Value::as_array_mut) {
+        let before = relations.len();
+        relations.retain(|relation| !relation.get("target").is_some_and(names));
+        named |= relations.len() < before;
+    }
+    if let Some(conflicts) = answer.pointer_mut("/origin/conflicts").and_then(Value::as_array_mut) {
+        let before = conflicts.len();
+        conflicts.retain(|reference| !names(reference));
+        named |= conflicts.len() < before;
+    }
+    if named && answer.get("yaml").is_some() {
+        answer["yaml"] = Value::Null;
+    }
 }
 
 /// The text in `name`: a path or query value of digits arrives as a number
@@ -110,7 +171,7 @@ pub(super) fn no_space_of_entity(call: &Call) -> SpaceFuture<'_> {
 }
 
 fn run_index(call: Call) -> CommandFuture {
-    Box::pin(async move { to_json(listing(&filter_of(&call.input)).await?) })
+    Box::pin(async move { to_json(listing(call.user.id, &filter_of(&call.input)).await?) })
 }
 
 fn run_show(call: Call) -> CommandFuture {
@@ -156,6 +217,10 @@ inventory::submit! {
 }
 inventory::submit! {
     ServiceAnswer { command: "software_catalog.meta.update", service: entity_in, group: Governs::Data }
+}
+inventory::submit! {
+    // The edit answers the page, as `show` does.
+    ServiceCorrection { command: "software_catalog.meta.update", after: show_without_held }
 }
 
 fn run_meta_update(call: Call) -> CommandFuture {
@@ -272,4 +337,77 @@ fn run_docs(call: Call) -> CommandFuture {
         let page = text_of(&call.input, "page");
         to_json(super::docs::docs(&entity, page.as_deref()).await?)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page loses the held system as `part_of`, `owner`, relation target
+    /// and conflict of its source, and keeps everything else.
+    #[test]
+    fn a_shown_page_names_no_held_service() {
+        let held = BTreeSet::from(["system:default/geheim".to_owned()]);
+        let mut answer = json!({
+            "part_of": "system:default/geheim",
+            "owner": "system:default/geheim",
+            "relations": [
+                { "relation": "partOf", "target": "system:default/geheim", "title": "G" },
+                { "relation": "ownedBy", "target": "group:default/team", "title": "T" },
+                { "relation": "dependsOn" },
+            ],
+            "origin": { "conflicts": ["system:default/geheim", "system:default/offen"] },
+        });
+        unname_shown(&mut answer, &held);
+        assert_eq!(
+            answer,
+            json!({
+                "part_of": null,
+                "owner": null,
+                "relations": [
+                    { "relation": "ownedBy", "target": "group:default/team", "title": "T" },
+                    { "relation": "dependsOn" },
+                ],
+                "origin": { "conflicts": ["system:default/offen"] },
+            })
+        );
+        let mut kept = json!({ "part_of": "system:default/offen", "owner": null, "origin": null });
+        let before = kept.clone();
+        unname_shown(&mut kept, &held);
+        assert_eq!(kept, before);
+        let mut bare = json!({});
+        unname_shown(&mut bare, &held);
+        assert_eq!(bare, json!({}));
+    }
+
+    /// The file of a page is `null` once the page named a held service, by
+    /// whichever field; a page that names none keeps it, and a page without
+    /// a file gets none.
+    #[test]
+    fn the_yaml_of_a_page_is_null_when_it_named_a_held_service() {
+        let held = BTreeSet::from(["system:default/geheim".to_owned()]);
+        let yaml = "spec:\n  system: GEHEIM\n";
+        for named in [
+            json!({ "part_of": "system:default/geheim" }),
+            json!({ "owner": "system:default/geheim" }),
+            json!({ "relations": [{ "target": "system:default/geheim" }] }),
+            json!({ "origin": { "conflicts": ["system:default/geheim"] } }),
+        ] {
+            let mut page = named.clone();
+            page["yaml"] = json!(yaml);
+            unname_shown(&mut page, &held);
+            assert_eq!(page["yaml"], Value::Null, "{named}");
+        }
+        let mut open = json!({
+            "part_of": "system:default/offen",
+            "relations": [{ "target": "group:default/team" }],
+            "origin": { "conflicts": ["system:default/offen"] },
+            "yaml": yaml,
+        });
+        unname_shown(&mut open, &held);
+        assert_eq!(open["yaml"], yaml);
+        let mut bare = json!({ "part_of": "system:default/geheim" });
+        unname_shown(&mut bare, &held);
+        assert_eq!(bare, json!({ "part_of": null }), "no file is added");
+    }
 }

@@ -386,6 +386,76 @@ pub fn parse_answer(body: &Value) -> Result<ChatAnswer, AnswerError> {
     })
 }
 
+/// Most characters of a chat question.
+pub const MAX_QUESTION: usize = 2_000;
+
+/// Most earlier texts a chat question brings along.
+pub const MAX_HISTORY: usize = 20;
+
+/// Most characters of one earlier text.
+pub const MAX_HISTORY_TEXT: usize = 20_000;
+
+/// Most characters of all earlier texts together.
+pub const MAX_HISTORY_TOTAL: usize = 40_000;
+
+/// Checks what a person asks the chat (B16: the request size bounds what a
+/// call can cost): a question of 1 to [`MAX_QUESTION`] characters, at most
+/// [`MAX_HISTORY`] earlier texts of role `user` or `assistant`, each up to
+/// [`MAX_HISTORY_TEXT`] and together up to [`MAX_HISTORY_TOTAL`] characters.
+/// Answers the earlier texts as messages.
+///
+/// # Errors
+///
+/// The first limit broken, naming the field.
+pub fn check_question(question: &str, history: &[(String, String)]) -> Result<Vec<Message>, String> {
+    let length = question.chars().count();
+    if length == 0 || length > MAX_QUESTION {
+        return Err(format!("question: 1 to {MAX_QUESTION} characters"));
+    }
+    if history.len() > MAX_HISTORY {
+        return Err(format!("history: at most {MAX_HISTORY} entries"));
+    }
+    let mut total = 0;
+    let mut messages = Vec::with_capacity(history.len());
+    for (at, (role, content)) in history.iter().enumerate() {
+        let role = match role.as_str() {
+            "user" => Role::User,
+            "assistant" => Role::Assistant,
+            _ => return Err(format!("history.{at}.role: user or assistant")),
+        };
+        let length = content.chars().count();
+        if length > MAX_HISTORY_TEXT {
+            return Err(format!("history.{at}.content: at most {MAX_HISTORY_TEXT} characters"));
+        }
+        total += length;
+        if total > MAX_HISTORY_TOTAL {
+            return Err(format!("history: at most {MAX_HISTORY_TOTAL} characters together"));
+        }
+        messages.push(Message::text(role, content.clone()));
+    }
+    Ok(messages)
+}
+
+/// Tokens to reserve before sending `request`: an upper estimate of its
+/// prompt, one token per three bytes of the request body, plus the
+/// `max_tokens` the answer may use.
+#[must_use]
+pub fn reservation(request: &ChatRequest) -> u64 {
+    let bytes = u64::try_from(request_body(request).to_string().len()).unwrap_or(u64::MAX);
+    bytes.div_ceil(3).saturating_add(u64::from(request.max_tokens))
+}
+
+/// Tokens an answer costs: what the provider reports, or the whole
+/// `reserved` when it reports none, so a provider without usage numbers
+/// still fills its budget.
+#[must_use]
+pub const fn charge(usage: Usage, reserved: u64) -> u64 {
+    match usage.total() {
+        0 => reserved,
+        used => used,
+    }
+}
+
 #[cfg(test)]
 #[path = "llm_tests.rs"]
 mod tests;

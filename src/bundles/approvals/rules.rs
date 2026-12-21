@@ -8,7 +8,7 @@ use ulb_bundle_approvals::{MAX_RULES, Part, check_rule};
 use ulb_core::org::{OrgTree, UnitId};
 
 use super::{ApprovalRule, MANAGE, approvable};
-use crate::org::{load_tree, units_of};
+use crate::org::load_tree;
 use crate::roles::Role;
 use crate::spaces::Space;
 
@@ -56,12 +56,13 @@ async fn require_manage(user_id: u64, tree: &OrgTree, unit: UnitId) -> laravel::
 }
 
 /// The role `role_id` if its owner is visible to `user_id`, else `404`
-/// alike for a missing and a hidden role.
-async fn visible_role(user_id: u64, tree: &OrgTree, role_id: u64) -> laravel::Result<Role> {
-    let units = units_of(user_id).await?;
+/// alike for a missing and a hidden role: a role of a unit hidden by a flag
+/// "möglicherweise V4" is hidden with it (#600).
+async fn visible_role(user_id: u64, role_id: u64) -> laravel::Result<Role> {
+    let sight = crate::org::sight(user_id).await?;
     Role::find(role_id)
         .await?
-        .filter(|role| tree.can_see(&units, role.org_unit_id))
+        .filter(|role| sight.can_see(role.org_unit_id))
         .ok_or_else(|| laravel::abort_with(404, "no such role"))
 }
 
@@ -98,8 +99,7 @@ fn view(rule: &ApprovalRule, roles: &[Role], spaces: &[Space]) -> Option<RuleVie
 ///
 /// A database error.
 pub async fn index(user_id: u64) -> laravel::Result<Vec<RuleView>> {
-    let tree = load_tree().await?;
-    let units = units_of(user_id).await?;
+    let sight = crate::org::sight(user_id).await?;
     let rules = ApprovalRule::query().order_by(ApprovalRule::id).get().await?;
     let role_ids: Vec<u64> = rules.iter().map(|rule| rule.role_id).collect();
     let roles: Vec<Role> = Role::query()
@@ -107,7 +107,7 @@ pub async fn index(user_id: u64) -> laravel::Result<Vec<RuleView>> {
         .get()
         .await?
         .into_iter()
-        .filter(|role| tree.can_see(&units, role.org_unit_id))
+        .filter(|role| sight.can_see(role.org_unit_id))
         .collect();
     let spaces = crate::spaces::visible_spaces(user_id).await?;
     Ok(rules.iter().filter_map(|rule| view(rule, &roles, &spaces)).collect())
@@ -137,7 +137,7 @@ pub async fn create(
         Some(space_id) => Some(crate::spaces::require_visible(user_id, space_id).await?),
         None => None,
     };
-    let role = visible_role(user_id, &tree, role_id).await?;
+    let role = visible_role(user_id, role_id).await?;
     let unit = place(&tree, space.as_ref())?;
     require_manage(user_id, &tree, unit).await?;
     // The role must take effect wherever the rule applies: in the space,
@@ -185,7 +185,7 @@ pub async fn create(
         .into_iter()
         .find(|rule| (rule.artifact_type.as_deref(), rule.space_id) == (artifact_type, space_id))
         .ok_or_else(|| laravel::abort_with(500, "the rule vanished"))?;
-    let roles = vec![visible_role(user_id, &tree, role_id).await?];
+    let roles = vec![visible_role(user_id, role_id).await?];
     let spaces: Vec<Space> = space.into_iter().collect();
     view(&rule, &roles, &spaces).ok_or_else(|| laravel::abort_with(500, "the rule cannot be shown"))
 }
@@ -198,15 +198,24 @@ pub async fn create(
 /// `404` for a rule the caller does not see (its space or role hidden); `403`
 /// without [`MANAGE`] where it takes effect; a database error.
 pub async fn delete(user_id: u64, rule_id: u64) -> laravel::Result<()> {
-    let rule = ApprovalRule::find(rule_id)
-        .await?
-        .ok_or_else(|| laravel::abort_with(404, "no such approval rule"))?;
+    let unknown = || laravel::abort_with(404, "no such approval rule");
+    let rule = ApprovalRule::find(rule_id).await?.ok_or_else(unknown)?;
     let tree = load_tree().await?;
+    // A rule whose space or role the caller does not see (hidden with its
+    // unit, #600) answers like a rule that does not exist.
     let space = match rule.space_id {
-        Some(space_id) => Some(crate::spaces::require_visible(user_id, space_id).await?),
+        Some(space_id) => Some(
+            crate::spaces::find_visible(user_id, space_id)
+                .await?
+                .ok_or_else(unknown)?,
+        ),
         None => None,
     };
-    visible_role(user_id, &tree, rule.role_id).await?;
+    let sight = crate::org::sight(user_id).await?;
+    Role::find(rule.role_id)
+        .await?
+        .filter(|role| sight.can_see(role.org_unit_id))
+        .ok_or_else(unknown)?;
     let unit = place(&tree, space.as_ref())?;
     require_manage(user_id, &tree, unit).await?;
     let id = rule.id.cast_signed();

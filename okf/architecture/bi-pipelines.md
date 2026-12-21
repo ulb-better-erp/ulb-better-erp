@@ -160,7 +160,7 @@ restricted that the graph is exactly its structure and nothing else.
 * **[V]** Import is the same command on every door: the web page (upload
   or paste), REST, MCP and the console (`bi:pipelines:import <file>`);
   export downloads the canonical file. Git sync with a GitLab repository
-  is a later slice (PIPE-13).
+  follows below (PIPE-13, #424).
 * **[V]** Curated pipelines are reviewed files in `bi/pipelines/` of this
   repository (the demo pipeline `opac_tickets.py` first, whose gold table
   `gold_v2.opac_tickets_per_day` the first semantic model of #411 reads);
@@ -216,6 +216,48 @@ restricted that the graph is exactly its structure and nothing else.
   parameter on its own line gets a trailing comma; an empty body is
   `...` on the `def` line. Python bodies are kept as written, not
   reformatted.
+* **[V]** Git sync (#424, PIPE-13): one GitLab project per instance,
+  `BI_PIPELINES_GITLAB_PROJECT` (its full path), on the GitLab instance,
+  token and webhook token of gitlab-sync. Pipeline files are
+  `pipelines/**/*.py`. Unset: the webhook ignores pushes, a proposal
+  answers `409`.
+  * Webhook `POST /webhooks/bi-pipelines` (connection `gitlab`, V2; wrong
+    or missing token `404`) queues the job `bi_platform.git_import` for a
+    push to the default branch of that project.
+  * The payload is only a pointer. The job asks GitLab for the facts:
+    `after` must be the head of the default branch or an ancestor of it
+    (merge base), the push must be in the project's push events with the
+    same author id, branch, `commit_from` and `commit_to` (a forged event
+    with the shared webhook token imports nothing), and the changed paths
+    come from GitLab's compare of `before..after` (the tree of `after` for
+    a new branch). A compare GitLab cut short refuses the push.
+  * The pusher is the account linked to the GitLab user id (link source
+    `gitlab-user`, the decimal id; a user name can be renamed and taken
+    over). Every file is read at the pusher's own commit `after`, so a
+    version always holds what its author pushed; it records
+    `git_commit`, the pipeline `git_path`.
+  * All or nothing: a missing link, a disabled account, a file the account
+    may not save (author key, clearance, Python key, hidden and missing
+    read alike), a broken file, one key at two paths, a path linked to
+    another key, or a limit refuses the whole push; GitLab gets one
+    comment on the commit that mentions the pusher and lists each problem
+    as inline code (no mention, reference or markdown from file text).
+  * Order and replays: per-key advisory locks in a fixed order; a file
+    whose text equals the latest version adds none; `bi_pipelines.git_seen`
+    holds the newest commit processed, and a push whose commit is an
+    ancestor of it is stale and skipped (resent or late events never roll
+    back). GitLab is never called inside the transaction; a `git_seen`
+    that changed meanwhile runs the job again.
+  * A Git-linked pipeline (`git_path` set) is changed only through Git:
+    import and restore answer `409`; `bi_platform.pipelines.propose`
+    (`POST /api/bi/pipelines/{key}/merge-requests`, `202`, the checks of an
+    import, the file's key must match, 20 per account and hour) opens
+    branch, commit and merge request through the outbox, idempotent by a
+    marker, naming the account by name only. The platform never merges;
+    the merge is a push and imports.
+  * The write commands of the bundle declare themselves next to their
+    command (`bi_platform::Write`) instead of one list in `mod.rs`
+    (shared-files check).
 * **[V]** The editor is our own SVG canvas (no library: the CSS budget has
   a few bytes left, and the canvas is small), plus a list view with every
   action of the canvas (PIPE-12), plus the code view with the text of the
@@ -296,6 +338,9 @@ Grammar of the form (everything else is refused):
 | P4 | SQL reads a table not declared as an edge, or reaches files, settings or other SQL | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused; calls only of allowlisted functions, no writing keyword, no `pg_` catalog name, no nested comment, no field selected from a bracket or a string (#376). The boundary of a login without file roles stays open | `every_way_to_name_a_schema_in_sql_is_refused`, `a_query_reaching_files_settings_or_writes_is_refused_before_saving`; the login: open, #376 |
 | P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy`, counted per version | `a_version_reaches_airflow_only_after_a_second_person_deploys_it_req_pipe_10_2_a50e`, `four_eyes_count_per_version` |
 | P6 | A Python node reads credentials or calls out | Isolated runner without secrets and network | Open, #423 |
+| P11 | Someone with the webhook token, or a replayed event, imports content as another account or rolls a pipeline back | The payload is a pointer: commit on the default branch, push event of that author, paths from GitLab's compare, files read at that commit, ancestors of the newest commit seen skipped | `a_forged_push_without_its_push_event_imports_nothing_and_posts_no_comment`, `a_commit_not_on_the_default_branch_imports_nothing_and_posts_no_comment`, `a_payload_naming_more_files_than_the_comparison_imports_only_the_comparisons`, `a_push_older_than_a_revert_already_seen_adds_no_version`, `a_later_push_is_never_imported_under_an_earlier_pushers_rights` |
+| P12 | A push by an account without the rights gets a pipeline in | The linked account's author key, clearance and Python key apply to every file; one refused file refuses the push | `a_push_without_the_author_key_the_clearance_or_a_linked_account_imports_nothing_and_notifies_req_pipe_13_4_42ca`, `an_account_linked_by_its_gitlab_name_alone_imports_nothing`, `a_disabled_account_imports_nothing` |
+| P13 | The comment on the commit mentions people, links issues or tells that a hidden pipeline exists | Problems as inline code, mention only of a valid pusher name, one text for hidden and not cleared | `a_hidden_pipeline_and_a_missing_clearance_read_alike` and the crate's `each_problem_is_written_as_inline_code` |
 | P10 | A text of the editor (title, docstring, SQL, code) breaks the file: control characters, line separators, wide characters that shift the formatter's line breaks | Refused by the rules every door shares | `no_character_in_free_text_breaks_the_round_trip`, `a_title_holds_only_characters_of_one_column` |
 | P7 | A huge or deeply nested file exhausts the parser | Size cap 256 KiB, at most 200 nodes, line parser without recursion | `files_beyond_the_limits_are_refused_without_reading_them` |
 | P8 | Two pipelines write the same table | Deploy refuses a table another deployed pipeline writes, also one left out for a broken source; across curated files `cargo xtask bi-pipelines` | `classes_refuse_what_cannot_be_classed`, `name_key_and_writers_are_checked_across_files`, `a_table_written_by_another_deployed_pipeline_is_refused`, `one_broken_pipeline_never_stops_the_others` |

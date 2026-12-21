@@ -331,3 +331,75 @@ async fn a_released_report_takes_a_service_by_its_kpi_class_req_cls_01_3_ef16(ap
     assert_eq!(status, 201, "{body}");
     assert_eq!(body["services"].as_array().map(Vec::len), Some(0), "{body}");
 }
+
+/// Flags "möglicherweise V4" through the public door, as `user`.
+async fn flag(app: &Application, user: &User, unit: &OrgUnit) {
+    let response = app
+        .post("/api/v4-flags")
+        .acting_as(user)
+        .header("accept", "application/json")
+        .json(json!({ "reference": format!("ORG-{}", unit.id) }))
+        .await;
+    assert_eq!(response.status().as_u16(), 201, "{}", response.text());
+}
+
+/// A unit flagged "möglicherweise V4" (#600): a released report leaves out
+/// the services of a hidden team, and the report of a hidden unit answers
+/// like one that does not exist, in the list, when read and when released.
+#[laravel::test]
+async fn a_flagged_unit_is_hidden_in_the_reports(app: Application) {
+    let org = org().await;
+    let (half, year) = (format!("{}-H1", year()), year());
+    let (status, body) = write(
+        &app,
+        &org.head,
+        json!({ "unit_id": org.department.id, "period": half }),
+        false,
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let report = json!({ "report_id": body["id"] });
+    let web = OrgUnit::find(org.department.id).await.expect("db").expect("department");
+    let team = OrgUnit::query()
+        .filter(OrgUnit::parent_id.eq(web.id))
+        .first()
+        .await
+        .expect("db")
+        .expect("team Web");
+    flag(&app, &org.head, &team).await;
+    let (status, body) = both(&app, &org.head, "metrics_reports.reports.show", &report).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["services"],
+        json!([]),
+        "the hidden team's service is left out: {body}"
+    );
+
+    flag(&app, &org.head, &org.department).await;
+    assert!(periods(&app, &org.head, &org.department).await.is_empty(), "not listed");
+    let absent = json!({ "report_id": 999_999_999 });
+    let (hidden, absent) = (
+        both(&app, &org.head, "metrics_reports.reports.show", &report).await,
+        both(&app, &org.head, "metrics_reports.reports.show", &absent).await,
+    );
+    assert_eq!(
+        (hidden.0, &hidden.1),
+        (absent.0, &absent.1),
+        "read like an absent report"
+    );
+    let release = |unit: u64| json!({ "unit_id": unit, "period": year.clone() });
+    let (hidden, absent) = (
+        write(&app, &org.head, release(org.department.id), false).await,
+        write(&app, &org.head, release(999_999_999), false).await,
+    );
+    assert_eq!(
+        (hidden.0, &hidden.1),
+        (absent.0, &absent.1),
+        "released like an absent unit"
+    );
+    let (hidden, absent) = (
+        write(&app, &org.head, release(org.department.id), true).await,
+        write(&app, &org.head, release(999_999_999), true).await,
+    );
+    assert_eq!(hidden.0, absent.0, "MCP alike: {hidden:?} {absent:?}");
+}

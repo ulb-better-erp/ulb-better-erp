@@ -250,7 +250,19 @@ pub async fn view(viewer_id: u64, reference: &str, source: Option<&CatalogSource
                 .map(|entry| ((*field).to_owned(), entry)),
         );
     }
-    let stakeholders = stakeholder_views(viewer_id, entries).await?;
+    let hidden = crate::org::hidden_by_flag(viewer_id).await?;
+    let stakeholders = stakeholder_views(viewer_id, &hidden, entries).await?;
+    // A unit hidden from the viewer is not part of what they see: no id, no
+    // name (#600). Saving keeps it (`keep_unseen`).
+    for field in unit_fields(&definition) {
+        if values
+            .get(field)
+            .and_then(Value::as_u64)
+            .is_some_and(|id| hidden.contains(&id))
+        {
+            values.remove(field);
+        }
+    }
     let mut units = BTreeMap::new();
     for id in unit_fields(&definition)
         .iter()
@@ -260,7 +272,7 @@ pub async fn view(viewer_id: u64, reference: &str, source: Option<&CatalogSource
             units.insert(id, name);
         }
     }
-    let problems = owner_problems(&values, source, &units).await?;
+    let problems = owner_problems(&values, source, &units, &hidden).await?;
     let may_edit = manages(viewer_id, deciding_unit(&stored, source).await?).await?;
     Ok(MetaView {
         definition,
@@ -274,6 +286,7 @@ pub async fn view(viewer_id: u64, reference: &str, source: Option<&CatalogSource
 
 async fn stakeholder_views(
     viewer_id: u64,
+    hidden: &BTreeSet<u64>,
     entries: Vec<(String, Stakeholder)>,
 ) -> laravel::Result<Vec<StakeholderView>> {
     let persons: BTreeSet<u64> = entries
@@ -286,6 +299,9 @@ async fn stakeholder_views(
     let seen = persons_seen_by(viewer_id, &persons).await?;
     let mut views = Vec::with_capacity(entries.len());
     for (field, entry) in entries {
+        if matches!(entry.party, Party::Unit(id) if hidden.contains(&id)) {
+            continue;
+        }
         let party = match entry.party {
             Party::Person(id) if seen.contains(&id) => PartyView {
                 kind: "person",
@@ -317,11 +333,12 @@ async fn owner_problems(
     values: &Map<String, Value>,
     source: Option<&CatalogSource>,
     units: &BTreeMap<u64, String>,
+    hidden: &BTreeSet<u64>,
 ) -> laravel::Result<Vec<String>> {
     let (Some(owner), Some(team)) = (rules::owner_of(values), source.and_then(|source| source.org_unit_id)) else {
         return Ok(Vec::new());
     };
-    if owner == team {
+    if owner == team || hidden.contains(&team) {
         return Ok(Vec::new());
     }
     let owner_name = units.get(&owner).cloned().unwrap_or_else(|| format!("unit {owner}"));
@@ -340,10 +357,12 @@ fn refused(refusals: &[rules::Refusal]) -> laravel::Error {
 }
 
 /// Every unit and person the checked values name exists.
-async fn check_parties(definition: &Definition, values: &Map<String, Value>) -> laravel::Result<()> {
+/// A unit hidden from the editor counts as unknown (#600).
+async fn check_parties(editor_id: u64, definition: &Definition, values: &Map<String, Value>) -> laravel::Result<()> {
+    let hidden = crate::org::hidden_by_flag(editor_id).await?;
     for field in unit_fields(definition) {
         if let Some(id) = values.get(field).and_then(Value::as_u64)
-            && OrgUnit::find(id).await?.is_none()
+            && (hidden.contains(&id) || OrgUnit::find(id).await?.is_none())
         {
             return Err(laravel::abort_with(422, format!("{field}: no organisation unit {id}")));
         }
@@ -352,7 +371,7 @@ async fn check_parties(definition: &Definition, values: &Map<String, Value>) -> 
         for entry in rules::stakeholders_of(values, field) {
             let known = match entry.party {
                 Party::Person(id) => User::find(id).await?.is_some(),
-                Party::Unit(id) => OrgUnit::find(id).await?.is_some(),
+                Party::Unit(id) => !hidden.contains(&id) && OrgUnit::find(id).await?.is_some(),
             };
             if !known {
                 return Err(laravel::abort_with(
@@ -373,6 +392,17 @@ async fn keep_unseen(
     stored: &Map<String, Value>,
     values: &mut Map<String, Value>,
 ) -> laravel::Result<()> {
+    let hidden = crate::org::hidden_by_flag(editor_id).await?;
+    // A unit hidden from the editor stays as stored, whatever the form sent
+    // back for the units it showed.
+    for field in unit_fields(definition) {
+        if let Some(id) = stored.get(field).and_then(Value::as_u64)
+            && hidden.contains(&id)
+            && values.get(field).is_none_or(Value::is_null)
+        {
+            values.insert(field.to_owned(), serde_json::json!(id));
+        }
+    }
     for field in stakeholder_fields(definition) {
         let old = rules::stakeholders_of(stored, field);
         let persons: BTreeSet<u64> = old
@@ -385,7 +415,10 @@ async fn keep_unseen(
         let seen = persons_seen_by(editor_id, &persons).await?;
         let mut new = rules::stakeholders_of(values, field);
         for entry in old {
-            let unseen = matches!(entry.party, Party::Person(id) if !seen.contains(&id));
+            let unseen = match entry.party {
+                Party::Person(id) => !seen.contains(&id),
+                Party::Unit(id) => hidden.contains(&id),
+            };
             if unseen && !new.contains(&entry) {
                 new.push(entry);
             }
@@ -419,7 +452,7 @@ pub async fn update(
         return Err(laravel::abort_with(403, format!("needs {MANAGE} on the owning team")));
     }
     let mut values = rules::check(&definition, input).map_err(|refusals| refused(&refusals))?;
-    check_parties(&definition, &values).await?;
+    check_parties(editor_id, &definition, &values).await?;
     let new_owner = rules::owner_of(&values);
     if new_owner.is_some() && new_owner != rules::owner_of(&stored) && !manages(editor_id, new_owner).await? {
         return Err(laravel::abort_with(
@@ -478,10 +511,12 @@ pub struct Choices {
 ///
 /// A database error.
 pub async fn choices(editor_id: u64) -> laravel::Result<Choices> {
+    let hidden = crate::org::hidden_by_flag(editor_id).await?;
     let mut units: Vec<Choice> = OrgUnit::query()
         .get()
         .await?
         .into_iter()
+        .filter(|unit| !hidden.contains(&unit.id))
         .map(|unit| Choice {
             id: unit.id,
             name: unit.name,

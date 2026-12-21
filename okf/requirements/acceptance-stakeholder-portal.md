@@ -18,9 +18,9 @@ The rule and the scopes are those of the [main page](/requirements/acceptance.md
 |---|---|---|
 | STK-01.1 | A stakeholder who submitted a requirement gets a mail with the new stage when a section of it reaches another stage | test |
 | STK-01.2 | A stakeholder sees for each section the environment where its current state can be looked at, with its link | test |
-| STK-02.1 | A stakeholder opens an own page that lists the requirements they submitted or are named stakeholder of, each with the stage of its sections | gap #76 |
-| STK-02.2 | The stakeholder page shows no ticket, board or work item, neither as a link, a badge nor a count | gap #76 |
-| STK-02.3 | An account of kind stakeholder outside the team cannot open the team's boards, tickets or work items, through the web and through MCP | gap #76 |
+| STK-02.1 | A stakeholder opens an own page that lists the requirements they submitted or are named stakeholder of, each with the stage of its sections | test |
+| STK-02.2 | The stakeholder page shows no ticket, board or work item, neither as a link, a badge nor a count | test |
+| STK-02.3 | An account of kind stakeholder outside the team cannot open the team's boards, tickets or work items, through the web and through MCP | test |
 | STK-04.1 | A stakeholder reads each section's stage as one of the plain words Eingereicht, Freigegeben, In Umsetzung, Auf Test, Live | test |
 | STK-04.2 | A released section without a linked work item, while other sections of the requirement are under way, shows "Stand unvollständig" to stakeholders instead of a guessed stage | test |
-| STK-05.1 | A product owner named on a requirement finds it on the same page as stakeholders, with the stage of its sections and without its work items | gap #76 |
+| STK-05.1 | A product owner named on a requirement finds it on the same page as stakeholders, with the stage of its sections and without its work items | test |

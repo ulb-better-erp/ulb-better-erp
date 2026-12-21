@@ -4585,9 +4585,11 @@ version = "0.0.0"
 name = "ulb-bundle-bi-platform"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "serde",
  "serde_json",
  "thiserror",
+ "ulb-bundle-gitlab-sync",
  "ulb-bundle-software-catalog",
  "ulb-core",
  "ulb-pipeline",
