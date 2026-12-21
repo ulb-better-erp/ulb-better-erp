@@ -58,6 +58,9 @@ struct Org {
     second: User,
     stranger: User,
     lead: User,
+    /// A second lead of the team: approves a class change from or to V3
+    /// (CLS-01.7).
+    approver: User,
     team: OrgUnit,
 }
 
@@ -124,6 +127,10 @@ async fn org() -> Org {
     app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, lead.id, team.id)
         .await
         .unwrap();
+    let approver = member(&team).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, approver.id, team.id)
+        .await
+        .unwrap();
     let second = holders.pop().unwrap();
     let first = holders.pop().unwrap();
     Org {
@@ -131,6 +138,7 @@ async fn org() -> Org {
         second,
         stranger,
         lead,
+        approver,
         team,
     }
 }
@@ -169,12 +177,23 @@ fn command(name: &str) -> &'static Command {
 
 /// Changes the extra information of `reference` the way a person does:
 /// through `software_catalog.meta.update`, so every `DataClassListener`
-/// runs.
+/// runs. A class change from or to V3 waits for a second person
+/// (CLS-01.7): the team's other lead approves it.
 async fn set_values(app: &Application, org: &Org, reference: &str, data: &str, code: &str) {
     let mut input = at(reference);
     input["values"] = values(org, data, code);
     let (status, body) = doors::rest(app, &org.lead, command("software_catalog.meta.update"), &input).await;
     assert_eq!(status, 200, "{reference} to {data}/{code}: {body}");
+    if !body["meta"]["pending"].is_null() {
+        let (status, body) = doors::rest(
+            app,
+            &org.approver,
+            command("software_catalog.meta.approve"),
+            &at(reference),
+        )
+        .await;
+        assert_eq!(status, 200, "{reference} to {data}/{code} approved: {body}");
+    }
 }
 
 /// Changes the data class of `reference` (code class V1).
