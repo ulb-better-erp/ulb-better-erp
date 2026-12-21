@@ -186,7 +186,12 @@ pub async fn find(user_id: u64, dashboard_id: u64) -> laravel::Result<(BiDashboa
     }
 }
 
-async fn may_edit(user_id: u64, space: &Space) -> laravel::Result<bool> {
+/// Whether `user_id` holds [`EDIT`] on the team of `space`.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn may_edit(user_id: u64, space: &Space) -> laravel::Result<bool> {
     let tree = load_tree().await?;
     Ok(crate::roles::actor(user_id).await?.holds(&tree, EDIT, space.team_id))
 }

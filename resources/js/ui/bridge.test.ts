@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { Bridge, type Host, SCHEMA } from './bridge';
+import { commands } from '../http/command';
+import { Bridge, type Host, SCHEMA, installBridge, type UiBridgeApi } from './bridge';
 import { UiRegistry } from './registry';
 
 interface Fake {
@@ -220,5 +221,18 @@ describe('UI bridge', () => {
         bridge.finished();
         expect(bridge.state().busy).toBe(false);
         expect(await bridge.waitIdle()).toBe(true);
+    });
+
+    it('counts a command in flight like a page visit, so a press waits for a save (#414)', async () => {
+        const win = {
+            requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0),
+        } as unknown as Window & {
+            __ulbUi?: UiBridgeApi;
+        };
+        installBridge(win, { on: () => () => undefined }, new UiRegistry());
+        commands.dispatchEvent(new Event('start'));
+        expect(await win.__ulbUi!.waitIdle(0)).toBe(false);
+        commands.dispatchEvent(new Event('finish'));
+        expect(await win.__ulbUi!.waitIdle()).toBe(true);
     });
 });

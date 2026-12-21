@@ -96,7 +96,11 @@ describe('actions', () => {
 describe('icons', () => {
     it('DS-ICO-01: only Icon.tsx draws an <svg>, hidden from assistive technology', () => {
         const drawing = files(ROOT, '.tsx').filter((path) => /<svg\b|<path\b|<use\b/.test(read(path)));
-        expect(drawing.map(name)).toEqual(['ui/Icon.tsx']);
+        // Besides icons only the chart of a dashboard tile (#414), which is content: named, with its data as a table.
+        expect(drawing.map(name)).toEqual(['ui/Chart.tsx', 'ui/Icon.tsx']);
+        const chart = read(join(__dirname, 'Chart.tsx'));
+        expect(chart).toMatch(/<svg\s+role="img"\s+aria-label=\{/);
+        expect(chart).toMatch(/<DataTable answer=\{answer\} \/>/);
         const icon = read(join(__dirname, 'Icon.tsx'));
         expect(icon).toMatch(/<svg\s+aria-hidden="true"\s+focusable="false"/);
         expect(icon).toMatch(/stroke="currentColor"/);
