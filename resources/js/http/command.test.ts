@@ -1,8 +1,8 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { hasBody, requestInit, type Method } from './command';
+import { CommandError, command, commands, hasBody, requestInit, type Method } from './command';
 
 const JS = join(__dirname, '..');
 
@@ -68,5 +68,34 @@ describe('commands over REST', () => {
     it('lists only files that still call fetch', () => {
         const stale = Object.keys(OWN_FETCH).filter((path) => !/\bfetch\(/.test(readFileSync(join(JS, path), 'utf8')));
         expect(stale).toEqual([]);
+    });
+
+    describe('announces', () => {
+        afterEach(() => vi.unstubAllGlobals());
+
+        it('every call as start and finish, answered or refused, so the test bridge waits for it (#414)', async () => {
+            const seen: string[] = [];
+            const note = (event: Event) => seen.push(event.type);
+            commands.addEventListener('start', note);
+            commands.addEventListener('finish', note);
+            vi.stubGlobal('document', { cookie: '' });
+            const answer = (status: number, body: unknown) =>
+                vi.fn(() => {
+                    seen.push('fetch');
+                    return Promise.resolve(new Response(JSON.stringify(body), { status }));
+                });
+            vi.stubGlobal('fetch', answer(200, { id: 7 }));
+            expect(await command('POST', '/api/x', {})).toEqual({ id: 7 });
+            vi.stubGlobal('fetch', answer(422, { message: 'nein' }));
+            await expect(command('POST', '/api/x', {})).rejects.toEqual(new CommandError(422, 'nein'));
+            vi.stubGlobal(
+                'fetch',
+                vi.fn(() => Promise.reject(new TypeError('offline'))),
+            );
+            await expect(command('GET', '/api/x')).rejects.toThrow('offline');
+            commands.removeEventListener('start', note);
+            commands.removeEventListener('finish', note);
+            expect(seen).toEqual(['start', 'fetch', 'finish', 'start', 'fetch', 'finish', 'start', 'finish']);
+        });
     });
 });

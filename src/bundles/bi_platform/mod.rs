@@ -11,8 +11,7 @@
 //! * **Register a dataset:** [`MANAGE`] on the root. Every dataset names at
 //!   least one source service of the catalog.
 //!
-//! The rules of what a dataset is are in the crate
-//! `ulb_bundle_bi_platform`; the data class of a service comes from
+//! Dataset rules: crate `ulb_bundle_bi_platform`; a service's data class:
 //! `crate::bundles::software_catalog::data_class` (#368).
 
 mod commands;
@@ -23,6 +22,7 @@ pub mod deploy;
 pub mod git;
 pub mod llm;
 mod models;
+pub mod page;
 mod pipeline_commands;
 pub mod pipelines;
 pub mod semantic;

@@ -36,6 +36,10 @@ const NO_ENTRY: &[(&str, &str)] = &[
         "/v4-flags",
         "review page of the V4 flags, no navigation entry yet (okf/architecture/zones.md)",
     ),
+    (
+        "/bi/builder",
+        "linked from /bi and each dashboard page with `?space=` or `?dashboard=` (#414)",
+    ),
 ];
 
 /// Pages of one space that are no slot, with the page that links them.

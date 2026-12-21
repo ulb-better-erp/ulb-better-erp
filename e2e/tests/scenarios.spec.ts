@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Driver } from '../driver/actors';
 import { SCENARIOS, loadScenarios, runAll, runnable } from '../driver/run';
 import { Scenario, fromJournal } from '../driver/scenario';
+import { cli } from './cli';
 import { expect, test } from './fixtures';
 
 // Acceptance criteria of issue #191 (AIC-05): replayable scenarios, run in parallel.
@@ -29,6 +30,8 @@ test('the schema refuses selectors, an unknown step and a scenario that does not
 
 test.describe('runs', () => {
     test.describe.configure({ mode: 'serial', timeout: 120_000 });
+    // Data a scenario's task needs that no fresh account brings: the OPAC model of bi-dashboard-builder.
+    test.beforeAll(() => cli(['demo:seed', '--only', 'bi-platform']));
 
     test('parallel runs give the same verdicts as serial runs, and all succeed @UX-01.2:291c', async ({
         baseURL,
