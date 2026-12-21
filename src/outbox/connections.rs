@@ -192,9 +192,12 @@ pub async fn held(connection: Connection) -> Option<String> {
     }
 }
 
+/// The kind of the GitLab connection.
+pub const GITLAB_KIND: &str = "gitlab";
+
 /// GitLab, for intranet data (work items, wiki pages, catalog files).
 pub const GITLAB: Connection = Connection::External {
-    kind: "gitlab",
+    kind: GITLAB_KIND,
     carries: InformationClass::V2,
 };
 
