@@ -159,9 +159,39 @@ property test over all classes and generated trees.
   (OPAC linked to gitlab and, suspended, to grafana). Scenario
   `connections-clearance` with the persona `org-admin`, which the scenario
   runner can now play.
-* Open: an event in the history on suspension (#833); the catalog merge
-  request to GitLab does not ask its service's link (#834); list commands
-  over MCP count V2, so they list a V3 service whose `show` is held (#835).
+
+### Built: MCP lists, catalog merge request, history (#369, third part) [V]
+
+* **MCP lists (#835):** catalog metadata of a service counts as its data
+  class. Over MCP no answer names a service above the clearance of
+  `mcp-client`: a list declares a `ServiceList` (an entry naming any held
+  service, or none readable, is left out), a single answer a
+  `ServiceCorrection` (also after a write: an edit answers the page). The
+  catalog list is made again without the held services, so its total,
+  facets and source conflicts do not name them, and a kept entry loses a
+  `part_of` or owner that names one; the page drops such relations and its
+  file (`yaml`) is `null`. Covered: catalog list, page and metadata edit,
+  search, `data_access.links.index`, `metrics_reports.index`. One snapshot
+  of the held services per call. REST stays unfiltered. Open: BI datasets,
+  models, pipelines, query and released reports, which hold V3 only in
+  zone V3, where CI does not yet run these tests (#848).
+* **Catalog merge request (#834):** `gitlab.catalog.merge-request` asks
+  `held_for(gitlab, service)` before any contact and waits while the
+  service is not linked or its class is above the gitlab clearance; the
+  change shows the reason. The catalog read links an entity of a GitLab
+  project (also the demo's `gitlab:9101`) to `gitlab` once, when it first
+  stores it, and only while `may_transfer` holds; a link a person removed
+  is not made again for a known entity (an entity removed from GitLab and
+  read again counts as new). A held change retries by the outbox's policy
+  (about an hour), then needs `outbox:retry` after linking.
+* **History (#833):** catalog entities are the artifact type `CE` of the
+  event log; the entity page names its `CE-<id>`. Suspending or resuming a
+  link appends `connection.suspended` (after: kind, reason) or
+  `connection.resumed` (before: kind, reason; after: kind), actor system,
+  in the same transaction as the link's new state. The ID stays while the
+  catalog holds the entity; removed and read again, it gets a new ID and
+  the old history is no longer readable. Flagging `CE` V4 is refused with
+  `422` until the catalog's doors check flags (#860).
 
 ## 4. BI display (DAC-02): who sees a dataset
 
