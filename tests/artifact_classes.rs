@@ -301,3 +301,25 @@ async fn a_stored_v3_row_hides_the_artefact_from_whoever_lacks_the_clearance(app
         .unwrap();
     assert!(hidden.contains(&id), "{hidden:?}");
 }
+
+/// The requester reads their own ticket whatever its class: a V3 row hides
+/// it from nobody who asked for it.
+#[laravel::test]
+async fn the_requester_reads_their_own_ticket_at_any_class(app: Application) {
+    let org = org(&app).await;
+    let (status, opened) = ticket(&app, &org.member, &json!({})).await;
+    assert_eq!(status, 201, "{opened}");
+    let id = opened["id"].as_u64().unwrap();
+    laravel::db::query!(
+        "UPDATE artifact_classes SET class = 'V3' WHERE artifact_prefix = 'TK' AND artifact_number = {id}"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let (status, body) = call(&app, &org.member, "tickets.show", &json!({ "ticket_id": id })).await;
+    assert_eq!(status, 200, "{body}");
+    let hidden = app::references::classes::hidden(org.member.id, "TK", &[id])
+        .await
+        .unwrap();
+    assert!(hidden.is_empty(), "{hidden:?}");
+}
