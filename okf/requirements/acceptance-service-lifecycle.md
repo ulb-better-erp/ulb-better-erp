@@ -45,7 +45,7 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 | CLS-02.8 | A personal data pattern on save proposes V3; a person decides | gap #707 |
 | CLS-02.9 | Below the class, the page, REST and MCP answer 404 like a missing artefact | test |
 | CLS-02.10 | Search and palette leave out artefacts above the clearance | test |
-| CLS-02.11 | The MCP door holds a command on an artefact above its clearance (403) | gap #707 |
+| CLS-02.11 | The MCP door leaves out artefacts above its clearance, also for a person cleared higher | gap #707 |
 | CLS-02.12 | An export leaves out artefacts above the clearance | gap #676 |
 | CLS-02.13 | Every artefact page shows its class badge | gap #707 |
 | CLS-02.14 | Every artefact list shows each row's class badge | gap #707 |
