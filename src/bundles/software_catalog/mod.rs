@@ -30,7 +30,9 @@ use ulb_bundle_software_catalog::view::{self, Detail, Facets, Filter, Summary};
 use ulb_bundle_software_catalog::{self as rules, Entity, EntityRef};
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{CatalogChange, CatalogDocBlob, CatalogDocSite, CatalogEntity, CatalogEntityMeta, CatalogSource};
+pub use models::{
+    CatalogChange, CatalogClassRequest, CatalogDocBlob, CatalogDocSite, CatalogEntity, CatalogEntityMeta, CatalogSource,
+};
 
 use crate::org::OrgUnit;
 use crate::registry::BundleEntry;
@@ -56,6 +58,13 @@ impl Classified for CatalogEntity {
 /// The extra information of an entity: intranet data like the entity;
 /// stakeholders name accounts by id only, named to who sees them [D].
 impl Classified for CatalogEntityMeta {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// A class change waiting for a second person: the checked values of the
+/// extra information, intranet data like the entity; who asked is an
+/// account id, named only to who sees them (CLS-01.7) [D].
+impl Classified for CatalogClassRequest {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
