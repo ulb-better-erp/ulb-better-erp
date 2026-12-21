@@ -4,11 +4,10 @@
 
 use std::collections::BTreeSet;
 
-use ulb_core::InformationClass;
-
 use super::{KEY, PREFIX, Requirement, RequirementVersion};
 use crate::bundles::approvals::{WriterSource, WritersFuture};
 use crate::bundles::workflows::{HookCall, HookFuture, PostHook};
+use crate::references::classes::{BoolFuture, ClassedType, SpaceFuture, UNCLASSED, classes_of, nobody};
 use crate::references::{ArtifactType, Badge, Lookup, ResolveFuture};
 
 inventory::submit! {
@@ -16,9 +15,25 @@ inventory::submit! {
         prefix: PREFIX,
         bundle: KEY,
         label: "Anforderung",
-        class: InformationClass::V2,
+        class: crate::references::classes::CEILING,
         resolve,
     }
+}
+
+inventory::submit! {
+    ClassedType { prefix: PREFIX, may_edit, space_of, reads_anyway: nobody }
+}
+
+/// Whether `user_id` may save the next version of requirement `number`.
+fn may_edit(user_id: u64, number: u64) -> BoolFuture {
+    Box::pin(async move {
+        let (_, space) = super::visible(user_id, number).await?;
+        super::may_write(user_id, &space).await
+    })
+}
+
+fn space_of(number: u64) -> SpaceFuture {
+    Box::pin(async move { Ok(Requirement::find(number).await?.map(|row| row.space_id)) })
 }
 
 fn resolve(lookup: Lookup) -> ResolveFuture {
@@ -27,6 +42,7 @@ fn resolve(lookup: Lookup) -> ResolveFuture {
             .filter(Requirement::id.is_in(&lookup.numbers))
             .get()
             .await?;
+        let classes = classes_of(PREFIX, &rows.iter().map(|row| row.id).collect::<Vec<_>>()).await?;
         let mut badges = Vec::with_capacity(rows.len());
         for row in rows {
             if crate::spaces::find_visible(lookup.user_id, row.space_id)
@@ -47,7 +63,7 @@ fn resolve(lookup: Lookup) -> ResolveFuture {
                         },
                         title: row.title,
                         url: format!("/requirements/{}", row.id),
-                        class: InformationClass::V2,
+                        class: classes.get(&row.id).copied().unwrap_or(UNCLASSED),
                         space: Some(row.space_id),
                     },
                 ));

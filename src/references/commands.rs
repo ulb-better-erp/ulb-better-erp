@@ -152,3 +152,41 @@ fn destroy(call: Call) -> CommandFuture {
         Ok(json!({ "deleted": true }))
     })
 }
+
+inventory::submit! {
+    Command {
+        bundle: CORE,
+        name: "references.class.update",
+        method: Method::Put,
+        path: "/api/references/{reference}/class",
+        status: 200,
+        description: "Sets the confidentiality class (V1 to V3) of an ERP artefact such as REQ-12 (CLS-02). \
+            Whoever may edit the artefact raises it at once; below the artefact's default it is refused (422) \
+            until a second person approves. 404 for an unknown or hidden artefact, 403 without the right to edit.",
+        input_schema: || json!({
+            "type": "object",
+            "properties": {
+                "reference": { "type": "string", "description": "Artifact ID, e.g. `REQ-12`" },
+                "class": { "type": "string", "enum": ["V1", "V2", "V3"] },
+            },
+            "required": ["reference", "class"],
+            "additionalProperties": false,
+        }),
+        run: update_class,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClassInput {
+    reference: Value,
+    class: String,
+}
+
+fn update_class(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: ClassInput = call.input()?;
+        let view = super::classes::set_class(call.user.id, text(&input.reference), &input.class).await?;
+        Ok(json!({ "class": view }))
+    })
+}

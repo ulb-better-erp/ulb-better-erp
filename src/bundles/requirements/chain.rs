@@ -502,6 +502,13 @@ async fn send_feedback(
         .get()
         .await?;
     for submission in submissions {
+        // A submitter who can no longer read it (its class, a flag) gets no mail about it.
+        if !crate::v4_flags::hidden(submission.submitted_by, PREFIX, &[requirement.id])
+            .await?
+            .is_empty()
+        {
+            continue;
+        }
         if let Some(submitter) = User::find(submission.submitted_by).await? {
             let subject = format!("{}-{}: {}", PREFIX, requirement.id, stage.label());
             crate::bundles::mail_gateway::notify(

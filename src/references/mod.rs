@@ -9,6 +9,7 @@
 //! (ID syntax, text scan, type checks, link order) are in
 //! `ulb_core::reference`.
 
+pub mod classes;
 mod commands;
 pub(crate) mod links;
 mod org_units;

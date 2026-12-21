@@ -38,4 +38,11 @@ exclude_re = [
     # maximum already holds); the filter keeps a definition with another
     # default honest (CLS-01, data_class::highest_class).
     "replace && with \\|\\| in highest_class",
+    # Equivalent in zone N, where mutants run: no one holds a V3 clearance
+    # there and every door refuses a V3 class before this check, so it is
+    # always false or never reached. tests/artifact_classes_v3 (zone V3)
+    # pins both answers (CLS-02.9).
+    "replace cleared_for_v3 -> laravel::Result<bool> with Ok\\(false\\)",
+    "replace require_readable -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
+    "delete ! in require_readable",
 ]

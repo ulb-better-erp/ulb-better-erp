@@ -5,6 +5,7 @@
 #![cfg(feature = "zone-v3")]
 
 mod admission;
+mod artifact_classes_v3;
 mod pages;
 
 use app::models::User;

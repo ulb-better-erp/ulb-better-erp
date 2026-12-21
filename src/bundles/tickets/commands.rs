@@ -57,6 +57,8 @@ fn store_schema() -> Value {
             "desk_id": id_property(),
             "subject": { "type": "string", "minLength": 1, "maxLength": MAX_SUBJECT_CHARS },
             "body": { "type": "string", "minLength": 1, "maxLength": MAX_BODY_CHARS },
+            "class": crate::references::classes::class_property(),
+            "service": crate::references::classes::service_property(),
         },
         "required": ["desk_id", "subject", "body"],
         "additionalProperties": false,
@@ -201,6 +203,10 @@ struct StoreInput {
     desk_id: u64,
     subject: Option<String>,
     body: Option<String>,
+    #[serde(default)]
+    class: Option<String>,
+    #[serde(default)]
+    service: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -288,12 +294,16 @@ fn store(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: StoreInput = call.input()?;
         let desk = super::open_desk_by_id(input.desk_id).await?;
-        let ticket = super::open_ticket(
+        let ticket = super::open_ticket_classed(
             desk.space_id,
             Requester::Account(call.user.id),
             input.subject.as_deref().unwrap_or_default(),
             input.body.as_deref().unwrap_or_default(),
             Channel::Portal,
+            &crate::references::classes::Asked {
+                class: input.class.as_deref(),
+                service: input.service.as_deref(),
+            },
         )
         .await?;
         let role = super::role_of(call.user.id, &ticket).await?.unwrap_or(Role::Requester);

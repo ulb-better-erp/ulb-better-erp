@@ -163,6 +163,7 @@ pub async fn submit(user_id: u64, intake_id: u64, title: &str, sections: &Value)
     let (Ok(title), Ok(sections), true) = (title, sections, problems.is_empty()) else {
         return Err(refused(&problems));
     };
-    let id = super::insert(intake.space_id, &title, &sections, user_id, Some(intake.id)).await?;
+    let class = crate::references::classes::check(&crate::references::classes::Asked::default()).await?;
+    let id = super::insert(intake.space_id, &title, &sections, user_id, Some(intake.id), &class).await?;
     show(user_id, id, None).await
 }

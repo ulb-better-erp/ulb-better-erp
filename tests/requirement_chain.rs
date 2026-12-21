@@ -726,3 +726,27 @@ async fn a_stakeholder_sees_where_each_section_can_be_looked_at_req_stk_01_2_e87
     assert_eq!(section(&team, "1")["environment"], section(&seen, "1")["environment"]);
     Ok(())
 }
+
+#[laravel::test(app = with_mail)]
+async fn a_submitter_who_can_no_longer_read_the_requirement_gets_no_mail(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let id = submitted(&app, &org).await;
+    release(&id).await?;
+    assert_eq!(link(&app, &org.lead, &id, "2", org.item.id).await.0, 201);
+    run_stage_job().await?;
+    // Hidden from the submitter (here by a flag; a class above their
+    // clearance hides it the same way, CLS-02.9).
+    let flag = json!({ "reference": format!("REQ-{id}") });
+    let (status, body) = call(&app, &org.lead, "v4.flags.store", &flag).await;
+    assert_eq!(status, 201, "{body}");
+    let mut item = WorkItem::find(org.item.id).await?.or_abort(500)?;
+    laravel::model::update!(item { state: "closed" }).await?;
+    run_stage_job().await?;
+    run_stage_job().await?;
+    let sent: Vec<app::outbox::OutboxEntry> =
+        laravel::db::query!("SELECT * FROM outbox_entries WHERE dedupe_key LIKE 'requirement-feedback-%' ORDER BY id")
+            .select_as()
+            .await?;
+    assert!(sent.is_empty(), "no mail about what the submitter cannot read");
+    Ok(())
+}

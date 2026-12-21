@@ -1,0 +1,355 @@
+//! The confidentiality class of each ERP artefact (CLS-02, #707):
+//! requirements and tickets carry a class, defaulting to the docs class of
+//! the catalog service they name, else V2; whoever may edit raises it, and
+//! below the default it is refused until four eyes exist (CLS-02.7). Zone N
+//! admits no V3 artefact; reading V3 ones is tested in zone V3.
+
+mod doors;
+
+use app::bundles::software_catalog::store_source;
+use app::models::User;
+use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
+use app::spaces::Space;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use serde_json::{Map, Value, json};
+use ulb_bundle_software_catalog::read_file;
+
+struct Org {
+    lead: User,
+    member: User,
+    space: Space,
+}
+
+async fn unit(parent: Option<&OrgUnit>, key: &str) -> OrgUnit {
+    let kind = create!(OrgUnitKind {
+        key: key,
+        label: key,
+        isolated: false,
+        owns_services: key == "team"
+    })
+    .await
+    .unwrap();
+    create!(OrgUnit {
+        parent_id: parent.map(|p| p.id),
+        kind_id: kind.id,
+        name: key
+    })
+    .await
+    .unwrap()
+}
+
+async fn join(unit: &OrgUnit) -> User {
+    let user = User::factory().create().await.unwrap();
+    create!(OrgUnitMember {
+        org_unit_id: unit.id,
+        user_id: user.id
+    })
+    .await
+    .unwrap();
+    user
+}
+
+/// A team with its space and open desk, its lead and a member without a
+/// role; the catalog holds `component:default/opac`, docs class V1.
+async fn org(app: &Application) -> Org {
+    let root = unit(None, "directorate").await;
+    let team = unit(Some(&root), "team").await;
+    let lead = join(&team).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, lead.id, team.id)
+        .await
+        .unwrap();
+    let space = create!(Space {
+        team_id: team.id,
+        name: "Discovery",
+        class: "V2"
+    })
+    .await
+    .unwrap();
+    let text = "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: opac\n\
+                spec:\n  type: website\n  lifecycle: production\n  owner: team\n";
+    store_source("gitlab:1", &read_file(text).unwrap().entities)
+        .await
+        .unwrap();
+    let mut values = Map::new();
+    for (key, class) in [
+        ("confidentiality_data", "V2"),
+        ("confidentiality_code", "V1"),
+        ("confidentiality_docs", "V1"),
+        ("confidentiality_kpi", "V1"),
+    ] {
+        values.insert(key.to_owned(), json!(class));
+    }
+    values.insert("owning_unit".to_owned(), json!(team.id));
+    app::bundles::software_catalog::meta::store("component:default/opac", &values)
+        .await
+        .unwrap();
+    let desk = json!({ "space_id": space.id, "name": "Hilfe", "open": true });
+    let (status, body) = call(app, &lead, "tickets.desk.update", &desk).await;
+    assert_eq!(status, 200, "{body}");
+    Org {
+        member: join(&team).await,
+        lead,
+        space,
+    }
+}
+
+fn command(name: &str) -> &'static app::registry::Command {
+    app::registry::command(name).unwrap_or_else(|| panic!("no command {name}"))
+}
+
+/// `name` through both doors; they must answer alike.
+async fn call(app: &Application, user: &User, name: &str, input: &Value) -> (u16, Value) {
+    let rest = doors::rest(app, user, command(name), input).await;
+    if command(name).method == app::registry::Method::Get {
+        let mcp = doors::tool(app, user, command(name), input).await;
+        assert_eq!(rest.0, mcp.0, "{name}: REST {} MCP {}", rest.1, mcp.1);
+    }
+    rest
+}
+
+async fn requirement(app: &Application, org: &Org, extra: &Value) -> (u16, Value) {
+    let mut input = json!({
+        "space_id": org.space.id,
+        "title": "Merkliste",
+        "sections": [{ "key": "1", "heading": "Ziel", "text": "Titel merken." }],
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        input[key] = value.clone();
+    }
+    call(app, &org.lead, "requirements.store", &input).await
+}
+
+async fn ticket(app: &Application, user: &User, extra: &Value) -> (u16, Value) {
+    let (_, desks) = call(app, user, "tickets.desks.list", &json!({})).await;
+    assert!(desks[0]["id"].is_u64(), "{desks}");
+    let mut input = json!({ "desk_id": desks[0]["id"], "subject": "Login", "body": "Geht nicht." });
+    for (key, value) in extra.as_object().unwrap() {
+        input[key] = value.clone();
+    }
+    call(app, user, "tickets.store", &input).await
+}
+
+#[laravel::test]
+async fn a_requirement_carries_a_class_from_its_service_or_v2_req_cls_02_1_b7b8(app: Application) {
+    let org = org(&app).await;
+    let (status, plain) = requirement(&app, &org, &json!({})).await;
+    assert_eq!(status, 201, "{plain}");
+    assert_eq!(plain["class"]["class"], "V2", "without a service: V2");
+    assert_eq!(plain["class"]["default_class"], "V2");
+    let (status, named) = requirement(&app, &org, &json!({ "service": "Component:default/OPAC" })).await;
+    assert_eq!(status, 201, "{named}");
+    assert_eq!(named["class"]["class"], "V1", "the service's docs class");
+    assert_eq!(named["class"]["service"], "component:default/opac");
+    let (_, raised) = requirement(
+        &app,
+        &org,
+        &json!({ "service": "component:default/opac", "class": "V2" }),
+    )
+    .await;
+    assert_eq!(raised["class"]["class"], "V2");
+    assert_eq!(raised["class"]["default_class"], "V1");
+    let (status, body) = requirement(&app, &org, &json!({ "class": "V1" })).await;
+    assert_eq!(status, 422, "below the default V2: {body}");
+    let (status, body) = requirement(&app, &org, &json!({ "class": "V3" })).await;
+    assert_eq!(status, 422, "zone N admits no V3 artefact: {body}");
+    let (status, body) = requirement(&app, &org, &json!({ "service": "component:default/missing" })).await;
+    assert_eq!(status, 422, "an unknown service: {body}");
+    let (_, list) = call(&app, &org.lead, "requirements.index", &json!({})).await;
+    let mut classes: Vec<&str> = list["requirements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["class"].as_str().unwrap())
+        .collect();
+    classes.sort_unstable();
+    assert_eq!(classes, ["V1", "V2", "V2"], "{list}");
+}
+
+#[laravel::test]
+async fn a_ticket_carries_a_class_from_its_service_or_v2_req_cls_02_2_c48f(app: Application) {
+    let org = org(&app).await;
+    let (status, plain) = ticket(&app, &org.member, &json!({})).await;
+    assert_eq!(status, 201, "{plain}");
+    assert_eq!(plain["class"]["class"], "V2");
+    let (status, named) = ticket(&app, &org.member, &json!({ "service": "component:default/opac" })).await;
+    assert_eq!(status, 201, "{named}");
+    assert_eq!(named["class"]["class"], "V1");
+    assert_eq!(named["class"]["default_class"], "V1");
+    let (status, body) = ticket(&app, &org.member, &json!({ "class": "V1" })).await;
+    assert_eq!(status, 422, "below the default V2: {body}");
+    let (status, body) = ticket(&app, &org.member, &json!({ "service": "nothing" })).await;
+    assert_eq!(status, 422, "no catalog reference: {body}");
+    let (_, page) = call(&app, &org.lead, "tickets.list", &json!({ "space_id": org.space.id })).await;
+    let mut classes: Vec<&str> = page["tickets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["class"].as_str().unwrap())
+        .collect();
+    classes.sort_unstable();
+    assert_eq!(classes, ["V1", "V2"], "{page}");
+}
+
+#[laravel::test]
+async fn whoever_may_edit_raises_the_class_at_once_req_cls_02_6_de76(app: Application) {
+    let org = org(&app).await;
+    let (_, created) = requirement(&app, &org, &json!({ "service": "component:default/opac" })).await;
+    let reference = created["ref"].as_str().unwrap().to_owned();
+    let raise = |class: &str| json!({ "reference": reference, "class": class });
+    let (status, body) = call(&app, &org.lead, "references.class.update", &raise("V2")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["class"]["class"], "V2");
+    let (_, shown) = call(
+        &app,
+        &org.lead,
+        "requirements.show",
+        &json!({ "requirement_id": created["id"] }),
+    )
+    .await;
+    assert_eq!(shown["class"]["class"], "V2", "applied at once, no approval");
+    let (status, body) = call(&app, &org.lead, "references.class.update", &raise("V1")).await;
+    assert_eq!(status, 200, "back to the default V1 is no lowering below it: {body}");
+    let (status, _) = call(&app, &org.member, "references.class.update", &raise("V2")).await;
+    assert_eq!(status, 403, "a member who may not edit");
+    let (_, plain) = requirement(&app, &org, &json!({})).await;
+    let below = json!({ "reference": plain["ref"], "class": "V1" });
+    let (status, body) = call(&app, &org.lead, "references.class.update", &below).await;
+    assert_eq!(status, 422, "below the default waits for four eyes: {body}");
+    let (status, body) = call(&app, &org.lead, "references.class.update", &raise("V3")).await;
+    assert_eq!(status, 422, "zone N admits no V3: {body}");
+    let missing = json!({ "reference": "REQ-999999", "class": "V2" });
+    assert_eq!(call(&app, &org.lead, "references.class.update", &missing).await.0, 404);
+    let unclassed = json!({ "reference": "WI-1", "class": "V2" });
+    assert_eq!(
+        call(&app, &org.lead, "references.class.update", &unclassed).await.0,
+        404
+    );
+    // A ticket: its team raises it, its requester does not.
+    let (_, asked) = ticket(&app, &org.member, &json!({})).await;
+    let ticket_ref = json!({ "reference": asked["ref"], "class": "V2" });
+    assert_eq!(
+        call(&app, &org.member, "references.class.update", &ticket_ref).await.0,
+        403
+    );
+    let (status, body) = call(&app, &org.lead, "references.class.update", &ticket_ref).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+#[laravel::test]
+async fn an_artefact_without_a_class_row_is_v2_and_raising_stores_it(app: Application) {
+    let org = org(&app).await;
+    let (_, created) = requirement(&app, &org, &json!({})).await;
+    let id = created["id"].as_u64().unwrap();
+    laravel::db::query!("DELETE FROM artifact_classes WHERE artifact_prefix = 'REQ' AND artifact_number = {id}")
+        .statement()
+        .await
+        .unwrap();
+    let (_, shown) = call(&app, &org.lead, "requirements.show", &json!({ "requirement_id": id })).await;
+    assert_eq!(shown["class"]["class"], "V2");
+    assert_eq!(shown["class"]["default_class"], "V2");
+    let lower = json!({ "reference": created["ref"], "class": "V1" });
+    assert_eq!(call(&app, &org.lead, "references.class.update", &lower).await.0, 422);
+    let same = json!({ "reference": created["ref"], "class": "V2" });
+    let (status, body) = call(&app, &org.lead, "references.class.update", &same).await;
+    assert_eq!(status, 200, "{body}");
+    let rows: Option<i64> = laravel::db::query!(
+        "SELECT count(*) FROM artifact_classes WHERE artifact_prefix = 'REQ' AND artifact_number = {id}"
+    )
+    .scalar()
+    .await
+    .unwrap();
+    assert_eq!(rows, Some(1));
+}
+
+#[laravel::test]
+async fn a_service_whose_docs_class_this_zone_does_not_admit_is_refused(app: Application) {
+    let org = org(&app).await;
+    let mut values = app::bundles::software_catalog::meta::values_of("component:default/opac")
+        .await
+        .unwrap();
+    values.insert("confidentiality_docs".to_owned(), json!("V3"));
+    app::bundles::software_catalog::meta::store("component:default/opac", &values)
+        .await
+        .unwrap();
+    let (status, body) = requirement(&app, &org, &json!({ "service": "component:default/opac" })).await;
+    assert_eq!(status, 422, "{body}");
+    assert!(body.to_string().contains("docs class V3"), "{body}");
+}
+
+/// A row above V2 that reached the table without a door (a backup, a
+/// raised space) hides the artefact from whoever lacks the clearance: the
+/// member without a role reads the V2 requirement, not the V3 one.
+#[laravel::test]
+async fn a_stored_v3_row_hides_the_artefact_from_whoever_lacks_the_clearance(app: Application) {
+    let org = org(&app).await;
+    let (_, created) = requirement(&app, &org, &json!({})).await;
+    let id = created["id"].as_u64().unwrap();
+    let show = json!({ "requirement_id": id });
+    let (status, body) = call(&app, &org.member, "requirements.show", &show).await;
+    assert_eq!(status, 200, "{body}");
+    laravel::db::query!(
+        "UPDATE artifact_classes SET class = 'V3' WHERE artifact_prefix = 'REQ' AND artifact_number = {id}"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let (status, body) = call(&app, &org.member, "requirements.show", &show).await;
+    assert_eq!(status, 404, "{body}");
+    let hidden = app::references::classes::hidden(org.member.id, "REQ", &[id])
+        .await
+        .unwrap();
+    assert!(hidden.contains(&id), "{hidden:?}");
+}
+
+/// The requester reads their own ticket whatever its class: a V3 row hides
+/// it from nobody who asked for it.
+#[laravel::test]
+async fn the_requester_reads_their_own_ticket_at_any_class(app: Application) {
+    let org = org(&app).await;
+    let (status, opened) = ticket(&app, &org.member, &json!({})).await;
+    assert_eq!(status, 201, "{opened}");
+    let id = opened["id"].as_u64().unwrap();
+    laravel::db::query!(
+        "UPDATE artifact_classes SET class = 'V3' WHERE artifact_prefix = 'TK' AND artifact_number = {id}"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let (status, body) = call(&app, &org.member, "tickets.show", &json!({ "ticket_id": id })).await;
+    assert_eq!(status, 200, "{body}");
+    let hidden = app::references::classes::hidden(org.member.id, "TK", &[id])
+        .await
+        .unwrap();
+    assert!(hidden.is_empty(), "{hidden:?}");
+}
+
+/// A puller without the V3 clearance on the team never takes a V3 ticket;
+/// the same ticket at V2 is the next one pulled (CLS-02.9).
+#[laravel::test]
+async fn a_v3_ticket_is_pulled_only_by_whoever_is_cleared(app: Application) {
+    let org = org(&app).await;
+    let (status, opened) = ticket(&app, &org.member, &json!({})).await;
+    assert_eq!(status, 201, "{opened}");
+    let id = opened["id"].as_u64().unwrap();
+    let set = |class: &'static str| async move {
+        laravel::db::query!(
+            "UPDATE artifact_classes SET class = {class} WHERE artifact_prefix = 'TK' AND artifact_number = {id}"
+        )
+        .statement()
+        .await
+        .unwrap();
+    };
+    set("V3").await;
+    let pull = json!({ "space_id": org.space.id });
+    // The lead holds the V3 clearance, which only a zone admitting V3 grants.
+    let lead_cleared = app::zones::ZONE.admits(ulb_core::InformationClass::V3);
+    if !lead_cleared {
+        let (status, body) = doors::rest(&app, &org.lead, command("tickets.pull"), &pull).await;
+        assert_eq!(status, 404, "a V3 ticket for an uncleared puller: {body}");
+        set("V2").await;
+    }
+    let (status, body) = doors::rest(&app, &org.lead, command("tickets.pull"), &pull).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["ticket_id"], json!(id), "{body}");
+}

@@ -423,20 +423,28 @@ async fn a_seed(
     first
 }
 
+/// Waits out the write limit like [`call`]: the doors walked before have
+/// spent the account's writes of this minute.
 async fn post(app: &Application, user: &User, path: &str, body: Value) -> (u16, Value) {
-    let response = app
-        .post(path)
-        .acting_as(user)
-        .header("accept", "application/json")
-        .json(body)
-        .await;
-    let status = response.status().as_u16();
-    let body = if response.text().is_empty() {
-        Value::Null
-    } else {
-        response.json()
-    };
-    (status, body)
+    loop {
+        let response = app
+            .post(path)
+            .acting_as(user)
+            .header("accept", "application/json")
+            .json(body.clone())
+            .await;
+        let status = response.status().as_u16();
+        if status == 429 {
+            app.travel(61.seconds());
+            continue;
+        }
+        let body = if response.text().is_empty() {
+            Value::Null
+        } else {
+            response.json()
+        };
+        return (status, body);
+    }
 }
 
 /// How a command reaches the seed: through a parameter of its type or a
