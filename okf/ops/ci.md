@@ -193,16 +193,25 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     without them a mutant cost 10 to 21 s, setup and baseline 7 to 11
     minutes. Since then job `test-map` lists the mutants
     (`.github/scripts/mutation-shards.sh`) and `cargo xtask
-    mutation-shards` makes one shard per 250 mutants with selection, per
-    60 without (Saturday; 90 s per mutant is an estimate **[U]** until
-    the first such Saturday is measured), more than 256 fails. Every
+    mutation-shards` makes one shard per 165 mutants with selection, per
+    60 without (Saturday; measured 2026-12-20: about 80 s per mutant, at
+    most 98 minutes per shard), more than 256 fails. Every
     mutating call passes `--timeout 600`. Model in
     `crates/xtask/src/mutation/shards.rs`, checked by
     `every_plan_stays_below_the_gate_share_of_the_shard_timeout`: setup
-    12 minutes + mutants at the slowest rate + 2 hangs stay below the
+    12 minutes + mutants at the slowest rate + 3 hangs stay below the
     gate's 75 %. A growing workspace gets more shards; a slower test
-    suite shows in the gate's 75 % check and is fixed by lowering
-    `per_shard`. Scheduled nights share one concurrency group, so
+    suite shows in the gate's 75 % check. Look for the slow test program
+    first (the coverage run logs the seconds of each), then lower
+    `per_shard`. On 2026-12-21 (#663) three shards were above the gate:
+    a mutant cost up to 32 s after 21 s three days before, and three
+    tests that each walked the whole registry took 301 s of every
+    complete test run (measured locally). Such a walk is split into
+    parts that run side by side (`tests/parts/mod.rs`; tests
+    `every_part_of_the_field_walk_is_a_test`,
+    `every_part_of_the_pair_walk_is_a_test` and
+    `every_part_of_the_type_walk_is_a_test`), then 86 s; a shard went from
+    250 to 165 mutants. Scheduled nights share one concurrency group, so
     Sunday waits for the day-long Saturday run instead of taking 9 more
     runners. Tests `every_mutating_call_bounds_the_time_of_a_hanging_mutant`
     (`crates/xtask/tests/mutation_timeouts.rs`),
