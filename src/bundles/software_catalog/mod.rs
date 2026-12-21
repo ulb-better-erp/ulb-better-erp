@@ -12,6 +12,7 @@
 //!   ([`sync`], #337). Each source has a row in `catalog_sources`: its
 //!   state, what it refused, which references another source held first.
 
+mod artifact;
 pub mod change;
 mod commands;
 pub mod data_class;
@@ -39,6 +40,9 @@ use crate::registry::BundleEntry;
 
 /// The bundle's key.
 pub const KEY: &str = rules::KEY;
+
+/// The prefix of the entities' artifact IDs, `CE-<catalog_entities.id>`.
+pub const PREFIX: &str = "CE";
 
 inventory::submit! {
     BundleEntry {
@@ -257,6 +261,9 @@ fn unnamed(mut summary: Summary, hidden: &BTreeSet<String>) -> Summary {
 pub struct Shown {
     #[serde(flatten)]
     pub detail: Detail,
+    /// Its artifact ID `CE-<id>`, whose history `events.history` answers;
+    /// `None` when the row is gone between the reads.
+    pub artifact: Option<String>,
     /// The source it was read from, when the catalog keeps one.
     pub origin: Option<SourceView>,
     /// Whether its source no longer holds it (Backstage's orphan): the
@@ -289,6 +296,7 @@ pub async fn detail(viewer_id: u64, kind: &str, namespace: &str, name: &str) -> 
     let (entity, all) = find(kind, namespace, name).await?;
     let reference = entity.reference.to_string();
     let row = CatalogEntity::first_where(CatalogEntity::entity_ref.eq(reference.as_str())).await?;
+    let artifact = row.as_ref().map(|row| format!("{PREFIX}-{}", row.id));
     let source_row = match &row {
         Some(row) => CatalogSource::first_where(CatalogSource::source.eq(row.source.as_str())).await?,
         None => None,
@@ -296,6 +304,7 @@ pub async fn detail(viewer_id: u64, kind: &str, namespace: &str, name: &str) -> 
     let all_sources = sources(viewer_id).await?;
     let origin = row.and_then(|row| all_sources.iter().find(|source| source.source == row.source).cloned());
     Ok(Shown {
+        artifact,
         detail: view::detail(&entity, &all),
         orphan: origin.as_ref().is_some_and(|origin| origin.state != sync::READ),
         conflicts_with: all_sources

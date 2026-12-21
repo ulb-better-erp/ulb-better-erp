@@ -115,16 +115,15 @@ const NOT_AN_ARTIFACT: &[(&str, &str)] = &[
 ];
 
 /// Registered artifact types with no door of their own, with the reason.
-/// Empty: every real type has doors.
-const EXEMPT_TYPES: &[(&str, &str)] = &[];
+const EXEMPT_TYPES: &[(&str, &str)] = &[(
+    "CE",
+    "flagging CE is refused with 422 until the catalog's doors check flags (#860)",
+)];
 
 /// Search sources whose records are no artifact type, with the reason.
 const EXEMPT_SOURCES: &[(&str, &str)] = &[
     ("Räume", "spaces are no artifact type and cannot be flagged"),
-    (
-        "Software-Katalog",
-        "catalog entities are no artifact type and cannot be flagged",
-    ),
+    ("Software-Katalog", "catalog entries (CE) cannot be flagged yet (#860)"),
     ("Wiki-Seiten", "wiki pages are no artifact type and cannot be flagged"),
 ];
 

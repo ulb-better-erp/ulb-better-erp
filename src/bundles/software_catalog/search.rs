@@ -9,7 +9,7 @@ use crate::spaces::Space;
 
 /// One part of a catalog path, encoded as `encodeURIComponent` does
 /// (`entityPath` in `resources/js/catalog/types.ts`).
-fn encode(part: &str) -> String {
+pub(super) fn encode(part: &str) -> String {
     let mut encoded = String::new();
     for byte in part.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
