@@ -29,6 +29,7 @@ use ulb_core::InformationClass;
 
 mod doors;
 mod fake_gitlab;
+mod parts;
 
 /// Input fields (path parameters or properties) that hold the id of an
 /// organisation unit.
@@ -685,56 +686,117 @@ fn input_field(probe: &Probe) -> &str {
 /// For an account without the review key, every field that names a hidden
 /// unit, or an object of one, answers exactly like an id that does not
 /// exist, over REST and MCP, for an account without rights and for one
-/// with every managing right.
+/// with every managing right. The walk over the commands runs in
+/// [`FIELD_PARTS`] parts per account, each a test of its own.
 #[laravel::test]
 async fn a_hidden_unit_answers_like_an_unknown_one_at_every_field(app: Application) {
-    let world = world(&app, "every-field").await;
-    flag(&app, &world).await;
+    probe_every_field(&app, Caller::Normal, 0).await;
+}
+
+#[laravel::test]
+async fn a_hidden_unit_answers_like_an_unknown_one_at_every_field_part_2(app: Application) {
+    probe_every_field(&app, Caller::Normal, 1).await;
+}
+
+#[laravel::test]
+async fn a_hidden_unit_answers_like_an_unknown_one_at_every_field_part_3(app: Application) {
+    probe_every_field(&app, Caller::Normal, 2).await;
+}
+
+#[laravel::test]
+async fn a_hidden_unit_answers_like_an_unknown_one_at_every_field_part_4(app: Application) {
+    probe_every_field(&app, Caller::Normal, 3).await;
+}
+
+#[laravel::test]
+async fn a_hidden_unit_answers_a_manager_like_an_unknown_one_at_every_field(app: Application) {
+    probe_every_field(&app, Caller::Manager, 0).await;
+}
+
+#[laravel::test]
+async fn a_hidden_unit_answers_a_manager_like_an_unknown_one_at_every_field_part_2(app: Application) {
+    probe_every_field(&app, Caller::Manager, 1).await;
+}
+
+#[laravel::test]
+async fn a_hidden_unit_answers_a_manager_like_an_unknown_one_at_every_field_part_3(app: Application) {
+    probe_every_field(&app, Caller::Manager, 2).await;
+}
+
+#[laravel::test]
+async fn a_hidden_unit_answers_a_manager_like_an_unknown_one_at_every_field_part_4(app: Application) {
+    probe_every_field(&app, Caller::Manager, 3).await;
+}
+
+/// The parts of the walk over every field, per account.
+const FIELD_PARTS: usize = 4;
+
+#[test]
+fn every_part_of_the_field_walk_is_a_test() {
+    let source = include_str!("hidden_org_units.rs");
+    parts::assert_every_part_runs(source, "probe_every_field(&app, Caller::Normal, ", FIELD_PARTS);
+    parts::assert_every_part_runs(source, "probe_every_field(&app, Caller::Manager, ", FIELD_PARTS);
+}
+
+/// Who probes the fields.
+#[derive(Debug, Clone, Copy)]
+enum Caller {
+    /// An account without rights.
+    Normal,
+    /// An account with every managing right.
+    Manager,
+}
+
+async fn probe_every_field(app: &Application, caller: Caller, part: usize) {
+    let world = world(app, &format!("every-field-{caller:?}-{part}")).await;
+    flag(app, &world).await;
     let mut counter = 0;
     let mut mismatches: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut probed = 0usize;
-    for (who, user) in [("normal account", &world.normal), ("managing account", &world.manager)] {
-        for command in app::registry::commands() {
-            let shape = fixtures(&world, &mut counter).await;
-            for probe in probes(&world, command, &shape) {
-                let field = input_field(&probe);
-                for mcp in [false, true] {
-                    let door = if mcp { "MCP" } else { "REST" };
-                    // The absent id first: a call that leaks may change data.
-                    let other = scratch(&world, &mut counter).await;
-                    let absent = input_with(&world, command, field, probe.absent.clone(), &mut counter, other);
-                    let (expected, expected_body) = call(&app, user, command, &absent, mcp).await;
-                    let fresh = fixtures(&world, &mut counter).await;
-                    let hidden_value = refresh(&probe, &shape, &fresh);
-                    let other = scratch(&world, &mut counter).await;
-                    let hidden = input_with(&world, command, field, hidden_value, &mut counter, other);
-                    let (status, body) = call(&app, user, command, &hidden, mcp).await;
-                    probed += 1;
-                    let key = format!("{who}: {} `{}` = {}", command.name, probe.field, probe.what);
-                    if status != expected {
-                        mismatches
-                            .entry(key)
-                            .or_default()
-                            .push(format!("{door} {status} (absent id {expected}): {}", short(&body)));
-                    } else if status >= 400 {
-                        // The refusal itself must not tell them apart either:
-                        // with every value in which the two inputs differ
-                        // masked, the bodies are the same.
-                        let (masked_absent, masked_hidden) = masked_pair(&absent, &expected_body, &hidden, &body);
-                        if masked_absent != masked_hidden {
-                            mismatches.entry(key).or_default().push(format!(
-                                "{door} {status} body differs: hidden {} / absent {}",
-                                cut(&masked_hidden),
-                                cut(&masked_absent)
-                            ));
-                        }
+    let (who, user) = match caller {
+        Caller::Normal => ("normal account", &world.normal),
+        Caller::Manager => ("managing account", &world.manager),
+    };
+    for command in parts::part_of(app::registry::commands(), part, FIELD_PARTS) {
+        let shape = fixtures(&world, &mut counter).await;
+        for probe in probes(&world, command, &shape) {
+            let field = input_field(&probe);
+            for mcp in [false, true] {
+                let door = if mcp { "MCP" } else { "REST" };
+                // The absent id first: a call that leaks may change data.
+                let other = scratch(&world, &mut counter).await;
+                let absent = input_with(&world, command, field, probe.absent.clone(), &mut counter, other);
+                let (expected, expected_body) = call(app, user, command, &absent, mcp).await;
+                let fresh = fixtures(&world, &mut counter).await;
+                let hidden_value = refresh(&probe, &shape, &fresh);
+                let other = scratch(&world, &mut counter).await;
+                let hidden = input_with(&world, command, field, hidden_value, &mut counter, other);
+                let (status, body) = call(app, user, command, &hidden, mcp).await;
+                probed += 1;
+                let key = format!("{who}: {} `{}` = {}", command.name, probe.field, probe.what);
+                if status != expected {
+                    mismatches
+                        .entry(key)
+                        .or_default()
+                        .push(format!("{door} {status} (absent id {expected}): {}", short(&body)));
+                } else if status >= 400 {
+                    // The refusal itself must not tell them apart either:
+                    // with every value in which the two inputs differ
+                    // masked, the bodies are the same.
+                    let (masked_absent, masked_hidden) = masked_pair(&absent, &expected_body, &hidden, &body);
+                    if masked_absent != masked_hidden {
+                        mismatches.entry(key).or_default().push(format!(
+                            "{door} {status} body differs: hidden {} / absent {}",
+                            cut(&masked_hidden),
+                            cut(&masked_absent)
+                        ));
                     }
                 }
             }
         }
     }
     assert!(
-        probed > 100,
+        probed > 20,
         "only {probed} probes ran: the registry walk found too few fields"
     );
     let report: Vec<String> = mismatches

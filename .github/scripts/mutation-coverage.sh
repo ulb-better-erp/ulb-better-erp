@@ -28,11 +28,11 @@ cargo test --workspace --lib --bins --tests --no-run --message-format=json > mes
 # The largest programs start first, so no long one starts last.
 jobs=$(nproc)
 run_program() {
-  local exe=$1 dir=$2 log
+  local exe=$1 dir=$2 log start=$SECONDS
   log="$PROFILES/$(basename "$exe").log"
   mkdir -p "$PROFILES"
   if (cd "$dir" && CARGO_MANIFEST_DIR="$dir" "$RUNNER_TEMP/profile-runner" "$exe" > "$log" 2>&1); then
-    echo "ok     $(basename "$exe")"
+    echo "ok     $(basename "$exe") ($((SECONDS - start)) s)"
   else
     echo "FAILED $(basename "$exe") (it runs for every mutant of its package)"
     tail -n 40 "$log"
