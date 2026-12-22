@@ -57,7 +57,4 @@ exclude_re = [
     "replace >= with < in view$",
     # Concurrency only: the write after this row lock takes it too (CLS-02.8).
     "replace lock -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
-    # Equivalent: two equal items were refused at the top of `row` as a link to
-    # itself, so below it < and <= agree (#758).
-    "work-items/src/links\\.rs:.* replace < with <= in row$",
 ]
