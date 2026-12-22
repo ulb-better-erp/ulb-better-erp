@@ -68,8 +68,9 @@ conversation. Nothing in 4a needs a network.
   tokens really used are recorded afterwards (`usage::record`). Every
   offered tool call also costs a fixed 500 tokens of that budget, so the
   daily budget is the cap on tool calls per person and day. Parallel
-  mentions can overshoot the day by about one reply each; 4b reserves
-  tokens before the call.
+  mentions can overshoot the agent's day by about one reply each (the
+  provider's own budgets of the BI platform reserve before sending and do
+  not overshoot).
 * **[D]** Results reach the model only through the clearance gate: the
   class of a `GET` result is the class of its service (`service_of` and
   `data_class`, V2 when the command names no service, V4 when the class
@@ -82,6 +83,32 @@ conversation. Nothing in 4a needs a network.
   plain German message by the agent and one `turn.failed` row; there is no
   automatic retry.
 
+# Private conversation (slice 4c, #855)
+
+* **[D]** Each person has one private conversation, own rows in the table
+  `ai_agent_messages` (`user_id`, `from_agent`, `body` 1 to 4,000
+  characters, `created_at`; class V2, `Classified`). Only that person reads
+  or writes it: the commands take the person from the call, never from the
+  input, so there is no way to name someone else's conversation.
+* **[D]** Commands (instance-wide, the bundle switch of the instance
+  counts): `ai_agent.conversation.show` (`GET`, newest 50, `before` pages
+  back), `ai_agent.conversation.send` (stores the message, queues the
+  answer job `ai_agent.answer_private {message_id}`, returns at once) and
+  `ai_agent.conversation.clear` (deletes the person's own rows). A person
+  may store at most 200 messages a day (`429`), so a flood of messages is
+  cut where it starts, not only by the token budget.
+* **[D]** The job is the answer flow of this page: the same checks (agent
+  on, asker enabled, bundle switch), the same tools, clearance gate and
+  budget; one answer per message through the claim row (kind
+  `turn.claimed_private`, unique per message id). Only the context
+  differs: the last 20 rows of this person's conversation (agent rows as
+  assistant turns, the rest framed as data), nothing of any space.
+* **[D]** The answer is stored as a `from_agent` row and published on the
+  private channel `users.{id}.agent` as `agent.message`, whose check lets
+  in only that user. Without a live server the panel reloads, as the chat.
+* **[D]** The surfaces (the chat column and the chat app, CHT-11) come
+  with 4c-ui after the commands; the commands are complete on their own.
+
 # Abuse potential [V]
 
 | # | Risk | Answer | Test |
@@ -90,3 +117,6 @@ conversation. Nothing in 4a needs a network.
 | A14 | Data above the provider's clearance leaves the platform in a tool result | Results pass the class gate; counts only above the clearance, V4 never | Test: `tests/ai_agent_answer.rs`, `a_result_above_the_providers_clearance_reaches_it_as_field_names_only`, `a_provider_not_cleared_for_the_chat_gets_nothing_and_the_turn_fails`, `a_list_summary_leaves_out_keys_that_are_not_field_names` |
 | A15 | The agent answers itself or another agent message in a loop | An agent message never starts a job; one job per mention | Test: `tests/ai_agent_answer.rs`, `the_agent_never_answers_itself`, `parallel_runs_for_one_mention_post_exactly_one_answer`, `a_mention_is_answered_once_however_often_the_job_runs` |
 | A16 | A flood of mentions or tool calls burns tokens | Budget checked before each provider call, 500 per tool call, the agent says so at the limit | Test: `tests/ai_agent_answer.rs`, `the_tokens_really_used_and_500_per_tool_call_are_charged_to_the_asker`, `with_the_days_tokens_used_up_the_agent_says_so_and_never_calls_the_provider`, `a_provider_that_always_asks_for_tools_stops_after_thirty_steps` |
+| A17 | A person reads or writes the conversation of another | The commands take the person from the call; the channel check lets in only the owner | Open, #855 |
+| A18 | Text of the private conversation reaches a space chat or another person's context | The context holds only the asker's own rows; the answer goes to the same conversation | Open, #855 |
+| A19 | A flood of private messages fills the table and burns tokens | 200 stored messages per person and day (`429`), 4,000 characters each, the token budget as before | Open, #855 |
