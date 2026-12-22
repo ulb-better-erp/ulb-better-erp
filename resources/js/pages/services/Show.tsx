@@ -23,6 +23,7 @@ import {
     type Health,
 } from '../../services/types';
 import Parties from '../../services/Parties';
+import Project from '../../services/Project';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionButton, Alert, Select, TextArea } from '../../ui/controls';
@@ -314,6 +315,7 @@ export default function Show({ service, fields }: Props) {
                 })}
             </p>
             <Parties serviceId={service.id} />
+            <Project serviceId={service.id} phase={service.phase} />
             <Gaps service={service} />
             <Decision service={service} />
             {service.may_see_health && <HealthPanel service={service} />}

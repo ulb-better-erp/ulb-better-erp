@@ -6,6 +6,8 @@ const texts = {
     noSections: 'Noch keine Services.',
     slots: 'Bereiche',
     noSlots: 'Noch keine Bereiche eingeschaltet.',
+    draft: 'Projekt des Serviceentwurfs',
+    draftLink: '{code} {name} · {segment} · Phase {phase}',
     board: 'Board',
     items: 'Arbeitselemente',
     desk: 'Anfragen',

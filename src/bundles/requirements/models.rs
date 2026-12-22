@@ -108,3 +108,31 @@ pub struct RequirementParty {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// The user stories of a service draft's project (SLC-09.8): the
+/// requirements of the space that everyone who sees it reads, so none
+/// that is flagged "möglicherweise V4" or classed V3.
+async fn user_stories(space_id: u64) -> laravel::Result<crate::registry::tallies::Tally> {
+    let space_id = space_id.cast_signed();
+    let count: Option<i64> = laravel::db::query!(
+        "SELECT count(*) FROM requirements r WHERE r.space_id = {space_id}
+           AND NOT EXISTS (SELECT 1 FROM v4_flags f WHERE f.artifact_prefix = 'REQ' AND f.artifact_number = r.id)
+           AND NOT EXISTS (SELECT 1 FROM artifact_classes c
+                           WHERE c.artifact_prefix = 'REQ' AND c.artifact_number = r.id AND c.class = 'V3')"
+    )
+    .scalar()
+    .await?;
+    let count = count.unwrap_or(0).cast_unsigned();
+    Ok(crate::registry::tallies::Tally {
+        done: count,
+        total: count,
+    })
+}
+
+inventory::submit! {
+    crate::registry::tallies::SpaceTally {
+        bundle: super::KEY,
+        key: "user_stories",
+        tally: |space_id| Box::pin(user_stories(space_id)),
+    }
+}

@@ -7,7 +7,8 @@
 //! waits ready for decision point 1, which the lead of Abteilung 1.1 may
 //! approve (the team's lead wrote it). Fernleihe has health metrics (SVC-11)
 //! that holders of `service_catalog.health` show on request. The team
-//! takes service ideas from the portal (SLC-09.3).
+//! takes service ideas from the portal (SLC-09.3); Discovery-Suche's project
+//! is the team's space (SLC-09.5).
 
 use serde_json::{Map, Value, json};
 use ulb_bundle_service_catalog::phase::Phase;
@@ -28,10 +29,10 @@ const TEAM: (&str, &str) = ("Team 1.1.1", "ben.schulz@example.org");
 inventory::submit! {
     DemoSet {
         key: KEY,
-        depends_on: &["core-identity", "core-org", "core-roles"],
+        depends_on: &["core-identity", "core-org", "core-roles", "core-spaces"],
         description: "Service catalog: Fernleihe (in operation, public), Discovery-Suche (design, local), \
             Digitalisierung auf Abruf (idea, private, ready for decision point 1), all of Team 1.1.1; role Leitung \
-            approves decision points (DACI); health metrics of Fernleihe; the team's open idea intake",
+            approves decision points (DACI); health metrics of Fernleihe; the team's open idea intake; Discovery-Suche's project is the team's space",
         seed: seed_services,
     }
 }
@@ -178,6 +179,15 @@ fn seed_services(_: &DemoContext) -> DemoFuture<'_> {
         }
         // The team takes service ideas from anyone in the library (SLC-09.3).
         super::ideas::set_intake(lead.id, team.id, "Ideen für Team 1.1.1", true).await?;
+        // Discovery-Suche, in design, is the project of the team's space (SLC-09.5).
+        let space = crate::spaces::demo_space("Katalogdienste").await?;
+        let discovery = Service::query()
+            .get()
+            .await?
+            .into_iter()
+            .find(|row| super::text(&row.field_values.0, "name") == "Discovery-Suche")
+            .ok_or_else(|| laravel::abort_with(500, "the demo service Discovery-Suche is missing"))?;
+        super::project::set(lead.id, discovery.id, Some(space.id)).await?;
         Ok(())
     })
 }

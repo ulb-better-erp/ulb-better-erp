@@ -10,3 +10,12 @@ AND (
     SELECT count(*) = 1 FROM approval_rules a JOIN roles r ON r.id = a.role_id
     WHERE r.name = 'Leitung' AND a.artifact_type = 'SV' AND a.space_id IS NULL AND a.part = 'approve'
 )
+-- Discovery-Suche's project is the team's space (SLC-09.5); the team takes
+-- ideas at its open intake (SLC-09.3).
+AND (
+    SELECT string_agg(s.field_values ->> 'name', ', ')
+    FROM service_projects p JOIN services s ON s.id = p.service_id
+) = 'Discovery-Suche'
+AND (
+    SELECT string_agg(name || ' / ' || open::text, ', ') FROM service_idea_intakes
+) = 'Ideen für Team 1.1.1 / true'

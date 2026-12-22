@@ -17,6 +17,11 @@ pub async fn show(
     let space = require_visible(user.id, space_id).await?;
     Ok(inertia::render(
         "spaces/Show",
-        props! { space => detail(&space).await? },
+        props! {
+            space => detail(&space).await?,
+            // What other bundles add for this viewer, such as the service
+            // draft whose project the space is (SLC-09.6).
+            notes => crate::registry::tallies::notes(user.id, space.id).await?,
+        },
     ))
 }

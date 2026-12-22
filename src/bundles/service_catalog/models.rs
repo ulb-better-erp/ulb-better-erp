@@ -77,3 +77,14 @@ pub struct ServiceIdeaIntake {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// The project of a draft (SLC-09.5): one space, whose board follows it.
+#[model(table = "service_projects")]
+pub struct ServiceProject {
+    pub id: u64,
+    pub service_id: u64,
+    pub space_id: u64,
+    pub linked_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

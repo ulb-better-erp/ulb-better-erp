@@ -698,3 +698,31 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
         may_manage: holds(user, SPACES_MANAGE, space).await?,
     })
 }
+
+/// How far the project of a service draft is (SLC-09.7): of the work
+/// items the space's board shows, those it places in a done column, by
+/// the same rule as the board.
+async fn progress(space_id: u64) -> laravel::Result<crate::registry::tallies::Tally> {
+    let Some(space) = Space::find(space_id).await? else {
+        return Ok(crate::registry::tallies::Tally::default());
+    };
+    let layout = Layout::load(&ensure(&space).await?).await?;
+    let items = items_of(&space).await?;
+    let places = placements(&layout, &items).await?;
+    let done = places
+        .values()
+        .filter(|place| layout.columns.get(place.column).is_some_and(|column| column.done))
+        .count();
+    Ok(crate::registry::tallies::Tally {
+        done: u64::try_from(done).unwrap_or(u64::MAX),
+        total: u64::try_from(items.len()).unwrap_or(u64::MAX),
+    })
+}
+
+inventory::submit! {
+    crate::registry::tallies::SpaceTally {
+        bundle: super::KEY,
+        key: "progress",
+        tally: |space_id| Box::pin(progress(space_id)),
+    }
+}

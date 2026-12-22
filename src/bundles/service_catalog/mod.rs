@@ -29,6 +29,7 @@ pub mod ideas;
 mod models;
 mod page;
 pub mod parties;
+pub mod project;
 mod search;
 
 use serde::Serialize;
@@ -41,7 +42,7 @@ use ulb_core::org::OrgTree;
 use ulb_core::{Classified, InformationClass};
 
 pub use health::{HEALTH, HealthView, IndicatorView};
-pub use models::{Service, ServiceHealth, ServiceIdeaIntake, ServiceParty, ServiceWriter};
+pub use models::{Service, ServiceHealth, ServiceIdeaIntake, ServiceParty, ServiceProject, ServiceWriter};
 
 use crate::org::{OrgUnit, load_tree, units_of};
 use crate::registry::BundleEntry;

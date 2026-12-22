@@ -23,6 +23,7 @@ mod rest;
 pub mod search;
 pub mod status;
 mod switches;
+pub mod tallies;
 
 use std::future::Future;
 use std::pin::Pin;
