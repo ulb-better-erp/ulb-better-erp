@@ -33,7 +33,7 @@ use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access as access;
 use ulb_core::{Classified, InformationClass};
 
-use super::pipelines::{AUTHOR, VIEW};
+use super::pipelines::{AUTHOR, VIEW, stored_spec};
 use super::{BiPipeline, BiPipelineVersion, visible};
 use crate::bundles::software_catalog::data_class;
 use crate::org::load_tree;
@@ -130,8 +130,36 @@ async fn current() -> laravel::Result<Vec<Current>> {
     Ok(found)
 }
 
-fn spec_of(version: &BiPipelineVersion) -> laravel::Result<Spec> {
-    serde_json::from_value(version.spec.0.clone()).map_err(|error| laravel::abort_with(500, error.to_string()))
+/// The deployed specs that pass today's rules ([`stored_spec`]), and
+/// whether every deployed one did. A stored version that fails them is
+/// left out with a warning, so it is never run and the graph of the others
+/// stays (#866); downstream of it [`healthy`] drops what no longer fits.
+fn valid_specs(currents: &[Current]) -> (Vec<Spec>, bool) {
+    let mut specs = Vec::with_capacity(currents.len());
+    for current in currents {
+        match stored_spec(&current.version) {
+            Ok(spec) => specs.push(spec),
+            Err(error) => {
+                tracing::warn!(key = %current.key, %error, "a deployed version fails today's rules, left out")
+            }
+        }
+    }
+    let all = specs.len() == currents.len();
+    (specs, all)
+}
+
+/// The node names of every deployed version, read leniently from the
+/// stored JSON: also a version that fails today's rules keeps its tables
+/// (P8).
+fn node_names(currents: &[Current], except: &str) -> BTreeSet<String> {
+    currents
+        .iter()
+        .filter(|current| current.key != except)
+        .filter_map(|current| current.version.spec.0.get("nodes").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|node| node.get("name").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The data class of every catalog service the specs read; a service
@@ -207,10 +235,12 @@ fn upstream(spec: &Spec, lineages: &BTreeMap<String, pipeline::Lineage>) -> Vec<
     services.into_iter().collect()
 }
 
-/// Deploys version `number` of `key` (the latest when `None`) by a second
-/// person. `404` when the pipeline or the version is missing or hidden;
-/// `403` without [`DEPLOY`] or for the version's own author; `422` when
-/// the pipeline does not fit the deployed graph. An input from a pipeline
+/// Deploys version `number` of `key` by a second person. `404` when the
+/// pipeline or the version is missing or hidden; `422` without a number
+/// (the version the reviewer saw, #866); `403` without [`DEPLOY`] or for
+/// anyone who authored a version since the last deployed one ([`authors`]);
+/// `422` when the stored version fails today's rules or the pipeline does
+/// not fit the deployed graph. An input from a pipeline
 /// the deployer may not see answers exactly like a missing one, and a
 /// refusal names only nodes of this pipeline (P2, P9).
 ///
@@ -225,14 +255,23 @@ pub async fn deploy(user_id: u64, key: &str, number: Option<i64>) -> laravel::Re
             format!("deploying a pipeline needs {DEPLOY} on the root"),
         ));
     }
-    let (pipeline, version) = deployable(&actor, &tree, key, number).await?;
-    if version.created_by == user_id {
+    let (pipeline, versions) = deployable(&actor, &tree, key).await?;
+    let Some(number) = number else {
+        return Err(laravel::abort_with(422, "name the version you reviewed"));
+    };
+    let version = versions
+        .iter()
+        .find(|version| version.number == number)
+        .cloned()
+        .ok_or_else(|| laravel::abort(404))?;
+    if authors(&versions, &deployed_versions(pipeline.id).await?, number).contains(&user_id) {
         return Err(laravel::abort_with(
             403,
-            "a version is deployed by a second person, not by its author (four eyes)",
+            "a version is deployed by a second person, not by anyone who wrote a version since the last \
+             deployed one (four eyes)",
         ));
     }
-    let spec = spec_of(&version)?;
+    let spec = stored_spec(&version)?;
     if spec.nodes.iter().any(|node| matches!(node.kind, Kind::Python { .. })) {
         return Err(laravel::abort_with(
             422,
@@ -241,10 +280,7 @@ pub async fn deploy(user_id: u64, key: &str, number: Option<i64>) -> laravel::Re
     }
     locked(async || {
         let currents = current().await?;
-        let deployed: Vec<Spec> = currents
-            .iter()
-            .map(|deployed| spec_of(&deployed.version))
-            .collect::<laravel::Result<_>>()?;
+        let (deployed, _) = valid_specs(&currents);
         let mut classes = classes_of(&deployed, &tree).await?;
         classes.extend(classes_of(std::slice::from_ref(&spec), &tree).await?);
         fits(&actor, &tree, &spec, &currents, &classes).await?;
@@ -287,16 +323,9 @@ async fn fits(
     currents: &[Current],
     classes: &BTreeMap<String, InformationClass>,
 ) -> laravel::Result<()> {
-    let deployed: Vec<Spec> = currents
-        .iter()
-        .map(|current| spec_of(&current.version))
-        .collect::<laravel::Result<_>>()?;
+    let (deployed, _) = valid_specs(currents);
     let class_of = |service: &str| classes.get(&service.to_lowercase()).copied();
-    let taken: BTreeSet<String> = deployed
-        .iter()
-        .filter(|other| other.key != spec.key)
-        .flat_map(|other| other.nodes.iter().map(|node| node.name.clone()))
-        .collect();
+    let taken = node_names(currents, &spec.key);
     let (mut all, lineages) = healthy(deployed, classes);
     let shown = seen_keys(actor, tree, currents, &all, &lineages).await?;
     all.retain(|other| other.key != spec.key);
@@ -311,13 +340,37 @@ async fn fits(
     Ok(())
 }
 
-/// The pipeline and the version to deploy, if the actor may see them.
-async fn deployable(
-    actor: &Actor,
-    tree: &OrgTree,
-    key: &str,
-    number: Option<i64>,
-) -> laravel::Result<(BiPipeline, BiPipelineVersion)> {
+/// The ids of the versions of pipeline `pipeline_id` that were ever deployed.
+async fn deployed_versions(pipeline_id: u64) -> laravel::Result<BTreeSet<u64>> {
+    Ok(BiPipelineDeployment::query()
+        .filter(BiPipelineDeployment::pipeline_id.eq(pipeline_id))
+        .get()
+        .await?
+        .into_iter()
+        .map(|deployment| deployment.version_id)
+        .collect())
+}
+
+/// Who wrote a version of `versions` after the last one ever deployed up
+/// to `number`, up to and including `number` (#866): none of them may deploy
+/// `number`. Four eyes count the content, not the row: a colleague who saves
+/// the author's file again with a new title does not make it reviewed.
+fn authors(versions: &[BiPipelineVersion], deployed: &BTreeSet<u64>, number: i64) -> BTreeSet<u64> {
+    let base = versions
+        .iter()
+        .filter(|version| version.number <= number && deployed.contains(&version.id))
+        .map(|version| version.number)
+        .max()
+        .unwrap_or(0);
+    versions
+        .iter()
+        .filter(|version| version.number > base && version.number <= number)
+        .map(|version| version.created_by)
+        .collect()
+}
+
+/// The pipeline and its versions (by number), if the actor may see them.
+async fn deployable(actor: &Actor, tree: &OrgTree, key: &str) -> laravel::Result<(BiPipeline, Vec<BiPipelineVersion>)> {
     let Some(pipeline) = BiPipeline::first_where(BiPipeline::key.eq(key)).await? else {
         return Err(laravel::abort(404));
     };
@@ -332,12 +385,7 @@ async fn deployable(
     if versions.is_empty() || !visible(actor, tree, &sources).await? {
         return Err(laravel::abort(404));
     }
-    let version = match number {
-        Some(number) => versions.into_iter().find(|version| version.number == number),
-        None => versions.into_iter().last(),
-    }
-    .ok_or_else(|| laravel::abort(404))?;
-    Ok((pipeline, version))
+    Ok((pipeline, versions))
 }
 
 async fn locked<T: Send>(change: impl AsyncFnOnce() -> laravel::Result<T> + Send) -> laravel::Result<T> {
@@ -379,7 +427,8 @@ pub(crate) async fn record(pipeline_id: u64, version: &BiPipelineVersion, user_i
 /// The list comes with whether it is complete: the caller holds a key and
 /// sees every pipeline that is listed for anyone. Only a complete list may
 /// decide which tables leave the warehouse (B10): a lost role or clearance
-/// must not wipe the layers (#376 review).
+/// must not wipe the layers (#376 review). A deployed version that fails
+/// today's rules is left out and makes the list incomplete (#866).
 ///
 /// # Errors
 ///
@@ -390,10 +439,7 @@ pub async fn deployed(user_id: u64) -> laravel::Result<(Vec<Deployed>, bool)> {
         return Ok((Vec::new(), false));
     }
     let all = current().await?;
-    let specs: Vec<Spec> = all
-        .iter()
-        .map(|c| spec_of(&c.version))
-        .collect::<laravel::Result<_>>()?;
+    let (specs, every_valid) = valid_specs(&all);
     let classes = classes_of(&specs, &tree).await?;
     let (specs, lineages) = healthy(specs, &classes);
     let seen = seen_keys(&actor, &tree, &all, &specs, &lineages).await?;
@@ -411,7 +457,9 @@ pub async fn deployed(user_id: u64) -> laravel::Result<(Vec<Deployed>, bool)> {
             });
         }
     }
-    let complete = shown.len() == specs.len();
+    // A version that fails today's rules keeps its tables until it is
+    // replaced: the list is not complete, so no sweep drops them (#866).
+    let complete = every_valid && shown.len() == specs.len();
     Ok((shown, complete))
 }
 

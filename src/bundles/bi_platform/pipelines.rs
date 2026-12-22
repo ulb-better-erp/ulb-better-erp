@@ -365,9 +365,35 @@ fn numbered(versions: &[BiPipelineVersion], number: i64) -> laravel::Result<&BiP
         .ok_or_else(|| laravel::abort(404))
 }
 
-/// The spec stored with `version`.
+/// The spec stored with `version`, for display only (a diff): an old
+/// version that today's rules refuse must stay readable for review.
 fn spec_of(version: &BiPipelineVersion) -> laravel::Result<Spec> {
     serde_json::from_value(version.spec.0.clone()).map_err(|error| laravel::abort_with(500, error.to_string()))
+}
+
+/// The spec stored with `version`, checked by today's rules (#866): the
+/// one door for every use that deploys or runs a stored version. Versions
+/// are append-only and outlive rule changes, so a check at save time is not
+/// enough. `422` with the problems.
+///
+/// # Errors
+///
+/// `422` when the stored spec is no spec or fails [`pipeline::validate`].
+pub(super) fn stored_spec(version: &BiPipelineVersion) -> laravel::Result<Spec> {
+    let spec: Spec = serde_json::from_value(version.spec.0.clone()).map_err(|_| {
+        laravel::abort_with(
+            422,
+            format!("version {} is no valid pipeline under today's rules", version.number),
+        )
+    })?;
+    pipeline::validate(&spec).map_err(|problems| {
+        let reasons: Vec<String> = problems.into_iter().map(|problem| problem.reason).collect();
+        laravel::abort_with(
+            422,
+            format!("version {} fails today's rules: {}", version.number, reasons.join("; ")),
+        )
+    })?;
+    Ok(spec)
 }
 
 /// What changed from version `from` to version `to` (the latest when

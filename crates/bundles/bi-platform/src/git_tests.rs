@@ -1251,7 +1251,11 @@ fn confirmed_facts_come_from_the_event() {
     assert_eq!((facts.branch.as_str(), facts.default_branch.as_str()), ("main", "main"));
     assert_eq!((facts.before.as_str(), facts.after.as_str()), (BEFORE, AFTER));
     assert_eq!(facts.project, PROJECT);
+}
 
+#[test]
+fn a_confirmed_name_and_start_fall_back_to_the_events_other_fields() {
+    let claimed = push();
     let mut only_author = event();
     only_author.as_object_mut().unwrap().remove("author_username");
     let confirmed = confirm(&[only_author.clone()], &claimed).expect("still the push");
@@ -1267,7 +1271,10 @@ fn confirmed_facts_come_from_the_event() {
     let new_branch = event_with("/push_data/commit_from", "null");
     let confirmed = confirm(&[new_branch], &first).expect("a new branch");
     assert_eq!(confirmed.push().before, ZEROS, "no start: all zeros");
+}
 
+#[test]
+fn no_other_event_confirms_a_push() {
     for (what, pointer, value) in NOT_THE_PUSH {
         assert_eq!(confirm(&[event_with(pointer, value)], &push()), None, "{what}");
     }

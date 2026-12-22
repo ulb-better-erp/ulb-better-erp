@@ -130,7 +130,13 @@ pub fn is_pipeline_path(path: &str) -> bool {
 /// with one is refused aloud instead of skipping the file unseen (#1003).
 fn odd<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
     paths
-        .filter(|path| path.starts_with(DIRECTORY) && path.ends_with(".py") && !is_pipeline_path(path))
+        .filter(|path| {
+            path.starts_with(DIRECTORY)
+                && path
+                    .rsplit_once('.')
+                    .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("py"))
+                && !is_pipeline_path(path)
+        })
         .map(str::to_owned)
         .collect::<BTreeSet<_>>()
         .into_iter()
