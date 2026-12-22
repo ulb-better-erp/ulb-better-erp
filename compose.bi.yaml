@@ -78,6 +78,7 @@ services:
     bi-db:
         <<: *bi
         image: *bi-db-image
+        networks: [bi, bi-gold]
         environment:
             # The image creates pg_ducklake in this database at the first start.
             POSTGRES_DB: warehouse
@@ -178,13 +179,27 @@ services:
         deploy: { resources: { limits: { memory: 64m } } }
 
     # The app writes Airflow's token there (`bi:airflow-token --file
-    # /run/bi-airflow/ulb_api_token`, #376); nothing else of BI is mounted.
+    # /run/bi-airflow/ulb_api_token`, #376) and reads gold with the readers
+    # of `platform/` (#412) over `bi-gold`, which only it and `bi-db` join.
     app:
+        environment:
+            ULB_BI_READ_V1_URL_FILE: /run/bi-platform/bi_read_v1_url
+            ULB_BI_READ_V2_URL_FILE: /run/bi-platform/bi_read_v2_url
         volumes:
             - type: volume
               source: bi-secrets
               target: /run/bi-airflow
               volume: { subpath: airflow-api }
+            - type: volume
+              source: bi-secrets
+              target: /run/bi-platform
+              read_only: true
+              volume: { subpath: platform }
+        networks:
+            default: {}
+            bi-gold: {}
+        depends_on:
+            bi-db: { condition: service_healthy }
 
     # Airflow's pipelines reach the platform's API through its proxy (#376),
     # never its database: the proxy joins the BI network, nothing else does.
@@ -209,3 +224,9 @@ networks:
                 - subnet: ${ULB_BI_SUBNET:-172.30.232.0/24}
                   gateway: ${ULB_BI_GATEWAY:-172.30.232.1}
                   ip_range: ${ULB_BI_IP_RANGE:-172.30.232.128/25}
+    # The platform's reads of gold (#412): internal, only `app` and `bi-db`
+    # (`cargo xtask bi-compose` holds that).
+    bi-gold:
+        name: ulb-bi-gold
+        internal: true
+        labels: { ulb.zone: n, ulb.bi.readers: app }
