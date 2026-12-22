@@ -20,3 +20,15 @@ pub struct AgentSettings {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// One message of a person's private conversation with the agent (#855):
+/// theirs, or the agent's answer to it. Only the owner reads it.
+#[model(table = "ai_agent_messages")]
+pub struct AgentMessage {
+    pub id: u64,
+    pub user_id: u64,
+    pub from_agent: bool,
+    pub body: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
