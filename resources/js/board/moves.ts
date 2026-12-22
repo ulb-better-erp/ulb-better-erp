@@ -78,6 +78,18 @@ export function targetsOf(board: Board, id: number): Target[] {
         .map(({ lane, column, part, label }) => ({ lane, column, part, label }));
 }
 
+/** Where a card stands in a queue place: its index and the number of cards there. */
+export interface QueueSpot {
+    index: number;
+    count: number;
+}
+
+/** The position that moves a card one up (`-1`) or down (`1`) in its queue place, `null` at the edge. */
+export function rankStep(spot: QueueSpot, step: -1 | 1): number | null {
+    const next = spot.index + step;
+    return next < 0 || next >= spot.count ? null : next;
+}
+
 /** The path of the command `board.cards.move`. */
 export function movePath(id: number): string {
     return `/api/board/cards/${id}/move`;

@@ -40,6 +40,20 @@ fn export_schema() -> Value {
     })
 }
 
+/// The deploy's input: the version is required, the one the reviewer saw
+/// (#866): versions are append-only, so the number pins the content.
+fn deploy_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "key": { "type": "string", "pattern": KEY_PATTERN },
+            "version": { "type": "integer", "minimum": 1, "description": "The version the reviewer saw" },
+        },
+        "required": ["key", "version"],
+        "additionalProperties": false,
+    })
+}
+
 fn import_schema() -> Value {
     json!({
         "type": "object",
@@ -162,11 +176,11 @@ inventory::submit! {
     Command {
         bundle: KEY, name: "bi_platform.pipelines.deploy", method: Method::Post,
         path: "/api/bi/pipelines/{key}/deployments", status: 201,
-        description: "Deploys a pipeline version (the latest when no version is given) so that Airflow runs it. \
-            Needs bi_platform.pipelines.deploy on the root and is refused for the version's own author (four \
-            eyes). 422 when the deployed pipelines would no longer form one graph: a table written by two \
+        description: "Deploys the named pipeline version so that Airflow runs it. Needs \
+            bi_platform.pipelines.deploy on the root and is refused for anyone who authored a version since the \
+            last deployed one (four eyes). 422 when the stored version fails today's checks, or when the deployed pipelines would no longer form one graph: a table written by two \
             pipelines, an input no deployed pipeline writes, a Python node. 404 when missing or hidden.",
-        input_schema: export_schema, run: run_deploy,
+        input_schema: deploy_schema, run: run_deploy,
     }
 }
 inventory::submit! { CommandSpace { command: "bi_platform.pipelines.deploy", space: SpaceOf::Object(no_space_of_pipeline) } }

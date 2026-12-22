@@ -1,7 +1,7 @@
 //! Demo set `board`: the boards of the demo teams' spaces with the default
 //! columns, one card in "In Arbeit" and one in its sub-column "fertig",
-//! and a lane "Dringend" whose fields "Bereit" and "In Arbeit" form the
-//! merged cell "Eilt" with its own WIP limit (BRD-01).
+//! and a priority queue lane "Dringend" (BRD-02) whose fields "Bereit" and
+//! "In Arbeit" form the merged cell "Eilt" with its own WIP limit (BRD-01).
 
 use ulb_bundle_board::Part;
 use ulb_bundle_board::cells::{Cell, Lane};
@@ -65,7 +65,7 @@ fn seed_board(_: &DemoContext) -> DemoFuture<'_> {
     })
 }
 
-/// Adds the lane "Dringend" with the merged cell "Eilt" over "Bereit" and
+/// Adds the queue lane "Dringend" with the merged cell "Eilt" over "Bereit" and
 /// "In Arbeit", once.
 async fn urgent_lane(board: &Board) -> laravel::Result<()> {
     let layout = Layout::load(board).await?;
@@ -78,10 +78,12 @@ async fn urgent_lane(board: &Board) -> laravel::Result<()> {
         .iter()
         .map(|lane| Lane {
             name: lane.name.clone(),
+            queue: lane.queue,
         })
         .collect();
     wanted.push(Lane {
         name: "Dringend".to_owned(),
+        queue: true,
     });
     store_lanes(board, &layout.lanes, &wanted, &ids).await?;
     let layout = Layout::load(board).await?;

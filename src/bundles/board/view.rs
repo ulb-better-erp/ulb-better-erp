@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use laravel::db;
 use serde::Serialize;
 use ulb_bundle_board::cells::{Cell, DEFAULT_LANE, Lane, cell_at};
+use ulb_bundle_board::queue::{Ranked, queue_order};
 use ulb_bundle_board::{self as rules, Column, Part, Wip};
 
 use super::{Board, BoardCard, BoardCell, BoardColumn, BoardLane};
@@ -48,6 +49,7 @@ pub async fn ensure(space: &Space) -> laravel::Result<Board> {
                 &[],
                 &[Lane {
                     name: DEFAULT_LANE.to_owned(),
+                    queue: false,
                 }],
                 &[],
             )
@@ -176,7 +178,8 @@ pub async fn store_lanes(
                 let mut row = row.clone();
                 laravel::model::update!(row {
                     position: position,
-                    name: lane.name.clone()
+                    name: lane.name.clone(),
+                    queue: lane.queue
                 })
                 .await?;
             }
@@ -184,7 +187,8 @@ pub async fn store_lanes(
                 laravel::model::create!(BoardLane {
                     board_id: board.id,
                     position: position,
-                    name: lane.name.clone()
+                    name: lane.name.clone(),
+                    queue: lane.queue
                 })
                 .await?;
             }
@@ -320,6 +324,8 @@ pub struct Place {
     pub lane: usize,
     pub column: usize,
     pub part: Part,
+    /// The stored rank, which orders the place if its lane is a queue.
+    pub rank: Option<i32>,
 }
 
 /// A card as the board shows it.
@@ -377,6 +383,8 @@ pub struct FieldView {
 pub struct LaneView {
     pub id: u64,
     pub name: String,
+    /// A priority queue: the cards of each place stand in rank order (#28).
+    pub queue: bool,
     pub count: usize,
     pub fields: Vec<FieldView>,
 }
@@ -386,6 +394,8 @@ pub struct LaneView {
 pub struct CellView {
     pub id: u64,
     pub name: String,
+    /// The cell's first lane is a queue: its cards stand in rank order.
+    pub queue: bool,
     /// First and last lane, first and last column, by index.
     pub lanes: [usize; 2],
     pub columns: [usize; 2],
@@ -459,7 +469,16 @@ pub async fn placements(layout: &Layout, items: &[WorkItem]) -> laravel::Result<
             .unwrap_or(0);
         let (lane, column) =
             cell_at(&rule_cells, lane, column).map_or((lane, column), |index| rule_cells[index].anchor());
-        places.insert(item.id, Place { lane, column, part });
+        let rank = card.and_then(|card| card.rank);
+        places.insert(
+            item.id,
+            Place {
+                lane,
+                column,
+                part,
+                rank,
+            },
+        );
     }
     Ok(places)
 }
@@ -541,6 +560,7 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
         .map(|(row, cell)| CellView {
             id: row.id,
             name: cell.name.clone(),
+            queue: layout.lanes[cell.lanes.0].queue,
             lanes: [cell.lanes.0, cell.lanes.1],
             columns: [cell.columns.0, cell.columns.1],
             lane_ids: [layout.lanes[cell.lanes.0].id, layout.lanes[cell.lanes.1].id],
@@ -559,6 +579,7 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
         .map(|(lane, row)| LaneView {
             id: row.id,
             name: row.name.clone(),
+            queue: row.queue,
             count: 0,
             fields: layout
                 .columns
@@ -604,6 +625,26 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
                 target.cards.push(card);
             }
         }
+    }
+    // Queue lanes and their merged cells stand in rank order (#28).
+    let order = |parts: &mut Vec<PartView>| {
+        for part in parts {
+            part.cards.sort_by(|a, b| {
+                let ranked = |card: &CardView| Ranked {
+                    id: card.id,
+                    rank: places.get(&card.id).and_then(|place| place.rank),
+                };
+                queue_order(&ranked(a), &ranked(b))
+            });
+        }
+    };
+    for lane in lanes.iter_mut().filter(|lane| lane.queue) {
+        for field in &mut lane.fields {
+            order(&mut field.parts);
+        }
+    }
+    for cell in cells.iter_mut().filter(|cell| cell.queue) {
+        order(&mut cell.parts);
     }
     for cell in &mut cells {
         let wip = Wip {

@@ -16,6 +16,10 @@ const texts = {
     lane: 'Zeile',
     laneCount: '{count} Karten',
     cell: 'Verbunden: {name}',
+    queue: 'Prioritäten-Queue',
+    rank: 'Platz {rank}',
+    rankUp: '{ref} einen Platz höher',
+    rankDown: '{ref} einen Platz tiefer',
 } as const;
 
 export default texts;

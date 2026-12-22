@@ -44,6 +44,8 @@ export interface BoardField {
 export interface BoardLane {
     id: number;
     name: string;
+    /** A priority queue (#28): the cards of each place stand in rank order. */
+    queue: boolean;
     count: number;
     fields: BoardField[];
 }
@@ -52,6 +54,8 @@ export interface BoardLane {
 export interface BoardCell {
     id: number;
     name: string;
+    /** Its first lane is a queue: its cards stand in rank order. */
+    queue: boolean;
     lanes: [number, number];
     columns: [number, number];
     lane_ids: [number, number];

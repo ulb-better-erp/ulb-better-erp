@@ -1198,3 +1198,209 @@ fn the_cassette_holds_a_revert_of_the_first_push() {
     let base = recorded.recorded(&merge_base(PROJECT, REVERT, REVERT).key());
     assert!(is_ancestor(&base, REVERT), "the revert is a head of main");
 }
+
+// --- #913: every fact of the import comes from GitLab --------------------------
+
+#[test]
+fn gitlabs_default_branch_replaces_the_payloads() {
+    let gitlab = json!({ "id": 201, "default_branch": "main" });
+    let claimed = |branch: &str| Push {
+        branch: branch.to_owned(),
+        default_branch: branch.to_owned(),
+        ..push()
+    };
+    let taken = on_default_branch(&claimed("main"), PROJECT, &gitlab).expect("a push to main");
+    assert_eq!(taken.default_branch, "main");
+    assert_eq!(
+        on_default_branch(&claimed("feature/neu"), PROJECT, &gitlab),
+        None,
+        "the payload calls its branch the default one"
+    );
+    let wrong_claim = Push {
+        default_branch: "develop".to_owned(),
+        ..push()
+    };
+    assert_eq!(
+        on_default_branch(&wrong_claim, PROJECT, &gitlab).map(|push| push.default_branch),
+        Some("main".to_owned()),
+        "GitLab's name wins over the claim"
+    );
+    for project in [
+        json!({}),
+        json!({ "default_branch": null }),
+        json!({ "default_branch": 7 }),
+    ] {
+        assert_eq!(on_default_branch(&push(), PROJECT, &project), None, "{project}");
+    }
+    assert_eq!(
+        on_default_branch(&push(), "bi/other", &gitlab),
+        None,
+        "another project still imports nothing"
+    );
+    assert_eq!(project(PROJECT).key(), format!("GET {API}"));
+}
+
+#[test]
+fn confirmed_facts_come_from_the_event() {
+    let mut claimed = push();
+    claimed.username = "someone_else".to_owned();
+    let confirmed = confirm(&[event()], &claimed).expect("the matching event");
+    let facts = confirmed.push();
+    assert_eq!(facts.username, "jdoe", "the name is the event's, not the payload's");
+    assert_eq!(facts.user_id, 41);
+    assert_eq!((facts.branch.as_str(), facts.default_branch.as_str()), ("main", "main"));
+    assert_eq!((facts.before.as_str(), facts.after.as_str()), (BEFORE, AFTER));
+    assert_eq!(facts.project, PROJECT);
+}
+
+#[test]
+fn a_confirmed_name_and_start_fall_back_to_the_events_other_fields() {
+    let claimed = push();
+    let mut only_author = event();
+    only_author.as_object_mut().unwrap().remove("author_username");
+    let confirmed = confirm(&[only_author.clone()], &claimed).expect("still the push");
+    assert_eq!(confirmed.push().username, "jdoe", "the nested author's name");
+    only_author.as_object_mut().unwrap().remove("author");
+    let confirmed = confirm(&[only_author], &claimed).expect("still the push");
+    assert_eq!(confirmed.push().username, "", "no name: no mention");
+
+    let first = Push {
+        before: ZEROS.to_owned(),
+        ..push()
+    };
+    let new_branch = event_with("/push_data/commit_from", "null");
+    let confirmed = confirm(&[new_branch], &first).expect("a new branch");
+    assert_eq!(confirmed.push().before, ZEROS, "no start: all zeros");
+}
+
+#[test]
+fn no_other_event_confirms_a_push() {
+    for (what, pointer, value) in NOT_THE_PUSH {
+        assert_eq!(confirm(&[event_with(pointer, value)], &push()), None, "{what}");
+    }
+}
+
+// --- #1003: a name never moves a request ---------------------------------------
+
+/// Names that would move a request elsewhere if a byte of them passed
+/// unencoded: query, fragment, escapes, dot segments, controls, non-ASCII.
+const HOSTILE: [&str; 16] = [
+    "x?ref=unreviewed",
+    "x#.py",
+    "x%2Fy",
+    "a b",
+    "..%2F..%2Fx",
+    "..",
+    ".",
+    "a\\b",
+    "a\0b",
+    "a\r\nb",
+    "a;b",
+    "a@b",
+    "&ref=x",
+    "ä",
+    "a+b",
+    "%",
+];
+
+/// Whether `target` asks exactly for `path` (a request's path) with the
+/// query names `names`: one `?` at most, no `#`, nothing else in between.
+fn declares(target: &str, path: &str, names: &[&str]) -> bool {
+    let (head, query) = target.split_once('?').unwrap_or((target, ""));
+    let sent: Vec<&str> = query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| pair.split_once('=').map_or(pair, |(name, _)| name))
+        .collect();
+    !target.contains('#') && head == format!("/api/v4{path}") && sent == names
+}
+
+#[test]
+fn every_request_builder_yields_the_url_it_declares() {
+    for name in HOSTILE {
+        let builders = [
+            (project(name), vec![]),
+            (branch(PROJECT, name), vec![]),
+            (file(PROJECT, name, AFTER), vec!["ref"]),
+            (file(PROJECT, "pipelines/x.py", name), vec!["ref"]),
+            (comment(PROJECT, name, "n"), vec![]),
+            (compare(PROJECT, name, name), vec!["from", "to"]),
+            (tree(PROJECT, name), vec!["path", "recursive", "ref"]),
+            (merge_base(PROJECT, name, name), vec!["refs[]", "refs[]"]),
+            (push_events(PROJECT, name), vec!["action", "after"]),
+            (api::group(name), vec![]),
+        ];
+        for (request, names) in builders {
+            let target = request.target();
+            assert!(declares(&target, &request.path, &names), "{name:?}: {target}");
+            let dots = name.trim_matches('/').split('/').any(|part| matches!(part, "." | ".."));
+            assert!(
+                api::path_is_plain(&request.path) || dots,
+                "{name:?}: only a dot segment is left for the transport to refuse: {}",
+                request.path
+            );
+        }
+    }
+}
+
+#[test]
+fn a_pipeline_path_uses_a_plain_character_set() {
+    for byte in 0..=u8::MAX {
+        let path = format!("pipelines/a{}b.py", String::from_utf8_lossy(&[byte]));
+        let plain = byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'/');
+        assert_eq!(is_pipeline_path(&path), plain, "byte {byte:#04x}: {path:?}");
+    }
+    for path in [
+        "pipelines//a.py",
+        "pipelines/./a.py",
+        "pipelines/../a.py",
+        "pipelines/a/./b.py",
+    ] {
+        assert!(!is_pipeline_path(path), "{path}");
+    }
+    assert!(is_pipeline_path("pipelines/team-1/opac_loans.v2.py"));
+}
+
+#[test]
+fn a_pipeline_file_name_cannot_move_the_read_to_another_ref() {
+    let hostile = "pipelines/x?ref=unreviewed-branch#.py";
+    let compared = json!({ "diffs": [
+        { "new_path": hostile, "deleted_file": false },
+        { "new_path": "pipelines/ok.py", "deleted_file": false },
+        { "new_path": "pipelines/gone?.py", "deleted_file": true },
+        { "new_path": "pipelines/README.md", "deleted_file": false },
+    ] });
+    assert_eq!(changed_in_compare(&compared), ["pipelines/ok.py"]);
+    assert_eq!(
+        odd_in_compare(&compared),
+        [hostile],
+        "named, so the push is refused aloud"
+    );
+    let tree = [
+        json!({ "type": "blob", "path": hostile }),
+        json!({ "type": "tree", "path": "pipelines/odd dir.py" }),
+        json!({ "type": "blob", "path": "pipelines/ok.py" }),
+    ];
+    assert_eq!(odd_in_tree(&tree), [hostile]);
+    let long = format!("pipelines/{}.py", "a".repeat(200));
+    let skipped = json!({ "diffs": [
+        { "new_path": "pipelines/x.PY", "deleted_file": false },
+        { "new_path": "pipelines/.py", "deleted_file": false },
+        { "new_path": long, "deleted_file": false },
+        { "new_path": "other/x?.py", "deleted_file": false },
+    ] });
+    assert_eq!(
+        (odd_in_compare(&skipped), changed_in_compare(&skipped)),
+        (Vec::new(), Vec::new()),
+        "no pipeline, but no odd name either: skipped as before"
+    );
+    assert_eq!(odd_in_compare(&json!({})), Vec::<String>::new());
+    let read = file(PROJECT, hostile, AFTER);
+    assert!(
+        read.target().ends_with(&format!(
+            "/files/pipelines%2Fx%3Fref%3Dunreviewed-branch%23.py?ref={AFTER}"
+        )),
+        "{}",
+        read.target()
+    );
+}

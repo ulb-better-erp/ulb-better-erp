@@ -9,6 +9,8 @@ import {
     movePath,
     type Place,
     placesOf,
+    type QueueSpot,
+    rankStep,
     type Target,
     targetsOf,
 } from '../../board/moves';
@@ -40,11 +42,16 @@ export default function Show({ board }: Props) {
     };
     const noRight = board.may_move ? null : t('board.noMoveRight');
 
-    const move = async (id: number, target: Place) => {
+    const move = async (id: number, target: Place & { position?: number }) => {
         setError(null);
         setChoosing(null);
         try {
-            await command('POST', movePath(id), { column_id: target.column, part: target.part, lane_id: target.lane });
+            await command('POST', movePath(id), {
+                column_id: target.column,
+                part: target.part,
+                lane_id: target.lane,
+                ...(target.position === undefined ? {} : { position: target.position }),
+            });
         } catch (failure) {
             setError(failure instanceof CommandError ? failure.message : String(failure));
         }
@@ -55,7 +62,7 @@ export default function Show({ board }: Props) {
     const labels = new Map(
         placesOf(board).map((place) => [`${place.lane}:${place.column}:${place.part}`, place.label]),
     );
-    const parts = (place: Omit<Place, 'part'>, split: boolean, list: BoardPart[]) =>
+    const parts = (place: Omit<Place, 'part'>, split: boolean, list: BoardPart[], queue: boolean) =>
         list.map((part) => (
             <section
                 key={part.key}
@@ -75,10 +82,15 @@ export default function Show({ board }: Props) {
                     <p className="text-xs text-zinc-600 dark:text-zinc-400">{t('board.empty')}</p>
                 ) : (
                     <ul className="flex flex-col gap-2">
-                        {part.cards.map((card) => (
+                        {part.cards.map((card, index) => (
                             <Card
                                 key={card.id}
                                 card={card}
+                                spot={queue ? { index, count: part.cards.length } : null}
+                                onRank={(position) => void move(card.id, { ...place, part: part.key, position })}
+                                onDropAt={(dropped, position) =>
+                                    void move(dropped, { ...place, part: part.key, position })
+                                }
                                 compact={density === 'compact'}
                                 targets={choosing === card.id ? targetsOf(board, card.id) : null}
                                 noRight={noRight}
@@ -132,6 +144,9 @@ export default function Show({ board }: Props) {
                             <tr key={lane.id}>
                                 <th scope="row" className={several ? 'p-2 align-top text-sm font-semibold' : 'sr-only'}>
                                     {lane.name}
+                                    {lane.queue && (
+                                        <span className="block text-xs font-medium">{t('board.queue')}</span>
+                                    )}
                                     <span className="block text-xs font-medium">
                                         {t('board.laneCount', { count: String(lane.count) })}
                                     </span>
@@ -146,7 +161,12 @@ export default function Show({ board }: Props) {
                                                 key={spot.column_id}
                                                 className={`${field} rounded-md border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900`}
                                             >
-                                                {parts({ lane: lane.id, column: column.id }, column.split, spot.parts)}
+                                                {parts(
+                                                    { lane: lane.id, column: column.id },
+                                                    column.split,
+                                                    spot.parts,
+                                                    lane.queue,
+                                                )}
                                             </td>
                                         );
                                     if (!isAnchor(cell, laneIndex, columnIndex)) return null;
@@ -168,6 +188,7 @@ export default function Show({ board }: Props) {
                                                 { lane: cell.lane_ids[0], column: cell.column_ids[0] },
                                                 column.split,
                                                 cell.parts,
+                                                cell.queue,
                                             )}
                                         </td>
                                     );
@@ -196,6 +217,9 @@ function Wip({ wip, over }: { wip: string; over: boolean }) {
 
 function Card({
     card,
+    spot,
+    onRank,
+    onDropAt,
     compact,
     targets,
     noRight,
@@ -203,6 +227,10 @@ function Card({
     onMove,
 }: {
     card: BoardCard;
+    /** In a queue place: where the card stands; it can move up and down there. */
+    spot: QueueSpot | null;
+    onRank: (position: number) => void;
+    onDropAt: (dropped: number, position: number) => void;
     compact: boolean;
     targets: Target[] | null;
     noRight: string | null;
@@ -213,6 +241,14 @@ function Card({
         <li
             draggable={noRight === null}
             onDragStart={(event) => event.dataTransfer.setData(CARD_TYPE, String(card.id))}
+            onDrop={(event) => {
+                // In a queue, a card dropped on another takes its place (BRD-02).
+                const dropped = draggedCard(event.dataTransfer.getData(CARD_TYPE));
+                if (spot === null || dropped === null || noRight !== null) return;
+                event.preventDefault();
+                event.stopPropagation();
+                onDropAt(dropped, spot.index);
+            }}
             className="flex flex-col gap-1 rounded border border-zinc-300 bg-white p-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
         >
             <ActionLink
@@ -225,6 +261,7 @@ function Card({
                 <span className="font-medium">{card.title}</span>
             </ActionLink>
             <span className="flex flex-wrap items-center gap-2 text-xs">
+                {spot !== null && <span>{t('board.rank', { rank: String(spot.index + 1) })}</span>}
                 {!compact && card.checklist[1] > 0 && (
                     <span>
                         {t('board.checklist', { done: String(card.checklist[0]), total: String(card.checklist[1]) })}
@@ -249,6 +286,19 @@ function Card({
                     aria-label={t('board.targets', { ref: `WI-${card.id}` })}
                     className="flex flex-col gap-1"
                 >
+                    {spot !== null &&
+                        ([-1, 1] as const).map((step) => {
+                            const position = rankStep(spot, step);
+                            return position === null ? null : (
+                                <ActionButton
+                                    key={step}
+                                    uiId={step < 0 ? `board.rankUp:${card.id}` : `board.rankDown:${card.id}`}
+                                    label={t(step < 0 ? 'board.rankUp' : 'board.rankDown', { ref: `WI-${card.id}` })}
+                                    onPress={() => onRank(position)}
+                                    className="rounded px-2 py-1 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                                />
+                            );
+                        })}
                     {targets.map((target) => (
                         <ActionButton
                             key={`${target.lane}:${target.column}:${target.part}`}
