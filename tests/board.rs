@@ -662,6 +662,34 @@ async fn managers_add_lanes_and_merge_cells_in_both_directions_req_brd_01_1_af69
             .map(Vec::len),
         Some(2)
     );
+    // A column change that makes a cell mix open and done drops that cell only.
+    let (status, shown) = doors::rest(
+        &app,
+        &org.lead,
+        command("board.columns.update"),
+        &json!({ "space_id": org.space.id, "columns": [
+            { "id": ids[0], "name": "Bereit", "done": true },
+            { "id": ids[1], "name": "In Arbeit" },
+            { "id": ids[2], "name": "Erledigt", "done": true },
+        ] }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    assert_eq!(app::bundles::board::BoardCell::query().count().await?, 1);
+    let (status, shown) = doors::rest(
+        &app,
+        &org.lead,
+        command("board.columns.update"),
+        &json!({ "space_id": org.space.id, "columns": [
+            { "id": ids[0], "name": "Bereit" },
+            { "id": ids[1], "name": "In Arbeit", "split": true },
+            { "id": ids[2], "name": "Erledigt", "done": true },
+        ] }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    let (status, shown) = doors::tool(&app, &org.lead, command("board.cells.update"), &cells).await;
+    assert_eq!(status, 200, "{shown}");
     // A lane change that keeps every cell inside keeps them all.
     let (status, shown) = both(
         &app,

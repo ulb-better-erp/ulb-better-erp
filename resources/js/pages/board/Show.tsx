@@ -156,7 +156,7 @@ export default function Show({ board }: Props) {
                                             key={spot.column_id}
                                             rowSpan={cell.lanes[1] - cell.lanes[0] + 1}
                                             colSpan={cell.columns[1] - cell.columns[0] + 1}
-                                            className={`${field} rounded-md border-2 border-dashed bg-zinc-50 dark:bg-zinc-950 ${
+                                            className={`${field} rounded-md bg-sky-50 dark:bg-sky-950 ${
                                                 cell.over ? 'border-red-700' : 'border-sky-700 dark:border-sky-300'
                                             }`}
                                         >
