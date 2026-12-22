@@ -404,8 +404,8 @@ pub async fn store(user_id: u64, space_id: u64, spec: &Value, origin: &str) -> l
         created_by: user_id
     })
     .await?;
-    append(&dashboard, spec, &checked.title, user_id, &origin, Some(0)).await?;
-    show(user_id, dashboard.id, None).await
+    let number = append(&dashboard, spec, &checked.title, user_id, &origin, Some(0)).await?;
+    saved_view(user_id, &dashboard, &checked.title, number).await
 }
 
 /// Saves `spec` as the next version of `dashboard_id`; `base` is the
@@ -426,8 +426,31 @@ pub async fn save(
     require_uncertified(&dashboard)?;
     let origin = origin_of(origin, &AUTHOR_ORIGINS)?;
     let checked = require_valid(user_id, spec).await?;
-    append(&dashboard, spec, &checked.title, user_id, &origin, base).await?;
-    show(user_id, dashboard.id, None).await
+    let number = append(&dashboard, spec, &checked.title, user_id, &origin, base).await?;
+    saved_view(user_id, &dashboard, &checked.title, number).await
+}
+
+/// The view of version `number` that `user_id` just saved: the gate
+/// already passed (space seen, edit key, every model usable), so it is
+/// not run a second time (server time of a save, scenario budget).
+async fn saved_view(user_id: u64, dashboard: &BiDashboard, title: &str, number: i32) -> laravel::Result<DashboardView> {
+    let version = BiDashboardVersion::query()
+        .filter(BiDashboardVersion::dashboard_id.eq(dashboard.id))
+        .filter(BiDashboardVersion::number.eq(number))
+        .first()
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
+    let view = version_views(user_id, std::slice::from_ref(&version)).await?.remove(0);
+    Ok(DashboardView {
+        id: dashboard.id,
+        space_id: dashboard.space_id,
+        title: title.to_owned(),
+        latest: number,
+        version: view,
+        spec: version.spec.0,
+        may_edit: true,
+        certified: false,
+    })
 }
 
 /// Appends a copy of version `number` as the newest; it must still be
