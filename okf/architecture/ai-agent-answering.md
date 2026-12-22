@@ -49,8 +49,18 @@ conversation. Nothing in 4a needs a network.
 * **[D]** The provider is a trait (`complete(request) -> reply with text,
   tool calls and usage`). 4a has no real implementation: without an
   installed provider the agent posts one short message that it is not
-  reachable, and logs `turn.failed`. Tests and 4b install theirs through
+  reachable, and logs `turn.failed`. Tests install theirs through
   `provider::install`.
+* **[D]** 4b (#854, merged): with nothing installed, the provider named in
+  the agent settings is one of the BI platform's central OpenAI-compatible
+  providers (`bi_platform::llm`, BI-11); the agent builds no second client.
+  Key file, zone refusal, the provider's own daily and monthly budgets and
+  the clearance of the connection `llm-<name>` stay in that module; the
+  agent's own day budget counts on top. A tool output is sent as the answer
+  to the next unanswered call of the last assistant turn, in call order. A
+  provider that is not configured is "not reachable"; any provider error is
+  the plain failure message and its text never reaches the chat (tests in
+  `tests/ai_agent_llm.rs`).
 * **[D]** The provider call goes through `ulb_core::agent::Loop`: 30 tool
   steps, idle rounds capped, token budget of the person's day. Before each
   provider call `usage::left` is checked (none left: the agent answers that
