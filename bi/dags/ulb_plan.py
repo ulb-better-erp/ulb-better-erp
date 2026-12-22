@@ -172,10 +172,28 @@ RETENTION = "1 hour"
 KINDS = {"v": "VIEW", "m": "MATERIALIZED VIEW", "f": "FOREIGN TABLE"}
 
 
+def plain(name):
+    """Whether ``ident`` takes ``name``."""
+    try:
+        return ident(name) == name
+    except ValueError:
+        return False
+
+
 def stale_where(deployed):
-    """The objects of a layer that no node of ``deployed`` writes."""
-    kept = sorted({(t["schema"], t["table"]) for p in deployed for t in p["targets"]})
-    rows = ", ".join(f"('{ident(schema)}', '{ident(table)}')" for schema, table in kept)
+    """The objects of a layer that no node of ``deployed`` writes. A target
+    that is no plain name is left out of the keep list: the plan never
+    creates such a table (``qualified``), and one odd pipeline must not
+    stop the sweep of all the others."""
+    kept = sorted(
+        {
+            (t.get("schema"), t.get("table"))
+            for p in deployed
+            for t in p.get("targets", [])
+            if plain(t.get("schema")) and plain(t.get("table"))
+        }
+    )
+    rows = ", ".join(f"('{schema}', '{table}')" for schema, table in kept)
     keep = f"\n  AND (n.nspname, c.relname) NOT IN (VALUES {rows})" if rows else ""
     return (
         "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace\n"
@@ -231,13 +249,14 @@ def drop(schema, name, kind):
 
 def lake_cleanup(retention=RETENTION):
     """DuckLake keeps a dropped table's rows (inlined rows, Parquet files)
-    for time travel until its snapshots expire: expire them and delete the
-    files, so the rows leave the disk too (B10). Each in its own
-    transaction."""
+    for time travel until its snapshots expire: expire the snapshots older
+    than ``expire_older_than`` (1 hour, set once by docker/bi/initdb.sh)
+    and delete the files they leave older than ``retention``, so the rows
+    leave the disk too (B10), two to three hours after the drop. Each in
+    its own transaction."""
     if not re.fullmatch(r"[0-9]+ (seconds?|minutes?|hours?)", retention):
         raise ValueError(f"not a retention: {retention!r}")
     return [
-        f"CALL ducklake.set_option('expire_older_than', '{retention}');",
         "SELECT count(*) FROM ducklake.expire_snapshots();",
         f"SELECT count(*) FROM ducklake.cleanup_old_files('{retention}');",
     ]

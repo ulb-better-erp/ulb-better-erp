@@ -197,7 +197,11 @@ def run_sweep():
             log.exception("%s.%s was not dropped", schema, name)
             failed.append(f"{schema}.{name} ({error})")
     for statement in lake_cleanup():
-        run_task({"kind": "sql", "statements": [statement]})
+        try:
+            run_task({"kind": "sql", "statements": [statement]})
+        except Exception as error:  # still name what was not dropped
+            log.exception("the lake was not cleaned")
+            failed.append(f"cleanup ({error})")
     if failed:
         raise RuntimeError(f"not dropped: {', '.join(failed)}")
 

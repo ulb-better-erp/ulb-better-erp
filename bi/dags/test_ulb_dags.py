@@ -136,18 +136,24 @@ class Plan(unittest.TestCase):
             self.assertIn("n.nspname ~ '^gold_v[0-9]+$'", statement)
             self.assertIn("c.relkind IN ('r', 'p', 'v', 'm', 'f')", statement)
         self.assertNotIn("NOT IN", ulb_plan.sweep([]), "nothing deployed: all goes")
-        for table in ["x'); DROP TABLE y; --", "1x", "_x", "Raw", "é", "a" * 64]:
-            bad = pipeline("bad", [SOURCE], {"raw": "bronze"})
+        for table in ["x'); DROP TABLE y; --", "1x", "_x", "Raw", "é", "a" * 64, None]:
+            bad = pipeline("bad", [{**SOURCE, "name": "odd"}], {"odd": "bronze"})
             bad["targets"][0]["table"] = table
             with self.assertRaises(ValueError, msg=table):
-                ulb_plan.sweep([bad])
+                ulb_plan.ident(table)
+            self.assertEqual(
+                ulb_plan.sweep([bad, GOOD]),
+                ulb_plan.sweep([GOOD]),
+                "an odd name is left out, the others are kept and swept",
+            )
+        self.assertEqual(ulb_plan.sweep([{"key": "x"}, GOOD]), ulb_plan.sweep([GOOD]))
         self.assertEqual(ulb_plan.ident("a" * 63), "a" * 63)
 
     def test_the_script_sweeps_after_every_pipeline_then_cleans_the_lake(self):
         lines = list(ulb_plan.script([GOOD], True, None, "0 seconds"))
-        self.assertEqual(lines[-4], ulb_plan.sweep([GOOD]))
-        self.assertEqual(lines[-3:], ulb_plan.lake_cleanup("0 seconds"))
-        self.assertIn("'expire_older_than', '0 seconds'", lines[-3])
+        self.assertEqual(lines[-3], ulb_plan.sweep([GOOD]))
+        self.assertEqual(lines[-2:], ulb_plan.lake_cleanup("0 seconds"))
+        self.assertIn("cleanup_old_files('0 seconds')", lines[-1])
         self.assertEqual(sum("DO $ulb$" in line for line in lines), 1)
         plain = list(ulb_plan.script([GOOD], False, None))
         self.assertEqual(plain[-1], ulb_plan.sweep([GOOD]), "no DuckLake, no cleanup")
@@ -288,7 +294,7 @@ class Factory(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "gold_v1.kept"):
             f.run_sweep()
         self.assertIn('DROP TABLE "gold_v1"."gone";', log)
-        self.assertEqual(log[-3:], ulb_plan.lake_cleanup(), "the lake is cleaned")
+        self.assertEqual(log[-2:], ulb_plan.lake_cleanup(), "the lake is cleaned")
 
     def test_stale_reads_the_catalog_and_closes_its_connection(self):
         f = factory()
@@ -319,6 +325,15 @@ class Factory(unittest.TestCase):
         sys.modules["psycopg2"] = psycopg2
         self.assertEqual(f.stale([GOOD]), [("silver", "old", "r")])
         self.assertEqual(log, [ulb_plan.stale_query([GOOD]), "close"])
+
+    def test_a_failed_cleanup_still_names_what_stays(self):
+        f, _ = self.sweep_with(
+            {"pipelines": [], "complete": True},
+            [("gold_v1", "kept", "r")],
+            refused=["kept", "expire_snapshots", "cleanup_old_files"],
+        )
+        with self.assertRaisesRegex(RuntimeError, r"gold_v1.kept.*cleanup.*cleanup"):
+            f.run_sweep()
 
     def test_a_dropped_name_is_always_quoted(self):
         self.assertEqual(

@@ -64,3 +64,8 @@ SQL
 # grants only the tables (found 2026-12-13: commit failed with "permission
 # denied for schema ducklake").
 psql -v ON_ERROR_STOP=1 -U postgres -d warehouse -c 'GRANT CREATE ON SCHEMA ducklake TO ducklake_superuser;'
+# DuckLake keeps the snapshots of dropped and rebuilt tables for time
+# travel; the hourly sweep of the DAG factory expires the ones older than
+# this, so the rows of a V4-flagged artifact leave the disk too (B10, #376).
+# An hour, so a running task never loses the snapshot it reads.
+psql -v ON_ERROR_STOP=1 -U postgres -d warehouse -c "CALL ducklake.set_option('expire_older_than', '1 hour');"

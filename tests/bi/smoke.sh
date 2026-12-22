@@ -108,6 +108,14 @@ lake=$(sql postgres "SELECT string_agg(n.nspname || '.' || c.relname, ',') FROM 
 [ -z "$lake" ] || fail "gold tables in DuckLake, which ignores grants: $lake"
 
 echo "The sweep drops every table no deployed pipeline writes, and DuckLake forgets their rows (B10, #376)"
+[ "$(sql postgres "SELECT value FROM ducklake.options() WHERE option_name = 'expire_older_than'")" = "1 hour" ] ||
+    fail "initdb.sh does not set DuckLake's snapshot retention"
+# Enough rows for a Parquet file, beyond DuckLake's inlining.
+sql bi_pipeline "CREATE TABLE bronze.smoke_big (n int, s text) USING ducklake;
+    INSERT INTO bronze.smoke_big SELECT g, 'FLAGGED-ROW' FROM generate_series(1, 200000) g;" > /dev/null || fail "no big DuckLake table"
+files=$($compose exec -T bi-db sh -c 'find /var/lib/postgresql -name "*.parquet"') || fail "cannot list the lake's files"
+[ -n "$files" ] || fail "the big table wrote no Parquet file, so the check below proves nothing"
+sql bi_pipeline "CALL ducklake.set_option('expire_older_than', '0 seconds')" || fail "cannot shorten the retention"
 echo '[]' > "${TMPDIR:-/tmp}/ulb-none.json"
 { echo 'SET client_min_messages = warning;'; python3 -I -B bi/dags/ulb_plan.py "${TMPDIR:-/tmp}/ulb-none.json" --retention '0 seconds'; } |
     $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse > /dev/null || fail "the sweep fails"
@@ -116,6 +124,8 @@ left=$(sql postgres "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oi
 [ "$left" = 0 ] || fail "$left tables stay after the sweep of an empty plan"
 kept=$(sql postgres "SELECT (SELECT count(*) FROM ducklake.ducklake_data_file) + (SELECT count(*) FROM ducklake.ducklake_inlined_data_tables)")
 [ "$kept" = 0 ] || fail "DuckLake keeps $kept data files or inlined tables of dropped tables"
-$compose exec -T bi-db sh -c 'find /var/lib/postgresql -name "*.parquet"' | grep -q . && fail "Parquet files of dropped tables stay on disk"
+files=$($compose exec -T bi-db sh -c 'find /var/lib/postgresql -name "*.parquet"') || fail "cannot list the lake's files"
+[ -z "$files" ] || fail "Parquet files of dropped tables stay on disk: $files"
+sql bi_pipeline "CALL ducklake.set_option('expire_older_than', '1 hour')" || fail "cannot restore the retention"
 
 echo "BI smoke passed"
