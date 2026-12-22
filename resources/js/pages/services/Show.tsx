@@ -22,6 +22,7 @@ import {
     type FormValue,
     type Health,
 } from '../../services/types';
+import Parties from '../../services/Parties';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionButton, Alert, Select, TextArea } from '../../ui/controls';
@@ -306,11 +307,13 @@ export default function Show({ service, fields }: Props) {
             <p className={`${muted} mb-4`}>
                 {t('services.headline', {
                     code: service.service_id,
+                    segment: service.segment_label,
                     phase: service.phase_label,
                     status: service.status,
                     unit: service.owner_unit,
                 })}
             </p>
+            <Parties serviceId={service.id} />
             <Gaps service={service} />
             <Decision service={service} />
             {service.may_see_health && <HealthPanel service={service} />}

@@ -138,7 +138,7 @@ async fn seed_one(lead: u64, team: u64, values: &Map<String, Value>, phase: Phas
     let id = match existing {
         Some(id) => id,
         None => {
-            let id = create(lead, team, values).await?.summary.id;
+            let id = create(lead, team, values, None).await?.summary.id;
             if phase == Phase::Idea {
                 ready(lead, id).await?;
             } else {

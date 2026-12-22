@@ -17,7 +17,7 @@ const texts = {
     saving: 'Wird gespeichert …',
     failed: 'Nicht gespeichert: {message}',
     none: 'keine Angabe',
-    headline: '{code} · Phase {phase} · Status {status} · betreut von {unit}',
+    headline: '{code} · {segment} · Phase {phase} · Status {status} · betreut von {unit}',
     ready: 'Alles ausgefüllt, was Entscheidungspunkt {point} verlangt.',
     gaps: 'Für Entscheidungspunkt {point} fehlt noch:',
     gap: '{element} {label}',
@@ -42,6 +42,28 @@ const texts = {
     healthShow: 'Kennzahlen zeigen',
     healthHide: 'Kennzahlen ausblenden',
     healthNone: 'Für diesen Service sind keine Kennzahlen erfasst.',
+    segments: {
+        creation: 'Service Creation',
+        engineering: 'Service Engineering',
+        management: 'Service Management',
+    },
+    parties: {
+        title: 'Wer den Dienst trägt',
+        none: 'Noch niemand genannt.',
+        party: '{name}: {role}',
+        roles: {
+            product_owner: 'Product Owner',
+            project_lead: 'Projektleitung',
+            'expert-1': 'Expertengruppe Entscheidungspunkt 1',
+            'expert-2': 'Expertengruppe Entscheidungspunkt 2',
+            'expert-3': 'Expertengruppe Entscheidungspunkt 3',
+            'expert-4': 'Expertengruppe Entscheidungspunkt 4',
+        },
+        remove: '{name} nicht mehr als {role} nennen',
+        person: 'Person',
+        role: 'Rolle',
+        add: 'Nennen',
+    },
 } as const;
 
 export default texts;

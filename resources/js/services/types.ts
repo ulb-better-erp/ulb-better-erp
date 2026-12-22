@@ -28,6 +28,18 @@ export type Phase = 'idea' | 'concretise' | 'design' | 'implement' | 'operate';
 /** The phases in order (issue 91, SVC-01); the decision point after phase n is n. */
 export const PHASES: Phase[] = ['idea', 'concretise', 'design', 'implement', 'operate'];
 
+/** The handbook's three groups of the phases (SLC-09.13). */
+export type Segment = 'creation' | 'engineering' | 'management';
+
+/** The group of each phase: Service Creation (1), Service Engineering (2, 3), Service Management (4, 5). */
+export const SEGMENT_OF: Record<Phase, Segment> = {
+    idea: 'creation',
+    concretise: 'engineering',
+    design: 'engineering',
+    implement: 'management',
+    operate: 'management',
+};
+
 /** The sub-column of a draft in its phase (SVC-03): "bereit" raises the decision point. */
 export type Step = 'working' | 'ready';
 
@@ -53,6 +65,9 @@ export interface Gap {
 }
 
 export interface Detail extends Summary {
+    /** The handbook's group of the phase (SLC-09.13). */
+    segment: Segment;
+    segment_label: string;
     record: Record<string, unknown>;
     next_point: number | null;
     missing: Gap[];

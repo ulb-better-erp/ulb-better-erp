@@ -931,6 +931,10 @@ const PERSONS_TESTED_ELSEWHERE: &[(&str, &str)] = &[
         "tests/stakeholder_portal.rs parties_are_named_only_to_who_sees_them",
     ),
     (
+        "service_catalog.parties",
+        "tests/service_parties.rs a_party_is_named_only_to_who_sees_them",
+    ),
+    (
         "software_catalog.show",
         "tests/software_catalog_meta.rs stakeholders_are_named_only_to_who_sees_them",
     ),

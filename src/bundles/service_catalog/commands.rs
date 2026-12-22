@@ -39,6 +39,10 @@ fn store_schema() -> Value {
         "properties": {
             "owner_unit_id": { "type": "integer", "minimum": 1, "description": "The unit that looks after the service" },
             "values": values_property(),
+            "product_owner": {
+                "type": "integer", "minimum": 1,
+                "description": "The account that owns the service (SLC-09.1); the caller if left out",
+            },
         },
         "required": ["owner_unit_id", "values"],
         "additionalProperties": false,
@@ -100,7 +104,8 @@ inventory::submit! {
     Command {
         bundle: KEY, name: "service_catalog.store", method: Method::Post, path: "/api/services", status: 201,
         description: "Creates a service draft in phase Idee, looked after by owner_unit_id (a unit whose kind owns \
-            services). values need name and shortDescription; visibilityLevel defaults to privat. Needs \
+            services). values need name and shortDescription; visibilityLevel defaults to privat. The \
+            product owner is the caller unless product_owner names a person they see. Needs \
             service_catalog.manage on the unit.",
         input_schema: store_schema, run: run_store,
     }
@@ -236,7 +241,8 @@ fn run_show(call: Call) -> CommandFuture {
 fn run_store(call: Call) -> CommandFuture {
     Box::pin(async move {
         let owner = call.id("owner_unit_id")?;
-        to_json(create(call.user.id, owner, &values_of(&call)).await?)
+        let product_owner = call.input.get("product_owner").and_then(Value::as_u64);
+        to_json(create(call.user.id, owner, &values_of(&call), product_owner).await?)
     })
 }
 

@@ -49,3 +49,18 @@ pub struct ServiceHealth {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A person of a draft (SLC-09.1, SLC-09.2): beside the record, never in
+/// its fields.
+#[model(table = "service_parties")]
+pub struct ServiceParty {
+    pub id: u64,
+    pub service_id: u64,
+    pub user_id: u64,
+    /// `ulb_bundle_service_catalog::parties::Role::key`.
+    pub role: String,
+    /// The decision point of an expert; 0 for the others.
+    pub point: i32,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

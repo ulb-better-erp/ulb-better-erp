@@ -23,8 +23,8 @@ which many pull requests share.
 
 | Criterion | What is checked | Release 1 |
 |---|---|---|
-| SLC-09.1 | A new draft has a product owner, by default its creator, shown on its page; none is refused | gap #709 |
-| SLC-09.2 | Project lead and experts per decision point are named; an unnameable account is refused like an unknown one | gap #709 |
+| SLC-09.1 | A new draft has a product owner, by default its creator, shown on its page; none is refused | test |
+| SLC-09.2 | Project lead and experts per decision point are named; an unnameable account is refused like an unknown one | test |
 | SLC-09.3 | An idea from the portal becomes a draft in phase 1 with the submitter as stakeholder | gap #709 |
 | SLC-09.4 | An idea lists readable services with a similar name, never a hidden one | gap #709 |
 | SLC-09.5 | A draft links one space from phase 2 on; earlier or a second one is refused | gap #709 |
@@ -35,4 +35,4 @@ which many pull requests share.
 | SLC-09.10 | The product owner asks stakeholders for feedback; they see it with its deadline in the portal | gap #709 |
 | SLC-09.11 | A stakeholder's answer is stored on the draft and shown to its editors, 404 for anyone else | gap #709 |
 | SLC-09.12 | A decision point meeting is scheduled in the calendar and its result is the approval | gap #103 |
-| SLC-09.13 | Register and draft page group the phases as Service Creation, Engineering and Management | gap #709 |
+| SLC-09.13 | Register and draft page group the phases as Service Creation, Engineering and Management | test |
