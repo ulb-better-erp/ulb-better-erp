@@ -23,7 +23,7 @@ const LINKS: [(&str, u64, &str, &str); 3] = [
 ];
 
 /// Unit, GitLab project id, project path, issue id, iid, title, state.
-const ITEMS: [(&str, u64, &str, u64, u64, &str, &str); 4] = [
+const ITEMS: [(&str, u64, &str, u64, u64, &str, &str); 5] = [
     (
         "Team 1.1.1",
         9101,
@@ -41,6 +41,16 @@ const ITEMS: [(&str, u64, &str, u64, u64, &str, &str); 4] = [
         2,
         "Normdaten nachladen",
         "closed",
+    ),
+    // A second open item of the team, so a queue place of the board can be reordered (BRD-02).
+    (
+        "Team 1.1.1",
+        9101,
+        "ulb-demo/katalogdienste/katalog",
+        91_005,
+        3,
+        "Dubletten zusammenführen",
+        "opened",
     ),
     (
         "Team 1.1.2",

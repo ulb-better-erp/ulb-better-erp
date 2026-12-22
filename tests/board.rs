@@ -856,7 +856,9 @@ async fn a_lane_marked_as_queue_puts_ranked_cards_first_req_brd_02_1_e4ac(app: A
 }
 
 #[laravel::test]
-async fn a_queue_lane_orders_its_cards_by_rank_set_on_both_doors(app: Application) -> laravel::Result<()> {
+async fn a_queue_lane_orders_its_cards_by_rank_set_on_both_doors_req_brd_02_2_4cec(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let third = item(&org.team, "Dritte", "opened", true).await?;
     let shown = board(&app, &org.lead, &org.space).await;

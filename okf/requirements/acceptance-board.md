@@ -21,7 +21,7 @@ on [Board](/architecture/board.md).
 | BRD-01.1 | A board has lanes (swimlanes) set up by its managers; fields merge into cells horizontally (one lane over several columns) and vertically (one column over several lanes), not over open and done columns together | test |
 | BRD-01.2 | A merged cell has its own WIP limit; its cards stand in it together and a drop over its limit is refused with the reason | test |
 | BRD-02.1 | A lane can be marked as priority queue; the cards of each of its places stand in rank order, unranked ones after them | test |
-| BRD-02.2 | The rank changes by drag and drop, by keyboard and through REST and MCP; a place is ranked anew on every change | gap #28 |
+| BRD-02.2 | The rank changes by drag and drop, by keyboard and through REST and MCP; a place is ranked anew on every change | test |
 | BRF-01.1 | The columns of a board come from any field of the field catalogue or a tuple of up to three fields; empty values stand in "Ohne Wert"; the definition is versioned and set through UI, REST and MCP | gap #219 |
 | BRF-01.2 | DocTypes as the source of a board | gap #224 |
 | BRF-02.1 | A drop sets every field of the target column's value(s) in one change and records one event with the values before and after; a field stored in GitLab goes through the outbox | gap #220 |
