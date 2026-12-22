@@ -189,3 +189,48 @@ async fn the_role_of_a_rule_of_a_space_is_given_by_that_team(app: Application) {
     let (status, body) = assign(&app, &org.other_lead, approving, &org.other_lead, &department).await;
     assert_ne!(status, 201, "{body}");
 }
+
+/// A rule of a space in an isolated institute: who gives its role from
+/// above must stand above the institute. A lead who holds the scope only
+/// through a neighbouring unit of the same domain does not see the
+/// institute and appoints nobody for it.
+#[laravel::test]
+async fn the_role_of_a_rule_in_an_institute_is_not_given_from_beside_it(app: Application) {
+    let org = org().await;
+    let isolated = create!(OrgUnitKind {
+        key: "institut",
+        label: "Institut",
+        isolated: true,
+        owns_services: true
+    })
+    .await
+    .unwrap();
+    let institute = unit(Some(&org.team), &isolated, "Institut").await;
+    let space = create!(Space {
+        team_id: institute.id,
+        name: "Raum Institut",
+        class: "V2"
+    })
+    .await
+    .unwrap();
+    let approving = role(&app, &org, "Gutachten").await;
+    let plain = role(&app, &org, "Mitarbeit").await;
+    let rule = json!({ "role_id": approving, "artifact_type": "TK", "space": space.id });
+    let (status, body) = call(&app, &org.admin, "approvals.rules.store", &rule).await;
+    assert_eq!(status, 201, "{body}");
+
+    // A member of team B who leads team A: the same domain, so the lead
+    // holds there, but the institute below team A is out of their sight.
+    let beside = join(&org.other_team).await;
+    let not_root_only = |entry: &app::roles::PermissionEntry| !entry.root_only;
+    app::roles::give_root_role(app::roles::LEAD, not_root_only, beside.id, org.team.id)
+        .await
+        .unwrap();
+    let (status, body) = assign(&app, &beside, plain, &org.member, &org.team).await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = assign(&app, &beside, approving, &org.member, &org.team).await;
+    assert_eq!(status, 403, "{body}");
+    // The lead who belongs to team A stands above the institute.
+    let (status, body) = assign(&app, &org.lead, approving, &org.member, &org.team).await;
+    assert_eq!(status, 201, "{body}");
+}

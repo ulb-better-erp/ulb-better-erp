@@ -250,11 +250,7 @@ inventory::submit! {
         anchors: |role_id| Box::pin(async move {
             let rules = ApprovalRule::query().filter(ApprovalRule::role_id.eq(role_id)).get().await?;
             let ids: Vec<u64> = rules.iter().filter_map(|rule| rule.space_id).collect();
-            let spaces = if ids.is_empty() {
-                Vec::new()
-            } else {
-                Space::query().filter(Space::id.is_in(ids)).get().await?
-            };
+            let spaces = Space::query().filter(Space::id.is_in(ids)).get().await?;
             // A rule of every space is the root's (`None`); a rule whose
             // space is gone has no place left.
             Ok(rules
