@@ -479,9 +479,10 @@ fn move_card(call: Call) -> CommandFuture {
                     .collect();
                 for (id, rank) in queue::rerank(others, item.id, input.position) {
                     // A card without a row gets one at the place it stands; a row keeps all but its rank.
+                    // The moved card got its row above, so its state here is never written.
                     let card_state = items
                         .iter()
-                        .find(|other| other.id == id && id != item.id)
+                        .find(|other| other.id == id)
                         .map_or(state.as_str(), |other| other.state.as_str());
                     let id = id.cast_signed();
                     laravel::db::query!(
