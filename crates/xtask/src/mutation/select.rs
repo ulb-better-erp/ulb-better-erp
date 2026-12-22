@@ -102,7 +102,7 @@ impl TestMap {
 }
 
 /// Whether one of `ranges` contains `line`.
-fn contains(ranges: &[(u32, u32)], line: u32) -> bool {
+pub(super) fn contains(ranges: &[(u32, u32)], line: u32) -> bool {
     ranges.iter().any(|(first, last)| (*first..=*last).contains(&line))
 }
 

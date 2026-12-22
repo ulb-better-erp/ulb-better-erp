@@ -18,6 +18,8 @@ git diff "$BASE" HEAD -- '*.rs' ':!src/zones/' > queue.diff
 touch mutants.txt
 if [ -s queue.diff ]; then
   cargo mutants --list --in-diff queue.diff --workspace > mutants.txt || cargo xtask mutants-exit $?
+  # The same mutants with package and line, for `cargo xtask test-map`.
+  cargo mutants --list --json --in-diff queue.diff --workspace > mutants.json || cargo xtask mutants-exit $?
 fi
 mutants=$(wc -l < mutants.txt)
 total=$(( (mutants + PER_SHARD - 1) / PER_SHARD ))

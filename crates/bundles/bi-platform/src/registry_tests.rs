@@ -73,6 +73,13 @@ fn texts_and_sources_have_limits() {
 }
 
 #[test]
+fn a_description_of_the_longest_length_passes() {
+    let mut full = input("lead_time", &["component:default/opac"]);
+    full.description = "x".repeat(MAX_DESCRIPTION);
+    assert_eq!(check(&full).map(|dataset| dataset.description), Ok(full.description));
+}
+
+#[test]
 fn the_sources_of_a_pipeline_are_the_services_of_its_source_nodes() {
     let text = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),

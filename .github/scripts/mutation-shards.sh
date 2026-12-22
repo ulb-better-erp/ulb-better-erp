@@ -6,4 +6,6 @@
 set -euo pipefail
 plan=${1:?selected or full}
 cargo mutants --list --workspace --exclude 'src/zones/*.rs' > mutants.txt
+# The same mutants with package and line, for `cargo xtask test-map`.
+cargo mutants --list --json --workspace --exclude 'src/zones/*.rs' > mutants.json
 cargo xtask mutation-shards "$plan" mutants.txt

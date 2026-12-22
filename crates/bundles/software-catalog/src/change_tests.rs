@@ -450,3 +450,11 @@ fn what_gitlab_cannot_take_is_named() {
     let refused = gitlab().answer(BRANCH, 403, json!({}));
     assert_eq!(block_on(ensure(&refused, &plan())).unwrap_err(), Failure::Refused(403));
 }
+
+#[test]
+fn one_merge_request_is_read_by_its_number_in_the_project() {
+    assert_eq!(
+        merge_request(5, 12),
+        Request::new("/projects/5/merge_requests/12".to_owned())
+    );
+}
