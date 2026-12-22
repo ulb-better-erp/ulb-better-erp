@@ -427,48 +427,81 @@ async fn the_key_holder_reads_every_ai_call_a_person_their_own_req_cls_03_18_347
 
 /// The matrix behind the page "Welche KI darf was": every model of every
 /// provider and the MCP door against the classes of the zone, for any
-/// signed-in person, alike on REST and MCP.
+/// signed-in person, alike on REST and MCP; a model cleared for V1 may not
+/// get V2 until it is cleared for it.
 #[laravel::test]
 async fn the_matrix_lists_every_model_and_the_mcp_door(app: Application) {
     let setup = setup(&app, "V1", 100_000).await;
+    assert_eq!(
+        matrix(&app, &setup.member).await,
+        [
+            (
+                "llm-intern".to_owned(),
+                "gross".to_owned(),
+                "V1".to_owned(),
+                json!([true, false])
+            ),
+            (
+                "llm-intern".to_owned(),
+                "klein".to_owned(),
+                "V1".to_owned(),
+                json!([true, false])
+            ),
+            (
+                "mcp-client".to_owned(),
+                String::new(),
+                "V2".to_owned(),
+                json!([true, true])
+            ),
+        ]
+    );
     clear(&app, &setup, "V2").await;
-    let rest = doors::rest(
-        &app,
-        &setup.member,
-        command("data_access.ai_clearance.matrix"),
-        &json!({}),
-    )
-    .await;
-    let mcp = doors::tool(
-        &app,
-        &setup.member,
-        command("data_access.ai_clearance.matrix"),
-        &json!({}),
-    )
-    .await;
+    assert_eq!(
+        matrix(&app, &setup.member).await,
+        [
+            (
+                "llm-intern".to_owned(),
+                "gross".to_owned(),
+                "V2".to_owned(),
+                json!([true, true])
+            ),
+            (
+                "llm-intern".to_owned(),
+                "klein".to_owned(),
+                "V2".to_owned(),
+                json!([true, true])
+            ),
+            (
+                "mcp-client".to_owned(),
+                String::new(),
+                "V2".to_owned(),
+                json!([true, true])
+            ),
+        ]
+    );
+}
+
+/// The matrix's rows as (kind, model, clearance, allowed), after checking
+/// that both doors answer alike and the zone admits V1 and V2 only.
+async fn matrix(app: &Application, user: &User) -> Vec<(String, String, String, Value)> {
+    let rest = doors::rest(app, user, command("data_access.ai_clearance.matrix"), &json!({})).await;
+    let mcp = doors::tool(app, user, command("data_access.ai_clearance.matrix"), &json!({})).await;
     assert_eq!(rest, mcp);
     let (status, body) = rest;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["classes"], json!(["V1", "V2"]), "zone N admits no V3");
-    let rows: Vec<(&str, &str, &str, Value)> = body["rows"]
+    body["rows"]
         .as_array()
         .unwrap()
         .iter()
         .map(|row| {
+            let text = |key: &str| row[key].as_str().unwrap().to_owned();
             (
-                row["kind"].as_str().unwrap(),
-                row["model"].as_str().unwrap(),
-                row["cleared_up_to"].as_str().unwrap(),
+                text("kind"),
+                text("model"),
+                text("cleared_up_to"),
                 row["allowed"].clone(),
             )
         })
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            ("llm-intern", "gross", "V2", json!([true, true])),
-            ("llm-intern", "klein", "V2", json!([true, true])),
-            ("mcp-client", "", "V2", json!([true, true])),
-        ]
-    );
+        .collect()
 }

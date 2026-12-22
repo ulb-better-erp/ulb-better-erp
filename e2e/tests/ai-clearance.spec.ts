@@ -30,6 +30,7 @@ test('every member sees which model may get which class @CLS-03.14:7ea8', async 
     const header = table.getByRole('row').first();
     await expect(header).toContainText('V1');
     await expect(header).toContainText('V2');
+    await expect(header).not.toContainText('V3');
     const model = table.getByRole('row').filter({ hasText: 'llama3.2' });
     await expect(model.getByRole('cell').nth(0)).toHaveText('llm-lokal');
     await expect(model.getByRole('cell').nth(1)).toHaveText('V1');
@@ -37,5 +38,8 @@ test('every member sees which model may get which class @CLS-03.14:7ea8', async 
     await expect(model.getByRole('cell').nth(3)).toHaveText('nicht erlaubt');
     const door = table.getByRole('row').filter({ hasText: 'MCP-Clients' });
     await expect(door.getByRole('cell').nth(0)).toHaveText('mcp-client');
+    await expect(door.getByRole('cell').nth(1)).toHaveText('V2');
+    await expect(door.getByRole('cell').nth(2)).toHaveText('erlaubt');
+    await expect(door.getByRole('cell').nth(3)).toHaveText('erlaubt');
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
