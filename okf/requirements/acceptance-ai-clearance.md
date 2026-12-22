@@ -31,7 +31,7 @@ which many pull requests share.
 | CLS-03.6 | An MCP bearer token that is no registered client is refused | test |
 | CLS-03.7 | Over MCP an artefact the person may not read answers 404, whatever the model | test |
 | CLS-03.8 | Above the model's clearance: title and "nicht freigegeben für dieses Modell" only | test |
-| CLS-03.9 | The artefact page says which models may help, or why none | gap #708 |
+| CLS-03.9 | The artefact page says which models may help, or why none | test |
 | CLS-03.10 | An AI action above every clearance it can use is disabled with the reason | gap #760 |
 | CLS-03.11 | An AI output carries the highest class of its inputs | test |
 | CLS-03.12 | An AI output is not written into a chat space below its class | gap #825 |

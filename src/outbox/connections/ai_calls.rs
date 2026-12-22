@@ -297,6 +297,46 @@ pub async fn matrix() -> laravel::Result<Matrix> {
     })
 }
 
+/// Which models may help with a context of `class` (CLS-03.9): every model
+/// cleared for it, and the highest clearance any model has (`None` without
+/// a model). A client model behind the MCP door gets no more than the door.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AiHelp {
+    pub models: Vec<String>,
+    pub highest: Option<&'static str>,
+}
+
+/// [`AiHelp`] for a context of `class`.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn help_for(class: InformationClass) -> laravel::Result<AiHelp> {
+    let door = super::answers::door_ceiling().await;
+    let mut models = Vec::new();
+    let mut highest: Option<InformationClass> = None;
+    for source in inventory::iter::<AiModels> {
+        for (kind, names) in (source.models)().await? {
+            let mut cleared = super::cleared(&kind).await?;
+            if kind.starts_with(super::ai_clients::KIND_PREFIX) {
+                cleared = cleared.min(door);
+            }
+            for model in names {
+                highest = highest.max(Some(cleared));
+                if class <= cleared {
+                    models.push(model);
+                }
+            }
+        }
+    }
+    models.sort();
+    models.dedup();
+    Ok(AiHelp {
+        models,
+        highest: highest.map(InformationClass::label),
+    })
+}
+
 inventory::submit! {
     Command {
         bundle: CORE,

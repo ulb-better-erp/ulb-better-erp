@@ -450,3 +450,61 @@ async fn an_artefact_above_the_model_answers_its_reference_and_nothing_else_req_
     );
     assert_eq!(rows[0].3, "refused");
 }
+
+/// The class view of requirement `id` as `user` reads it.
+async fn ai_help(app: &Application, user: &User, id: u64) -> Value {
+    let (status, body) = doors::rest(
+        app,
+        user,
+        command("requirements.show"),
+        &json!({ "requirement_id": id }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    body["class"]["ai"].clone()
+}
+
+#[laravel::test]
+async fn the_artefact_page_says_which_models_may_help_or_why_none_req_cls_03_9_f14c(app: Application) {
+    let setup = setup(&app).await;
+    let internal = requirement(&app, &setup.lead, &setup.space, "Intern").await;
+    assert_eq!(
+        ai_help(&app, &setup.lead, internal).await,
+        json!({ "models": [], "highest": "V1" }),
+        "a new client model starts at V1, below the V2 requirement"
+    );
+
+    clear(&app, &setup, "mcp-claude", "V2").await;
+    assert_eq!(
+        ai_help(&app, &setup.lead, internal).await,
+        json!({ "models": ["claude"], "highest": "V2" })
+    );
+
+    // The door held down to V1 holds every client model with it.
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) \
+         VALUES ('mcp-client', 'V1', {now}, {now})"
+    )
+    .statement()
+    .await
+    .unwrap();
+    assert_eq!(
+        ai_help(&app, &setup.lead, internal).await,
+        json!({ "models": [], "highest": "V1" })
+    );
+
+    let (status, body) = doors::rest(
+        &app,
+        &setup.clearers[0],
+        command("data_access.ai_client_models.remove"),
+        &json!({ "model": "claude" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        ai_help(&app, &setup.lead, internal).await,
+        json!({ "models": [], "highest": null }),
+        "without any model nothing is cleared"
+    );
+}

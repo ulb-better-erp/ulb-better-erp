@@ -598,6 +598,8 @@ pub struct ClassView {
     /// The personal data check's proposal (CLS-02.8), while the class is
     /// below it.
     pub proposal: Option<Proposal>,
+    /// Which models may help with it (CLS-03.9).
+    pub ai: crate::outbox::connections::ai_calls::AiHelp,
 }
 
 /// What the personal data check proposes: a class and the kinds of
@@ -636,6 +638,7 @@ pub async fn view(prefix: &str, number: u64) -> laravel::Result<ClassView> {
         default_class: found.as_ref().map_or(UNCLASSED, |found| found.default).label(),
         service: found.and_then(|found| found.service),
         proposal,
+        ai: crate::outbox::connections::ai_calls::help_for(class).await?,
     })
 }
 

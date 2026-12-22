@@ -18,6 +18,9 @@ const texts = {
     kindMail: 'E-Mail-Adresse',
     kindBirthDate: 'Geburtsdatum',
     kindIban: 'IBAN',
+    aiHelps: 'KI darf hier helfen: {models}',
+    aiNone: 'keine KI freigegeben: {reference} ist {class}, die höchste Freigabe eines Modells ist {highest}',
+    aiNoModel: 'keine KI freigegeben: {reference} ist {class}, kein Modell angebunden',
 } as const;
 
 export default texts;
