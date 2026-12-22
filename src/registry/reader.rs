@@ -68,9 +68,9 @@ impl RequestGuard for ReaderTokens {
 pub async fn api_caller(request: Request, next: Next) -> laravel::Result<Response> {
     if ZONE == Zone::N && request.bearer_token().is_some() {
         if request.bearer_token().is_some_and(ai_clients::is_client_token) && request.path() == "/mcp" {
-            Authenticate::via::<ai_clients::ClientTokens>()
-                .handle(request, next)
-                .await
+            // Boxed: every API request runs through this future, so the
+            // client's branch must not make it deeper (tests run on 2 MiB).
+            Box::pin(Authenticate::via::<ai_clients::ClientTokens>().handle(request, next)).await
         } else {
             // A client token elsewhere is no reader token either: `401`.
             Authenticate::via::<ReaderTokens>().handle(request, next).await

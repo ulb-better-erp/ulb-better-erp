@@ -550,7 +550,7 @@ pub async fn hidden(user_id: u64, prefix: &str, numbers: &[u64]) -> laravel::Res
         }
         // What the person may not read is hidden and never noted: the
         // model's refusal names only what the person reads (CLS-03.7).
-        if (needs_clearance(class) && !readable(user_id, kind, class, &found, number, &mut who).await?)
+        if (needs_clearance(class) && !Box::pin(readable(user_id, kind, class, &found, number, &mut who)).await?)
             || refused_by_model(user_id, class, prefix, number)
         {
             hidden.insert(number);
