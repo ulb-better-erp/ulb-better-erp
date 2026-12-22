@@ -29,8 +29,9 @@ async function openBoard(page: Page) {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Board – ${OWN_SPACE}`);
 }
 
+// A place of the first lane; its name starts with the lane when another spec seeded the demo lanes.
 function part(page: Page, name: string) {
-    return page.getByRole('region', { name, exact: true });
+    return page.getByRole('region', { name: new RegExp(`^(Alle Karten · )?${name}$`) });
 }
 
 test('the space has a board with sub-columns, WIP limits and cards moved by keyboard and drag @BRD-03.1:dbbd', async ({
@@ -39,10 +40,16 @@ test('the space has a board with sub-columns, WIP limits and cards moved by keyb
     // The card's place is one per space: one browser moves it, so two projects never race on it.
     test.skip(testInfo.project.name !== 'desktop', 'the shared demo card is moved by one project only');
     await openBoard(page);
-    const columns = page.getByRole('list', { name: 'Spalten des Boards' });
-    await expect(columns.getByRole('heading', { level: 2 })).toHaveText([/^Bereit/, /^In Arbeit/, /^Erledigt/]);
-    await expect(columns.getByRole('heading', { level: 2, name: /In Arbeit/ })).toContainText(/\d+ von 3 Karten/);
-    await expect(columns.getByRole('heading', { level: 3 })).toHaveText(['in Arbeit', 'fertig']);
+    const columns = page.getByRole('table', { name: 'Spalten des Boards' });
+    await expect(columns.getByRole('columnheader')).toHaveText([/Zeile/, /^Bereit/, /^In Arbeit/, /^Erledigt/]);
+    await expect(columns.getByRole('columnheader', { name: /In Arbeit/ })).toContainText(/\d+ von 3 Karten/);
+    // Only the split column has the sub-columns "in Arbeit" and "fertig".
+    await expect(part(page, 'In Arbeit · in Arbeit')).toBeVisible();
+    await expect(part(page, 'In Arbeit · fertig')).toBeVisible();
+    for (const plain of ['Bereit', 'Erledigt']) {
+        await expect(part(page, plain)).toBeVisible();
+        await expect(part(page, `${plain} · (in Arbeit|fertig)`)).toHaveCount(0);
+    }
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
     // Without a mouse: the card's button lists the targets.
@@ -51,23 +58,21 @@ test('the space has a board with sub-columns, WIP limits and cards moved by keyb
     await page.getByRole('button', { name: `WI-${id} verschieben` }).click();
     await page
         .getByRole('group', { name: `Ziele für WI-${id}` })
-        .getByRole('button', { name: `WI-${id} nach In Arbeit · fertig` })
+        .getByRole('button', { name: new RegExp(`^WI-${id} nach (Alle Karten · )?In Arbeit · fertig$`) })
         .click();
-    await expect(
-        part(page, 'In Arbeit: In Arbeit · fertig').getByRole('link', { name: new RegExp(TITLE) }),
-    ).toBeVisible();
+    await expect(part(page, 'In Arbeit · fertig').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
 
     // With a mouse: drag it back to "Bereit".
-    await part(page, 'In Arbeit: In Arbeit · fertig')
+    await part(page, 'In Arbeit · fertig')
         .getByRole('listitem')
         .filter({ hasText: TITLE })
-        .dragTo(part(page, 'Bereit: Bereit'));
-    await expect(part(page, 'Bereit: Bereit').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
+        .dragTo(part(page, 'Bereit'));
+    await expect(part(page, 'Bereit').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
 });
 
 test('the board passes axe on every device', async ({ page }) => {
     await openBoard(page);
-    await expect(page.getByRole('list', { name: 'Spalten des Boards' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Spalten des Boards' })).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 

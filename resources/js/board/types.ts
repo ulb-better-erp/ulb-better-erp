@@ -9,14 +9,17 @@ export interface BoardCard {
     checklist: [number, number];
 }
 
-/** A part of a column: `doing` ("in Arbeit") or `done` ("fertig"). */
+/** The key of a part: `doing` ("in Arbeit") or `done` ("fertig"). */
+export type PartKey = 'doing' | 'done';
+
+/** A part of a field or merged cell with its cards. */
 export interface BoardPart {
-    key: 'doing' | 'done';
+    key: PartKey;
     label: string;
     cards: BoardCard[];
 }
 
-/** A column with its header (`ColumnView` of the server). */
+/** A column with its header (`ColumnView` of the server); the cards are in the lanes. */
 export interface BoardColumn {
     id: number;
     name: string;
@@ -27,6 +30,36 @@ export interface BoardColumn {
     /** `2 von 3`, or the count alone. */
     wip: string;
     over: boolean;
+    parts: { key: PartKey; label: string }[];
+}
+
+/** The field of a lane in one column; `cell` names the merged cell that covers it. */
+export interface BoardField {
+    column_id: number;
+    cell: number | null;
+    parts: BoardPart[];
+}
+
+/** A lane (row) with one field per column. */
+export interface BoardLane {
+    id: number;
+    name: string;
+    count: number;
+    fields: BoardField[];
+}
+
+/** A merged cell (#27): lanes and columns from first to last, by index, with its own WIP limit. */
+export interface BoardCell {
+    id: number;
+    name: string;
+    lanes: [number, number];
+    columns: [number, number];
+    lane_ids: [number, number];
+    column_ids: [number, number];
+    wip_limit: number | null;
+    count: number;
+    wip: string;
+    over: boolean;
     parts: BoardPart[];
 }
 
@@ -35,6 +68,8 @@ export interface Board {
     space: { id: number; name: string };
     version: number;
     columns: BoardColumn[];
+    lanes: BoardLane[];
+    cells: BoardCell[];
     may_move: boolean;
     may_manage: boolean;
 }

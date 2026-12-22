@@ -32,48 +32,16 @@ const DATASETS: [(&str, &str, &str, &[&str]); 2] = [
     ),
 ];
 
-/// The demo dashboard in the space of Team 1.1.1, over the OPAC model.
-fn demo_spec() -> serde_json::Value {
-    serde_json::json!({
-        "spec": "ulb-dashboard/1",
-        "title": "OPAC-Tickets (Demo)",
-        "filters": [{ "dimension": "opac_tickets_per_day.channel", "default": null }],
-        "tiles": [
-            {
-                "id": "summe", "title": "Tickets in 90 Tagen",
-                "query": { "model": "opac_tickets_per_day", "measures": ["tickets"], "time": { "range": "last_90_days" } },
-                "chart": { "kind": "kpi", "y": "tickets" }
-            },
-            {
-                "id": "woche", "title": "Tickets je Woche und Kanal",
-                "query": { "model": "opac_tickets_per_day", "measures": ["tickets"], "dimensions": ["channel"],
-                           "time": { "grain": "week", "range": "last_90_days" } },
-                "chart": { "kind": "line", "x": "time", "y": "tickets", "color": "channel" }
-            },
-            {
-                "id": "zustand", "title": "Tickets je Zustand",
-                "query": { "model": "opac_tickets_per_day", "measures": ["tickets"], "dimensions": ["state"] },
-                "chart": { "kind": "bar", "x": "state", "y": "tickets" }
-            }
-        ]
-    })
-}
-
-async fn seed_dashboard() -> laravel::Result<()> {
-    {
-        let space = crate::spaces::demo_space("Katalogdienste").await?;
-        let spec = demo_spec();
-        let title = spec["title"].as_str().unwrap_or_default().to_owned();
-        if super::BiDashboard::first_where(super::BiDashboard::title.eq(title.as_str()))
-            .await?
-            .is_some()
-        {
-            return Ok(());
+/// The demo dashboards of `bi/demo-dashboards/`, imported like certified
+/// files (#417) into the demo team's space.
+async fn seed_dashboards() -> laravel::Result<()> {
+    let admin = account(ADMIN).await?;
+    for outcome in super::certified::import(super::certified::DEMO_FILES, "demo/", admin.id).await? {
+        if let Some(problem) = outcome.problem {
+            return Err(laravel::abort_with(500, format!("demo dashboard {problem}")));
         }
-        let admin = account(ADMIN).await?;
-        super::dashboards::import(space.id, &spec, admin.id, "file").await?;
-        Ok(())
     }
+    Ok(())
 }
 
 inventory::submit! {
@@ -101,7 +69,7 @@ fn seed_datasets(_: &DemoContext) -> DemoFuture<'_> {
             .map_err(|error| laravel::abort_with(500, format!("demo dataset {key}: {error}")))?;
             register(admin.id, &dataset).await?;
         }
-        seed_dashboard().await?;
+        seed_dashboards().await?;
         seed_provider(admin.id).await?;
         seed_pipeline(admin.id).await?;
         seed_secret(admin.id).await
@@ -197,7 +165,8 @@ async fn seed_turn(admin_id: u64) -> laravel::Result<()> {
         provider: "lokal".to_owned(),
         model: "llama3.2".to_owned(),
         answer: Some("Ich schlage drei Kacheln vor.".to_owned()),
-        proposal: Some(demo_spec()),
+        // The audit keeps only that a spec was proposed, not the spec.
+        proposal: Some(serde_json::json!({})),
         errors: Vec::new(),
         tool_calls: vec![tool("models"), tool("describe"), tool("query"), tool("propose")],
         steps: 4,

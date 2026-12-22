@@ -165,7 +165,7 @@ pub struct Question {
 }
 
 /// The provider's answer as a reply of the shared loop.
-fn reply_of(answer: &ChatAnswer) -> Reply {
+pub(crate) fn reply_of(answer: &ChatAnswer) -> Reply {
     let usage = agent::Usage {
         input: answer.usage.prompt_tokens,
         output: answer.usage.completion_tokens,

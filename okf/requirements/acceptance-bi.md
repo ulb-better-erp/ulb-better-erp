@@ -27,7 +27,7 @@ BI-07.1 stay on the main page.
 | BI-11.1 | The admin configures several OpenAI-compatible providers; each answers through its endpoint with its key file | test |
 | BI-12.1 | Manual builder without LLM: it writes the same spec, checked by the same validator | test |
 | BI-13.1 | Every save appends a version that is never changed; history, diff and restore as a new version | test |
-| BI-13.2 | Certified dashboards are reviewed files in the repository: every file validates, a certified dashboard refuses save, a copy is editable | gap #417 |
+| BI-13.2 | Certified dashboards are reviewed files in the repository: every file validates, a certified dashboard refuses save, a copy is editable | test |
 | BI-14.1 | A dashboard and each version are shown only with its space and every model any version names; else 404 | test |
 | BI-15.1 | A provider starts cleared for V1 and a call over budget is refused before it is sent | test |
 | BI-15.2 | The LLM sees only datasets the person may see, rows only up to the provider's class; every turn audited | test |

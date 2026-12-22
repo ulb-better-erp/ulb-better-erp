@@ -851,6 +851,34 @@ async fn new_dashboard(app: &Application, board: &Board) -> u64 {
 }
 
 #[laravel::test]
+async fn a_create_and_a_save_answer_exactly_what_show_answers(app: Application) {
+    let board = board().await;
+    let shown = |id: u64| {
+        let (app, editor) = (&app, &board.editor);
+        async move {
+            let (status, body) = call(
+                app,
+                editor,
+                "bi_platform.dashboards.show",
+                &json!({ "dashboard_id": id }),
+            )
+            .await;
+            assert_eq!(status, 200, "{body}");
+            body
+        }
+    };
+    let input = json!({ "space_id": board.space.id, "spec": spec("Tickets", "kpi"), "origin": "builder" });
+    let (status, created) = doors::rest(&app, &board.editor, command("bi_platform.dashboards.store"), &input).await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].as_u64().unwrap();
+    assert_eq!(created, shown(id).await);
+    let input = json!({ "dashboard_id": id, "spec": spec("Kanäle", "bar"), "origin": "chat", "base": 1 });
+    let (status, saved) = doors::rest(&app, &board.editor, command("bi_platform.dashboards.save"), &input).await;
+    assert_eq!(status, 201, "{saved}");
+    assert_eq!(saved, shown(id).await);
+}
+
+#[laravel::test]
 async fn a_dashboard_keeps_every_version_and_restores_as_a_new_one_req_bi_13_1_d2bc(app: Application) {
     let board = board().await;
     let id = new_dashboard(&app, &board).await;

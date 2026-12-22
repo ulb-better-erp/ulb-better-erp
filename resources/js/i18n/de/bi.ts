@@ -7,6 +7,11 @@ const texts = {
     version: 'Version {number}',
     newIn: 'Neue Auswertung in {space}',
     edit: 'Auswertung bearbeiten',
+    certified: 'Geprüft',
+    certifiedNote:
+        'Geprüfte Auswertung aus dem Repository: Sie ändert sich nur mit ihrer Datei. Bearbeiten Sie eine Kopie.',
+    copy: 'Als Kopie bearbeiten',
+    copyTitle: '{title} (Kopie)',
     back: 'Zurück zu den Auswertungen',
     filters: 'Filter',
     applyFilters: 'Filter anwenden',
@@ -52,6 +57,20 @@ const texts = {
         conflict:
             'Jemand hat die Auswertung inzwischen gespeichert. Laden Sie die Seite neu und übernehmen Sie Ihre Änderungen.',
         preview: 'Vorschau',
+    },
+    chat: {
+        title: 'Im Chat zusammenstellen',
+        history: 'Bisheriger Chat',
+        question: 'Was möchten Sie sehen?',
+        ask: 'Fragen',
+        empty: 'Bitte zuerst eine Frage eingeben.',
+        you: 'Sie:',
+        model: 'Sprachmodell:',
+        proposed: 'Hier ist ein Vorschlag.',
+        noAnswer: 'Das Sprachmodell hat keinen Vorschlag gemacht.',
+        take: 'Vorschlag übernehmen',
+        noProvider: 'Es ist kein Sprachmodell eingerichtet. Der Baukasten funktioniert auch ohne.',
+        failed: 'Der Chat ist fehlgeschlagen: {message}',
     },
     kinds: {
         kpi: 'Kennzahl',

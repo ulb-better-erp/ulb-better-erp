@@ -11,7 +11,15 @@ import { uiKey } from '../../ui/registry';
 import { primaryAction } from '../../ui/surfaces';
 
 interface Props {
-    dashboard: { id: number; title: string; latest: number; spec: Spec; may_edit: boolean };
+    dashboard: {
+        id: number;
+        space_id: number;
+        title: string;
+        latest: number;
+        spec: Spec;
+        may_edit: boolean;
+        certified: boolean;
+    };
     tiles: TileAnswer[];
     chosen: Record<string, string>;
 }
@@ -29,7 +37,7 @@ export default function Show({ dashboard, tiles, chosen }: Props) {
                 <span className="py-1 text-zinc-600 dark:text-zinc-400">
                     {t('bi.version', { number: String(dashboard.latest) })}
                 </span>
-                {dashboard.may_edit && (
+                {dashboard.may_edit && !dashboard.certified && (
                     <ActionLink
                         uiId="bi.edit"
                         label={t('bi.edit')}
@@ -37,7 +45,16 @@ export default function Show({ dashboard, tiles, chosen }: Props) {
                         className="inline-block py-1 underline"
                     />
                 )}
+                {dashboard.may_edit && dashboard.certified && (
+                    <ActionLink
+                        uiId="bi.copy"
+                        label={t('bi.copy')}
+                        href={`/bi/builder?copy=${dashboard.id}&space=${dashboard.space_id}`}
+                        className="inline-block py-1 underline"
+                    />
+                )}
             </p>
+            {dashboard.certified && <p className="mb-4 max-w-prose text-sm">{t('bi.certifiedNote')}</p>}
             {filters.length > 0 && (
                 <Form
                     action={`/bi/dashboards/${dashboard.id}`}
