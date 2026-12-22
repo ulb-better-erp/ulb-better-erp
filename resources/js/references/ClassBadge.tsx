@@ -6,6 +6,8 @@ export interface ClassView {
     class: string;
     default_class: string;
     service: string | null;
+    /** What the personal data check proposes (CLS-02.8), while the class is below it. */
+    proposal: { class: string; kinds: string[]; acceptable: boolean } | null;
 }
 
 const looks: Record<string, string> = {

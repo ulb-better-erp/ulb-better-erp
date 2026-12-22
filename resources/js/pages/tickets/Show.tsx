@@ -6,6 +6,7 @@ import { command } from '../../http/command';
 import type { BadgeInfo } from '../../references/badges';
 import Linked from '../../references/Linked';
 import ClassBadge, { type ClassView } from '../../references/ClassBadge';
+import ClassProposal from '../../references/ClassProposal';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { entryPath, send } from '../../tickets/api';
@@ -107,6 +108,7 @@ export default function Show({ ticket, limits, text_blocks, statuses, checklist,
                     {t('tickets.status')}: {statusLabel(ticket.status)}
                 </span>
             </p>
+            <ClassProposal view={ticket.class} canDecide={team} />
             {team && <RoutingPanel ticketId={ticket.id} />}
             {team && <CategoryPanel ticketId={ticket.id} category={ticket.category ?? null} />}
             {team && <Linked artifact={ticket.ref} linked={linked} />}

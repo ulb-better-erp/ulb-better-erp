@@ -261,6 +261,13 @@ struct ReferenceInput {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DismissInput {
+    reference: Value,
+    kinds: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ApproveInput {
     reference: Value,
     request_id: u64,
@@ -315,6 +322,44 @@ fn withdraw_class(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: ReferenceInput = call.input()?;
         let view = super::lowering::withdraw(call.user.id, text(&input.reference)).await?;
+        Ok(json!({ "class": view }))
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: CORE,
+        name: "references.class.proposal.dismiss",
+        method: Method::Delete,
+        path: "/api/references/{reference}/class/proposal",
+        status: 200,
+        description: "Dismisses what the personal data check proposes for an artefact (CLS-02.8): the class stays, \
+            and the kinds of personal data found propose nothing again; a kind found later proposes again. \
+            Accepting the proposal is setting the class (references.class.update). 404 for an unknown or hidden \
+            artefact or without a proposal, 403 without the right to edit, 409 when the proposal names other \
+            kinds than given (something was found since it was shown).",
+        input_schema: || json!({
+            "type": "object",
+            "properties": {
+                "reference": { "type": "string", "description": "Artifact ID, e.g. `REQ-12`" },
+                "kinds": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "The kinds of personal data the proposal named when shown, comma separated, \
+                        e.g. `mail,name`; 409 if it names others now",
+                },
+            },
+            "required": ["reference", "kinds"],
+            "additionalProperties": false,
+        }),
+        run: dismiss_proposal,
+    }
+}
+
+fn dismiss_proposal(call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let input: DismissInput = call.input()?;
+        let view = super::personal_data::dismiss(call.user.id, text(&input.reference), &input.kinds).await?;
         Ok(json!({ "class": view }))
     })
 }

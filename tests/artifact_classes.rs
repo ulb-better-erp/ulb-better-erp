@@ -730,3 +730,294 @@ async fn a_ticket_requester_never_sees_a_lowering_of_their_ticket(app: Applicati
     let (status, _) = call(&app, &org.member, "references.class.approve", &approve).await;
     assert_eq!(status, 403, "while none waits");
 }
+
+/// The proposal shown to `user` by the read command `show`.
+async fn proposal(app: &Application, user: &User, show: &str, input: &Value) -> Value {
+    let (status, shown) = call(app, user, show, input).await;
+    assert_eq!(status, 200, "{shown}");
+    assert_eq!(
+        shown["class"]["class"], "V2",
+        "a proposal never changes the class: {shown}"
+    );
+    shown["class"]["proposal"].clone()
+}
+
+fn kinds(proposal: &Value) -> Vec<&str> {
+    proposal["kinds"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no proposal: {proposal}"))
+        .iter()
+        .map(|kind| kind.as_str().unwrap())
+        .collect()
+}
+
+#[laravel::test]
+async fn personal_data_on_save_proposes_v3_and_a_person_decides_req_cls_02_8_c1fc(app: Application) {
+    let org = org(&app).await;
+    // A requirement: a mail address in a section proposes V3 with its kind.
+    let sections = |text: &str| json!([{ "key": "1", "heading": "Ziel", "text": text }]);
+    let (status, created) = requirement(
+        &app,
+        &org,
+        &json!({ "sections": sections("Rückfragen an anna.beispiel@example.org.") }),
+    )
+    .await;
+    assert_eq!(status, 201, "{created}");
+    let id = created["id"].clone();
+    let show = json!({ "requirement_id": id });
+    let proposed = proposal(&app, &org.lead, "requirements.show", &show).await;
+    assert_eq!(proposed["class"], "V3");
+    assert_eq!(kinds(&proposed), ["mail"]);
+    assert_eq!(proposed["acceptable"], false, "zone N admits no V3");
+    assert!(!proposed.to_string().contains("anna"), "the kind, never the value");
+    // Accepting is setting the class: zone N refuses V3, the class stays.
+    let accept = json!({ "reference": created["ref"], "class": "V3" });
+    assert_eq!(call(&app, &org.lead, "references.class.update", &accept).await.0, 422);
+    // Dismissing: only who may edit; the class stays V2.
+    let dismiss = json!({ "reference": created["ref"], "kinds": "mail" });
+    assert_eq!(
+        call(&app, &org.member, "references.class.proposal.dismiss", &dismiss)
+            .await
+            .0,
+        403
+    );
+    let (status, body) = call(&app, &org.lead, "references.class.proposal.dismiss", &dismiss).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["class"]["class"], "V2");
+    assert!(body["class"]["proposal"].is_null(), "{body}");
+    assert_eq!(
+        call(&app, &org.lead, "references.class.proposal.dismiss", &dismiss)
+            .await
+            .0,
+        404,
+        "nothing left to dismiss"
+    );
+    // A dismissed kind proposes nothing again; a new kind does, with all found.
+    let save = |base: u64, text: &str| json!({ "requirement_id": id, "base_version": base, "title": "Merkliste", "sections": sections(text) });
+    let (status, body) = call(
+        &app,
+        &org.lead,
+        "requirements.update",
+        &save(1, "Rückfragen an anna.beispiel@example.org, bitte bald."),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(proposal(&app, &org.lead, "requirements.show", &show).await.is_null());
+    let (status, body) = call(
+        &app,
+        &org.lead,
+        "requirements.update",
+        &save(2, "anna.beispiel@example.org, IBAN DE89 3704 0044 0532 0130 00"),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let proposed = proposal(&app, &org.lead, "requirements.show", &show).await;
+    assert_eq!(kinds(&proposed), ["iban", "mail"]);
+    // A save without personal data takes the proposal back.
+    let (status, body) = call(&app, &org.lead, "requirements.update", &save(3, "Titel merken.")).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(proposal(&app, &org.lead, "requirements.show", &show).await.is_null());
+
+    // A ticket: a name from the directory and a matriculation number; a
+    // reply adds a birth date to what stays proposed.
+    let body = format!(
+        "{} hat die Matrikelnummer 512345 und kommt nicht rein.",
+        org.member.name
+    );
+    let (status, asked) = ticket(&app, &org.member, &json!({ "body": body })).await;
+    assert_eq!(status, 201, "{asked}");
+    let ticket_id = asked["id"].clone();
+    let show = json!({ "ticket_id": ticket_id });
+    let proposed = proposal(&app, &org.lead, "tickets.show", &show).await;
+    assert_eq!(kinds(&proposed), ["matriculation", "name"]);
+    let reply = json!({ "ticket_id": ticket_id, "body": "Geboren am 01.02.2000." });
+    assert_eq!(call(&app, &org.member, "tickets.entries.store", &reply).await.0, 201);
+    let proposed = proposal(&app, &org.lead, "tickets.show", &show).await;
+    assert_eq!(kinds(&proposed), ["birth_date", "matriculation", "name"]);
+    // The requester never sees what the check found (it reads internal notes).
+    assert!(proposal(&app, &org.member, "tickets.show", &show).await.is_null());
+    let dismiss = json!({ "reference": asked["ref"], "kinds": "birth_date,matriculation,name" });
+    assert_eq!(
+        call(&app, &org.member, "references.class.proposal.dismiss", &dismiss)
+            .await
+            .0,
+        403,
+        "the requester decides nothing"
+    );
+    // An internal note with an IBAN proposes again for the team.
+    let (status, body) = call(&app, &org.lead, "references.class.proposal.dismiss", &dismiss).await;
+    assert_eq!(status, 200, "{body}");
+    let note = json!({ "ticket_id": ticket_id, "body": "Erstattung an DE89370400440532013000." });
+    let (status, body) = call(&app, &org.lead, "tickets.notes.store", &note).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(kinds(&proposal(&app, &org.lead, "tickets.show", &show).await), ["iban"]);
+    assert!(proposal(&app, &org.member, "tickets.show", &show).await.is_null());
+
+    // A wiki page: the same check; a page lives in GitLab, so the personal
+    // data has to leave the text.
+    create!(GitLabGroupLink {
+        org_unit_id: org.team.id,
+        group_id: 11_u64,
+        group_path: "ulb/team",
+        level: "team"
+    })
+    .await
+    .unwrap();
+    let page = json!({ "space_id": org.space.id, "title": "Kontakt", "content": "Mail: anna@example.org" });
+    let (status, page) = call(&app, &org.lead, "wiki.store", &page).await;
+    assert_eq!(status, 201, "{page}");
+    assert_eq!(page["class"]["proposal"]["kinds"], json!(["mail"]), "{page}");
+    assert_eq!(page["class"]["proposal"]["acceptable"], false);
+}
+
+#[laravel::test]
+async fn the_check_runs_on_every_save_and_a_dismissal_covers_only_what_was_shown(app: Application) {
+    let org = org(&app).await;
+    // The requester's own answer on opening carries no proposal.
+    let body = "Bitte an anna.beispiel@example.org antworten.";
+    let (status, asked) = ticket(&app, &org.member, &json!({ "body": body })).await;
+    assert_eq!(status, 201, "{asked}");
+    assert!(asked["class"]["proposal"].is_null(), "{asked}");
+    let show = json!({ "ticket_id": asked["id"] });
+    assert_eq!(kinds(&proposal(&app, &org.lead, "tickets.show", &show).await), ["mail"]);
+    // A team answer adds; a dismissal naming only "mail", which the page
+    // showed before the answer, is refused and the IBAN stays proposed.
+    let answer = json!({ "ticket_id": asked["id"], "body": "Erstattung an DE89 3704 0044 0532 0130 00." });
+    assert_eq!(call(&app, &org.lead, "tickets.entries.store", &answer).await.0, 201);
+    let stale = json!({ "reference": asked["ref"], "kinds": "mail" });
+    let (status, body) = call(&app, &org.lead, "references.class.proposal.dismiss", &stale).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(
+        kinds(&proposal(&app, &org.lead, "tickets.show", &show).await),
+        ["iban", "mail"]
+    );
+    // Feedback from a workflow transition is an answer too.
+    let sink = app::bundles::workflows::feedback_sink("TK").unwrap();
+    (sink.run)(app::bundles::workflows::FeedbackCall {
+        artifact: asked["ref"].as_str().unwrap().to_owned(),
+        text: "Matrikelnummer 512345 ist umgeschrieben.".to_owned(),
+        actor_id: org.lead.id,
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        kinds(&proposal(&app, &org.lead, "tickets.show", &show).await),
+        ["iban", "mail", "matriculation"]
+    );
+    // Who may not edit learns nothing from the answer: 403 with or without a proposal.
+    let (_, plain) = requirement(&app, &org, &json!({})).await;
+    let nothing = json!({ "reference": plain["ref"], "kinds": "mail" });
+    assert_eq!(
+        call(&app, &org.member, "references.class.proposal.dismiss", &nothing)
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        call(&app, &org.lead, "references.class.proposal.dismiss", &nothing)
+            .await
+            .0,
+        404
+    );
+
+    // A wiki page: changing its text proposes, changing it back takes the proposal back.
+    create!(GitLabGroupLink {
+        org_unit_id: org.team.id,
+        group_id: 11_u64,
+        group_path: "ulb/team",
+        level: "team"
+    })
+    .await
+    .unwrap();
+    let page = json!({ "space_id": org.space.id, "title": "Kontakt", "content": "Sprechzeiten." });
+    let (status, page) = call(&app, &org.lead, "wiki.store", &page).await;
+    assert_eq!(status, 201, "{page}");
+    assert!(page["class"]["proposal"].is_null(), "{page}");
+    // GitLab took the page: with a slug it can be changed.
+    let page_id = page["id"].as_u64().unwrap();
+    laravel::db::query!("UPDATE wiki_pages SET slug = 'kontakt', sync_state = 'synced' WHERE id = {page_id}")
+        .statement()
+        .await
+        .unwrap();
+    let change = |content: &str, version: u64| json!({ "space_id": org.space.id, "page_id": page_id, "content": content, "version": version });
+    let (status, changed) = call(&app, &org.lead, "wiki.update", &change("Geb. 03.04.1999", 1)).await;
+    assert_eq!(status, 202, "{changed}");
+    assert_eq!(
+        changed["class"]["proposal"]["kinds"],
+        json!(["birth_date"]),
+        "{changed}"
+    );
+    laravel::db::query!("UPDATE wiki_pages SET sync_state = 'synced' WHERE id = {page_id}")
+        .statement()
+        .await
+        .unwrap();
+    let (status, changed) = call(&app, &org.lead, "wiki.update", &change("Sprechzeiten.", 2)).await;
+    assert_eq!(status, 202, "{changed}");
+    assert!(changed["class"]["proposal"].is_null(), "{changed}");
+}
+
+/// A proposal of V3 shows only while the class is below V3: a row stored
+/// as V3 (a backup, a raise in zone V3) keeps its kinds but proposes
+/// nothing (CLS-02.8).
+#[laravel::test]
+async fn a_stored_v3_row_shows_no_proposal(app: Application) {
+    let org = org(&app).await;
+    let (_, created) = requirement(&app, &org, &json!({})).await;
+    let id = created["id"].as_u64().unwrap();
+    laravel::db::query!(
+        "UPDATE artifact_classes SET proposal = 'mail' WHERE artifact_prefix = 'REQ' AND artifact_number = {id}"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let below = app::references::classes::view("REQ", id).await.unwrap();
+    assert_eq!(
+        below.proposal.map(|proposal| proposal.kinds),
+        Some(vec!["mail".to_owned()])
+    );
+    laravel::db::query!(
+        "UPDATE artifact_classes SET class = 'V3' WHERE artifact_prefix = 'REQ' AND artifact_number = {id}"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let raised = app::references::classes::view("REQ", id).await.unwrap();
+    assert_eq!(raised.class, "V3");
+    assert!(raised.proposal.is_none());
+}
+
+/// What one artefact's people dismissed proposes nothing again for that
+/// artefact only: another requirement with the same kind still gets its
+/// proposal (CLS-02.8).
+#[laravel::test]
+async fn a_dismissal_counts_for_its_own_artefact_only(app: Application) {
+    let org = org(&app).await;
+    let (_, first) = requirement(&app, &org, &json!({})).await;
+    let first_id = first["id"].as_u64().unwrap();
+    laravel::db::query!(
+        "UPDATE artifact_classes SET proposal_dismissed = 'iban,mail' \
+         WHERE artifact_prefix = 'REQ' AND artifact_number = {first_id}"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let sections = json!([{ "key": "1", "heading": "Ziel", "text": "Rückfragen an anna.beispiel@example.org." }]);
+    let (status, second) = requirement(&app, &org, &json!({ "sections": sections })).await;
+    assert_eq!(status, 201, "{second}");
+    let show = json!({ "requirement_id": second["id"] });
+    let proposed = proposal(&app, &org.lead, "requirements.show", &show).await;
+    assert_eq!(kinds(&proposed), ["mail"]);
+    // Dismissing it stores its own kinds, not the first artefact's too.
+    let dismiss = json!({ "reference": second["ref"], "kinds": "mail" });
+    let (status, body) = call(&app, &org.lead, "references.class.proposal.dismiss", &dismiss).await;
+    assert_eq!(status, 200, "{body}");
+    let second_id = second["id"].as_u64().unwrap();
+    let stored: Option<String> = laravel::db::query!(
+        "SELECT proposal_dismissed FROM artifact_classes \
+         WHERE artifact_prefix = 'REQ' AND artifact_number = {second_id}"
+    )
+    .scalar()
+    .await
+    .unwrap();
+    assert_eq!(stored.as_deref(), Some("mail"));
+}

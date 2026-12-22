@@ -14,6 +14,7 @@ mod commands;
 pub(crate) mod links;
 pub mod lowering;
 mod org_units;
+pub mod personal_data;
 mod views;
 
 use std::collections::BTreeMap;

@@ -432,6 +432,7 @@ pub async fn create_classed(
         })
         .await?;
         classes::store(PREFIX, page.id, space.id, &class).await?;
+        crate::references::personal_data::propose(PREFIX, page.id, space.id, &format!("{title}\n{content}")).await?;
         let key = format!("{}:page-{}", sync::CREATE_KIND, page.id);
         crate::outbox::record(sync::CREATE_KIND, &key, &json!({ "page": page.id })).await?;
         Ok::<_, laravel::Error>(page)
@@ -513,6 +514,7 @@ pub async fn change(user_id: u64, space_id: u64, page_id: u64, edit: Edit) -> la
                 "the page changed since this version: read it again and repeat the change",
             ));
         }
+        crate::references::personal_data::propose(PREFIX, page.id, space.id, &format!("{title}\n{content}")).await?;
         let key = format!("{kind}:page-{}:{}", page.id, laravel::str::uuid7());
         crate::outbox::record(kind, &key, &json!({ "page": page.id })).await?;
         Ok::<_, laravel::Error>(())
