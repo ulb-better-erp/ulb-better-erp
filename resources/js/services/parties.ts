@@ -4,6 +4,9 @@
 /** A role as the form names it: `expert-2` is an expert of decision point 2. */
 export type RoleChoice = 'product_owner' | 'project_lead' | 'expert-1' | 'expert-2' | 'expert-3' | 'expert-4';
 
+/** A role as the list shows it: a stakeholder submitted the idea (SLC-09.3) and is never named in the form. */
+export type ShownRole = RoleChoice | 'stakeholder';
+
 export const ROLE_CHOICES: RoleChoice[] = [
     'product_owner',
     'project_lead',
@@ -16,7 +19,7 @@ export const ROLE_CHOICES: RoleChoice[] = [
 export interface Party {
     user_id: number;
     name: string;
-    role: 'product_owner' | 'project_lead' | 'expert';
+    role: 'product_owner' | 'project_lead' | 'expert' | 'stakeholder';
     point: number | null;
     label: string;
 }
@@ -38,7 +41,7 @@ export function partiesPath(serviceId: number): string {
 }
 
 /** The form's name for the role of `party`. */
-export function choiceOf(party: Pick<Party, 'role' | 'point'>): RoleChoice {
+export function choiceOf(party: Pick<Party, 'role' | 'point'>): ShownRole {
     return party.role === 'expert' ? (`expert-${party.point ?? 1}` as RoleChoice) : party.role;
 }
 
@@ -56,6 +59,11 @@ export function withParty(parties: Party[], user_id: number, choice: RoleChoice)
 /** The parties without `gone`. */
 export function withoutParty(parties: Party[], gone: Party): Party[] {
     return parties.filter((party) => !(party.user_id === gone.user_id && choiceOf(party) === choiceOf(gone)));
+}
+
+/** Whether an editor may take `party` away: the product owner is replaced, a stakeholder stays. */
+export function removable(party: Pick<Party, 'role'>): boolean {
+    return party.role !== 'product_owner' && party.role !== 'stakeholder';
 }
 
 /** What the server takes from `parties`. */

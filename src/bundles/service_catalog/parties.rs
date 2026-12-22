@@ -3,7 +3,8 @@
 //! `ulb_bundle_service_catalog::parties`.
 //!
 //! * **See them:** whoever reads the draft, each person only if the viewer
-//!   sees that person (RCH-02). The register and the record name nobody.
+//!   sees that person (RCH-02); its editors also see who submitted it as
+//!   an idea (SLC-09.3). The register and the record name nobody.
 //! * **Name them:** [`super::MANAGE`] on the unit that looks after the
 //!   draft; only persons the editor sees, anyone else is refused like an
 //!   unknown account. Naming replaces the set; persons the editor does not
@@ -93,6 +94,23 @@ pub(super) async fn check_owner(creator_id: u64, product_owner: u64) -> laravel:
     Ok(())
 }
 
+/// Stores `user_id` as a stakeholder of draft `id`.
+///
+/// # Errors
+///
+/// A database error.
+pub(super) async fn add_stakeholder(id: u64, user_id: u64) -> laravel::Result<()> {
+    let (now, role) = (laravel::now().timestamp(), Role::Stakeholder.key());
+    db::query!(
+        "INSERT INTO service_parties (service_id, user_id, role, point, created_at, updated_at)
+         VALUES ({id}, {user_id}, {role}, 0, {now}, {now})
+         ON CONFLICT DO NOTHING"
+    )
+    .statement()
+    .await?;
+    Ok(())
+}
+
 /// Stores `product_owner` as the product owner of the new draft `id`.
 ///
 /// # Errors
@@ -125,11 +143,14 @@ pub async fn list(user_id: u64, id: u64) -> laravel::Result<Parties> {
         .await?;
     rows.sort_by_key(|row| (role_of(row), row.id));
     for row in rows {
-        // RCH-02: a person the viewer does not see stays out.
-        if !nameable.contains(&row.user_id) {
+        let Some(role) = role_of(&row) else { continue };
+        // RCH-02: a person the viewer does not see stays out; who submitted
+        // an idea turned to the unit, so its editors see them (SLC-09.3).
+        let addressed = may_edit && role == Role::Stakeholder;
+        if !addressed && !nameable.contains(&row.user_id) {
             continue;
         }
-        let (Some(role), Some(user)) = (role_of(&row), User::find(row.user_id).await?) else {
+        let Some(user) = User::find(row.user_id).await? else {
             continue;
         };
         parties.push(PartyView {
@@ -183,8 +204,9 @@ pub async fn update(user_id: u64, id: u64, naming: &Naming) -> laravel::Result<P
             .get()
             .await?
             .iter()
-            .filter(|row| !nameable.contains(&row.user_id))
             .filter_map(|row| role_of(row).map(|role| (row.user_id, role)))
+            // Stakeholders come with ideas and feedback, never with a naming.
+            .filter(|(person, role)| *role == Role::Stakeholder || !nameable.contains(person))
             .filter(|(_, role)| *role != Role::ProductOwner && !(lead_named && *role == Role::ProjectLead)),
     );
     db::transaction(async |_tx| {
@@ -226,8 +248,9 @@ inventory::submit! {
         bundle: KEY, name: "service_catalog.parties", method: Method::Get, path: "/api/services/{service}/parties",
         status: 200,
         description: "The persons of a service draft (SLC-09): product owner, project lead and the expert group of \
-            each decision point, each with the name if the caller sees that person; for an editor also whom they \
-            may name. For whoever reads the draft.",
+            each decision point, and stakeholders who submitted it as an idea; each with the name if the caller sees \
+            that person, editors also see the stakeholders; for an editor also whom they may name. For whoever reads \
+            the draft.",
         input_schema: || json!({
             "type": "object",
             "properties": { "service": service_property() },

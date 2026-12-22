@@ -42,6 +42,47 @@ pub struct NavGate {
 
 inventory::collect!(NavGate);
 
+/// What a [`PortalSection`] loads for a user.
+pub type SectionFuture = std::pin::Pin<Box<dyn std::future::Future<Output = laravel::Result<Value>> + Send>>;
+
+/// A section another bundle adds to the stakeholder portal `/portal`, such
+/// as the service ideas a person submitted (SLC-09.3): the portal shows it
+/// while that bundle is on and needs no dependency on it.
+#[derive(Debug)]
+pub struct PortalSection {
+    /// The bundle that fills it.
+    pub bundle: &'static str,
+    /// The key the page knows it by.
+    pub key: &'static str,
+    /// Its content for the user with this id.
+    pub load: fn(u64) -> SectionFuture,
+}
+
+inventory::collect!(PortalSection);
+
+/// The portal sections of the bundles that are on, by key, for `user_id`.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn portal_sections(user_id: u64) -> laravel::Result<serde_json::Map<String, Value>> {
+    let switches = super::all_switches().await?;
+    let mut out = serde_json::Map::new();
+    for section in inventory::iter::<PortalSection> {
+        if !rules::is_on(section.bundle, None, &switches, &super::depends_on) {
+            continue;
+        }
+        // A failing section stays out; the portal and its other sections stay.
+        match (section.load)(user_id).await {
+            Ok(content) => {
+                out.insert(section.key.to_owned(), content);
+            }
+            Err(error) => tracing::warn!(section = section.key, ?error, "portal section left out"),
+        }
+    }
+    Ok(out)
+}
+
 /// Every registered entry, sorted by text.
 #[must_use]
 pub fn entries() -> Vec<&'static NavEntry> {

@@ -12,7 +12,8 @@ import {
     type Party,
     partiesPath,
     ROLE_CHOICES,
-    type RoleChoice,
+    removable,
+    type ShownRole,
     withParty,
     withoutParty,
 } from './parties';
@@ -69,7 +70,7 @@ export default function Parties({ serviceId }: { serviceId: number }) {
         void save(withParty(loaded.parties, Number(text(data, 'person')), choice));
     };
 
-    const roleName = (choice: RoleChoice) => t(`services.parties.roles.${choice}`);
+    const roleName = (choice: ShownRole) => t(`services.parties.roles.${choice}`);
 
     return (
         <section aria-labelledby="service-parties-title" className={`${sheet} mt-4 text-sm`}>
@@ -85,7 +86,7 @@ export default function Parties({ serviceId }: { serviceId: number }) {
                             <span>
                                 {t('services.parties.party', { name: party.name, role: roleName(choiceOf(party)) })}
                             </span>
-                            {loaded.may_edit && party.role !== 'product_owner' && (
+                            {loaded.may_edit && removable(party) && (
                                 <ActionButton
                                     uiId={`services.party-remove:${uiKey(`${party.user_id}-${choiceOf(party)}`)}`}
                                     label={t('services.parties.remove', {

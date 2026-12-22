@@ -210,7 +210,7 @@ pub(super) fn no_space_of_service(call: &Call) -> SpaceFuture<'_> {
 }
 
 /// A new draft lies in no space; an unknown or hidden unit answers `404`.
-fn no_space_of_unit(call: &Call) -> SpaceFuture<'_> {
+pub(super) fn no_space_of_unit(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
         // Hidden by a flag (#600) answers like unknown.
         crate::org::require_unit(call.user.id, call.id("owner_unit_id")?).await?;

@@ -6,7 +6,8 @@
 //! role Leitung, named by DACI (#91); the idea "Digitalisierung auf Abruf"
 //! waits ready for decision point 1, which the lead of Abteilung 1.1 may
 //! approve (the team's lead wrote it). Fernleihe has health metrics (SVC-11)
-//! that holders of `service_catalog.health` show on request.
+//! that holders of `service_catalog.health` show on request. The team
+//! takes service ideas from the portal (SLC-09.3).
 
 use serde_json::{Map, Value, json};
 use ulb_bundle_service_catalog::phase::Phase;
@@ -30,7 +31,7 @@ inventory::submit! {
         depends_on: &["core-identity", "core-org", "core-roles"],
         description: "Service catalog: Fernleihe (in operation, public), Discovery-Suche (design, local), \
             Digitalisierung auf Abruf (idea, private, ready for decision point 1), all of Team 1.1.1; role Leitung \
-            approves decision points (DACI); health metrics of Fernleihe",
+            approves decision points (DACI); health metrics of Fernleihe; the team's open idea intake",
         seed: seed_services,
     }
 }
@@ -175,6 +176,8 @@ fn seed_services(_: &DemoContext) -> DemoFuture<'_> {
         ] {
             seed_one(lead.id, team.id, &object(values), phase).await?;
         }
+        // The team takes service ideas from anyone in the library (SLC-09.3).
+        super::ideas::set_intake(lead.id, team.id, "Ideen für Team 1.1.1", true).await?;
         Ok(())
     })
 }

@@ -25,8 +25,8 @@ which many pull requests share.
 |---|---|---|
 | SLC-09.1 | A new draft has a product owner, by default its creator, shown on its page; none is refused | test |
 | SLC-09.2 | Project lead and experts per decision point are named; an unnameable account is refused like an unknown one | test |
-| SLC-09.3 | An idea from the portal becomes a draft in phase 1 with the submitter as stakeholder | gap #709 |
-| SLC-09.4 | An idea lists readable services with a similar name, never a hidden one | gap #709 |
+| SLC-09.3 | An idea from the portal becomes a draft in phase 1 with the submitter as stakeholder | test |
+| SLC-09.4 | An idea lists readable services with a similar name, never a hidden one | test |
 | SLC-09.5 | A draft links one space from phase 2 on; earlier or a second one is refused | gap #709 |
 | SLC-09.6 | The space page shows the linked draft's phase to whoever may read the draft | gap #709 |
 | SLC-09.7 | The draft page shows the space's done and open work items to whoever may read the space | gap #709 |

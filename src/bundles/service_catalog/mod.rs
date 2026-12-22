@@ -25,6 +25,7 @@ mod artifact;
 mod commands;
 mod demo;
 pub mod health;
+pub mod ideas;
 mod models;
 mod page;
 pub mod parties;
@@ -40,7 +41,7 @@ use ulb_core::org::OrgTree;
 use ulb_core::{Classified, InformationClass};
 
 pub use health::{HEALTH, HealthView, IndicatorView};
-pub use models::{Service, ServiceHealth, ServiceParty, ServiceWriter};
+pub use models::{Service, ServiceHealth, ServiceIdeaIntake, ServiceParty, ServiceWriter};
 
 use crate::org::{OrgUnit, load_tree, units_of};
 use crate::registry::BundleEntry;
@@ -359,6 +360,21 @@ pub async fn create(
     }
     tree.check_service_owner(owner_unit_id)
         .map_err(|error| laravel::abort_with(422, error.to_string()))?;
+    let product_owner = product_owner.unwrap_or(creator_id);
+    parties::check_owner(creator_id, product_owner).await?;
+    let id = insert_draft(creator_id, owner_unit_id, input).await?;
+    parties::start(id, product_owner).await?;
+    detail(creator_id, id).await
+}
+
+/// Stores a new draft of `owner_unit_id` with `input` over the defaults,
+/// written by `creator_id`; answers its number.
+///
+/// # Errors
+///
+/// `422` for refused values, a missing name or short description, or a
+/// full catalog; a database error.
+async fn insert_draft(creator_id: u64, owner_unit_id: u64, input: &Map<String, Value>) -> laravel::Result<u64> {
     let definition = definition()?;
     let values = data_set::check(&definition, input).map_err(|refusals| refused(&refusals))?;
     let values = data_set::with_defaults(&definition, &values);
@@ -366,8 +382,6 @@ pub async fn create(
     if !missing.is_empty() {
         return Err(needs(&missing, "a new draft"));
     }
-    let product_owner = product_owner.unwrap_or(creator_id);
-    parties::check_owner(creator_id, product_owner).await?;
     let json = serde_json::to_string(&values).map_err(|error| laravel::abort_with(500, error.to_string()))?;
     let (owner, creator, phase, now) = (
         owner_unit_id.cast_signed(),
@@ -388,8 +402,7 @@ pub async fn create(
     let id =
         id.ok_or_else(|| laravel::abort_with(422, format!("the catalog holds at most {MAX_SERVICES} services")))?;
     record_writer(id.cast_unsigned(), creator_id).await?;
-    parties::start(id.cast_unsigned(), product_owner).await?;
-    detail(creator_id, id.cast_unsigned()).await
+    Ok(id.cast_unsigned())
 }
 
 /// Changes the fields `input` names of service `id`; `null` or an empty

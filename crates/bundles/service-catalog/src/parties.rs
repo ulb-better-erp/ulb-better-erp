@@ -21,6 +21,9 @@ pub enum Role {
     ProjectLead,
     /// Advises at decision point `n` (1 to [`LAST_POINT`]).
     Expert(u8),
+    /// Submitted the idea or is asked for feedback (SLC-09.3): reads a
+    /// narrow view of the draft, never edits it.
+    Stakeholder,
 }
 
 impl Role {
@@ -31,6 +34,7 @@ impl Role {
             Self::ProductOwner => "product_owner",
             Self::ProjectLead => "project_lead",
             Self::Expert(_) => "expert",
+            Self::Stakeholder => "stakeholder",
         }
     }
 
@@ -58,6 +62,7 @@ impl Role {
         match (key, point) {
             ("product_owner", None) => Some(Self::ProductOwner),
             ("project_lead", None) => Some(Self::ProjectLead),
+            ("stakeholder", None) => Some(Self::Stakeholder),
             ("expert", Some(point)) if (1..=LAST_POINT).contains(&point) => Some(Self::Expert(point)),
             _ => None,
         }
@@ -70,6 +75,7 @@ impl Role {
             Self::ProductOwner => "Product Owner".to_owned(),
             Self::ProjectLead => "Projektleitung".to_owned(),
             Self::Expert(point) => format!("Expertengruppe Entscheidungspunkt {point}"),
+            Self::Stakeholder => "Stakeholder".to_owned(),
         }
     }
 }
@@ -140,6 +146,36 @@ fn experts(named: &[(u8, Vec<u64>)], parties: &mut Vec<(u64, Role)>, problems: &
             }
         }
     }
+}
+
+/// The words of a service name that count for a duplicate hint: lower
+/// case, letters and digits, at least four characters.
+fn words(name: &str) -> BTreeSet<String> {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.chars().count() >= 4)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The candidates whose name is similar to `name` (SLC-09.4): they share a
+/// word of four characters or more, or one name holds the other. In the
+/// candidates' order.
+#[must_use]
+pub fn similar<'a, T>(name: &str, candidates: &'a [(T, String)]) -> Vec<&'a T> {
+    let wanted = words(name);
+    let whole = name.trim().to_lowercase();
+    candidates
+        .iter()
+        .filter(|(_, other)| {
+            let other_whole = other.trim().to_lowercase();
+            let holds = !whole.is_empty()
+                && !other_whole.is_empty()
+                && (other_whole.contains(&whole) || whole.contains(&other_whole));
+            holds || !words(other).is_disjoint(&wanted)
+        })
+        .map(|(item, _)| item)
+        .collect()
 }
 
 /// The groups of the five phases in the handbook (SLC-09.13).

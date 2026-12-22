@@ -64,3 +64,16 @@ pub struct ServiceParty {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// The idea intake of a unit (SLC-09.3): open, it takes service ideas.
+#[model(table = "service_idea_intakes")]
+pub struct ServiceIdeaIntake {
+    pub id: u64,
+    pub owner_unit_id: u64,
+    pub name: String,
+    /// Becomes product owner of each idea.
+    pub opened_by: u64,
+    pub open: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
