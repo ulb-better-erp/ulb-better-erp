@@ -21,7 +21,7 @@ import pathlib
 import urllib.error
 import urllib.request
 
-from ulb_plan import dag_of, insert_rows, targets_of
+from ulb_plan import SWEEP_DAG, dag_of, insert_rows, sweep, targets_of
 
 SECRETS = pathlib.Path(os.environ.get("ULB_BI_SECRETS", "/run/bi-secrets"))
 API = os.environ.get("ULB_API_URL", "")
@@ -91,13 +91,21 @@ def rows_of(answer):
 
 
 def deployed():
+    """The deployed pipelines; none when the platform could not say."""
+    return listed() or []
+
+
+def listed():
+    """The deployed pipelines, or None when the platform could not say:
+    then there are no DAGs and no sweep, which would drop every table."""
     if not API or not token():
-        return []
+        return None
     try:
-        return get("/api/bi/deployed-pipelines")["pipelines"]
+        pipelines = get("/api/bi/deployed-pipelines")["pipelines"]
     except Exception:  # no DAGs is safer than a half list
         log.exception("the platform's deployed pipelines could not be read")
-        return []
+        return None
+    return pipelines if isinstance(pipelines, list) else None
 
 
 def run_task(task):
@@ -121,7 +129,11 @@ def build():
     from airflow.providers.standard.operators.python import PythonOperator
     from airflow.sdk import DAG
 
-    pipelines = deployed()
+    pipelines = listed()
+    if pipelines is None:
+        return
+    sweeper = sweep_dag(sweep(pipelines), DAG, PythonOperator)
+    globals()[sweeper.dag_id] = sweeper
     targets = targets_of(pipelines)
     for pipeline in pipelines:
         try:
@@ -130,6 +142,25 @@ def build():
             log.exception("pipeline %s has no DAG", pipeline.get("key"))
             continue
         globals()[dag.dag_id] = dag
+
+
+def sweep_dag(statement, DAG, PythonOperator):
+    """Every hour, the tables no deployed node writes leave the warehouse
+    (B10): the list is the one this DAG was parsed from."""
+    with DAG(
+        dag_id=SWEEP_DAG,
+        description="Drops the tables no deployed pipeline writes",
+        schedule="@hourly",
+        start_date=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
+        catchup=False,
+        tags=["ulb"],
+    ) as dag:
+        PythonOperator(
+            task_id="sweep",
+            python_callable=run_task,
+            op_kwargs={"task": {"kind": "sql", "statements": [statement]}},
+        )
+    return dag
 
 
 def dag_for(spec, DAG, PythonOperator):

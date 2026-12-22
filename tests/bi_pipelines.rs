@@ -983,3 +983,287 @@ async fn the_smoke_tests_list_of_deployed_pipelines_is_the_platforms(app: Applic
         "run with DEMO_ROWS=write, then `npx vp check --fix`, to update {path}"
     );
 }
+
+/// The warehouse's layers as `docker/bi/initdb.sh` creates them: its
+/// block run in the database `warehouse`.
+fn layers_sql() -> String {
+    let text = std::fs::read_to_string("docker/bi/initdb.sh").unwrap();
+    let head = "-d warehouse <<'SQL'\n";
+    let start = text.find(head).expect("the layer block of initdb.sh") + head.len();
+    let end = text[start..].find("\nSQL\n").expect("its end");
+    text[start..start + end].to_owned()
+}
+
+/// The factory's script for `list` on plain PostgreSQL with the demo's
+/// records (`bi/dags/ulb_plan.py --plain`): every pipeline, then the sweep.
+fn plan_script(list: &Value) -> String {
+    let path = std::env::temp_dir().join(format!(
+        "ulb-plan-{}-{:?}.json",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(&path, list.to_string()).unwrap();
+    let out = std::process::Command::new("python3")
+        .args(["-I", "-B", "bi/dags/ulb_plan.py", path.to_str().unwrap()])
+        .args(["--plain", "--fixtures", "bi/pipelines/fixtures/opac_tickets"])
+        .output()
+        .expect("python3 runs");
+    std::fs::remove_file(&path).unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// A warehouse of its own: a fresh database with the layers and logins of
+/// `initdb.sh` (the logins without password, in a transaction that is
+/// rolled back, since roles belong to the whole server).
+struct Lake {
+    server: db::sqlx::postgres::PgConnection,
+    session: Option<db::sqlx::postgres::PgConnection>,
+    name: String,
+}
+
+impl Lake {
+    async fn open() -> Self {
+        use laravel::db::sqlx::Connection as _;
+        let config = laravel::config();
+        let laravel::config::database::Source::Url(url) = &config.database.connections[&config.database.default].source
+        else {
+            panic!("the test database is configured by URL");
+        };
+        let options: db::sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+        let mut server = db::sqlx::postgres::PgConnection::connect_with(&options).await.unwrap();
+        let name = format!("bi_lake_{}_{}", std::process::id(), rand_suffix());
+        Self::exec(&mut server, &format!("CREATE DATABASE {name}")).await;
+        let mut session = db::sqlx::postgres::PgConnection::connect_with(&options.database(&name))
+            .await
+            .unwrap();
+        Self::exec(
+            &mut session,
+            "BEGIN; DO $$ BEGIN \
+               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bi_pipeline') THEN CREATE ROLE bi_pipeline; END IF; \
+               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bi_read_v1') THEN CREATE ROLE bi_read_v1; END IF; \
+               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bi_read_v2') THEN CREATE ROLE bi_read_v2; END IF; \
+             END $$;",
+        )
+        .await;
+        Self::exec(
+            &mut session,
+            &format!("GRANT CONNECT, CREATE ON DATABASE {name} TO bi_pipeline"),
+        )
+        .await;
+        Self::exec(&mut session, &layers_sql()).await;
+        Self {
+            server,
+            session: Some(session),
+            name,
+        }
+    }
+
+    async fn exec(connection: &mut db::sqlx::postgres::PgConnection, sql: &str) {
+        db::sqlx::raw_sql(db::sqlx::AssertSqlSafe(sql.to_owned()))
+            .execute(connection)
+            .await
+            .unwrap_or_else(|error| panic!("{error}: {sql}"));
+    }
+
+    /// Runs `sql` as the pipeline login, as Airflow's tasks do.
+    async fn run(&mut self, sql: &str) {
+        let session = self.session.as_mut().unwrap();
+        Self::exec(session, "SET ROLE bi_pipeline").await;
+        Self::exec(session, sql).await;
+        Self::exec(session, "RESET ROLE").await;
+    }
+
+    /// Every table of a layer, as `schema.table`, sorted.
+    async fn tables(&mut self) -> Vec<String> {
+        db::sqlx::query_scalar(
+            "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+             WHERE c.relkind = 'r' AND (n.nspname IN ('bronze', 'silver') OR n.nspname LIKE 'gold\\_v%') \
+             ORDER BY 1",
+        )
+        .fetch_all(self.session.as_mut().unwrap())
+        .await
+        .unwrap()
+    }
+
+    /// Whether `role` really reads `table`: an attempted read, not a
+    /// privilege lookup (pg_ducklake skips the check, B4).
+    async fn reads(&mut self, role: &str, table: &str) -> bool {
+        let session = self.session.as_mut().unwrap();
+        Self::exec(session, &format!("SAVEPOINT attempt; SET ROLE {role}")).await;
+        let read = db::sqlx::raw_sql(db::sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+            .execute(&mut *session)
+            .await
+            .is_ok();
+        Self::exec(session, "ROLLBACK TO SAVEPOINT attempt; RESET ROLE").await;
+        read
+    }
+
+    async fn close(mut self) {
+        let mut session = self.session.take().unwrap();
+        Self::exec(&mut session, "ROLLBACK").await;
+        drop(session);
+        Self::exec(&mut self.server, &format!("DROP DATABASE {} WITH (FORCE)", self.name)).await;
+    }
+}
+
+fn rand_suffix() -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos()
+}
+
+/// Two deployed pipelines, one per class, planned by the factory: the
+/// V1 pipeline of `file` and the demo pipeline (V2).
+async fn two_classes(app: &Application, org: &Org) -> User {
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/opac", "V2", &org.teams[0]).await;
+    let author = person(org, &[AUTHOR, READ_V2]).await;
+    let second = person(org, &[DEPLOY, VIEW, READ_V2]).await;
+    let demo = std::fs::read_to_string("bi/pipelines/opac_tickets.py").unwrap();
+    for text in [demo, file("open_rows", "Offen", &["component:default/open"])] {
+        assert_eq!(import(app, &author, &text).await.0, 201);
+    }
+    for key in ["opac_tickets", "open_rows"] {
+        assert_eq!(deploy(app, &second, key).await.0, 201);
+    }
+    second
+}
+
+/// The layers of `initdb.sh` filled by the factory's plan: each reader
+/// tries every table of the warehouse and reads exactly the gold schemas up
+/// to its class, never bronze or silver (B4, #376).
+#[laravel::test]
+async fn each_class_reads_gold_only_through_its_own_reader_req_pipe_06_1_e7eb(app: Application) {
+    let org = org().await;
+    let second = two_classes(&app, &org).await;
+    let script = plan_script(&deployed(&app, &second).await);
+    let mut lake = Lake::open().await;
+    lake.run(&script).await;
+    let tables = lake.tables().await;
+    assert_eq!(
+        tables,
+        [
+            "bronze.open_rows",
+            "bronze.tickets",
+            "gold_v1.open_rows",
+            "gold_v2.opac_tickets_per_day",
+            "silver.tickets"
+        ]
+    );
+    for (reader, class) in [("bi_read_v1", 1), ("bi_read_v2", 2)] {
+        for table in &tables {
+            let up_to_class = table
+                .strip_prefix("gold_v")
+                .and_then(|rest| rest.split('.').next())
+                .is_some_and(|level| level.parse::<u8>().unwrap() <= class);
+            assert_eq!(lake.reads(reader, table).await, up_to_class, "{reader} reading {table}");
+        }
+    }
+    lake.close().await;
+}
+
+/// A table no deployed node writes leaves every layer on the next run:
+/// one made by hand, and the tables of a pipeline whose source rose to V4,
+/// which the platform's list leaves out (B10, #376).
+#[laravel::test]
+async fn a_table_no_deployed_pipeline_writes_leaves_every_layer_on_the_next_run(app: Application) {
+    let org = org().await;
+    let second = two_classes(&app, &org).await;
+    let mut lake = Lake::open().await;
+    lake.run("CREATE TABLE bronze.stale (doc json); CREATE TABLE gold_v1.stale AS SELECT 1 AS n")
+        .await;
+    lake.run(&plan_script(&deployed(&app, &second).await)).await;
+    assert_eq!(lake.tables().await.len(), 5, "the stale tables are gone");
+    assert!(!lake.tables().await.iter().any(|table| table.ends_with(".stale")));
+
+    service("component:default/open", "V4", &org.teams[0]).await;
+    let list = deployed(&app, &second).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    lake.run(&plan_script(&list)).await;
+    assert_eq!(
+        lake.tables().await,
+        ["bronze.tickets", "gold_v2.opac_tickets_per_day", "silver.tickets"]
+    );
+    lake.run(&plan_script(&json!([]))).await;
+    assert_eq!(
+        lake.tables().await,
+        Vec::<String>::new(),
+        "nothing deployed, nothing kept"
+    );
+    lake.close().await;
+}
+
+/// The first pipeline (the demo) fills one table per layer of the
+/// warehouse: raw records in bronze, one row per ticket in silver, the
+/// counts in the gold schema of its class.
+#[laravel::test]
+async fn the_demo_pipeline_fills_bronze_silver_and_gold_req_bi_03_1_a210(app: Application) {
+    let org = org().await;
+    let second = two_classes(&app, &org).await;
+    let mut lake = Lake::open().await;
+    lake.run(&plan_script(&deployed(&app, &second).await)).await;
+    let mut counts = Vec::new();
+    for table in ["bronze.tickets", "silver.tickets", "gold_v2.opac_tickets_per_day"] {
+        let count: i64 = db::sqlx::query_scalar(db::sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+            .fetch_one(lake.session.as_mut().unwrap())
+            .await
+            .unwrap();
+        counts.push(count);
+    }
+    let records = std::fs::read_to_string("bi/pipelines/fixtures/opac_tickets/bronze_tickets.json").unwrap();
+    let records = serde_json::from_str::<Vec<Value>>(&records).unwrap().len();
+    assert_eq!(counts, [records as i64, records as i64, 3]);
+    lake.close().await;
+}
+
+/// Airflow's one DAG factory (`bi/dags/ulb_factory.py`, Airflow's classes
+/// stood in) turns the platform's list into one DAG per deployed pipeline,
+/// one task per node, plus the sweep; no DAG of its own.
+#[laravel::test]
+async fn every_deployed_pipeline_runs_through_the_one_dag_factory_req_pipe_05_1_09f0(app: Application) {
+    let org = org().await;
+    let second = two_classes(&app, &org).await;
+    let path = std::env::temp_dir().join(format!("ulb-factory-{}.json", std::process::id()));
+    std::fs::write(&path, deployed(&app, &second).await.to_string()).unwrap();
+    let code = r#"
+import json, sys
+sys.path.insert(0, "bi/dags")
+import test_ulb_dags
+factory = test_ulb_dags.factory()
+
+class Dag(test_ulb_dags.Stand):
+    def __enter__(self):
+        Dag.current, self.tasks = self, []
+        return self
+
+class Operator(test_ulb_dags.Stand):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        Dag.current.tasks.append(self.task_id)
+
+sys.modules["airflow.sdk"].DAG = Dag
+sys.modules["airflow.providers.standard.operators.python"].PythonOperator = Operator
+listed = json.load(open(sys.argv[1]))
+factory.listed = lambda: listed
+factory.build()
+made = [d for d in test_ulb_dags.Stand.made if isinstance(d, Dag)]
+print(json.dumps({d.dag_id: sorted(d.tasks) for d in made}))
+"#;
+    let out = std::process::Command::new("python3")
+        .args(["-I", "-B", "-c", code, path.to_str().unwrap()])
+        .output()
+        .expect("python3 runs");
+    std::fs::remove_file(&path).unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let dags: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        dags,
+        json!({
+            "ulb_opac_tickets": ["bronze_tickets", "gold_opac_tickets_per_day", "silver_tickets"],
+            "ulb_open_rows": ["bronze_open_rows", "gold_open_rows"],
+            "ulb_sweep": ["sweep"],
+        })
+    );
+}

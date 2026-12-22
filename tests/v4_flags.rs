@@ -225,6 +225,56 @@ async fn a_flag_hides_the_artifact_for_everyone_but_the_reviewer(app: Applicatio
     );
 }
 
+/// A technical account never sees a flagged artifact, even with the review
+/// key: its token feeds Airflow's bronze layer and zone V3, and the next
+/// run must drop the artifact from every layer (B10, #376).
+#[laravel::test]
+async fn a_technical_account_never_reviews_even_with_the_key(app: Application) {
+    let org = org().await;
+    let token = app::registry::reader::issue("airflow@bi.example.test", "Airflow (BI)")
+        .await
+        .unwrap()
+        .unwrap();
+    let bot = User::first_where(User::email.eq("airflow@bi.example.test"))
+        .await
+        .unwrap()
+        .unwrap();
+    let role = Role::first_where(Role::org_unit_id.eq(org.root.id))
+        .await
+        .unwrap()
+        .unwrap();
+    create!(RoleAssignment {
+        role_id: role.id,
+        user_id: bot.id,
+        org_unit_id: org.root.id
+    })
+    .await
+    .unwrap();
+    let seen = async |reference: &str| {
+        app.get(format!("/api/references/{reference}"))
+            .header("authorization", format!("Bearer {token}"))
+            .header("accept", "application/json")
+            .await
+            .status()
+            .as_u16()
+    };
+    assert!(app::v4_flags::is_reviewer(org.reviewer.id).await.unwrap());
+    assert!(
+        !app::v4_flags::is_reviewer(bot.id).await.unwrap(),
+        "holds the key, but is technical"
+    );
+    assert_eq!(seen("VF-1").await, 200, "nothing flagged yet");
+    let flagger = user().await;
+    assert_eq!(
+        post(&app, &flagger, "/api/v4-flags", json!({ "reference": "VF-1" }))
+            .await
+            .0,
+        201
+    );
+    assert_eq!((seen("VF-1").await, seen("VF-2").await), (404, 200));
+    assert_eq!(get(&app, &org.reviewer, "/api/references/VF-1").await.0, 200);
+}
+
 #[laravel::test]
 async fn a_hidden_or_unknown_artifact_cannot_be_flagged_and_a_second_flag_is_refused(app: Application) {
     let org = org().await;

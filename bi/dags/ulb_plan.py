@@ -6,8 +6,8 @@ library only, so the factory (``ulb_factory.py``) and the tests share it.
 Usage: python3 -I -B bi/dags/ulb_plan.py <deployed.json> [--plain] [--fixtures <dir>]
 
 Prints the whole plan as one SQL script, every pipeline after the ones it
-reads from: a source node loads ``<dir>/<node>.json`` instead of calling
-the platform. ``--plain`` leaves out ``USING ducklake``, for PostgreSQL
+reads from, then the sweep of tables no deployed node writes: a source
+node loads ``<dir>/<node>.json`` instead of calling the platform. ``--plain`` leaves out ``USING ducklake``, for PostgreSQL
 without pg_ducklake (BI-02: every pipeline also runs there).
 
 The platform decides every table: the target of a node (bronze, silver or
@@ -158,6 +158,36 @@ def insert_rows(table, rows):
     ]
 
 
+SWEEP_DAG = "ulb_sweep"
+
+
+def sweep(deployed):
+    """One statement dropping every table of a layer that no node of the
+    deployed pipelines writes (B10, P8): a pipeline taken back, or left out
+    because a source rose to V4 or left the catalog, loses its rows in every
+    layer on the next sweep, not only its DAG. The engine's own schemas
+    (``ducklake``) stay; so does a partition, which goes with its table."""
+    kept = sorted({(t["schema"], t["table"]) for p in deployed for t in p["targets"]})
+    rows = ", ".join(f"('{ident(schema)}', '{ident(table)}')" for schema, table in kept)
+    keep = (
+        f"\n          AND (n.nspname, c.relname) NOT IN (VALUES {rows})" if rows else ""
+    )
+    return f"""DO $ulb$
+DECLARE
+    stale record;
+BEGIN
+    FOR stale IN
+        SELECT n.nspname, c.relname
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind = 'r' AND NOT c.relispartition
+          AND (n.nspname IN ('bronze', 'silver') OR n.nspname ~ '^gold_v[0-9]+$'){keep}
+    LOOP
+        EXECUTE format('DROP TABLE %I.%I', stale.nspname, stale.relname);
+    END LOOP;
+END
+$ulb$;"""
+
+
 def script(deployed, ducklake, fixtures):
     yield "CREATE SCHEMA IF NOT EXISTS bronze;"
     yield "CREATE SCHEMA IF NOT EXISTS silver;"
@@ -170,6 +200,7 @@ def script(deployed, ducklake, fixtures):
             path = pathlib.Path(fixtures or ".") / f"{task['task_id']}.json"
             if task["kind"] == "source" and fixtures and path.is_file():
                 yield from insert_rows(task["table"], json.loads(path.read_text()))
+    yield sweep(deployed)
 
 
 def main(argv):

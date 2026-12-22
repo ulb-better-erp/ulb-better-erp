@@ -88,4 +88,30 @@ rows=$(printf 'SET client_min_messages = warning;\nBEGIN;\n%s\nSELECT count(*) F
     $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse) || fail "the demo pipeline fails on the warehouse"
 [ "$rows" = 3 ] || fail "the demo gold table holds $rows rows, expected 3"
 
+echo "Every reader tries every table of the filled warehouse: gold up to its class only (B4, #376)"
+printf 'SET client_min_messages = warning;\n%s\n' "$script" |
+    $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse > /dev/null || fail "the demo pipeline does not commit"
+tables=$(sql postgres "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND (n.nspname IN ('bronze', 'silver') OR n.nspname ~ '^gold_v[0-9]+$') ORDER BY 1")
+[ "$(echo "$tables" | wc -l)" = 3 ] || fail "the demo should leave 3 tables, found: $tables"
+for table in $tables; do
+    for level in 1 2; do
+        case "$table" in gold_v[1-$level].*) want=yes ;; *) want=no ;; esac
+        if allowed "bi_read_v$level" "$table"; then got=yes; else got=no; fi
+        [ "$got" = "$want" ] || fail "bi_read_v$level reading $table: expected $want, got $got"
+    done
+done
+lake=$(sql postgres "SELECT string_agg(n.nspname || '.' || c.relname, ',') FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_am a ON a.oid = c.relam
+    WHERE n.nspname ~ '^gold_v[0-9]+$' AND a.amname = 'ducklake'")
+[ -z "$lake" ] || fail "gold tables in DuckLake, which ignores grants: $lake"
+
+echo "The sweep drops every table no deployed pipeline writes, DuckLake ones too (B10, #376)"
+echo '[]' > "${TMPDIR:-/tmp}/ulb-none.json"
+{ echo 'SET client_min_messages = warning;'; python3 -I -B bi/dags/ulb_plan.py "${TMPDIR:-/tmp}/ulb-none.json"; } |
+    $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse > /dev/null || fail "the sweep fails"
+left=$(sql postgres "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND (n.nspname IN ('bronze', 'silver') OR n.nspname ~ '^gold_v[0-9]+$')")
+[ "$left" = 0 ] || fail "$left tables stay after the sweep of an empty plan"
+
 echo "BI smoke passed"

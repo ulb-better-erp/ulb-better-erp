@@ -124,6 +124,27 @@ class Plan(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ulb_plan.insert_rows("bronze.raw", [{"a": bad}])
 
+    def test_the_sweep_keeps_exactly_the_deployed_tables(self):
+        statement = ulb_plan.sweep([GOOD])
+        self.assertIn(
+            "NOT IN (VALUES ('bronze', 'raw'), ('gold_v2', 'per_day'), ('silver', 'clean'))",
+            statement,
+        )
+        self.assertIn("n.nspname IN ('bronze', 'silver')", statement)
+        self.assertIn("n.nspname ~ '^gold_v[0-9]+$'", statement)
+        self.assertNotIn(
+            "NOT IN", ulb_plan.sweep([]), "nothing deployed: every table goes"
+        )
+        bad = pipeline("bad", [SOURCE], {"raw": "bronze"})
+        bad["targets"][0]["table"] = "x'); DROP TABLE y; --"
+        with self.assertRaises(ValueError):
+            ulb_plan.sweep([bad])
+
+    def test_the_script_sweeps_after_every_pipeline(self):
+        lines = list(ulb_plan.script([GOOD], True, None))
+        self.assertEqual(lines[-1], ulb_plan.sweep([GOOD]))
+        self.assertEqual(sum("DO $ulb$" in line for line in lines), 1)
+
     def test_records_load_as_values_in_chunks(self):
         self.assertEqual(ulb_plan.insert_rows("bronze.raw", []), [])
         one = ulb_plan.insert_rows("bronze.raw", [{"a": "$ulb$"}])
@@ -183,11 +204,48 @@ class Factory(unittest.TestCase):
     def test_one_broken_pipeline_never_stops_the_others(self):
         f = factory()
         f.deployed = lambda: [BROKEN, GOOD]
+        f.listed = f.deployed
         f.build()
         self.assertIn("ulb_good", vars(f))
         self.assertNotIn("ulb_broken", vars(f))
         tasks = {s.task_id: s.after for s in Stand.made if hasattr(s, "task_id")}
         self.assertEqual(tasks["per_day"], ["clean"])
+
+    def test_without_a_list_there_is_no_sweep(self):
+        f = factory()
+        self.assertIsNone(f.listed())
+        f.build()
+        self.assertEqual(Stand.made, [], "no DAG, and no sweep dropping every table")
+
+    def test_the_sweep_runs_hourly_with_the_list_it_was_parsed_from(self):
+        for listed in [[GOOD], []]:
+            f = factory()
+            f.listed = lambda listed=listed: listed
+            f.build()
+            sweeper = vars(f)[ulb_plan.SWEEP_DAG]
+            self.assertEqual(sweeper.schedule, "@hourly")
+            task = next(s for s in Stand.made if getattr(s, "task_id", "") == "sweep")
+            self.assertEqual(
+                task.op_kwargs["task"]["statements"], [ulb_plan.sweep(listed)]
+            )
+
+    def test_a_list_that_is_none_or_broken_is_no_list(self):
+        f = factory()
+        f.API = "http://127.0.0.1:9"
+        f.token = lambda: "t0ken"
+        for answer in [{"pipelines": "x"}, {"pipelines": None}]:
+            f.get = lambda _path, answer=answer: answer
+            self.assertIsNone(f.listed())
+            self.assertEqual(f.deployed(), [])
+        f.get = lambda _path: {"pipelines": [GOOD]}
+        self.assertEqual(f.listed(), [GOOD])
+        self.assertEqual(f.deployed(), [GOOD])
+
+        def broken(_path):
+            raise OSError("down")
+
+        f.get = broken
+        self.assertIsNone(f.listed())
 
     def test_records_are_one_list(self):
         f = factory()
