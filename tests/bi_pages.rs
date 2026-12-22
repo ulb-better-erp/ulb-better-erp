@@ -6,6 +6,7 @@ mod bi_fixture;
 mod doors;
 
 use app::bundles::bi_platform::dashboards::EDIT;
+use app::bundles::bi_platform::llm::MANAGE_LLM;
 use app::models::User;
 use bi_fixture::{command, dataset, gold_table, org, person, service};
 use laravel::model::create;
@@ -15,6 +16,7 @@ use ulb_core::zone::data_access::READ_V2;
 
 struct Board {
     space: app::spaces::Space,
+    root: app::org::OrgUnit,
     editor: User,
     reader: User,
     member: User,
@@ -36,6 +38,7 @@ async fn board() -> Board {
     .unwrap();
     Board {
         space,
+        root: org.root.clone(),
         editor: person(a, &[EDIT, READ_V2], a, &org.root).await,
         reader: person(a, &[READ_V2], a, &org.root).await,
         member: person(a, &[], a, &org.root).await,
@@ -182,6 +185,27 @@ async fn the_builder_works_without_any_llm_provider_req_bi_09_2_b5d8(app: Applic
         page.prop("spaces"),
         Some(&json!([{ "id": board.space.id, "name": "Katalog" }]))
     );
+    assert_eq!(page.prop("chat"), Some(&json!(false)), "no provider, no chat to offer");
+    let admin = person(&board.root, &[MANAGE_LLM], &board.root, &board.root).await;
+    let key = std::env::temp_dir().join(format!("llm-pages-key-{}", std::process::id()));
+    std::fs::write(&key, "sk-pages-test").unwrap();
+    let provider = json!({
+        "name": "intern", "base_url": "https://llm.example.org/v1", "models": ["klein"], "default_model": "klein",
+        "key_file": key.to_string_lossy(), "daily_tokens_per_person": 1000, "monthly_tokens": 10_000, "is_default": true,
+    });
+    let (status, body) = doors::rest(&app, &admin, command("bi_platform.llm.providers.save"), &provider).await;
+    assert_eq!(status, 200, "{body}");
+    let page = app
+        .get(format!("/bi/builder?space={}", board.space.id))
+        .acting_as(&board.editor)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert_eq!(
+        page.prop("chat"),
+        Some(&json!(true)),
+        "a default provider: the chat is offered"
+    );
     let id = dashboard(&app, &board).await;
     let page = app
         .get(format!("/bi/builder?dashboard={id}"))
@@ -225,6 +249,10 @@ async fn a_switched_off_space_is_left_out_like_the_commands_do(app: Application)
         .await
         .assert_status(404);
     app.get(format!("/bi/dashboards/{id}"))
+        .acting_as(&board.editor)
+        .await
+        .assert_status(404);
+    app.get(format!("/bi/builder?copy={id}"))
         .acting_as(&board.editor)
         .await
         .assert_status(404);

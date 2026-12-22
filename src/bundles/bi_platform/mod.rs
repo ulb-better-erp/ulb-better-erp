@@ -8,12 +8,12 @@
 //!   everyone) reaches the class of every source. Hidden and missing
 //!   datasets answer the same `404`; lists leave hidden ones out without a
 //!   count.
-//! * **Register a dataset:** [`MANAGE`] on the root. Every dataset names at
-//!   least one source service of the catalog.
+//! * **Register a dataset:** [`MANAGE`] on the root; it names catalog services.
 //!
 //! Dataset rules: crate `ulb_bundle_bi_platform`; a service's data class:
 //! `crate::bundles::software_catalog::data_class` (#368).
 
+pub mod certified;
 mod commands;
 mod console;
 mod datasets;

@@ -65,3 +65,57 @@ test('a refused spec names the path and the rule', async ({ page }) => {
     await page.getByRole('button', { name: 'Prüfen und Vorschau' }).click();
     await expect(page.getByRole('alert')).toContainText('tiles:');
 });
+
+// The provider's answer is recorded at the browser (no live model in CI); the server's side of the chat is tested in
+// tests/bi_chat.rs (BI-16, BI-15.2). Here: the person asks, takes the proposal over, checks and saves it.
+test('a chat proposal is taken over, checked and saved as a dashboard @BI-08.1:fc34', async ({ page }, info) => {
+    const title = `Chat ${info.project.name}`;
+    const proposal = {
+        spec: 'ulb-dashboard/1',
+        title,
+        tiles: [
+            {
+                id: 't1',
+                title: 'Tickets je Woche und Kanal',
+                query: {
+                    model: 'opac_tickets_per_day',
+                    measures: ['tickets'],
+                    dimensions: ['channel'],
+                    time: { grain: 'week', range: 'last_90_days' },
+                },
+                chart: { kind: 'line', x: 'time', y: 'tickets', color: 'channel' },
+            },
+        ],
+    };
+    await page.route('**/api/bi/chat', (route) =>
+        route.fulfill({ json: { answer: 'Eine Linie je Kanal.', proposal, stopped: null } }),
+    );
+    await page.goto('/bi');
+    await page
+        .getByRole('link', { name: /^Neue Auswertung in / })
+        .first()
+        .click();
+    await page.getByLabel('Was möchten Sie sehen?').fill('Tickets pro Kanal der letzten 90 Tage als Linie');
+    await page.getByRole('button', { name: 'Fragen' }).click();
+    await expect(page.getByRole('list', { name: 'Bisheriger Chat' })).toContainText('Eine Linie je Kanal.');
+    await page.getByRole('button', { name: 'Vorschlag übernehmen' }).click();
+    await expect(page.getByRole('list', { name: 'Kacheln' })).toContainText('Tickets je Woche und Kanal (Linie)');
+    await page.getByRole('button', { name: 'Prüfen und Vorschau' }).click();
+    await expect(page.getByRole('status')).toHaveText('Die Auswertung ist gültig.');
+    await page.getByRole('button', { name: 'Auswertung speichern' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(page.getByRole('region', { name: 'Tickets je Woche und Kanal' })).toBeVisible();
+});
+
+// The demo's provider points at a local model that CI does not run, so the chat fails here and says so.
+test('a chat without a reachable provider says so and the builder still works', async ({ page }) => {
+    await page.goto('/bi');
+    await page
+        .getByRole('link', { name: /^Neue Auswertung in / })
+        .first()
+        .click();
+    await page.getByLabel('Was möchten Sie sehen?').fill('Tickets je Kanal');
+    await page.getByRole('button', { name: 'Fragen' }).click();
+    await expect(page.getByRole('alert')).toContainText(/kein Sprachmodell eingerichtet|Der Chat ist fehlgeschlagen/);
+    await expect(page.getByRole('button', { name: 'Kachel hinzufügen' })).toBeEnabled();
+});

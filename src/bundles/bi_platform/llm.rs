@@ -270,6 +270,24 @@ pub(super) async fn store_provider(provider: &Provider) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Whether the chat can be offered: a default provider is configured and
+/// the zone admits one, so a page shows no chat the command refuses.
+/// Whether the provider answers shows only when asked.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn chat_offered() -> laravel::Result<bool> {
+    if refuse_in(ZONE).is_err() {
+        return Ok(false);
+    }
+    match provider(None).await {
+        Ok(_) => Ok(true),
+        Err(error) if error.status() == 404 => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// Provider `name`, or the default one; `404` when there is none.
 ///
 /// # Errors

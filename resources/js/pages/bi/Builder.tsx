@@ -19,6 +19,7 @@ import { t, type TextKey } from '../../i18n';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionButton, ActionLink, Alert, Field, Select, TextArea } from '../../ui/controls';
+import { clearSent } from '../../ui/fields';
 import { primaryAction } from '../../ui/surfaces';
 
 interface Props {
@@ -26,6 +27,10 @@ interface Props {
     dashboard: { id: number; title: string; latest: number; spec: Spec } | null;
     spaces: { id: number; name: string }[];
     space: number | null;
+    /** The spec of a dashboard to copy, such as a certified one (issue 417). */
+    start: Spec | null;
+    /** Whether a provider is configured for the chat (issue 416); without one the page offers no chat. */
+    chat: boolean;
 }
 
 const field =
@@ -230,9 +235,106 @@ function TileList({ spec, onRemove }: { spec: Spec; onRemove: (id: string) => vo
     );
 }
 
+interface ChatEntry {
+    role: 'user' | 'assistant';
+    content: string;
+}
+
+interface Turn {
+    answer: string | null;
+    proposal: Spec | null;
+    stopped: string | null;
+}
+
+/**
+ * The chat (issue 416, BI-08): a question goes to the configured LLM, which may only call the person's own
+ * commands; a proposed spec is taken over into the builder, and saving stays the person's click.
+ */
+function ChatPanel({ onProposal }: { onProposal: (spec: Spec) => void }) {
+    const [question, setQuestion] = useState('');
+    const [history, setHistory] = useState<ChatEntry[]>([]);
+    const [proposal, setProposal] = useState<Spec | null>(null);
+    const [failure, setFailure] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+
+    async function ask() {
+        const sent = question;
+        setBusy(true);
+        setFailure(null);
+        try {
+            const turn = (await command('POST', '/api/bi/chat', { question: sent, history })) as Turn;
+            const answer = turn.answer ?? (turn.proposal ? t('bi.chat.proposed') : t('bi.chat.noAnswer'));
+            setHistory([...history, { role: 'user', content: sent }, { role: 'assistant', content: answer }]);
+            setProposal(turn.proposal);
+            setQuestion(clearSent(sent));
+        } catch (error) {
+            setFailure(
+                error instanceof CommandError && error.status === 404
+                    ? t('bi.chat.noProvider')
+                    : t('bi.chat.failed', { message: error instanceof Error ? error.message : String(error) }),
+            );
+        }
+        setBusy(false);
+    }
+
+    return (
+        <section aria-label={t('bi.chat.title')} className="mb-4">
+            <h2 className="mb-2 text-lg font-semibold">{t('bi.chat.title')}</h2>
+            {history.length > 0 && (
+                <ol aria-label={t('bi.chat.history')} className="mb-2 space-y-2 text-sm">
+                    {history.map((entry, index) => (
+                        <li key={index}>
+                            <span className="font-semibold">
+                                {entry.role === 'user' ? t('bi.chat.you') : t('bi.chat.model')}
+                            </span>{' '}
+                            {entry.content}
+                        </li>
+                    ))}
+                </ol>
+            )}
+            <div className="mb-2 flex flex-wrap items-end gap-2">
+                <label className={label}>
+                    {t('bi.chat.question')}
+                    <Field
+                        uiId="bi.chat.question"
+                        label={t('bi.chat.question')}
+                        labelled
+                        value={question}
+                        maxLength={2000}
+                        onChange={(event) => setQuestion(event.target.value)}
+                        className={field}
+                    />
+                </label>
+                <ActionButton
+                    uiId="bi.chat.ask"
+                    label={t('bi.chat.ask')}
+                    disabledReason={busy ? t('ui.busy') : question.trim() === '' ? t('bi.chat.empty') : null}
+                    className={secondary}
+                    onPress={() => void ask()}
+                />
+                {proposal !== null && (
+                    <ActionButton
+                        uiId="bi.chat.take"
+                        label={t('bi.chat.take')}
+                        className={`${primaryAction} px-4 py-2`}
+                        onPress={() => {
+                            onProposal(proposal);
+                            setProposal(null);
+                        }}
+                    />
+                )}
+            </div>
+            {failure !== null && <Alert>{failure}</Alert>}
+        </section>
+    );
+}
+
 // The manual builder (issue 414, BI-12): the same spec and validator as the chat, usable without any LLM.
-export default function Builder({ models, dashboard, spaces, space }: Props) {
-    const [spec, setSpec] = useState<Spec>(() => dashboard?.spec ?? emptySpec(''));
+export default function Builder({ models, dashboard, spaces, space, start, chat }: Props) {
+    const [spec, setSpec] = useState<Spec>(
+        () =>
+            dashboard?.spec ?? (start ? { ...start, title: t('bi.copyTitle', { title: start.title }) } : emptySpec('')),
+    );
     const [form, setForm] = useState<TileForm>(() => firstForm(models));
     const [spaceId, setSpaceId] = useState(String(space ?? spaces[0]?.id ?? ''));
     const [errors, setErrors] = useState<SpecError[] | null>(null);
@@ -321,6 +423,7 @@ export default function Builder({ models, dashboard, spaces, space }: Props) {
                     />
                 )}
             </div>
+            {chat && <ChatPanel onProposal={change} />}
             <TileList spec={spec} onRemove={(id) => change(withoutTile(spec, id))} />
             <TileFields models={models} form={form} onChange={setForm} />
             <ActionButton
