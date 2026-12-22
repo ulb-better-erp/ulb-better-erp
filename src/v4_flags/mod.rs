@@ -93,12 +93,21 @@ impl Refusal {
     }
 }
 
-/// Whether `user_id` holds the review key on the root unit.
+/// Whether `user_id` holds the review key on the root unit. A technical
+/// account never reviews, even with the key: its token feeds other systems
+/// (Airflow's bronze layer, zone V3), and a flagged artifact must vanish
+/// from them on their next run (B10 of `okf/architecture/bi-platform.md`).
 ///
 /// # Errors
 ///
 /// A database error.
 pub async fn is_reviewer(user_id: u64) -> laravel::Result<bool> {
+    let technical = crate::models::User::find(user_id)
+        .await?
+        .is_none_or(|user| user.account_kind() == crate::identity::account::AccountKind::Technical);
+    if technical {
+        return Ok(false);
+    }
     let tree = load_tree().await?;
     let Some(root) = tree.root() else { return Ok(false) };
     Ok(crate::roles::actor(user_id).await?.holds(&tree, REVIEW, root))

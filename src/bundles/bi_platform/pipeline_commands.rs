@@ -178,7 +178,8 @@ inventory::submit! {
         status: 200,
         description: "Lists the deployed pipelines the caller may see, each with its deployed version, spec and \
             the table every node writes (gold in the schema of its computed class). The DAG factory of Airflow \
-            reads this with its technical account.",
+            reads this with its technical account; `complete` says whether the caller sees every deployed \
+            pipeline, and only then does Airflow drop tables no pipeline writes.",
         input_schema: no_input, run: run_deployed,
     }
 }
@@ -296,7 +297,10 @@ fn run_deploy(call: Call) -> CommandFuture {
 }
 
 fn run_deployed(call: Call) -> CommandFuture {
-    Box::pin(async move { Ok(json!({ "pipelines": to_json(deployed(call.user.id).await?)? })) })
+    Box::pin(async move {
+        let (pipelines, complete) = deployed(call.user.id).await?;
+        Ok(json!({ "pipelines": to_json(pipelines)?, "complete": complete }))
+    })
 }
 
 #[derive(Debug, Deserialize)]

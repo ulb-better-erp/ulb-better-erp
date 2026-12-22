@@ -124,6 +124,43 @@ class Plan(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ulb_plan.insert_rows("bronze.raw", [{"a": bad}])
 
+    def test_the_sweep_keeps_exactly_the_deployed_tables(self):
+        for statement in [ulb_plan.sweep([GOOD]), ulb_plan.stale_query([GOOD])]:
+            self.assertIn("ORDER BY c.relkind IN ('v', 'm') DESC", statement)
+            self.assertIn(
+                "NOT IN (VALUES ('bronze', 'raw'), ('gold_v2', 'per_day'), "
+                "('silver', 'clean'))",
+                statement,
+            )
+            self.assertIn("n.nspname IN ('bronze', 'silver')", statement)
+            self.assertIn("n.nspname ~ '^gold_v[0-9]+$'", statement)
+            self.assertIn("c.relkind IN ('r', 'p', 'v', 'm', 'f')", statement)
+        self.assertNotIn("NOT IN", ulb_plan.sweep([]), "nothing deployed: all goes")
+        for table in ["x'); DROP TABLE y; --", "1x", "_x", "Raw", "é", "a" * 64, None]:
+            bad = pipeline("bad", [{**SOURCE, "name": "odd"}], {"odd": "bronze"})
+            bad["targets"][0]["table"] = table
+            with self.assertRaises(ValueError, msg=table):
+                ulb_plan.ident(table)
+            self.assertEqual(
+                ulb_plan.sweep([bad, GOOD]),
+                ulb_plan.sweep([GOOD]),
+                "an odd name is left out, the others are kept and swept",
+            )
+        self.assertEqual(ulb_plan.sweep([{"key": "x"}, GOOD]), ulb_plan.sweep([GOOD]))
+        self.assertEqual(ulb_plan.ident("a" * 63), "a" * 63)
+
+    def test_the_script_sweeps_after_every_pipeline_then_cleans_the_lake(self):
+        lines = list(ulb_plan.script([GOOD], True, None, "0 seconds"))
+        self.assertEqual(lines[-3], ulb_plan.sweep([GOOD]))
+        self.assertEqual(lines[-2:], ulb_plan.lake_cleanup("0 seconds"))
+        self.assertIn("cleanup_old_files('0 seconds')", lines[-1])
+        self.assertEqual(sum("DO $ulb$" in line for line in lines), 1)
+        plain = list(ulb_plan.script([GOOD], False, None))
+        self.assertEqual(plain[-1], ulb_plan.sweep([GOOD]), "no DuckLake, no cleanup")
+        for bad in ["1 hour'); DROP TABLE x; --", "1 week", ""]:
+            with self.assertRaises(ValueError, msg=bad):
+                ulb_plan.lake_cleanup(bad)
+
     def test_records_load_as_values_in_chunks(self):
         self.assertEqual(ulb_plan.insert_rows("bronze.raw", []), [])
         one = ulb_plan.insert_rows("bronze.raw", [{"a": "$ulb$"}])
@@ -208,6 +245,7 @@ class Factory(unittest.TestCase):
     def test_one_broken_pipeline_never_stops_the_others(self):
         f = factory()
         f.deployed = lambda: [BROKEN, GOOD]
+        f.listed = f.deployed
         f.build()
         self.assertIn("ulb_good", vars(f))
         self.assertNotIn("ulb_broken", vars(f))
@@ -218,12 +256,149 @@ class Factory(unittest.TestCase):
         """Airflow renders an operator's `template_fields` with Jinja; the
         statements are checked SQL, so no operator of the factory has one."""
         f = factory()
-        f.deployed = lambda: [GOOD]
+        f.listed = lambda: [GOOD]
         f.build()
         made = [s for s in Stand.made if hasattr(s, "task_id")]
-        self.assertTrue(made)
+        self.assertIn("sweep", [s.task_id for s in made])
+        self.assertGreater(len(made), 1)
         for operator in made:
             self.assertEqual(type(operator).template_fields, (), operator.task_id)
+
+    def test_without_a_list_there_is_no_sweep(self):
+        f = factory()
+        self.assertIsNone(f.listed())
+        f.build()
+        self.assertEqual(Stand.made, [], "no DAG, and no sweep")
+
+    def test_an_odd_pipeline_never_stops_the_others_or_the_sweep(self):
+        odd = pipeline("odd", [{**SOURCE, "name": "odd_raw"}], {"odd_raw": "bronze"})
+        odd["targets"][0]["table"] = "1x"
+        f = factory()
+        f.listed = lambda: [odd, GOOD]
+        f.build()
+        self.assertIn("ulb_good", vars(f))
+        self.assertNotIn("ulb_odd", vars(f))
+        sweeper = vars(f)[ulb_plan.SWEEP_DAG]
+        self.assertEqual(sweeper.schedule, "@hourly")
+
+    def sweep_with(self, answered, rows=(), refused=()):
+        f = factory()
+        log = []
+        f.answer = lambda: answered
+        f.stale = lambda pipelines: log.append(("stale", pipelines)) or list(rows)
+
+        def run_task(task):
+            for statement in task["statements"]:
+                if any(name in statement for name in refused):
+                    raise RuntimeError("must be owner")
+                log.append(statement)
+
+        f.run_task = run_task
+        return f, log
+
+    def test_the_sweep_drops_only_by_a_complete_list_read_when_it_runs(self):
+        for answered in [
+            None,
+            {"pipelines": [GOOD]},
+            {"pipelines": [], "complete": False},
+            {"pipelines": [], "complete": "true"},
+        ]:
+            f, log = self.sweep_with(answered, [("gold_v1", "x", "r")])
+            with self.assertRaises(RuntimeError, msg=answered):
+                f.run_sweep()
+            self.assertEqual(log, [], "nothing ran")
+        f, log = self.sweep_with(
+            {"pipelines": [GOOD], "complete": True},
+            [("gold_v1", "v", "v"), ("silver", "old", "r")],
+        )
+        f.run_sweep()
+        self.assertEqual(
+            log,
+            [
+                ("stale", [GOOD]),
+                'DROP VIEW "gold_v1"."v";',
+                'DROP TABLE "silver"."old";',
+                *ulb_plan.lake_cleanup(),
+            ],
+        )
+
+    def test_one_object_that_stays_never_keeps_the_others(self):
+        f, log = self.sweep_with(
+            {"pipelines": [], "complete": True},
+            [("gold_v1", "kept", "r"), ("gold_v1", "gone", "r")],
+            refused=["kept"],
+        )
+        with self.assertRaisesRegex(RuntimeError, "gold_v1.kept"):
+            f.run_sweep()
+        self.assertIn('DROP TABLE "gold_v1"."gone";', log)
+        self.assertEqual(log[-2:], ulb_plan.lake_cleanup(), "the lake is cleaned")
+
+    def test_stale_reads_the_catalog_and_closes_its_connection(self):
+        f = factory()
+        log = []
+
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def execute(self, statement):
+                log.append(statement)
+
+            def fetchall(self):
+                return [("silver", "old", "r")]
+
+        class Connection(Cursor):
+            def cursor(self):
+                return Cursor()
+
+            def close(self):
+                log.append("close")
+
+        psycopg2 = types.ModuleType("psycopg2")
+        psycopg2.connect = lambda _url: Connection()
+        sys.modules["psycopg2"] = psycopg2
+        self.assertEqual(f.stale([GOOD]), [("silver", "old", "r")])
+        self.assertEqual(log, [ulb_plan.stale_query([GOOD]), "close"])
+
+    def test_a_failed_cleanup_still_names_what_stays(self):
+        f, _ = self.sweep_with(
+            {"pipelines": [], "complete": True},
+            [("gold_v1", "kept", "r")],
+            refused=["kept", "expire_snapshots", "cleanup_old_files"],
+        )
+        with self.assertRaisesRegex(RuntimeError, r"gold_v1.kept.*cleanup.*cleanup"):
+            f.run_sweep()
+
+    def test_a_dropped_name_is_always_quoted(self):
+        self.assertEqual(
+            ulb_plan.drop("gold_v1", 'A"b', "m"),
+            'DROP MATERIALIZED VIEW "gold_v1"."A""b";',
+        )
+        self.assertEqual(ulb_plan.drop("bronze", "t", "p"), 'DROP TABLE "bronze"."t";')
+        self.assertEqual(
+            ulb_plan.drop("bronze", "t", "f"), 'DROP FOREIGN TABLE "bronze"."t";'
+        )
+
+    def test_a_list_that_is_none_or_broken_is_no_list(self):
+        f = factory()
+        f.API = "http://127.0.0.1:9"
+        f.token = lambda: "t0ken"
+        for answered in [{"pipelines": "x"}, {"pipelines": None}, [GOOD], "x"]:
+            f.get = lambda _path, answered=answered: answered
+            self.assertIsNone(f.listed())
+            self.assertEqual(f.deployed(), [])
+        f.get = lambda _path: {"pipelines": [GOOD], "complete": True}
+        self.assertEqual(f.listed(), [GOOD])
+        self.assertEqual(f.deployed(), [GOOD])
+
+        def broken(_path):
+            raise OSError("down")
+
+        f.get = broken
+        self.assertIsNone(f.listed())
 
     def test_records_are_one_list(self):
         f = factory()

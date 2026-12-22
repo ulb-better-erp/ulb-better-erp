@@ -236,3 +236,28 @@ fn no_mix_of_braces_quotes_and_comments_slips_through_or_panics() {
         }
     }
 }
+
+/// Airflow names a node's table by the part after the layer: a part that
+/// is no plain name (`1x`, `_x`) is refused before saving, so the factory
+/// never meets a table it cannot name (#376 review).
+#[test]
+fn the_table_of_a_node_is_a_plain_name() {
+    for (name, ok) in [
+        ("bronze_a", true),
+        ("bronze_a1_b", true),
+        ("bronze_1x", false),
+        ("bronze__x", false),
+        ("bronze_", false),
+    ] {
+        let mut spec = base();
+        spec.nodes[1].inputs = vec![name.to_owned()];
+        spec.nodes[1].kind = Kind::Sql {
+            layer: Layer::Silver,
+            sql: format!("SELECT doc\nFROM {{{name}}}"),
+        };
+        spec.nodes[0].name = name.to_owned();
+        let problems = validate::check(&spec);
+        let named = problems.iter().any(|(_, reason)| reason.contains("the table after"));
+        assert_eq!(named, !ok, "{name}: {problems:?}");
+    }
+}

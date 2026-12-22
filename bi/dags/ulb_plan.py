@@ -3,12 +3,14 @@ the platform lists (``GET /api/bi/deployed-pipelines``) to one DAG per
 pipeline and one task per node, with the SQL each task runs. Standard
 library only, so the factory (``ulb_factory.py``) and the tests share it.
 
-Usage: python3 -I -B bi/dags/ulb_plan.py <deployed.json> [--plain] [--fixtures <dir>]
+Usage: python3 -I -B bi/dags/ulb_plan.py <deployed.json> [--plain] [--fixtures <dir>] [--retention <interval>]
 
 Prints the whole plan as one SQL script, every pipeline after the ones it
-reads from: a source node loads ``<dir>/<node>.json`` instead of calling
-the platform. ``--plain`` leaves out ``USING ducklake``, for PostgreSQL
-without pg_ducklake (BI-02: every pipeline also runs there).
+reads from, then the sweep of tables no deployed node writes and the
+DuckLake cleanup (``--retention``, default 1 hour). A source node loads
+``<dir>/<node>.json`` instead of calling the platform. ``--plain`` leaves
+out ``USING ducklake`` and the cleanup, for PostgreSQL without pg_ducklake
+(BI-02: every pipeline also runs there).
 
 The platform decides every table: the target of a node (bronze, silver or
 the gold schema of its class) comes from the list, never from the file,
@@ -17,6 +19,7 @@ so a pipeline cannot write a gold table below its class (P3).
 
 import json
 import pathlib
+import re
 import sys
 
 DUCKLAKE_LAYERS = ("bronze", "silver")
@@ -30,7 +33,9 @@ def literal(text):
 
 
 def ident(name):
-    if not name.replace("_", "").isalnum() or not name[:1].isalpha():
+    """A name PostgreSQL keeps as written: unquoted, it is neither folded nor
+    cut, so the sweep compares what the tables are really called."""
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name):
         raise ValueError(f"not a plain name: {name!r}")
     return name
 
@@ -162,7 +167,106 @@ def insert_rows(table, rows):
     ]
 
 
-def script(deployed, ducklake, fixtures):
+SWEEP_DAG = "ulb_sweep"
+
+# How long DuckLake keeps the snapshots and files of dropped or rebuilt
+# tables: long enough for a running task reading an older snapshot.
+RETENTION = "1 hour"
+
+KINDS = {"v": "VIEW", "m": "MATERIALIZED VIEW", "f": "FOREIGN TABLE"}
+
+
+def plain(name):
+    """Whether ``ident`` takes ``name``."""
+    try:
+        return ident(name) == name
+    except ValueError:
+        return False
+
+
+def stale_where(deployed):
+    """The objects of a layer that no node of ``deployed`` writes. A target
+    that is no plain name is left out of the keep list: the plan never
+    creates such a table (``qualified``), and one odd pipeline must not
+    stop the sweep of all the others."""
+    kept = sorted(
+        {
+            (t.get("schema"), t.get("table"))
+            for p in deployed
+            for t in p.get("targets", [])
+            if plain(t.get("schema")) and plain(t.get("table"))
+        }
+    )
+    rows = ", ".join(f"('{schema}', '{table}')" for schema, table in kept)
+    keep = f"\n  AND (n.nspname, c.relname) NOT IN (VALUES {rows})" if rows else ""
+    return (
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace\n"
+        "WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition\n"
+        "  AND (n.nspname IN ('bronze', 'silver') OR n.nspname ~ '^gold_v[0-9]+$')"
+        + keep
+    )
+
+
+def sweep(deployed):
+    """One statement dropping every table, view or partitioned table of a
+    layer that no node of the deployed pipelines writes (B10, P8): a
+    pipeline taken back, or left out because a source rose to V4 or left
+    the catalog, loses its rows in every layer, not only its DAG. Views go
+    first. The engine's own schema (``ducklake``) and every other schema
+    stay. No ``EXCEPTION`` block: DuckDB has no subtransactions, so the
+    factory drops one object per transaction instead (``drop``)."""
+    kinds = " ".join(f"WHEN '{k}' THEN '{v}'" for k, v in KINDS.items())
+    where = stale_where(deployed).replace("\n", "\n        ")
+    return f"""DO $ulb$
+DECLARE
+    stale record;
+BEGIN
+    FOR stale IN
+        SELECT n.nspname, c.relname, c.relkind
+        {where}
+        ORDER BY c.relkind IN ('v', 'm') DESC, 1, 2
+    LOOP
+        EXECUTE format('DROP %s %I.%I', CASE stale.relkind {kinds} ELSE 'TABLE' END,
+            stale.nspname, stale.relname);
+    END LOOP;
+END
+$ulb$;"""
+
+
+def stale_query(deployed):
+    """Schema, name and kind of every object the sweep drops, views first."""
+    return (
+        f"SELECT n.nspname, c.relname, c.relkind\n{stale_where(deployed)}\n"
+        "ORDER BY c.relkind IN ('v', 'm') DESC, 1, 2;"
+    )
+
+
+def quoted(name):
+    """A name as PostgreSQL's ``%I`` quotes it: always, doubling quotes."""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def drop(schema, name, kind):
+    """The statement dropping one stale object (a row of ``stale_query``)."""
+    return f"DROP {KINDS.get(kind, 'TABLE')} {quoted(schema)}.{quoted(name)};"
+
+
+def lake_cleanup(retention=RETENTION):
+    """DuckLake keeps a dropped table's rows (inlined rows, Parquet files)
+    for time travel until its snapshots expire: expire the snapshots older
+    than ``expire_older_than`` (1 hour, set once by docker/bi/initdb.sh)
+    and delete the files they leave older than ``retention``, so the rows
+    leave the disk too (B10), two to three hours after the drop. Each in
+    its own transaction."""
+    if not re.fullmatch(r"[0-9]+ (seconds?|minutes?|hours?)", retention):
+        raise ValueError(f"not a retention: {retention!r}")
+    return [
+        "SELECT count(*) FROM ducklake.expire_snapshots();",
+        f"SELECT count(*) FROM ducklake.cleanup_old_files('{retention}');",
+    ]
+
+
+def script(deployed, ducklake, fixtures, retention=RETENTION):
     yield "CREATE SCHEMA IF NOT EXISTS bronze;"
     yield "CREATE SCHEMA IF NOT EXISTS silver;"
     schemas = {t["schema"] for p in deployed for t in p["targets"]}
@@ -174,24 +278,30 @@ def script(deployed, ducklake, fixtures):
             path = pathlib.Path(fixtures or ".") / f"{task['task_id']}.json"
             if task["kind"] == "source" and fixtures and path.is_file():
                 yield from insert_rows(task["table"], json.loads(path.read_text()))
+    yield sweep(deployed)
+    if ducklake:
+        yield from lake_cleanup(retention)
 
 
 def main(argv):
     args = list(argv)
     ducklake = "--plain" not in args
     args = [a for a in args if a != "--plain"]
-    fixtures = None
-    if "--fixtures" in args:
-        at = args.index("--fixtures")
-        fixtures = args[at + 1]
-        del args[at : at + 2]
+    options = {"--fixtures": None, "--retention": RETENTION}
+    for option in options:
+        if option in args:
+            at = args.index(option)
+            options[option] = args[at + 1]
+            del args[at : at + 2]
     if len(args) != 1:
-        print(__doc__.strip().splitlines()[4], file=sys.stderr)
+        usage = [line for line in __doc__.splitlines() if line.startswith("Usage:")]
+        print(usage[0], file=sys.stderr)
         return 2
     deployed = json.loads(pathlib.Path(args[0]).read_text())
     if isinstance(deployed, dict):
         deployed = deployed["pipelines"]
-    print("\n".join(script(deployed, ducklake, fixtures)))
+    lines = script(deployed, ducklake, options["--fixtures"], options["--retention"])
+    print("\n".join(lines))
     return 0
 
 

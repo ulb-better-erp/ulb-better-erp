@@ -143,6 +143,12 @@ fn node_problems(node: &Node) -> Vec<String> {
             layer.name()
         ));
     }
+    if identifier(&node.name) && !identifier(node.table()) {
+        problems.push(format!(
+            "the table after `{}_` starts with a-z (Airflow names it by that part)",
+            layer.name()
+        ));
+    }
     let mut seen = BTreeSet::new();
     for input in &node.inputs {
         if !seen.insert(input) {
