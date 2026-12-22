@@ -29,8 +29,8 @@ COPY . .
 ARG FEATURES=""
 # Static binary: the musl target links statically by default (crt-static),
 # so `scratch` needs no libc; the explicit target keeps proc-macros dynamic.
-# The cache mounts keep compiled crates between the N and V3 builds of one
-# builder; the binary is copied out in the same step.
+# The cache mounts keep compiled crates between builds of one builder; the
+# binary is copied out in the same step.
 ENV CARGO_INCREMENTAL=0
 RUN --mount=type=cache,id=ulb-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=ulb-target,target=/src/target \

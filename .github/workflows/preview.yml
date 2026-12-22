@@ -72,7 +72,7 @@ jobs:
                   labels: |
                       org.opencontainers.image.source=https://github.com/${{ github.repository }}
                       org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
-                  # The cache of the CI job "Image" (same Dockerfile, same scope).
+                  # The cache of the CI job "Image build (zone n)" (same Dockerfile, same scope).
                   cache-from: type=gha
             # A run of an older commit that finishes late must not move :main
             # backwards: only the newest commit of main gets it.

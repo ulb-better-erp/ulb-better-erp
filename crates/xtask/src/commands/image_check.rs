@@ -15,6 +15,9 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
     let inspect = json(inspect)?;
     let budgets = args.get(1).map_or("budgets.json", String::as_str);
     let budget = image::budget(&json(budgets)?).map_err(|error| vec![error])?;
+    if let Some(warning) = image::little_room(&inspect, budget) {
+        crate::print(&format!("::warning::{warning}\n"))?;
+    }
     let problems = image::check(&inspect, budget);
     if problems.is_empty() { Ok(()) } else { Err(problems) }
 }
