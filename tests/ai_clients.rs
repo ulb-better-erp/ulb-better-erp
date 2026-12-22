@@ -449,6 +449,112 @@ async fn an_artefact_above_the_model_answers_its_reference_and_nothing_else_req_
         "the refused context is logged with its class: {rows:?}"
     );
     assert_eq!(rows[0].3, "refused");
+    let reasons: Vec<(String,)> = laravel::db::query!("SELECT reason FROM ai_calls ORDER BY id")
+        .select_as()
+        .await
+        .unwrap();
+    assert_eq!(
+        reasons[0].0,
+        format!("{reference} (V2): {NOT_CLEARED}"),
+        "the append-only log keeps reference and class, never the title"
+    );
+    assert!(reasons.iter().all(|row| !row.0.contains("Intern")), "{reasons:?}");
+}
+
+#[laravel::test]
+async fn a_model_taken_off_the_list_starts_over_at_v1_when_listed_again(app: Application) {
+    let setup = setup(&app).await;
+    let internal = requirement(&app, &setup.lead, &setup.space, "Intern").await;
+    let show = json!({ "requirement_id": internal });
+    let token = register(&app, &setup.lead, "claude").await;
+    clear(&app, &setup, "mcp-claude", "V2").await;
+    assert_eq!(with_token(&app, &token, "requirements.show", &show).await.0, 200);
+
+    for (name, status) in [
+        ("data_access.ai_client_models.remove", 200),
+        ("data_access.ai_client_models.add", 200),
+    ] {
+        let (got, body) = doors::rest(&app, &setup.clearers[0], command(name), &json!({ "model": "claude" })).await;
+        assert_eq!(got, status, "{name}: {body}");
+    }
+    let (status, body) = with_token(&app, &token, "requirements.show", &show).await;
+    assert_eq!(status, 403, "the old clearance went with the model: {body}");
+    assert_eq!(
+        ai_help(&app, &setup.lead, internal).await,
+        json!({ "models": [], "highest": "V1" })
+    );
+}
+
+#[laravel::test]
+async fn an_ai_client_never_acts_with_the_clearing_key(app: Application) {
+    let setup = setup(&app).await;
+    clear(&app, &setup, "mcp-claude", "V2").await;
+    let (status, body) = doors::rest(
+        &app,
+        &setup.clearers[0],
+        command("data_access.ai_client_models.add"),
+        &json!({ "model": "gpt" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let raise = json!({ "kind": "mcp-gpt", "class": "V2" });
+    let (status, body) = doors::rest(
+        &app,
+        &setup.clearers[0],
+        command("data_access.connections.clear"),
+        &raise,
+    )
+    .await;
+    assert_eq!((status, body["status"].as_str()), (200, Some("requested")), "{body}");
+
+    // The second key holder's own AI client may not be the second person.
+    let token = register(&app, &setup.clearers[1], "claude").await;
+    for (name, input) in [
+        ("data_access.connections.clear", raise.clone()),
+        ("data_access.connections.index", json!({})),
+        ("data_access.ai_client_models.add", json!({ "model": "mistral" })),
+        ("data_access.ai_client_models.remove", json!({ "model": "gpt" })),
+    ] {
+        let (status, body) = with_token(&app, &token, name, &input).await;
+        assert_eq!(status, 403, "{name}: {body}");
+    }
+    let (status, body) = doors::rest(
+        &app,
+        &setup.clearers[1],
+        command("data_access.connections.clear"),
+        &raise,
+    )
+    .await;
+    assert_eq!(
+        (status, body["status"].as_str()),
+        (200, Some("cleared")),
+        "the raise still waited for a person: {body}"
+    );
+}
+
+#[laravel::test]
+async fn a_client_model_helps_only_where_its_token_is_answered(app: Application) {
+    let setup = setup(&app).await;
+    let internal = requirement(&app, &setup.lead, &setup.space, "Intern").await;
+    let show = json!({ "requirement_id": internal });
+    // Stored at V1 directly: lowering below the default takes four eyes,
+    // which CLS-02.7 tests.
+    let stored = laravel::db::query!(
+        "UPDATE artifact_classes SET class = 'V1', default_class = 'V1' WHERE artifact_prefix = 'REQ' AND artifact_number = {internal}"
+    )
+    .statement()
+    .await
+    .unwrap();
+    assert_eq!(stored.rows_affected(), 1);
+    assert_eq!(ai_help(&app, &setup.lead, internal).await["highest"], "V1");
+    let token = register(&app, &setup.lead, "claude").await;
+    let (status, body) = with_token(&app, &token, "requirements.show", &show).await;
+    assert_eq!(status, 403, "a V1 model gets no intranet answer: {body}");
+    assert_eq!(
+        ai_help(&app, &setup.lead, internal).await,
+        json!({ "models": [], "highest": "V1" }),
+        "so it is not offered as help for a V1 artefact either"
+    );
 }
 
 /// The class view of requirement `id` as `user` reads it.

@@ -299,7 +299,8 @@ pub async fn matrix() -> laravel::Result<Matrix> {
 
 /// Which models may help with a context of `class` (CLS-03.9): every model
 /// cleared for it, and the highest clearance any model has (`None` without
-/// a model). A client model behind the MCP door gets no more than the door.
+/// a model). A client model behind the MCP door gets no more than the door
+/// and helps in zone N from V2 on, as the door answers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AiHelp {
     pub models: Vec<String>,
@@ -318,12 +319,20 @@ pub async fn help_for(class: InformationClass) -> laravel::Result<AiHelp> {
     for source in inventory::iter::<AiModels> {
         for (kind, names) in (source.models)().await? {
             let mut cleared = super::cleared(&kind).await?;
+            // What a client gets: no more than the door, and in zone N every
+            // answer without its own class counts as V2 (CLS-03.5). Client
+            // tokens exist in zone N only.
+            let mut needs = class;
             if kind.starts_with(super::ai_clients::KIND_PREFIX) {
+                if crate::zones::ZONE != ulb_core::Zone::N {
+                    continue;
+                }
                 cleared = cleared.min(door);
+                needs = needs.max(InformationClass::V2);
             }
             for model in names {
                 highest = highest.max(Some(cleared));
-                if class <= cleared {
+                if needs <= cleared {
                     models.push(model);
                 }
             }

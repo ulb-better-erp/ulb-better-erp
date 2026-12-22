@@ -195,7 +195,7 @@ pub async fn execute(
     let (context, reason) = match &result {
         Ok(_) => (reach, None),
         // Held by the door or the model: a refused AI call (CLS-03.17).
-        Err(error) if error.status().as_u16() == 403 => (above(reach), Some(error.to_string())),
+        Err(error) if error.status().as_u16() == 403 => (above(reach), Some(logged_reason(&error.to_string()))),
         Err(_) => return result,
     };
     let call = AiCall {
@@ -207,6 +207,16 @@ pub async fn execute(
     };
     super::ai_calls::client_call(user_id, &call, client.id, command.name, reason.as_deref()).await?;
     result
+}
+
+/// What the log keeps of a refusal: never an artefact's title, since the
+/// log is append-only and its readers need not see the artefact (only its
+/// reference and class stay).
+fn logged_reason(message: &str) -> String {
+    match message.split_once(" „").zip(message.rsplit_once("“ (")) {
+        Some(((reference, _), (_, rest))) => format!("{reference} ({rest}"),
+        None => message.to_owned(),
+    }
 }
 
 /// The class just above `class`, the least a refused context carried.
@@ -385,6 +395,12 @@ pub async fn remove_model(user: &User, model: &str) -> laravel::Result<()> {
     if removed.rows_affected() == 0 {
         return Err(laravel::abort_with(404, "no listed client model"));
     }
+    // Listed again, the model starts over at V1: its old clearance and any
+    // waiting request go with it.
+    let kind = kind_of(model);
+    laravel::db::query!("DELETE FROM data_connections WHERE kind = {kind}")
+        .statement()
+        .await?;
     Ok(())
 }
 
