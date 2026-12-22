@@ -114,6 +114,11 @@ fn merged_cells_have_a_short_name_a_valid_limit_and_a_bounded_count() {
         ..cell((0, 0), (0, 1))
     };
     assert_eq!(check_cells(vec![named], 1, &grid), Err(CellError::CellName));
+    let longest = Cell {
+        name: "x".repeat(60),
+        ..cell((0, 0), (0, 1))
+    };
+    assert_eq!(check_cells(vec![longest], 1, &grid).expect("valid")[0].name.len(), 60);
     for limit in [0, 1000] {
         let limited = Cell {
             wip_limit: Some(limit),
