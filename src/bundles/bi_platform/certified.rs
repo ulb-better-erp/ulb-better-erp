@@ -114,6 +114,23 @@ pub struct FileOutcome {
     pub problem: Option<String>,
 }
 
+/// One console line per file of an import: `Ok` with what happened and
+/// the space, `Err` with why it was refused.
+pub fn report_lines(outcomes: &[FileOutcome]) -> Vec<Result<String, String>> {
+    outcomes
+        .iter()
+        .filter_map(|outcome| match (&outcome.problem, outcome.imported) {
+            (Some(problem), _) => Some(Err(problem.clone())),
+            (None, Some(imported)) => Some(Ok(format!(
+                "{}: {imported:?} in space {}",
+                outcome.path,
+                outcome.space.as_deref().unwrap_or_default()
+            ))),
+            (None, None) => None,
+        })
+        .collect()
+}
+
 /// Imports every file of `files` in the name of `author_id`; `prefix` goes
 /// before each path in the dashboard (`demo/` for demo files), so a
 /// certified file and a demo file never meet. A file whose space is

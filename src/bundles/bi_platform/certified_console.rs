@@ -25,23 +25,15 @@ pub async fn bi_dashboards_import(
         return Ok(1);
     };
     let outcomes = super::import(super::FILES, "", author.id).await?;
-    let mut failed = false;
-    for outcome in &outcomes {
-        match (&outcome.problem, outcome.imported) {
-            (Some(problem), _) => {
-                failed = true;
-                console.error(problem.clone());
-            }
-            (None, Some(imported)) => console.success(format!(
-                "{}: {imported:?} in space {}",
-                outcome.path,
-                outcome.space.as_deref().unwrap_or_default()
-            )),
-            (None, None) => {}
-        }
-    }
     if outcomes.is_empty() {
         console.info("No files in bi/dashboards/.");
     }
-    Ok(u8::from(failed))
+    let lines = super::report_lines(&outcomes);
+    for line in &lines {
+        match line {
+            Ok(text) => console.success(text.clone()),
+            Err(text) => console.error(text.clone()),
+        }
+    }
+    Ok(u8::from(lines.iter().any(Result::is_err)))
 }
