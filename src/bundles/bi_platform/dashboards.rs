@@ -58,6 +58,8 @@ pub struct DashboardSummary {
     pub space_id: u64,
     pub title: String,
     pub latest: i32,
+    /// Imported from a reviewed file (#417): read-only, copy to edit.
+    pub certified: bool,
     /// RFC 3339.
     pub updated_at: String,
 }
@@ -71,8 +73,11 @@ pub struct DashboardView {
     pub latest: i32,
     pub version: VersionView,
     pub spec: Value,
-    /// Whether the viewer may save a new version.
+    /// Whether the viewer may save a new version (never for a certified
+    /// one) or, for a certified one, save a copy in its space.
     pub may_edit: bool,
+    /// Imported from a reviewed file (#417): read-only, copy to edit.
+    pub certified: bool,
 }
 
 /// The answer of a validation: the checked models or every refusal.
@@ -196,6 +201,18 @@ pub async fn may_edit(user_id: u64, space: &Space) -> laravel::Result<bool> {
     Ok(crate::roles::actor(user_id).await?.holds(&tree, EDIT, space.team_id))
 }
 
+/// `403` for a certified dashboard: it changes only through its file
+/// (#417); a person saves a copy.
+fn require_uncertified(dashboard: &BiDashboard) -> laravel::Result<()> {
+    match &dashboard.certified_path {
+        Some(path) => Err(laravel::abort_with(
+            403,
+            format!("certified dashboard from bi/dashboards/{path}: change the file, or save a copy to edit"),
+        )),
+        None => Ok(()),
+    }
+}
+
 async fn require_edit(user_id: u64, space: &Space) -> laravel::Result<()> {
     let tree = load_tree().await?;
     crate::roles::actor(user_id)
@@ -259,6 +276,7 @@ pub async fn index(user_id: u64, space_id: Option<u64>) -> laravel::Result<Vec<D
                 space_id: dashboard.space_id,
                 title: dashboard.title,
                 latest,
+                certified: dashboard.certified_path.is_some(),
                 updated_at: dashboard.updated_at.to_string(),
             });
         }
@@ -289,6 +307,7 @@ pub async fn show(user_id: u64, dashboard_id: u64, number: Option<i32>) -> larav
         version: view,
         spec: version.spec.0,
         may_edit: may_edit(user_id, &space).await?,
+        certified: dashboard.certified_path.is_some(),
     })
 }
 
@@ -385,8 +404,8 @@ pub async fn store(user_id: u64, space_id: u64, spec: &Value, origin: &str) -> l
         created_by: user_id
     })
     .await?;
-    append(&dashboard, spec, &checked.title, user_id, &origin, Some(0)).await?;
-    show(user_id, dashboard.id, None).await
+    let number = append(&dashboard, spec, &checked.title, user_id, &origin, Some(0)).await?;
+    saved_view(user_id, &dashboard, &checked.title, number).await
 }
 
 /// Saves `spec` as the next version of `dashboard_id`; `base` is the
@@ -404,10 +423,34 @@ pub async fn save(
 ) -> laravel::Result<DashboardView> {
     let (dashboard, space) = find(user_id, dashboard_id).await?;
     require_edit(user_id, &space).await?;
+    require_uncertified(&dashboard)?;
     let origin = origin_of(origin, &AUTHOR_ORIGINS)?;
     let checked = require_valid(user_id, spec).await?;
-    append(&dashboard, spec, &checked.title, user_id, &origin, base).await?;
-    show(user_id, dashboard.id, None).await
+    let number = append(&dashboard, spec, &checked.title, user_id, &origin, base).await?;
+    saved_view(user_id, &dashboard, &checked.title, number).await
+}
+
+/// The view of version `number` that `user_id` just saved: the gate
+/// already passed (space seen, edit key, every model usable), so it is
+/// not run a second time (server time of a save, scenario budget).
+async fn saved_view(user_id: u64, dashboard: &BiDashboard, title: &str, number: i32) -> laravel::Result<DashboardView> {
+    let version = BiDashboardVersion::query()
+        .filter(BiDashboardVersion::dashboard_id.eq(dashboard.id))
+        .filter(BiDashboardVersion::number.eq(number))
+        .first()
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
+    let view = version_views(user_id, std::slice::from_ref(&version)).await?.remove(0);
+    Ok(DashboardView {
+        id: dashboard.id,
+        space_id: dashboard.space_id,
+        title: title.to_owned(),
+        latest: number,
+        version: view,
+        spec: version.spec.0,
+        may_edit: true,
+        certified: false,
+    })
 }
 
 /// Appends a copy of version `number` as the newest; it must still be
@@ -419,6 +462,7 @@ pub async fn save(
 pub async fn restore(user_id: u64, dashboard_id: u64, number: i32) -> laravel::Result<DashboardView> {
     let (dashboard, space) = find(user_id, dashboard_id).await?;
     require_edit(user_id, &space).await?;
+    require_uncertified(&dashboard)?;
     let old = versions(dashboard.id)
         .await?
         .into_iter()
@@ -427,6 +471,16 @@ pub async fn restore(user_id: u64, dashboard_id: u64, number: i32) -> laravel::R
     let checked = require_valid(user_id, &old.spec.0).await?;
     append(&dashboard, &old.spec.0, &checked.title, user_id, "restore", None).await?;
     show(user_id, dashboard.id, None).await
+}
+
+/// What an import did with one file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Imported {
+    Created,
+    /// The file changed: a new version with origin `file`.
+    Updated,
+    Unchanged,
 }
 
 /// Imports `spec` as a new dashboard in `space_id` by the platform itself
@@ -451,4 +505,38 @@ pub async fn import(space_id: u64, spec: &Value, author_id: u64, origin: &str) -
     .await?;
     append(&dashboard, spec, &checked.title, author_id, &origin, Some(0)).await?;
     Ok(dashboard.id)
+}
+
+/// Imports the certified file `path` with `spec` into `space_id` by the
+/// platform itself (demo set, `bi:dashboards:import`, #417): checked
+/// against every model of the build, saved with origin `file` in the name
+/// of `author_id`. A file imported before gets a new version only when its
+/// spec changed.
+///
+/// # Errors
+///
+/// `422` for a spec the rules refuse; a database error.
+pub async fn import_file(space_id: u64, path: &str, spec: &Value, author_id: u64) -> laravel::Result<(u64, Imported)> {
+    let models = super::semantic::all();
+    let checked = rules::validate(spec, |name| models.iter().find(|model| model.name == name)).map_err(|errors| {
+        let lines: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        laravel::abort_with(422, format!("bi/dashboards/{path}: {}", lines.join("; ")))
+    })?;
+    if let Some(dashboard) = BiDashboard::first_where(BiDashboard::certified_path.eq(path)).await? {
+        let latest = versions(dashboard.id).await?.pop();
+        if latest.as_ref().is_some_and(|version| version.spec.0 == *spec) {
+            return Ok((dashboard.id, Imported::Unchanged));
+        }
+        append(&dashboard, spec, &checked.title, author_id, "file", None).await?;
+        return Ok((dashboard.id, Imported::Updated));
+    }
+    let dashboard = laravel::model::create!(BiDashboard {
+        space_id: space_id,
+        title: checked.title.as_str(),
+        created_by: author_id,
+        certified_path: Some(path)
+    })
+    .await?;
+    append(&dashboard, spec, &checked.title, author_id, "file", Some(0)).await?;
+    Ok((dashboard.id, Imported::Created))
 }

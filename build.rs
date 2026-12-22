@@ -6,9 +6,17 @@ fn main() {
     println!("cargo::rerun-if-changed=database/schema");
     changelog();
     embed_dir("bi/semantic", ".yaml", "bi_semantic.rs", "SEMANTIC_MODELS");
+    embed_dir("bi/dashboards", ".json", "bi_dashboards.rs", "DASHBOARD_FILES");
+    embed_dir(
+        "bi/demo-dashboards",
+        ".json",
+        "bi_demo_dashboards.rs",
+        "DEMO_DASHBOARD_FILES",
+    );
 }
 
-/// Embeds every `*<suffix>` file of `dir` as `pub const <name>: &[(file,
+/// Embeds every `*<suffix>` file below `dir` (in subdirectories as
+/// `sub/file`) as `pub const <name>: &[(file,
 /// text)]` in `OUT_DIR/<out>`, sorted by file name: the scratch image has no
 /// files to read, and a new file needs no hand-kept list (BI semantic
 /// layer, #411).
@@ -16,15 +24,12 @@ fn embed_dir(dir: &str, suffix: &str, out: &str, name: &str) {
     println!("cargo::rerun-if-changed={dir}");
     let root = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
     let root = Path::new(&root);
-    let mut files: Vec<String> = std::fs::read_dir(root.join(dir))
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .filter(|file| file.ends_with(suffix))
-                .collect()
-        })
-        .unwrap_or_default();
+    // Every file below `dir` at any depth, as `sub/file`: a file nested too
+    // deep is embedded too, so the checks of its bundle refuse it instead of
+    // the build leaving it out unseen.
+    let mut files = Vec::new();
+    list(&root.join(dir), "", &mut files);
+    files.retain(|file| file.ends_with(suffix));
     files.sort();
     let mut text = format!("pub const {name}: &[(&str, &str)] = &[\n");
     for file in &files {
@@ -74,4 +79,17 @@ fn changelog() {
     out.push_str("];\n");
     let target = Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR")).join("changelog_sources.rs");
     std::fs::write(target, out).expect("write changelog_sources.rs");
+}
+
+/// Appends the files below `dir` to `found`, each as `prefix` + its path.
+fn list(dir: &Path, prefix: &str, found: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok) {
+        let path = format!("{prefix}{}", entry.file_name().to_string_lossy());
+        // A link is never followed, so a loop of links cannot recurse forever.
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            list(&entry.path(), &format!("{path}/"), found);
+        } else {
+            found.push(path);
+        }
+    }
 }

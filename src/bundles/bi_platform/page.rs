@@ -208,24 +208,34 @@ async fn show(
 pub struct BuilderQuery {
     pub dashboard: Option<u64>,
     pub space: Option<u64>,
+    /// A dashboard to start a new one from, such as a certified one (#417).
+    pub copy: Option<u64>,
 }
 
 /// `GET /bi/builder?dashboard=<id>` edits the latest version,
-/// `?space=<id>` starts a new dashboard there. Works without any LLM
-/// provider (BI-12).
+/// `?space=<id>` starts a new dashboard there, `?copy=<id>` starts one
+/// from the latest version of another (the way to edit a certified one).
+/// Works without any LLM provider (BI-12).
 async fn builder(Authenticated(user): Authenticated<User>, Query(query): Query<BuilderQuery>) -> laravel::Result<Page> {
     let dashboard = match query.dashboard {
         Some(id) => Some(dashboards::show(user.id, id, None).await?),
         None => None,
     };
-    if let Some(dashboard) = &dashboard {
-        if !switched_on().await?(dashboard.space_id) {
-            return Err(crate::registry::switched_off_view(KEY));
-        }
-        if !dashboard.may_edit {
-            return Err(laravel::abort(403));
-        }
+    let copied = match query.copy {
+        Some(id) => Some(dashboards::show(user.id, id, None).await?),
+        None => None,
+    };
+    let on = switched_on().await?;
+    if dashboard.iter().chain(&copied).any(|shown| !on(shown.space_id)) {
+        return Err(crate::registry::switched_off_view(KEY));
     }
+    if dashboard
+        .as_ref()
+        .is_some_and(|dashboard| !dashboard.may_edit || dashboard.certified)
+    {
+        return Err(laravel::abort(403));
+    }
+    let start = copied.map(|copied| copied.spec);
     let spaces = editable_spaces(user.id).await?;
     let space = query.space.filter(|id| spaces.iter().any(|choice| choice.id == *id));
     if dashboard.is_none() && spaces.is_empty() {
@@ -238,6 +248,8 @@ async fn builder(Authenticated(user): Authenticated<User>, Query(query): Query<B
             dashboard => dashboard,
             spaces => spaces,
             space => space,
+            start => start,
+            chat => super::llm::chat_offered().await?,
         },
     ))
 }

@@ -61,6 +61,8 @@ pub struct BiDashboard {
     pub space_id: u64,
     pub title: String,
     pub created_by: u64,
+    /// The file of a certified dashboard (#417), `<space>/<name>.json`.
+    pub certified_path: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

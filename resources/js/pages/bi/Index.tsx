@@ -10,6 +10,7 @@ interface Summary {
     space_id: number;
     title: string;
     latest: number;
+    certified: boolean;
 }
 
 interface Props {
@@ -53,6 +54,11 @@ export default function Index({ dashboards, spaces }: Props) {
                             <span className="text-sm text-zinc-600 dark:text-zinc-400">
                                 {t('bi.version', { number: String(dashboard.latest) })}
                             </span>
+                            {dashboard.certified && (
+                                <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium dark:bg-zinc-700">
+                                    {t('bi.certified')}
+                                </span>
+                            )}
                         </li>
                     ))}
                 </ul>
