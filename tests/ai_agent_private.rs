@@ -436,3 +436,28 @@ async fn only_the_owner_passes_the_channel_check_a17(_app: Application) {
     assert!(private::channel(Authenticated(owner), Params(owner_id)).await.unwrap());
     assert!(!private::channel(Authenticated(other), Params(owner_id)).await.unwrap());
 }
+
+#[laravel::test]
+async fn both_messages_are_published_live_on_the_owners_private_channel(app: Application) {
+    let _provider = exclusive().await;
+    configure(true, "V2").await;
+    let person = User::factory().create().await.unwrap();
+    answering("Live beantwortet.");
+    let broadcasts = laravel::broadcast::fake();
+    send(&app, &person, "Live?").await;
+    let records = broadcasts.broadcast_named("agent.message");
+    assert_eq!(records.len(), 2, "the person's message and the answer");
+    let channel = format!("private-{}", private::channel_of(person.id));
+    assert!(records.iter().all(|record| record.channels == [channel.clone()]));
+    let shown_now = shown(&app, &person).await;
+    let published: Vec<(bool, String)> = records
+        .iter()
+        .map(|record| {
+            (
+                record.payload["from_agent"].as_bool().unwrap(),
+                record.payload["body"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(published, shown_now, "as the show command lists them");
+}
