@@ -7,11 +7,15 @@
 use std::collections::VecDeque;
 
 use ulb_bundle_bi_platform::llm::{ChatRequest, Message, Role as ChatRole, Tool, ToolCall as ChatCall};
+use ulb_core::InformationClass;
 use ulb_core::agent::Reply;
 
 use super::provider::{Provider, ReplyFuture, Request, Role, Turn};
 use crate::bundles::bi_platform::chat::reply_of;
 use crate::bundles::bi_platform::llm::{complete, provider};
+
+/// The door of the agent's calls in the AI call log (CLS-03.16).
+pub const DOOR: &str = "agent";
 
 /// Most tokens one answer of the model may use.
 pub const MAX_TOKENS: u32 = 1_500;
@@ -87,7 +91,10 @@ impl Provider for Llm {
                     .collect(),
                 max_tokens: MAX_TOKENS,
             };
-            let answer = complete(self.user_id, &configured, &chat)
+            // The conversation and the tools' answers carry no class of
+            // their own; in zone N, the only zone that sends, that is V2,
+            // the highest class the zone holds (CLS-03.1).
+            let answer = complete(self.user_id, &configured, &chat, DOOR, InformationClass::V2)
                 .await
                 .map_err(|error| error.to_string())?;
             Ok::<Reply, String>(reply_of(&answer))

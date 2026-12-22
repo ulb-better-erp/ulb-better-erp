@@ -96,6 +96,19 @@ async fn save(app: &Application, admin: &User, name: &str) {
     assert_eq!(status, 200, "{body}");
 }
 
+/// Clears provider `name` for V2, the class of everything the agent sends
+/// in zone N (CLS-03.1); without it every call is refused.
+async fn cleared_for_v2(name: &str) {
+    let kind = format!("llm-{name}");
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) VALUES ({kind}, 'V2', {now}, {now})"
+    )
+    .statement()
+    .await
+    .unwrap();
+}
+
 fn spec() -> ToolSpec {
     ToolSpec {
         name: "demo.read",
@@ -184,6 +197,7 @@ fn a_later_round_pairs_its_outputs_with_its_own_calls() {
 async fn a_text_answer_comes_back_with_the_tokens_the_provider_reports(app: Application) {
     let admin = admin().await;
     save(&app, &admin, "zentral").await;
+    cleared_for_v2("zentral").await;
     let http = client::fake().with(
         "llm-agent.example.org/v1/*",
         json!({
@@ -215,6 +229,7 @@ async fn a_text_answer_comes_back_with_the_tokens_the_provider_reports(app: Appl
 async fn tool_calls_come_back_parsed_for_the_shared_loop(app: Application) {
     let admin = admin().await;
     save(&app, &admin, "zentral").await;
+    cleared_for_v2("zentral").await;
     let _http = client::fake().with(
         "llm-agent.example.org/v1/*",
         json!({
@@ -259,6 +274,7 @@ async fn a_provider_that_is_not_configured_is_an_error_and_sends_nothing(_app: A
 async fn a_failing_provider_is_an_error_whose_text_has_no_key(app: Application) {
     let admin = admin().await;
     save(&app, &admin, "zentral").await;
+    cleared_for_v2("zentral").await;
     let _http = client::fake().with(
         "llm-agent.example.org/v1/*",
         client::response().status(500).body(format!("down {KEY_TEXT}")),
@@ -269,5 +285,34 @@ async fn a_failing_provider_is_an_error_whose_text_has_no_key(app: Application) 
     let Err(text) = outcome else {
         panic!("a 500 must be an error");
     };
+    assert!(!text.contains("nicht freigegeben"), "the call reached the provider: {text}");
     assert!(!text.contains(KEY_TEXT), "the error text must not hold the key");
+}
+
+#[laravel::test]
+async fn the_agent_asks_a_provider_only_up_to_its_clearance(app: Application) {
+    let admin = admin().await;
+    save(&app, &admin, "zentral").await;
+    let http = client::fake().with("llm-agent.example.org/v1/*", json!({}));
+    let error = Llm::new(admin.id, "zentral".to_owned())
+        .complete(asking(vec![Turn::new(Role::User, "Hi".to_owned())]))
+        .await
+        .unwrap_err();
+    assert!(error.starts_with("nicht freigegeben für dieses Modell"), "{error}");
+    http.assert_sent_count(0);
+    let logged: Vec<(String, String, String, String)> =
+        laravel::db::query!("SELECT door, kind, context_class, outcome FROM ai_calls ORDER BY id")
+            .select_as()
+            .await
+            .unwrap();
+    assert_eq!(
+        logged,
+        [(
+            "agent".to_owned(),
+            "llm-zentral".to_owned(),
+            "V2".to_owned(),
+            "refused".to_owned()
+        )],
+        "a V1 provider gets nothing from the agent, and the refusal is logged"
+    );
 }
