@@ -36,6 +36,7 @@ fn find<'a>(user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> 
                     title: item.title,
                     space: Some(space.id),
                     access: Access::Space,
+                    class: None,
                 });
             }
         }

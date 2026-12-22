@@ -68,6 +68,8 @@ pub struct LinkedPage {
     pub url: String,
     /// Its own files, newest first; empty while files are off.
     pub files: Vec<ItemFileView>,
+    /// Its confidentiality class (CLS-02.14).
+    pub class: &'static str,
 }
 
 fn refused(refusal: LinkRefusal) -> laravel::Error {
@@ -322,10 +324,18 @@ pub async fn pages_of(user: &User, item: &WorkItem) -> laravel::Result<Vec<Linke
         .get()
         .await?;
     pages.sort_by_key(|page| (page.title.to_lowercase(), page.id));
+    let classes =
+        crate::references::classes::classes_of(super::PREFIX, &pages.iter().map(|page| page.id).collect::<Vec<_>>())
+            .await?;
     let mut linked = Vec::with_capacity(pages.len());
     for page in pages {
         linked.push(LinkedPage {
             files: own_files(&page).await?.unwrap_or_default(),
+            class: classes
+                .get(&page.id)
+                .copied()
+                .unwrap_or(crate::references::classes::UNCLASSED)
+                .label(),
             url: wiki_path(page.space_id, page.id),
             id: page.id,
             space_id: page.space_id,

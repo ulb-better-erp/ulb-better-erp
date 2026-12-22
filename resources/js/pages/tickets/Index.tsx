@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { t } from '../../i18n';
+import ClassBadge from '../../references/ClassBadge';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { send, storePath, textOf } from '../../tickets/api';
@@ -19,6 +20,8 @@ interface OwnTicket {
     ref: string;
     subject: string;
     status: string;
+    /** Its confidentiality class (CLS-02.14). */
+    class: string;
     desk: string | null;
     created_at: string;
 }
@@ -143,7 +146,7 @@ export default function Index({ desks, mine, limits }: Props) {
                                 >
                                     {ticket.ref}
                                 </ActionLink>{' '}
-                                <span>{ticket.subject}</span>
+                                <ClassBadge value={ticket.class} /> <span>{ticket.subject}</span>
                                 <p className="flex flex-wrap gap-3 text-sm text-zinc-600 dark:text-zinc-400">
                                     {ticket.desk !== null && <span>{ticket.desk}</span>}
                                     <span>

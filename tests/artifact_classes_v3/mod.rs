@@ -354,7 +354,7 @@ async fn a_chat_space_carries_its_space_class_and_v3_needs_the_clearance_req_cls
 }
 
 #[laravel::test]
-async fn the_mcp_door_leaves_out_artefacts_above_its_clearance(_app: Application) {
+async fn the_mcp_door_leaves_out_artefacts_above_its_clearance_req_cls_02_11_0ce6(_app: Application) {
     let root = unit(None, "directorate").await;
     let team = unit(Some(&root), "team").await;
     let lead = join(&team).await;

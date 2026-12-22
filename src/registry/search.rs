@@ -58,6 +58,9 @@ pub struct Hit {
     pub space: Option<u64>,
     /// Why the caller may open it.
     pub access: Access,
+    /// Its confidentiality class as it counts, for a classed artefact
+    /// (CLS-02.14); `None` for other records.
+    pub class: Option<&'static str>,
 }
 
 /// What a source returns.
@@ -176,7 +179,7 @@ pub async fn search(user: &User, query: &str) -> laravel::Result<Vec<Group>> {
         };
         let hits: Vec<Value> = kept((source.find)(user, &term, &spaces).await?, allowed, &term)
             .into_iter()
-            .map(|hit| json!({ "title": hit.title, "href": hit.href }))
+            .map(|hit| json!({ "title": hit.title, "href": hit.href, "class": hit.class }))
             .collect();
         if !hits.is_empty() {
             groups.push(Group {
@@ -303,6 +306,7 @@ fn spaces<'a>(_user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'
                 title: space.name.clone(),
                 space: Some(space.id),
                 access: Access::Space,
+                class: None,
             })
             .collect())
     })

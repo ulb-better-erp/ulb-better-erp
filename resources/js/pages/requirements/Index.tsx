@@ -13,6 +13,7 @@ import {
     submitPath,
     type Summary,
 } from '../../requirements/types';
+import ClassBadge from '../../references/ClassBadge';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionButton, ActionLink, Alert, Field, FieldError, Select, TextArea } from '../../ui/controls';
@@ -251,6 +252,7 @@ export default function Index({ requirements, spaces, intakes, managed, limits }
                             <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium dark:bg-zinc-700">
                                 {requirement.ref}
                             </span>
+                            <ClassBadge value={requirement.class} />
                             <ActionLink
                                 uiId={`requirements.open:${uiKey(requirement.ref)}`}
                                 label={t('requirements.open', { ref: requirement.ref, title: requirement.title })}
