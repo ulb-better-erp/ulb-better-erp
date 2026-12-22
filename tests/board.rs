@@ -924,3 +924,37 @@ async fn a_queue_lane_orders_its_cards_by_rank_set_on_both_doors(app: Applicatio
     assert_eq!(queue_ids(&shown, 0), [org.second.id]);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_card_ranked_without_a_row_keeps_its_own_state(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    // The newest item of the team is closed, so a state taken from the wrong item would show.
+    item(&org.team, "Zuletzt geschlossen", "closed", true).await?;
+    let shown = board(&app, &org.lead, &org.space).await;
+    let all = lane_id(&shown, "Alle Karten");
+    let (status, shown) = doors::rest(
+        &app,
+        &org.lead,
+        command("board.lanes.update"),
+        &json!({ "space_id": org.space.id, "lanes": [{ "id": all, "name": "Alle Karten", "queue": true }] }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    let all = lane_id(&shown, "Alle Karten");
+    let ready = column_id(&shown, "Bereit");
+    // The open card stands in "Bereit" without a row; a card ranked before it gives it one.
+    let (status, moved) = doors::rest(
+        &app,
+        &org.lead,
+        command("board.cards.move"),
+        &json!({ "item_id": org.second.id, "column_id": ready, "lane_id": all, "position": 0 }),
+    )
+    .await;
+    assert_eq!(status, 200, "{moved}");
+    let stored =
+        app::bundles::board::BoardCard::first_where(app::bundles::board::BoardCard::work_item_id.eq(org.open.id))
+            .await?
+            .expect("the ranked card has a row");
+    assert_eq!((stored.state.as_str(), stored.rank), ("opened", Some(2)));
+    Ok(())
+}
