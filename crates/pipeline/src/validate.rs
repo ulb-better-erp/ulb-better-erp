@@ -303,8 +303,8 @@ fn schema_named(sql: &str) -> Option<String> {
             let end = rest[1..]
                 .iter()
                 .position(|&c| c == '"')
-                .map_or(rest.len() - 1, |end| end + 1);
-            last = Some(rest[1..end.max(1)].iter().collect::<String>().to_lowercase());
+                .map_or(rest.len(), |end| end + 1);
+            last = Some(rest[1..end].iter().collect::<String>().to_lowercase());
             at += end + 1;
         } else if ch.is_alphanumeric() || ch == '_' {
             let len = rest
