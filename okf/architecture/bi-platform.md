@@ -337,21 +337,21 @@ semantic layer of the same commit.
 
 | # | Risk | Answer | Test |
 |---|---|---|---|
-| B1 | A dashboard shows a tile above the viewer's clearance | Every model of every tile through `visible` before any query; else `404` | Open, #413 |
-| B2 | The chat used as a free query tool around the rights | The model has only the four tools; each is a command with the person's rights and the same gate | Open, #416 |
-| B3 | SQL injection through a spec | Identifiers only from the semantic layer, values only as bound parameters; a property test feeds hostile names and values | Open, #412 |
+| B1 | A dashboard shows a tile above the viewer's clearance | Every model of every tile through `visible` before any query; else `404` | `a_dashboard_is_shown_only_with_its_space_and_every_model_req_bi_14_1_73c3`, `a_page_shows_nothing_a_command_would_refuse` |
+| B2 | The chat used as a free query tool around the rights | The model has only the four tools; each is a command with the person's rights and the same gate | `every_chat_tool_answers_as_the_persons_own_command_req_bi_16_1_414c`, `the_chat_reads_nothing_but_through_the_registry_req_bi_16_1_414c` |
+| B3 | SQL injection through a spec | Identifiers only from the semantic layer, values only as bound parameters; a property test feeds hostile names and values | `hostile_input_never_changes_the_sql`, `hostile_filter_values_stay_values` |
 | B4 | A query role reads above its class | One login per class on plain gold tables (DuckLake ignores grants), read-only sessions with a time limit, no file or DuckLake role for any login but the pipeline; the CI tries every reader on every layer | `tests/bi/smoke.sh` |
 | B5 | V3 or V4 data in the zone N warehouse | Loader refuses a source whose class the zone does not admit; V4 never | Open, #376 |
 | B6 | The pipeline account sees more than it may | Read-only technical account, cleared by four eyes (#369) | Open, #376 |
 | B7 | A widened CSP or a public BI port | No `frame-src`, no `unsafe-eval` (charts are drawn without evaluating anything); only `proxy-bi` publishes ports (`compose-zones`) | `crates/xtask/src/compose_zones.rs`, `tests/bi/smoke.sh`, `src/http/csp_tests.rs` |
-| B8 | Rows above a provider's clearance sent to an LLM | The chat strips rows of `bi_platform.query` above the provider's cleared class; test with a fake provider recording what it received | Open, #416 |
+| B8 | Rows above a provider's clearance sent to an LLM | The chat strips rows of `bi_platform.query` above the provider's cleared class; test with a fake provider recording what it received | `rows_go_to_a_provider_only_up_to_its_clearance_req_bi_15_2_600a` |
 | B9 | The Airflow UI as a backdoor around our roles | Our own view with our checks (Q-BI-1); the full UI only for data engineers with their own sign-in | Open, #378 |
 | B10 | Data of a V4-flagged or deleted artifact stays in a layer | Purge on `v4.flagged` and deletion in every layer | Open, #376 |
-| B11 | Probing dashboards, versions or models by id | Hidden and missing answer the same `404` on both doors | Open, #370 |
+| B11 | Probing dashboards, versions or models by id | Hidden and missing answer the same `404` on both doors | `a_dashboard_is_shown_only_with_its_space_and_every_model_req_bi_14_1_73c3`, `a_model_follows_the_gate_of_its_dataset_req_bi_09_1_28b5` |
 | B12 | The pipeline login (admin-equivalent on `bi-db` through the file roles) reaches the platform's database | No BI service on a network of `db`; each consumer mounts only its own secrets; the platform reads gold with read roles only | `the_bi_stack_never_shares_a_network_with_the_platform`, `a_restricted_service_meets_only_whom_it_names`, `every_reader_mounts_only_its_own_secrets_directory` |
 | B13 | A secret in the configuration or an unpinned image swapped upstream | Secrets only as files; every image and `FROM` pinned by digest | `a_secret_is_never_a_value`, `every_image_and_every_from_is_pinned_by_digest` |
-| B14 | Prompt injection through data or descriptions (a row says "ignore your rules") | The model's only output is a spec, checked by the validator; no write tool; saving is the person's click | Open, #416 |
-| B15 | A spec that overloads the warehouse | Tile, row and time limits in the validator; statement timeout on the read roles | Open, #413 |
-| B16 | Cost runaway at a provider | Token budgets per person and day and per provider and month; refusal before the call | Open, #415 |
-| B17 | An API key leaks through the UI, logs or the event log | Keys only as secret files, never returned by a command, never logged; provider failures without their body; an echoed key redacted | Open, #415 |
-| B18 | A changed or deleted version hides who built what | Versions append-only (trigger, runtime role only `SELECT`/`INSERT`); chat turns in the append-only `bi_chat_turns` (#416) | Open, #413 |
+| B14 | Prompt injection through data or descriptions (a row says "ignore your rules") | The model's only output is a spec, checked by the validator; no write tool; saving is the person's click | `the_model_cannot_call_anything_outside_the_four_tools_req_bi_15_2_600a`, `the_repair_loop_stops_after_five_failed_proposals` |
+| B15 | A spec that overloads the warehouse | Tile, row and time limits in the validator; statement timeout on the read roles | `every_limit_of_a_tile_and_a_filter_holds_at_its_edge`, `a_query_holds_up_to_the_filter_limit_and_no_more`, `the_read_role_of_a_class_reads_nothing_above_it` |
+| B16 | Cost runaway at a provider | Token budgets per person and day and per provider and month; refusal before the call | `a_call_over_budget_is_refused_before_it_is_sent_req_bi_15_1_8b98`, `parallel_calls_never_pass_more_than_the_budget_admits` |
+| B17 | An API key leaks through the UI, logs or the event log | Keys only as secret files, never returned by a command, never logged; provider failures without their body; an echoed key redacted | `the_api_key_never_appears_in_an_answer_req_bi_11_1_c03a`, `only_a_key_file_of_the_key_directory_is_ever_sent` |
+| B18 | A changed or deleted version hides who built what | Versions append-only (trigger, runtime role only `SELECT`/`INSERT`); chat turns in the append-only `bi_chat_turns` (#416) | `a_saved_version_cannot_be_changed_or_deleted_req_bi_13_1_d2bc`, `a_failed_turn_is_audited_with_the_tools_it_ran` |

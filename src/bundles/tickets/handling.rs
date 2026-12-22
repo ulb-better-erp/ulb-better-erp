@@ -224,12 +224,17 @@ fn store_note(call: Call) -> CommandFuture {
         let input: NoteInput = call.input()?;
         let ticket = team_ticket(call.user.id, input.ticket_id).await?;
         let body = rules::check_body(input.body.as_deref().unwrap_or_default()).map_err(|error| rejected(&error))?;
-        let note = create!(TicketEntry {
-            ticket_id: ticket.id,
-            side: Side::Team.as_str(),
-            author_id: Some(call.user.id),
-            body: body,
-            internal: true
+        let note = laravel::db::transaction(async |_| {
+            crate::references::personal_data::propose_added(super::rules::PREFIX, ticket.id, ticket.space_id, &body)
+                .await?;
+            create!(TicketEntry {
+                ticket_id: ticket.id,
+                side: Side::Team.as_str(),
+                author_id: Some(call.user.id),
+                body: body.clone(),
+                internal: true
+            })
+            .await
         })
         .await?;
         Ok(json!({ "id": note.id, "ticket_id": ticket.id, "side": Side::Team, "internal": true }))

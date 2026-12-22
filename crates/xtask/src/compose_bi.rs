@@ -11,7 +11,11 @@
 //! * all capabilities dropped and `no-new-privileges`; `cap_add` only what
 //!   an image's entrypoint needs to hand files to its user;
 //! * a BI service shares a network only with BI services and proxies, never
-//!   with the platform's database or app;
+//!   with the platform's database or app; the one exception is a network
+//!   labelled `ulb.bi.readers: a,b` (the platform reading gold, #412): it is
+//!   `internal`, names only the platform's app (never its database or a
+//!   BI service), joins exactly one BI service and, besides it, only `a`
+//!   and `b`;
 //! * a service labelled `ulb.bi.only: a,b` shares networks only with `a` and
 //!   `b` (for a server that Airflow, whose pipeline login can read the
 //!   warehouse server's files, must not meet);
@@ -31,6 +35,10 @@ use serde_json::Value;
 pub const STACK: &str = "ulb.stack";
 const BI: &str = "bi";
 const ONLY: &str = "ulb.bi.only";
+const READERS: &str = "ulb.bi.readers";
+/// The only services a reader network may name: the platform's app,
+/// which reads gold with the read logins (#412).
+const MAY_READ: [&str; 1] = ["app"];
 const BI_ROLE: &str = "ulb.bi.role";
 const SECRETS_VOLUME: &str = "bi-secrets";
 const SECRET_WORDS: [&str; 4] = ["PASSWORD", "SECRET", "KEY", "TOKEN"];
@@ -192,26 +200,91 @@ fn check_secret_mounts(name: &str, service: &Value, problems: &mut Vec<String>) 
     }
 }
 
-/// The networks a BI service shares: only with the BI stack and proxies,
-/// and with whom its `ulb.bi.only` names.
-fn check_neighbours(name: &str, service: &Value, services: &[(&String, &Value)], problems: &mut Vec<String>) {
+/// The reader networks of the config: name and the services its
+/// `ulb.bi.readers` label names.
+fn reader_networks(config: &Value) -> Vec<(&str, Vec<&str>)> {
+    config
+        .get("networks")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, network)| {
+            let readers = network.pointer(&format!("/labels/{READERS}"))?.as_str()?;
+            Some((name.as_str(), readers.split(',').map(str::trim).collect()))
+        })
+        .collect()
+}
+
+/// A reader network is internal, joins one BI service and, besides it,
+/// only the readers it names.
+fn check_reader_networks(config: &Value, services: &[(&String, &Value)], problems: &mut Vec<String>) {
+    for (network, readers) in reader_networks(config) {
+        for reader in readers.iter().filter(|reader| !MAY_READ.contains(reader)) {
+            problems.push(format!(
+                "reader network `{network}` names `{reader}`; only {MAY_READ:?} may read gold"
+            ));
+        }
+        if config.pointer(&format!("/networks/{network}/internal")) != Some(&Value::Bool(true)) {
+            problems.push(format!("reader network `{network}` is not `internal: true`"));
+        }
+        let members: Vec<(&String, &Value)> = services
+            .iter()
+            .copied()
+            .filter(|(_, service)| networks(service).contains(network))
+            .collect();
+        let bi = members.iter().filter(|(_, service)| is_bi(service)).count();
+        if bi != 1 {
+            problems.push(format!("reader network `{network}` joins {bi} BI services, not one"));
+        }
+        for (name, _) in members
+            .iter()
+            .filter(|(name, service)| !is_bi(service) && !readers.contains(&name.as_str()))
+        {
+            problems.push(format!(
+                "service `{name}` joins reader network `{network}`, which names only {readers:?}"
+            ));
+        }
+    }
+}
+
+/// The networks a BI service shares: only with the BI stack and proxies
+/// (and a reader network with its readers), and with whom its
+/// `ulb.bi.only` names.
+fn check_neighbours(
+    name: &str,
+    service: &Value,
+    services: &[(&String, &Value)],
+    readers: &[(&str, Vec<&str>)],
+    problems: &mut Vec<String>,
+) {
     let mine = networks(service);
     for (other, peer) in services {
-        let shared: Vec<&str> = networks(peer).intersection(&mine).copied().collect();
+        let all: Vec<&str> = networks(peer).intersection(&mine).copied().collect();
+        if *other != name
+            && !all.is_empty()
+            && let Some(only) = label(service, ONLY)
+            && !only.split(',').map(str::trim).any(|allowed| allowed == other.as_str())
+        {
+            problems.push(format!(
+                "service `{name}` (`{ONLY}: {only}`) shares network `{}` with `{other}`",
+                all[0]
+            ));
+        }
+        let shared: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|network| {
+                !readers
+                    .iter()
+                    .any(|(reader, names)| reader == network && names.contains(&other.as_str()))
+            })
+            .collect();
         if *other == name || shared.is_empty() {
             continue;
         }
         if !is_bi(peer) && !is_proxy(peer) {
             problems.push(format!(
                 "service `{name}` shares network `{}` with `{other}`, which is not part of the BI stack",
-                shared[0]
-            ));
-        }
-        if let Some(only) = label(service, ONLY)
-            && !only.split(',').map(str::trim).any(|allowed| allowed == other.as_str())
-        {
-            problems.push(format!(
-                "service `{name}` (`{ONLY}: {only}`) shares network `{}` with `{other}`",
                 shared[0]
             ));
         }
@@ -232,6 +305,8 @@ pub fn check(config: &Value, budget_bytes: u64, dockerfiles: &[(String, String)]
             "no service has the label `{STACK}: {BI}`; is compose.bi.yaml in the config?"
         )];
     }
+    let readers = reader_networks(config);
+    check_reader_networks(config, &services, &mut problems);
     let mut total = 0_u64;
     for (name, service) in services.iter().filter(|(_, service)| is_bi(service)) {
         check_replaced(name, service, &mut problems);
@@ -239,7 +314,7 @@ pub fn check(config: &Value, budget_bytes: u64, dockerfiles: &[(String, String)]
         check_environment(name, service, &mut problems);
         check_privileges(name, service, &mut problems);
         check_secret_mounts(name, service, &mut problems);
-        check_neighbours(name, service, &services, &mut problems);
+        check_neighbours(name, service, &services, &readers, &mut problems);
         match service.pointer("/deploy/resources/limits/memory").and_then(bytes) {
             Some(limit) if limit > 0 => total = total.saturating_add(limit),
             _ => problems.push(format!("service `{name}` has no memory limit")),

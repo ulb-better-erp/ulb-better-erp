@@ -40,12 +40,16 @@ pub async fn deliver(call: &FeedbackCall) -> laravel::Result<()> {
         return Ok(());
     };
     let body = rules::check_body(&call.text).map_err(|error| laravel::abort_with(422, error.to_string()))?;
-    let entry = create!(TicketEntry {
-        ticket_id: ticket.id,
-        side: Side::Team.as_str(),
-        author_id: Some(call.actor_id),
-        body: body.clone(),
-        internal: false
+    let entry = laravel::db::transaction(async |_| {
+        crate::references::personal_data::propose_added(PREFIX, ticket.id, ticket.space_id, &body).await?;
+        create!(TicketEntry {
+            ticket_id: ticket.id,
+            side: Side::Team.as_str(),
+            author_id: Some(call.actor_id),
+            body: body.clone(),
+            internal: false
+        })
+        .await
     })
     .await?;
     let address = match (ticket.requester_id, &ticket.requester_email) {

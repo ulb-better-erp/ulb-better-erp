@@ -46,7 +46,7 @@ pub use models::{
 
 use crate::bundles::approvals::Approval;
 use crate::bundles::files::SpaceFile;
-use crate::references::classes;
+use crate::references::{classes, personal_data};
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
 use crate::spaces::Space;
@@ -227,6 +227,18 @@ async fn checked(space: &Space, title: &str, sections: &Value) -> laravel::Resul
     }
 }
 
+/// The words of a version, for the personal data check (CLS-02.8).
+fn plain_text(title: &str, sections: &[Section]) -> String {
+    let mut text = title.to_owned();
+    for section in sections {
+        for part in [&section.heading, &section.text] {
+            text.push('\n');
+            text.push_str(part);
+        }
+    }
+    text
+}
+
 fn json_of(sections: &[Section]) -> laravel::Result<String> {
     serde_json::to_string(sections).map_err(|error| laravel::abort_with(500, error.to_string()))
 }
@@ -292,6 +304,7 @@ async fn insert(
         .statement()
         .await?;
         classes::store(PREFIX, id.cast_unsigned(), space_id, class).await?;
+        personal_data::propose(PREFIX, id.cast_unsigned(), space_id, &plain_text(title, sections)).await?;
         if let Some(intake) = intake {
             db::query!(
                 "INSERT INTO requirement_submissions (requirement_id, intake_id, submitted_by, created_at, updated_at)
@@ -361,6 +374,7 @@ pub async fn update(user_id: u64, id: u64, base: i32, title: &str, sections: &Va
             .filter(Approval::artifact.eq(artifact.as_str()))
             .delete()
             .await?;
+        personal_data::propose(PREFIX, id, space.id, &plain_text(&title, &sections)).await?;
         Ok(())
     })
     .await?;

@@ -238,6 +238,23 @@ async fn lowering_one() -> laravel::Result<()> {
     Ok(())
 }
 
+/// CLS-02.8: "Rückruf bei Fernleihfragen" names a mail address, so the
+/// personal data check proposes V3; the class stays V2 until a person
+/// decides.
+async fn proposed_one(space: u64) -> laravel::Result<()> {
+    const TITLE: &str = "Rückruf bei Fernleihfragen";
+    if existing(TITLE).await?.is_some() {
+        return Ok(());
+    }
+    let writer = account(WRITER).await?;
+    let sections = json!([
+        { "key": "1", "heading": "Ziel", "text": "Leserinnen bitten um Rückruf statt Mail." },
+        { "key": "2", "heading": "Beispiel", "text": "Rückfragen kamen von leserin.beispiel@example.org." }
+    ]);
+    create(writer.id, space, TITLE, &sections).await?;
+    Ok(())
+}
+
 /// The open intake of the space and "Fernleihe im Konto anzeigen",
 /// submitted through it.
 async fn submitted_one(space: u64) -> laravel::Result<()> {
@@ -266,6 +283,7 @@ fn seed_requirements(_: &DemoContext) -> DemoFuture<'_> {
         chain_of_released().await?;
         marked_one(space).await?;
         lowering_one().await?;
+        proposed_one(space).await?;
         submitted_one(space).await?;
         Ok(())
     })

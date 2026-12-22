@@ -43,23 +43,18 @@ exclude_re = [
     # maximum already holds); the filter keeps a definition with another
     # default honest (CLS-01, data_class::highest_class).
     "replace && with \\|\\| in highest_class",
-    # Equivalent in zone N, where mutants run: no one holds a V3 clearance
-    # there and every door refuses a V3 class before this check, so it is
-    # always false or never reached. tests/artifact_classes_v3 (zone V3)
-    # pins both answers (CLS-02.9).
+    # Equivalent in zone N, where mutants run: it admits no V3, so no one is
+    # cleared for it, V3 artefacts and spaces are hidden before these checks
+    # and a V3 proposal is never acceptable; tests/artifact_classes_v3 (zone
+    # V3) pins each (CLS-02.7, .8, .9, mention mail).
     "replace cleared_for_v3 -> laravel::Result<bool> with Ok\\(false\\)",
     "replace require_readable -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
     "delete ! in require_readable",
-    # Equivalent in zone N: only a V3-cleared reader reaches this arm, and
-    # zone N clears no one for V3; tests/artifact_classes_v3 pins it.
     "delete match arm \\(Some\\(\\(tree, actor\\)\\), Some\\(owner\\)\\) in hidden",
-    # Equivalent in zone N: a mention mail is only reached in a space the
-    # author sees, and zone N shows no V3 space; tests/artifact_classes_v3
-    # (`a_mention_in_a_v3_space_sends_no_mail`) pins it.
     "replace \\|\\| with && in mail$",
     "replace > with < in mail$",
-    # Equivalent in zone N: an artefact in a V3 space is hidden (404) before
-    # a lowering reaches this check; tests/artifact_classes_v3/raised.rs pins
-    # the 422 (CLS-02.7).
     "replace refuse_in_secret_space -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
+    "replace >= with < in view$",
+    # Concurrency only: the write after this row lock takes it too (CLS-02.8).
+    "replace lock -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
 ]

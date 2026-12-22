@@ -171,6 +171,7 @@ pub async fn open_ticket_classed(
         Requester::Account(id) => (Some(id), None),
         Requester::Email(address) => (None, Some(address)),
     };
+    let text = format!("{subject}\n{body}");
     // One transaction: a ticket never stands without its class (a V3
     // ticket must not read as V2 for a moment).
     laravel::db::transaction(async |_tx| {
@@ -192,6 +193,7 @@ pub async fn open_ticket_classed(
         })
         .await?;
         artifact_classes::store(rules::PREFIX, ticket.id, space_id, &class).await?;
+        crate::references::personal_data::propose(rules::PREFIX, ticket.id, space_id, &text).await?;
         Ok(ticket)
     })
     .await
@@ -461,6 +463,11 @@ pub async fn detail(user_id: u64, ticket: &Ticket, role: Role) -> laravel::Resul
     }
     view["entries"] = crate::registry::to_json(entries)?;
     view["class"] = json!(artifact_classes::view(rules::PREFIX, ticket.id).await?);
+    if role == Role::Requester {
+        // The check reads the team's internal notes too: what it found is
+        // the team's to see (CLS-02.8).
+        view["class"]["proposal"] = Value::Null;
+    }
     Ok(view)
 }
 
@@ -471,12 +478,17 @@ pub async fn detail(user_id: u64, ticket: &Ticket, role: Role) -> laravel::Resul
 /// `422` for an empty or too long text, or a database error.
 pub async fn add_entry(ticket: &Ticket, side: Side, author_id: u64, body: &str) -> laravel::Result<TicketEntry> {
     let body = rules::check_body(body).map_err(|error| rejected(&error))?;
-    create!(TicketEntry {
-        ticket_id: ticket.id,
-        side: side.as_str(),
-        author_id: Some(author_id),
-        body: body,
-        internal: false
+    // The entry and what the check finds in it, together.
+    laravel::db::transaction(async |_| {
+        crate::references::personal_data::propose_added(rules::PREFIX, ticket.id, ticket.space_id, &body).await?;
+        create!(TicketEntry {
+            ticket_id: ticket.id,
+            side: side.as_str(),
+            author_id: Some(author_id),
+            body: body.clone(),
+            internal: false
+        })
+        .await
     })
     .await
 }

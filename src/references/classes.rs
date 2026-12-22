@@ -42,6 +42,8 @@ pub struct ArtifactClass {
     pub class: String,
     pub default_class: String,
     pub service_ref: Option<String>,
+    pub proposal: Option<String>,
+    pub proposal_dismissed: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -385,6 +387,8 @@ struct Effective {
     /// The team of the space, when the space is V3.
     secret_team: Option<u64>,
     service: Option<String>,
+    /// The kinds of personal data the check found, while it proposes V3.
+    proposal: Option<String>,
 }
 
 /// The class of each of `numbers` of type `prefix` as it counts. The one
@@ -422,14 +426,15 @@ async fn effective(prefix: &str, numbers: &[u64]) -> laravel::Result<BTreeMap<u6
     // Each number once: a repeated one never overwrites what was found.
     let numbers: BTreeSet<u64> = numbers.iter().copied().collect();
     for number in numbers {
-        let (class, default, space_id, service) = match stored.remove(&number) {
+        let (class, default, space_id, service, proposal) = match stored.remove(&number) {
             Some(row) => (
                 parse(&row.class),
                 parse(&row.default_class),
                 Some(row.space_id),
                 row.service_ref,
+                row.proposal,
             ),
-            None => (UNCLASSED, UNCLASSED, in_secret.get(&number).copied(), None),
+            None => (UNCLASSED, UNCLASSED, in_secret.get(&number).copied(), None, None),
         };
         let secret_team = space_id.and_then(|space| secret_spaces.get(&space).copied());
         let floor = if secret_team.is_some() {
@@ -445,6 +450,7 @@ async fn effective(prefix: &str, numbers: &[u64]) -> laravel::Result<BTreeMap<u6
                 space_id,
                 secret_team,
                 service,
+                proposal,
             },
         );
     }
@@ -512,6 +518,21 @@ pub struct ClassView {
     pub class: &'static str,
     pub default_class: &'static str,
     pub service: Option<String>,
+    /// The personal data check's proposal (CLS-02.8), while the class is
+    /// below it.
+    pub proposal: Option<Proposal>,
+}
+
+/// What the personal data check proposes: a class and the kinds of
+/// personal data it found, never the values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Proposal {
+    pub class: &'static str,
+    pub kinds: Vec<String>,
+    /// Whether the class can be accepted here: this zone admits it and the
+    /// type carries it (a wiki page lives in GitLab, cleared up to V2); if
+    /// not, the personal data has to leave the text.
+    pub acceptable: bool,
 }
 
 /// The class of artefact `prefix`-`number` as shown.
@@ -521,11 +542,23 @@ pub struct ClassView {
 /// A database error.
 pub async fn view(prefix: &str, number: u64) -> laravel::Result<ClassView> {
     let found = effective(prefix, &[number]).await?.remove(&number);
+    let class = found.as_ref().map_or(UNCLASSED, |found| found.class);
+    let proposal = found
+        .as_ref()
+        .and_then(|found| found.proposal.as_deref())
+        .filter(|_| class < super::personal_data::PROPOSED)
+        .map(|kinds| Proposal {
+            class: super::personal_data::PROPOSED.label(),
+            kinds: kinds.split(',').map(str::to_owned).collect(),
+            acceptable: admitted(super::personal_data::PROPOSED, ZONE)
+                && classed_type(prefix).is_some_and(|kind| kind.ceiling >= super::personal_data::PROPOSED),
+        });
     Ok(ClassView {
         reference: format!("{prefix}-{number}"),
-        class: found.as_ref().map_or(UNCLASSED, |found| found.class).label(),
+        class: class.label(),
         default_class: found.as_ref().map_or(UNCLASSED, |found| found.default).label(),
         service: found.and_then(|found| found.service),
+        proposal,
     })
 }
 
@@ -615,7 +648,9 @@ pub(crate) async fn write_class(target: &Target, class: InformationClass) -> lar
             (artifact_prefix, artifact_number, space_id, class, default_class, created_at, updated_at) \
          VALUES ({prefix}, {number}, {space_id}, {text}, {default_text}, {now}, {now}) \
          ON CONFLICT (artifact_prefix, artifact_number) DO UPDATE SET \
-            class = EXCLUDED.class, default_class = EXCLUDED.default_class, updated_at = EXCLUDED.updated_at"
+            class = EXCLUDED.class, default_class = EXCLUDED.default_class, \
+            proposal = CASE WHEN EXCLUDED.class = 'V3' THEN NULL ELSE artifact_classes.proposal END, \
+            updated_at = EXCLUDED.updated_at"
     )
     .statement()
     .await?;

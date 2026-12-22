@@ -14,6 +14,7 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 use ulb_core::zone::data_access::READ_V3;
 
+mod proposed;
 mod raised;
 
 async fn unit(parent: Option<&OrgUnit>, key: &str) -> OrgUnit {
