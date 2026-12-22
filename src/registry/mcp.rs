@@ -43,7 +43,17 @@ pub async fn endpoint(
     if !same_origin(text("origin"), text("host")) {
         return Ok(Response::new(Json(Value::Null)).with_status(403));
     }
-    let bearer = text("authorization").and_then(|value| value.strip_prefix("Bearer "));
+    // The client of a client token, read as the guard read it; a client
+    // token that names no client now (revoked since) is refused, never run
+    // without its model's gate.
+    let client = match text("authorization").and_then(ai_clients::bearer) {
+        Some(token) if ai_clients::is_client_token(token) => match ai_clients::of_token(token).await? {
+            // Only the client's own person: a session never borrows another's.
+            Some((client, owner)) if owner.id == user.id => Some(client),
+            _ => return Ok(Response::new(Json(Value::Null)).with_status(401)),
+        },
+        _ => None,
+    };
     let headers = Headers {
         protocol_version: text("mcp-protocol-version"),
         method: text("mcp-method"),
@@ -53,10 +63,6 @@ pub async fn endpoint(
     let (status, body) = match outcome {
         Outcome::Reply { status, body } => (status, body),
         Outcome::Call { id, name, arguments } => {
-            let client = match bearer {
-                Some(token) => ai_clients::of_token(token).await?.map(|(client, _)| client),
-                None => None,
-            };
             let result = match (super::command(&name), client) {
                 (Some(command), Some(client)) => ai_clients::execute(command, user, arguments, &client)
                     .await

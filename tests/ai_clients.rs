@@ -112,9 +112,8 @@ async fn register(app: &Application, user: &User, model: &str) -> String {
     body["token"].as_str().unwrap().to_owned()
 }
 
-/// A requirement of `user` in `space` with `title`, at class `class`
-/// (stored directly below the default V2).
-async fn requirement(app: &Application, user: &User, space: &Space, title: &str, class: &str) -> u64 {
+/// A requirement of `user` in `space` with `title`, at the default V2.
+async fn requirement(app: &Application, user: &User, space: &Space, title: &str) -> u64 {
     let input = json!({
         "space_id": space.id,
         "title": title,
@@ -122,23 +121,21 @@ async fn requirement(app: &Application, user: &User, space: &Space, title: &str,
     });
     let (status, body) = doors::rest(app, user, command("requirements.store"), &input).await;
     assert_eq!(status, 201, "{body}");
-    let id = body["id"].as_u64().unwrap();
-    let number = body["number"].as_u64().unwrap_or(id);
-    laravel::db::query!(
-        "UPDATE artifact_classes SET class = {class} WHERE artifact_prefix = 'REQ' AND artifact_number = {number}"
-    )
-    .statement()
-    .await
-    .unwrap();
-    id
+    assert_eq!(body["class"]["class"], "V2", "{body}");
+    body["id"].as_u64().unwrap()
 }
 
 /// A tool call with `token` as bearer: the HTTP status and the body.
 async fn with_token(app: &Application, token: &str, name: &str, input: &Value) -> (u16, Value) {
+    with_authorization(app, &format!("Bearer {token}"), name, input).await
+}
+
+/// A tool call with the header `authorization` as given.
+async fn with_authorization(app: &Application, authorization: &str, name: &str, input: &Value) -> (u16, Value) {
     let params = json!({ "name": name, "arguments": input });
     let response = app
         .post("/mcp")
-        .header("authorization", format!("Bearer {token}"))
+        .header("authorization", authorization)
         .header("accept", "application/json, text/event-stream")
         .header("mcp-protocol-version", doors::MODERN)
         .header("mcp-method", "tools/call")
@@ -264,11 +261,16 @@ async fn a_person_registers_a_client_for_a_listed_model_and_revokes_it_req_cls_0
 #[laravel::test]
 async fn a_client_call_is_answered_up_to_the_lower_of_model_and_door_req_cls_03_5_12cc(app: Application) {
     let setup = setup(&app).await;
-    let internal = requirement(&app, &setup.lead, &setup.space, "Intern", "V2").await;
+    let internal = requirement(&app, &setup.lead, &setup.space, "Intern").await;
     let show = json!({ "requirement_id": internal });
     let token = register(&app, &setup.lead, "claude").await;
 
-    // Cleared for V1, the model gets no intranet answer, list or artefact.
+    // Cleared for V1, the model gets no intranet answer, list or artefact,
+    // however the header writes the token.
+    for authorization in [format!("bearer {token}"), format!("Bearer  {token}")] {
+        let (status, body) = with_authorization(&app, &authorization, "requirements.show", &show).await;
+        assert_eq!(status, 403, "{authorization:?} is the client's token too: {body}");
+    }
     let (status, body) = with_token(&app, &token, "requirements.show", &show).await;
     assert_eq!(status, 403, "{body}");
     let (status, body) = with_token(&app, &token, "requirements.index", &json!({})).await;
@@ -306,11 +308,14 @@ async fn a_client_call_is_answered_up_to_the_lower_of_model_and_door_req_cls_03_
         contexts,
         [
             ("V2", "refused", "requirements.show"),
+            ("V2", "refused", "requirements.show"),
+            ("V2", "refused", "requirements.show"),
             ("V2", "refused", "requirements.index"),
             ("V2", "allowed", "requirements.show"),
             ("V2", "allowed", "requirements.index"),
+            ("V2", "refused", "requirements.index"),
         ],
-        "what the door holds or answers as unknown is no answer of the model's"
+        "every call the door or the model holds is refused; one that finds nothing (404) answers nothing"
     );
 }
 
@@ -348,7 +353,7 @@ async fn a_bearer_token_that_names_no_client_is_refused_req_cls_03_6_63ef(app: A
 #[laravel::test]
 async fn an_artefact_the_person_may_not_read_answers_404_whatever_the_model_req_cls_03_7_1190(app: Application) {
     let setup = setup(&app).await;
-    let theirs = requirement(&app, &setup.stranger, &setup.other_space, "Fremd", "V2").await;
+    let theirs = requirement(&app, &setup.stranger, &setup.other_space, "Fremd").await;
     let show = json!({ "requirement_id": theirs });
     let (status, body) = doors::rest(&app, &setup.lead, command("requirements.show"), &show).await;
     assert_eq!(
@@ -363,25 +368,26 @@ async fn an_artefact_the_person_may_not_read_answers_404_whatever_the_model_req_
         let (status, body) = with_token(&app, &token, "requirements.show", &show).await;
         assert_eq!(status, 404, "model at {class:?}: {body}");
         assert!(!body.to_string().contains("Fremd"), "{body}");
+        let missing = json!({ "requirement_id": theirs + 1000 });
+        let (status, body) = with_token(&app, &token, "requirements.show", &missing).await;
+        assert_eq!(status, 404, "a missing one alike, model at {class:?}: {body}");
     }
 }
 
 #[laravel::test]
 async fn an_artefact_above_the_model_answers_its_reference_and_nothing_else_req_cls_03_8_8a4f(app: Application) {
     let setup = setup(&app).await;
-    let internal = requirement(&app, &setup.lead, &setup.space, "Intern", "V2").await;
+    let internal = requirement(&app, &setup.lead, &setup.space, "Intern").await;
     let token = register(&app, &setup.lead, "claude").await;
-    let (_, shown) = doors::rest(
+    let (status, shown) = doors::rest(
         &app,
         &setup.lead,
         command("requirements.show"),
         &json!({ "requirement_id": internal }),
     )
     .await;
-    let reference = shown["reference"].as_str().map_or_else(
-        || format!("REQ-{}", shown["number"].as_u64().unwrap_or(internal)),
-        str::to_owned,
-    );
+    assert_eq!(status, 200, "the person reads it: {shown}");
+    let reference = shown["ref"].as_str().unwrap();
     let (status, body) = with_token(
         &app,
         &token,

@@ -80,6 +80,16 @@ pub fn model_is_valid(model: &str) -> bool {
     super::kind_is_valid(&kind) && kind != super::MCP_KIND
 }
 
+/// The bearer token of an `Authorization` value, read as the request's
+/// guard reads it (`Request::bearer_token`): any case of `Bearer`, blanks
+/// before the token skipped.
+#[must_use]
+pub fn bearer(authorization: &str) -> Option<&str> {
+    let (scheme, token) = authorization.split_once(' ')?;
+    let token = token.trim_start();
+    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
+}
+
 /// Whether `token` has the form of a client token.
 #[must_use]
 pub fn is_client_token(token: &str) -> bool {
@@ -141,12 +151,12 @@ impl RequestGuard for ClientTokens {
 
 /// Runs `command` for `client` over the MCP door: as
 /// [`answers::execute_over_mcp`], under the clearance of the client's
-/// model too; logs the call.
+/// model too; logs the call, refused when the door or the model holds it.
 ///
 /// # Errors
 ///
-/// What the door answers; `403` [`NOT_CLEARED`] for an artefact the person
-/// reads and the model may not get.
+/// What the door answers; `403` [`NOT_CLEARED`] when only the model's
+/// clearance kept an artefact the person reads from the answer.
 pub async fn execute(
     command: &'static Command,
     user: User,
@@ -154,6 +164,7 @@ pub async fn execute(
     client: &AiClient,
 ) -> laravel::Result<Value> {
     let user_id = user.id;
+    let again = (user.clone(), input.clone());
     let kind = kind_of(&client.model);
     let cleared_up_to = super::cleared(&kind).await?;
     let door = answers::door_ceiling().await;
@@ -165,13 +176,26 @@ pub async fn execute(
     ))
     .await;
     let result = match result {
-        Err(error) if error.status().as_u16() == 404 => Err(named(user_id, door, &refused).await?.unwrap_or(error)),
+        // The model's refusal only when the model made it: without its gate
+        // the person gets an answer (CLS-03.7). Reads only, so asking again
+        // changes nothing.
+        Err(error) if error.status().as_u16() == 404 && !refused.is_empty() && command.method == Method::Get => {
+            if Box::pin(answers::execute_over_mcp(command, again.0, again.1))
+                .await
+                .is_ok()
+            {
+                Err(named(user_id, door, &refused).await?)
+            } else {
+                Err(error)
+            }
+        }
         other => other,
     };
     let reach = cleared_up_to.min(door);
     let (context, reason) = match &result {
         Ok(_) => (reach, None),
-        Err(error) if error.to_string().contains(NOT_CLEARED) => (above(reach), Some(error.to_string())),
+        // Held by the door or the model: a refused AI call (CLS-03.17).
+        Err(error) if error.status().as_u16() == 403 => (above(reach), Some(error.to_string())),
         Err(_) => return result,
     };
     let call = AiCall {
@@ -194,26 +218,29 @@ fn above(class: InformationClass) -> InformationClass {
     }
 }
 
-/// The refusal naming the first artefact hidden only for the model, when
-/// the person sees it behind the door.
-async fn named(
-    user_id: u64,
-    door: InformationClass,
-    refused: &[(String, u64)],
-) -> laravel::Result<Option<laravel::Error>> {
-    let Some(id) = refused
-        .iter()
-        .find_map(|(prefix, number)| RefId::new(prefix, *number).ok())
-    else {
-        return Ok(None);
+/// The model's refusal: it names the artefact hidden for the model when
+/// that was the only one and the person sees it behind the door, else it
+/// is [`NOT_CLEARED`] alone.
+async fn named(user_id: u64, door: InformationClass, refused: &[(String, u64)]) -> laravel::Result<laravel::Error> {
+    let mut distinct: Vec<&(String, u64)> = refused.iter().collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let badge = match distinct.as_slice() {
+        [(prefix, number)] => match RefId::new(prefix, *number) {
+            Ok(id) => {
+                crate::references::classes::behind_door(door, crate::references::resolve_one(user_id, &id)).await?
+            }
+            Err(_) => None,
+        },
+        _ => None,
     };
-    let badge = crate::references::classes::behind_door(door, crate::references::resolve_one(user_id, &id)).await?;
-    Ok(badge.map(|badge| {
-        laravel::abort_with(
-            403,
-            format!("{} „{}“ ({}): {NOT_CLEARED}", badge.id, badge.title, badge.class),
-        )
-    }))
+    Ok(laravel::abort_with(
+        403,
+        badge.map_or_else(
+            || NOT_CLEARED.to_owned(),
+            |badge| format!("{} „{}“ ({}): {NOT_CLEARED}", badge.id, badge.title, badge.class),
+        ),
+    ))
 }
 
 /// A client as its person's list shows it.
