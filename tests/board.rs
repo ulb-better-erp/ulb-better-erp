@@ -699,6 +699,15 @@ async fn managers_add_lanes_and_merge_cells_in_both_directions_req_brd_01_1_af69
         (status, answer["message"].as_str()),
         (422, Some("Die Zeile „a“ gibt es zweimal."))
     );
+    // One stored lane named twice, under two names, is refused too.
+    let (status, answer) = both(
+        &app,
+        &org.lead,
+        "board.lanes.update",
+        &json!({ "space_id": org.space.id, "lanes": [{ "id": all, "name": "A" }, { "id": all, "name": "B" }] }),
+    )
+    .await;
+    assert_eq!(status, 422, "{answer}");
     Ok(())
 }
 
