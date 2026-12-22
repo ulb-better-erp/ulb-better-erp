@@ -65,18 +65,20 @@ test('the space has a board with sub-columns, WIP limits and cards moved by keyb
     }
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-    // Without a mouse: the card's button lists the targets.
+    // Without a mouse: the card's button lists the targets. The demo board puts the card into
+    // "In Arbeit · fertig" and this test leaves it in "Bereit"; "in Arbeit" is never its place, so the
+    // target is offered on a fresh seed and on a rerun alike.
     const card = page.getByRole('link', { name: new RegExp(`${TITLE} öffnen`) });
     const id = ((await card.getAttribute('href')) ?? '').split('/').pop() ?? '';
     await page.getByRole('button', { name: `WI-${id} verschieben` }).click();
     await page
         .getByRole('group', { name: `Ziele für WI-${id}` })
-        .getByRole('button', { name: new RegExp(`^WI-${id} nach (Alle Karten · )?In Arbeit · fertig$`) })
+        .getByRole('button', { name: new RegExp(`^WI-${id} nach (Alle Karten · )?In Arbeit · in Arbeit$`) })
         .click();
-    await expect(part(page, 'In Arbeit · fertig').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
+    await expect(part(page, 'In Arbeit · in Arbeit').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
 
     // With a mouse: drag it back to "Bereit".
-    await part(page, 'In Arbeit · fertig')
+    await part(page, 'In Arbeit · in Arbeit')
         .getByRole('listitem')
         .filter({ hasText: TITLE })
         .dragTo(part(page, 'Bereit'));
