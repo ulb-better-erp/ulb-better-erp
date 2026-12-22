@@ -155,3 +155,84 @@ fn a_title_holds_only_characters_of_one_column() {
         assert_eq!(validate(&spec), Ok(()), "{title}");
     }
 }
+
+/// Airflow renders a task's SQL as a Jinja template after the platform
+/// has checked it: a template builds a forbidden name or a `;` out of
+/// pieces and reads Airflow's own connections. So nothing opens a
+/// template, wherever it stands; SQL strings and comments mean nothing to
+/// the template engine.
+#[test]
+fn nothing_opens_a_template_wherever_it_stands() {
+    let braces = [
+        "{{ 1 }}",
+        "{{ ('a', 0 + --1)[0] }}",
+        "{{bronze_a}}",
+        "{{",
+        "{% set a = 1 %}",
+        "{%",
+        "{# a #}",
+        "{#",
+        "{{{bronze_a}",
+    ];
+    let places = [
+        "SELECT doc, @\nFROM {bronze_a}",
+        "SELECT doc, '@'\nFROM {bronze_a}",
+        "SELECT doc -- @\nFROM {bronze_a}",
+        "SELECT doc /* @ */\nFROM {bronze_a}",
+        "SELECT doc AS \"@\"\nFROM {bronze_a}",
+        "SELECT doc\nFROM {bronze_a} @",
+        "@ SELECT doc\nFROM {bronze_a}",
+    ];
+    assert_eq!(validate(&base()), Ok(()));
+    for place in places {
+        for brace in braces {
+            let sql = place.replace('@', brace);
+            let problems = validate(&with_sql(&sql)).expect_err(&sql);
+            assert!(
+                problems.iter().any(|problem| problem.reason.contains("Airflow")),
+                "{sql}: {problems:?}"
+            );
+        }
+    }
+}
+
+/// No text of braces, quotes and comment marks panics the check, and
+/// what it accepts opens no template, also once the inputs are replaced.
+#[test]
+fn no_mix_of_braces_quotes_and_comments_slips_through_or_panics() {
+    let pieces = [
+        "{",
+        "}",
+        "{bronze_a}",
+        "'",
+        "\"",
+        "--",
+        "/*",
+        "*/",
+        "\n ",
+        " ",
+        "a",
+        "(",
+        ")",
+        "%",
+        "#",
+        "~",
+        "'{}'",
+    ];
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    for _ in 0..20_000 {
+        let mut sql = "SELECT doc\nFROM {bronze_a} ".to_owned();
+        for _ in 0..8 {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let pick = usize::try_from(seed >> 33).unwrap_or(0) % pieces.len();
+            sql.push_str(pieces[pick]);
+        }
+        if validate(&with_sql(&sql)).is_ok() {
+            for text in [sql.clone(), sql.replace("{bronze_a}", "silver.a")] {
+                assert!(!["{{", "{%", "{#"].iter().any(|mark| text.contains(mark)), "{sql}");
+            }
+        }
+    }
+}

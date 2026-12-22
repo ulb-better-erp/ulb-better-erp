@@ -136,6 +136,31 @@ class Plan(unittest.TestCase):
         self.assertEqual(sum(c.count("::json)") for c in chunks), len(rows))
 
 
+class Braces(unittest.TestCase):
+    """A stored version the platform's check never read (#866) gets no
+    task whose SQL Airflow could render as a template."""
+
+    def test_sql_that_opens_a_template_gets_no_statement(self):
+        targets = {
+            "a": {"node": "a", "schema": "bronze", "table": "a"},
+            "b": {"node": "b", "schema": "silver", "table": "b"},
+        }
+        for brace in ["{{ 1 }}", "{% x %}", "{# x #}", "{{", "'{{ conn }}'", "{{{a}"]:
+            node = {
+                "name": "b",
+                "kind": "sql",
+                "inputs": ["a"],
+                "sql": f"SELECT doc, {brace}\nFROM {{a}}",
+            }
+            with self.assertRaises(ValueError, msg=brace):
+                ulb_plan.node_statements(node, targets, True)
+        node = {"name": "b", "kind": "sql", "inputs": ["a"], "sql": "SELECT doc\nFROM {a}"}
+        for statement in ulb_plan.node_statements(node, targets, True):
+            self.assertNotIn("{", statement)
+        node["sql"] = "SELECT '{}'::jsonb AS doc\nFROM {a}"
+        self.assertEqual(len(ulb_plan.node_statements(node, targets, True)), 2)
+
+
 class Stand:
     """A stand-in for Airflow's DAG and operator."""
 
@@ -188,6 +213,17 @@ class Factory(unittest.TestCase):
         self.assertNotIn("ulb_broken", vars(f))
         tasks = {s.task_id: s.after for s in Stand.made if hasattr(s, "task_id")}
         self.assertEqual(tasks["per_day"], ["clean"])
+
+    def test_no_task_field_is_a_template(self):
+        """Airflow renders an operator's `template_fields` with Jinja; the
+        statements are checked SQL, so no operator of the factory has one."""
+        f = factory()
+        f.deployed = lambda: [GOOD]
+        f.build()
+        made = [s for s in Stand.made if hasattr(s, "task_id")]
+        self.assertTrue(made)
+        for operator in made:
+            self.assertEqual(type(operator).template_fields, (), operator.task_id)
 
     def test_records_are_one_list(self):
         f = factory()

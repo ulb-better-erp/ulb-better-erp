@@ -125,11 +125,22 @@ def build():
     targets = targets_of(pipelines)
     for pipeline in pipelines:
         try:
-            dag = dag_for(dag_of(pipeline, targets), DAG, PythonOperator)
+            dag = dag_for(dag_of(pipeline, targets), DAG, untemplated(PythonOperator))
         except Exception:  # one broken pipeline never stops the others
             log.exception("pipeline %s has no DAG", pipeline.get("key"))
             continue
         globals()[dag.dag_id] = dag
+
+
+def untemplated(operator):
+    """The operator without templated fields: Airflow renders `op_kwargs`
+    as a Jinja template, and a task's statements are text the platform
+    checked as SQL, never a template."""
+
+    class Untemplated(operator):
+        template_fields = ()
+
+    return Untemplated
 
 
 def dag_for(spec, DAG, PythonOperator):
