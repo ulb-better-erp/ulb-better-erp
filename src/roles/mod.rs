@@ -233,6 +233,62 @@ pub async fn keeping_administrator<T: Send>(
     .await
 }
 
+/// What a [`PowerByRole`] hook returns: for each place where the role
+/// decides something, the unit that set it up (`None`: the root).
+pub type PowerFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = laravel::Result<Vec<Option<UnitId>>>> + Send>>;
+
+/// A table in which holding a role itself decides, not one of its keys
+/// (an approval rule names the role whose holders approve). "Nobody hands
+/// out more than they hold" compares keys, so it does not see this power:
+/// whoever assigns such a role must hold [`rules::ROLES_ASSIGN`] at the
+/// unit that set the power up, not only where the role is given (#993).
+/// Lives next to the table's code, registered with `inventory::submit!`;
+/// `tests/roles_power.rs` fails for a table with a role column that
+/// declares none.
+#[derive(Debug)]
+pub struct PowerByRole {
+    /// The table whose rows name a role.
+    pub table: &'static str,
+    /// The units that set up a power of the role.
+    pub anchors: fn(u64) -> PowerFuture,
+}
+
+inventory::collect!(PowerByRole);
+
+/// The tables declared as [`PowerByRole`].
+#[must_use]
+pub fn power_tables() -> BTreeSet<&'static str> {
+    inventory::iter::<PowerByRole>
+        .into_iter()
+        .map(|power| power.table)
+        .collect()
+}
+
+/// Refuses an assignment of `role_id` at `scope` that would make someone a
+/// holder of a power the `actor` does not stand above: for every unit
+/// that set up a power of the role and lies in one line with `scope`,
+/// the actor holds [`rules::ROLES_ASSIGN`] there.
+///
+/// # Errors
+///
+/// `403` [`RoleError::Forbidden`], or a database error.
+pub async fn check_power(actor: &Actor, tree: &OrgTree, role_id: u64, scope: UnitId) -> laravel::Result<()> {
+    for power in inventory::iter::<PowerByRole> {
+        for anchor in (power.anchors)(role_id).await? {
+            let Some(unit) = anchor.or_else(|| tree.root()) else {
+                continue;
+            };
+            if tree.is_within(unit, scope) || tree.is_within(scope, unit) {
+                actor
+                    .require(tree, rules::ROLES_ASSIGN, unit)
+                    .map_err(|error| refused(&error))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The HTTP answer for a refused change.
 pub fn refused(error: &RoleError) -> laravel::Error {
     let status = match error {

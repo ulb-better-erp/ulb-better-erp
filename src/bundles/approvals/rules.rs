@@ -240,3 +240,23 @@ pub async fn space_of_rule(user_id: u64, rule_id: u64) -> laravel::Result<Option
     }
     Ok(rule.space_id)
 }
+
+// Holding the role of a rule lets a person approve (#993): whoever gives
+// that role stands above the rule, on the space's team for a rule of a
+// space, on the root for a rule of every space.
+inventory::submit! {
+    crate::roles::PowerByRole {
+        table: "approval_rules",
+        anchors: |role_id| Box::pin(async move {
+            let rules = ApprovalRule::query().filter(ApprovalRule::role_id.eq(role_id)).get().await?;
+            let mut anchors = Vec::new();
+            for rule in rules {
+                anchors.push(match rule.space_id {
+                    Some(space) => crate::spaces::Space::find(space).await?.map(|space| space.team_id),
+                    None => None,
+                });
+            }
+            Ok(anchors)
+        }),
+    }
+}
