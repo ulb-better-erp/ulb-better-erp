@@ -36,9 +36,15 @@ conversation. Nothing in 4a needs a network.
 * **[D]** The job runs as the person who wrote the mention: they must still
   be an enabled account; the tool list is `tools::tools_for` for them; the
   context is the last 20 entries of the same timeline or thread as that
-  person may read them (names hidden as `hide_authors` hides them), each
-  inside `tool_output_frame`-style data framing, never as instructions.
-  The answer is posted in the same place (space chat or the thread of the
+  person may read them (all person names hidden, also the asker's), each
+  inside `tool_output_frame` data framing, never as instructions.
+  The chat text and the instructions reach the provider only if its
+  connection is cleared for V2, else the turn fails (`Failed`, nothing
+  sent). One answer per mention: the job first claims it (`turn.claimed`
+  row, unique per message), and the bundle switch is checked again in the
+  job. Tool names that were not offered are answered as unknown without
+  running anything and logged as one `tool.refused` row per reply. The
+  answer is posted in the same place (space chat or the thread of the
   asked message) and published on `spaces.{id}.chat`.
 * **[D]** The provider is a trait (`complete(request) -> reply with text,
   tool calls and usage`). 4a has no real implementation: without an
@@ -47,11 +53,13 @@ conversation. Nothing in 4a needs a network.
   `provider::install`.
 * **[D]** The provider call goes through `ulb_core::agent::Loop`: 30 tool
   steps, idle rounds capped, token budget of the person's day. Before each
-  provider call the person's tokens are charged (`usage::charge`, `429`
-  when none are left: the agent answers that the day's budget is used up)
-  and the tokens really used are recorded afterwards (`usage::record`).
-  Every tool call also costs a fixed 500 tokens of that budget, so the
-  daily budget is the cap on tool calls per person and day.
+  provider call `usage::left` is checked (none left: the agent answers that
+  the day's budget is used up and the provider is never called) and the
+  tokens really used are recorded afterwards (`usage::record`). Every
+  offered tool call also costs a fixed 500 tokens of that budget, so the
+  daily budget is the cap on tool calls per person and day. Parallel
+  mentions can overshoot the day by about one reply each; 4b reserves
+  tokens before the call.
 * **[D]** Results reach the model only through the clearance gate: the
   class of a `GET` result is the class of its service (`service_of` and
   `data_class`, V2 when the command names no service, V4 when the class
@@ -68,7 +76,7 @@ conversation. Nothing in 4a needs a network.
 
 | # | Risk | Answer | Test |
 |---|---|---|---|
-| A13 | A request talks the agent into more than the asker may do, via text in the chat | Context is framed as data; the job runs as the asker with `tools_for`; writes stay proposals | Open, #825 |
-| A14 | Data above the provider's clearance leaves the platform in a tool result | Results pass the class gate; counts only above the clearance, V4 never | Open, #825 |
-| A15 | The agent answers itself or another agent message in a loop | An agent message never starts a job; one job per mention | Open, #825 |
-| A16 | A flood of mentions or tool calls burns tokens | Tokens charged before each provider call, 500 per tool call, `429` at the limit | Open, #825 |
+| A13 | A request talks the agent into more than the asker may do, via text in the chat | Context is framed as data; the job runs as the asker with `tools_for`; writes stay proposals | Test: `tests/ai_agent_answer.rs`, `text_in_the_chat_cannot_change_the_instructions_or_the_tools`, `a_write_is_answered_as_proposed_and_never_runs`, `a_tool_that_is_not_offered_is_answered_as_an_error_and_runs_nothing`, `no_person_name_goes_to_the_provider_so_the_answer_cannot_reveal_one` |
+| A14 | Data above the provider's clearance leaves the platform in a tool result | Results pass the class gate; counts only above the clearance, V4 never | Test: `tests/ai_agent_answer.rs`, `a_result_above_the_providers_clearance_reaches_it_as_field_names_only`, `a_provider_not_cleared_for_the_chat_gets_nothing_and_the_turn_fails`, `a_list_summary_leaves_out_keys_that_are_not_field_names` |
+| A15 | The agent answers itself or another agent message in a loop | An agent message never starts a job; one job per mention | Test: `tests/ai_agent_answer.rs`, `the_agent_never_answers_itself`, `parallel_runs_for_one_mention_post_exactly_one_answer`, `a_mention_is_answered_once_however_often_the_job_runs` |
+| A16 | A flood of mentions or tool calls burns tokens | Budget checked before each provider call, 500 per tool call, the agent says so at the limit | Test: `tests/ai_agent_answer.rs`, `the_tokens_really_used_and_500_per_tool_call_are_charged_to_the_asker`, `with_the_days_tokens_used_up_the_agent_says_so_and_never_calls_the_provider`, `a_provider_that_always_asks_for_tools_stops_after_thirty_steps` |
