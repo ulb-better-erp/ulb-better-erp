@@ -76,7 +76,7 @@ async fn list(Authenticated(user): Authenticated<User>) -> laravel::Result<Page>
     Ok(inertia::render(
         "requirements/Index",
         props! {
-            requirements => requirements, spaces => writable, intakes => open_intakes().await?,
+            requirements => requirements, writableSpaces => writable, intakes => open_intakes().await?,
             managed => managed, limits => limits(),
         },
     ))

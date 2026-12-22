@@ -756,12 +756,12 @@ async fn the_page_shows_any_version_and_refuses_an_unknown_one_req_anf_01_1_61da
         .await
         .assert_inertia()
         .component("requirements/Index")
-        .equals("spaces", json!([{ "id": org.space.id, "name": "Discovery" }]));
+        .equals("writableSpaces", json!([{ "id": org.space.id, "name": "Discovery" }]));
     app.get("/requirements")
         .acting_as(&org.member)
         .await
         .assert_inertia()
-        .equals("spaces", json!([]));
+        .equals("writableSpaces", json!([]));
     // No version of that number: as an unknown object. Not a version
     // number at all: the schema refuses it (#882).
     for (version, expected) in [
