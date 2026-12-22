@@ -1,9 +1,11 @@
 name: Dependency check (daily)
 
-# A crate can be yanked or get an advisory while main does not change
-# (serde 1.0.229, 2026-12-08: every pull request turned red at once). This
-# run checks main every morning, before work starts, and opens one issue
-# with the label blocks-ci, so `cargo xtask queue` puts the fix first.
+# A crate or npm package can be yanked or get an advisory while main does not
+# change (serde 1.0.229, 2026-12-08; es-toolkit 1.52.0, 2026-12-22: every pull
+# request turned red at once). Every advisory check of ci.yml also runs here
+# (crates/xtask/tests/daily_advisories.rs). This run checks main every
+# morning, before work starts, and opens one issue with the label blocks-ci,
+# so `cargo xtask queue` puts the fix first.
 on:
     schedule:
         - cron: '17 5 * * *'
@@ -14,12 +16,14 @@ permissions:
 
 jobs:
     deny:
-        name: cargo deny on main
+        name: Advisories on main
         runs-on: ubuntu-latest
         timeout-minutes: 15
         permissions:
             contents: read
             issues: write # the issue for a red check (last step)
+        env:
+            TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
@@ -32,8 +36,20 @@ jobs:
               run: |
                   set -o pipefail
                   cargo deny check advisories bans sources 2>&1 | tee deny.log
+            - name: npm advisories (package-lock.json)
+              if: ${{ !cancelled() }}
+              run: |
+                  set -o pipefail
+                  npm audit --audit-level=high 2>&1 | tee npm.log
+            - name: Trivy on the lock files
+              if: ${{ !cancelled() }}
+              run: |
+                  set -o pipefail
+                  docker run --rm -v "$PWD:/work" "$TRIVY" fs /work \
+                    --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+                    --no-progress --skip-version-check 2>&1 | tee trivy.log
             - name: Open or update the issue for the red check
-              if: always() && steps.deny.outcome == 'failure' && github.ref == 'refs/heads/main'
+              if: failure() && github.ref == 'refs/heads/main'
               env:
                   GH_TOKEN: ${{ github.token }}
                   GH_REPO: ${{ github.repository }}
@@ -41,9 +57,12 @@ jobs:
                   TITLE: Dependency check failed on main
               run: |
                   {
-                    printf 'The daily `cargo deny` run on main (%s) failed. Every pull request fails the same check until main is fixed, usually with `cargo update -p <crate>` for a yanked crate or an advisory.\n\n' "$RUN"
+                    printf 'The daily dependency check on main (%s) failed. Every pull request fails the same check until main is fixed, usually with `cargo update -p <crate>` or `npm audit fix --package-lock-only`.\n\n' "$RUN"
                     printf '```\n'
-                    grep -E '^(error|warning)\[' deny.log | sort -u | head -n 40
+                    if [ -f deny.log ]; then grep -E '^(error|warning)\[' deny.log | sort -u | head -n 40 || true; fi
+                    for log in npm.log trivy.log; do
+                      if [ -f "$log" ]; then printf '\n%s\n' "$log"; tail -n 40 "$log"; fi
+                    done
                     printf '```\n\nUpdated every day until the run is green; close this issue when it is.\n'
                   } > body.md
                   number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1)
