@@ -194,3 +194,102 @@ fn index(call: Call) -> CommandFuture {
         Ok::<Value, laravel::Error>(json!({ "calls": calls }))
     })
 }
+
+/// The future of an [`AiModels`] source: each connection kind with the
+/// models it offers.
+pub type ModelsFuture = std::pin::Pin<Box<dyn Future<Output = laravel::Result<Vec<(String, Vec<String>)>>> + Send>>;
+
+/// Models the platform can send to, by connection kind: the BI platform
+/// registers its LLM providers' models (`llm-<name>`). Listed on the page
+/// "Welche KI darf was" (CLS-03.14).
+pub struct AiModels {
+    /// The bundle that owns the models.
+    pub bundle: &'static str,
+    pub models: fn() -> ModelsFuture,
+}
+
+inventory::collect!(AiModels);
+
+/// One row of the matrix: a model of a connection kind, the class it is
+/// cleared for and, per class the zone admits, whether a context of that
+/// class may go to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MatrixRow {
+    pub kind: String,
+    /// Empty for the MCP door, which stands for every client behind it.
+    pub model: String,
+    pub cleared_up_to: String,
+    pub allowed: Vec<bool>,
+}
+
+/// Which AI may get what (CLS-03.14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Matrix {
+    /// The classes this zone admits, in order; `allowed` follows them.
+    pub classes: Vec<String>,
+    pub rows: Vec<MatrixRow>,
+}
+
+/// The matrix of every model and the MCP door against the classes the
+/// zone admits.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn matrix() -> laravel::Result<Matrix> {
+    let classes: Vec<InformationClass> = [InformationClass::V1, InformationClass::V2, InformationClass::V3]
+        .into_iter()
+        .filter(|class| crate::zones::ZONE.admits(*class))
+        .collect();
+    let mut models: Vec<(String, String)> = Vec::new();
+    for source in inventory::iter::<AiModels> {
+        for (kind, names) in (source.models)().await? {
+            models.extend(names.into_iter().map(|model| (kind.clone(), model)));
+        }
+    }
+    models.sort();
+    models.push((super::MCP_KIND.to_owned(), String::new()));
+    let mut rows = Vec::new();
+    for (kind, model) in models {
+        let cleared = super::cleared(&kind).await?;
+        rows.push(MatrixRow {
+            allowed: classes.iter().map(|class| *class <= cleared).collect(),
+            kind,
+            model,
+            cleared_up_to: cleared.label().to_owned(),
+        });
+    }
+    Ok(Matrix {
+        classes: classes.iter().map(|class| class.label().to_owned()).collect(),
+        rows,
+    })
+}
+
+inventory::submit! {
+    Command {
+        bundle: CORE,
+        name: "data_access.ai_clearance.matrix",
+        method: Method::Get,
+        path: "/api/ai-clearance",
+        status: 200,
+        description: "Which AI may get what (CLS-03.14): every model the platform can send to, by connection kind \
+            (`llm-<name>`), and the MCP door (`mcp-client`), with the class each is cleared for and, per class \
+            this zone admits, whether a context of that class may go to it. For every signed-in account.",
+        input_schema: || json!({ "type": "object", "additionalProperties": false }),
+        run: show_matrix,
+    }
+}
+
+inventory::submit! {
+    ShowsNoPersons {
+        command: "data_access.ai_clearance.matrix",
+        reason: "configuration: models, connection kinds and classes",
+    }
+}
+
+fn show_matrix(_call: Call) -> CommandFuture {
+    Box::pin(async move {
+        let matrix = matrix().await?;
+        Ok::<Value, laravel::Error>(json!(matrix))
+    })
+}

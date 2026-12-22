@@ -36,7 +36,7 @@ which many pull requests share.
 | CLS-03.11 | An AI output carries the highest class of its inputs | test |
 | CLS-03.12 | An AI output is not written into a chat space below its class | gap #825 |
 | CLS-03.13 | An AI output is not written into a repository below its class | gap #673 |
-| CLS-03.14 | The page "Welche KI darf was" shows the matrix of models and classes | gap #708 |
+| CLS-03.14 | The page "Welche KI darf was" shows the matrix of models and classes | test |
 | CLS-03.15 | The matrix is part of the class report | gap #676 |
 | CLS-03.16 | Every allowed AI call is logged with classes and model | test |
 | CLS-03.17 | Every refused AI call is logged with classes, model and reason | test |

@@ -198,6 +198,25 @@ pub async fn connection_kinds() -> laravel::Result<Vec<String>> {
         .collect())
 }
 
+/// Each provider's connection kind with its models, for the page "Welche
+/// KI darf was" (CLS-03.14).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn models_by_kind() -> laravel::Result<Vec<(String, Vec<String>)>> {
+    Ok(BiLlmProvider::query()
+        .get()
+        .await?
+        .iter()
+        .map(|row| (rules::kind(&row.name), row.models.0.clone()))
+        .collect())
+}
+
+inventory::submit! {
+    ai_calls::AiModels { bundle: super::KEY, models: || Box::pin(models_by_kind()) }
+}
+
 fn refuse_in(zone: Zone) -> laravel::Result<()> {
     if zone == Zone::V3 {
         return Err(laravel::abort_with(422, "zone V3 admits no external LLM provider"));

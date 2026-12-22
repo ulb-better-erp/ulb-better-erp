@@ -424,3 +424,51 @@ async fn the_key_holder_reads_every_ai_call_a_person_their_own_req_cls_03_18_347
         "names nobody: {all:?}"
     );
 }
+
+/// The matrix behind the page "Welche KI darf was": every model of every
+/// provider and the MCP door against the classes of the zone, for any
+/// signed-in person, alike on REST and MCP.
+#[laravel::test]
+async fn the_matrix_lists_every_model_and_the_mcp_door(app: Application) {
+    let setup = setup(&app, "V1", 100_000).await;
+    clear(&app, &setup, "V2").await;
+    let rest = doors::rest(
+        &app,
+        &setup.member,
+        command("data_access.ai_clearance.matrix"),
+        &json!({}),
+    )
+    .await;
+    let mcp = doors::tool(
+        &app,
+        &setup.member,
+        command("data_access.ai_clearance.matrix"),
+        &json!({}),
+    )
+    .await;
+    assert_eq!(rest, mcp);
+    let (status, body) = rest;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["classes"], json!(["V1", "V2"]), "zone N admits no V3");
+    let rows: Vec<(&str, &str, &str, Value)> = body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["kind"].as_str().unwrap(),
+                row["model"].as_str().unwrap(),
+                row["cleared_up_to"].as_str().unwrap(),
+                row["allowed"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("llm-intern", "gross", "V2", json!([true, true])),
+            ("llm-intern", "klein", "V2", json!([true, true])),
+            ("mcp-client", "", "V2", json!([true, true])),
+        ]
+    );
+}
