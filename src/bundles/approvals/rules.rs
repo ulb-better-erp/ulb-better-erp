@@ -249,14 +249,21 @@ inventory::submit! {
         table: "approval_rules",
         anchors: |role_id| Box::pin(async move {
             let rules = ApprovalRule::query().filter(ApprovalRule::role_id.eq(role_id)).get().await?;
-            let mut anchors = Vec::new();
-            for rule in rules {
-                anchors.push(match rule.space_id {
-                    Some(space) => crate::spaces::Space::find(space).await?.map(|space| space.team_id),
-                    None => None,
-                });
-            }
-            Ok(anchors)
+            let ids: Vec<u64> = rules.iter().filter_map(|rule| rule.space_id).collect();
+            let spaces = if ids.is_empty() {
+                Vec::new()
+            } else {
+                Space::query().filter(Space::id.is_in(ids)).get().await?
+            };
+            // A rule of every space is the root's (`None`); a rule whose
+            // space is gone has no place left.
+            Ok(rules
+                .iter()
+                .filter_map(|rule| match rule.space_id {
+                    Some(id) => spaces.iter().find(|space| space.id == id).map(|space| Some(space.team_id)),
+                    None => Some(None),
+                })
+                .collect())
         }),
     }
 }

@@ -181,4 +181,11 @@ async fn the_role_of_a_rule_of_a_space_is_given_by_that_team(app: Application) {
     assert_eq!(status, 201, "{body}");
     let (status, body) = assign(&app, &org.other_lead, approving, &org.other_lead, &org.other_team).await;
     assert_eq!(status, 201, "the rule of another team's space: {body}");
+    // From above the team the role reaches the space: the administration
+    // gives it there, the lead of the other team does not reach it at all.
+    let department = OrgUnit::find(org.team.parent_id.unwrap()).await.unwrap().unwrap();
+    let (status, body) = assign(&app, &org.admin, approving, &org.admin, &department).await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = assign(&app, &org.other_lead, approving, &org.other_lead, &department).await;
+    assert_ne!(status, 201, "{body}");
 }

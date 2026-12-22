@@ -476,6 +476,30 @@ async fn a_flagged_unit_leaves_the_chart_and_the_root_cannot_be_flagged(app: App
             200
         );
     }
+    // The page offers the button to whoever may flag: not to an outsider,
+    // not for the root, and for other types as before.
+    let offered = [
+        (&flagger, child.clone(), true),
+        (&org.reviewer, child.clone(), true),
+        (&flagger, format!("ORG-{}", org.root.id), false),
+        (&flagger, "VF-1".to_owned(), true),
+        (&flagger, "VF-x".to_owned(), false),
+    ];
+    for (account, reference, offer) in offered {
+        let offers = app::v4_flags::offers_flag(account.id, &reference).await.unwrap();
+        assert_eq!(offers, offer, "{reference}");
+    }
+    let outsider = user().await;
+    assert!(!app::v4_flags::offers_flag(outsider.id, &child).await.unwrap());
+    for (account, offer) in [(&outsider, false), (&flagger, true)] {
+        app.get(format!("/references/{child}"))
+            .acting_as(account)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .component("references/Show")
+            .equals("flaggable", offer);
+    }
     let (status, _) = post(
         &app,
         &flagger,

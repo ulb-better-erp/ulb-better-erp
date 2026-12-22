@@ -234,7 +234,8 @@ pub async fn keeping_administrator<T: Send>(
 }
 
 /// What a [`PowerByRole`] hook returns: for each place where the role
-/// decides something, the unit that set it up (`None`: the root).
+/// decides something, the unit that set it up (`None`: the root, for a
+/// power that holds everywhere).
 pub type PowerFuture =
     std::pin::Pin<Box<dyn std::future::Future<Output = laravel::Result<Vec<Option<UnitId>>>> + Send>>;
 
@@ -267,8 +268,9 @@ pub fn power_tables() -> BTreeSet<&'static str> {
 
 /// Refuses an assignment of `role_id` at `scope` that would make someone a
 /// holder of a power the `actor` does not stand above: for every unit
-/// that set up a power of the role and lies in one line with `scope`,
-/// the actor holds [`rules::ROLES_ASSIGN`] there.
+/// that set up a power of the role and lies at or below `scope` (a role
+/// takes effect downwards), and for the root when the power holds
+/// everywhere, the actor holds [`rules::ROLES_ASSIGN`] there.
 ///
 /// # Errors
 ///
@@ -276,14 +278,19 @@ pub fn power_tables() -> BTreeSet<&'static str> {
 pub async fn check_power(actor: &Actor, tree: &OrgTree, role_id: u64, scope: UnitId) -> laravel::Result<()> {
     for power in inventory::iter::<PowerByRole> {
         for anchor in (power.anchors)(role_id).await? {
-            let Some(unit) = anchor.or_else(|| tree.root()) else {
-                continue;
+            // A power of the root (`None`) holds wherever the role is
+            // given; one of a unit only where the role reaches that unit.
+            let unit = match anchor {
+                Some(unit) if tree.is_within(unit, scope) => unit,
+                Some(_) => continue,
+                None => match tree.root() {
+                    Some(root) => root,
+                    None => continue,
+                },
             };
-            if tree.is_within(unit, scope) || tree.is_within(scope, unit) {
-                actor
-                    .require(tree, rules::ROLES_ASSIGN, unit)
-                    .map_err(|error| refused(&error))?;
-            }
+            actor
+                .require(tree, rules::ROLES_ASSIGN, unit)
+                .map_err(|error| refused(&error))?;
         }
     }
     Ok(())
