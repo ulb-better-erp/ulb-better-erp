@@ -172,6 +172,16 @@ async fn seed_turn(admin_id: u64) -> laravel::Result<()> {
         steps: 4,
         tokens: 120,
         stopped: None,
+        class: ulb_core::InformationClass::V1,
     };
-    super::chat_audit::record(admin_id, "Wie viele OPAC-Tickets kamen je Woche und Kanal?", &turn).await
+    super::chat_audit::record(admin_id, "Wie viele OPAC-Tickets kamen je Woche und Kanal?", &turn).await?;
+    // The call behind it, as the log of AI calls keeps it (CLS-03.16).
+    let call = crate::outbox::connections::ai_calls::AiCall {
+        door: "bi-chat",
+        kind: "llm-lokal",
+        model: "llama3.2",
+        cleared_up_to: ulb_core::InformationClass::V1,
+        context: ulb_core::InformationClass::V1,
+    };
+    crate::outbox::connections::ai_calls::allowed(admin_id, &call).await
 }

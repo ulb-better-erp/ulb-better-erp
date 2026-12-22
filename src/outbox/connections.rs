@@ -24,6 +24,7 @@
 //!   records the request, a call by another holder of the key for the same
 //!   class applies it (`check_clearance_change`).
 
+pub mod ai_calls;
 pub mod answers;
 pub mod links;
 mod page;
