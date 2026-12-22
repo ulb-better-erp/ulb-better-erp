@@ -11,8 +11,8 @@ use ulb_bundle_gitlab_sync::api::{self, Method, Request, Response, Transport};
 /// Seconds one request to GitLab may take.
 pub const TIMEOUT_SECONDS: i64 = 10;
 
-/// Start of the error of a request whose path is not plain
-/// ([`api::path_is_plain`]): it is refused, not sent.
+/// The message of the `400` that answers a request whose path is not plain
+/// ([`api::path_is_plain`]) without sending it (#1003).
 pub const NOT_PLAIN: &str = "request path is not plain";
 
 /// Sends requests to one GitLab instance with one token.
@@ -49,7 +49,13 @@ impl Transport for Http {
         let plain = api::path_is_plain(&request.path);
         async move {
             if !plain {
-                return Err(format!("{NOT_PLAIN}: {url}"));
+                // Answered here like GitLab's `400`: a request that can never
+                // be sent is not retried as if GitLab were down.
+                return Ok(Response {
+                    status: 400,
+                    next_page: None,
+                    body: serde_json::json!({ "message": NOT_PLAIN }),
+                });
             }
             let pending = match method {
                 Method::Get => client::get(url),

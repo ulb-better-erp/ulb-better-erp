@@ -283,7 +283,7 @@ pub async fn deploy(user_id: u64, key: &str, number: Option<i64>) -> laravel::Re
         let (deployed, _) = valid_specs(&currents);
         let mut classes = classes_of(&deployed, &tree).await?;
         classes.extend(classes_of(std::slice::from_ref(&spec), &tree).await?);
-        fits(&actor, &tree, &spec, &currents, &classes).await?;
+        fits(&actor, &tree, &spec, &currents, deployed, &classes).await?;
         record(pipeline.id, &version, user_id).await
     })
     .await
@@ -321,9 +321,9 @@ async fn fits(
     tree: &OrgTree,
     spec: &Spec,
     currents: &[Current],
+    deployed: Vec<Spec>,
     classes: &BTreeMap<String, InformationClass>,
 ) -> laravel::Result<()> {
-    let (deployed, _) = valid_specs(currents);
     let class_of = |service: &str| classes.get(&service.to_lowercase()).copied();
     let taken = node_names(currents, &spec.key);
     let (mut all, lineages) = healthy(deployed, classes);
@@ -453,7 +453,9 @@ pub async fn deployed(user_id: u64) -> laravel::Result<(Vec<Deployed>, bool)> {
                 key: current.key,
                 version: current.version.number,
                 targets: targets(spec, &lineages),
-                spec: current.version.spec.0,
+                // The checked spec, not the stored JSON: a key the
+                // validator never read does not reach Airflow (#866).
+                spec: serde_json::to_value(spec).map_err(|error| laravel::abort_with(500, error.to_string()))?,
             });
         }
     }

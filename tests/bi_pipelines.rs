@@ -1567,7 +1567,7 @@ async fn every_consumer_of_a_stored_spec_runs_todays_validator(app: Application)
 
 /// Every read of a stored pipeline spec in the bundle is the checked door
 /// or a use named here, with why it needs no check (#866).
-const SPEC_READERS: [(&str, &str, &str); 6] = [
+const SPEC_READERS: [(&str, &str, &str); 5] = [
     ("pipelines.rs", "stored_spec", "the door: deserialises and validates"),
     (
         "pipelines.rs",
@@ -1585,29 +1585,64 @@ const SPEC_READERS: [(&str, &str, &str); 6] = [
         "node_names",
         "only the names a refused version keeps taken",
     ),
-    (
-        "deploy.rs",
-        "deployed",
-        "the spec of a listed pipeline, which passed stored_spec",
-    ),
 ];
+
+/// Whether `line` reads the stored spec of a version: the JSON field, a
+/// destructured `Json`, or the column in SQL.
+fn reads_stored_spec(line: &str) -> bool {
+    let code = line.trim_start();
+    !code.starts_with("//")
+        && (code.contains("spec.0")
+            || code.contains("spec.clone().0")
+            || code.contains("Json(spec")
+            || code.contains("from_value::<Spec>")
+            || ["spec FROM", "v.spec", "SELECT spec", "spec::text", "spec::jsonb"]
+                .iter()
+                .any(|sql| code.contains(sql)))
+}
+
+/// The name of the function `line` starts, if it starts one.
+fn function_of(line: &str) -> Option<String> {
+    let code = line.trim_start();
+    let code = code
+        .strip_prefix("pub(super) ")
+        .or_else(|| code.strip_prefix("pub(crate) "))
+        .unwrap_or(code);
+    let code = code.strip_prefix("pub ").unwrap_or(code);
+    let code = code.strip_prefix("const ").unwrap_or(code);
+    let code = code.strip_prefix("async ").unwrap_or(code);
+    let name = code.strip_prefix("fn ")?;
+    Some(name.split(['(', '<']).next().unwrap_or_default().to_owned())
+}
+
+fn rust_files(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
 
 #[test]
 fn stored_specs_are_read_through_one_door() {
+    let mut files = Vec::new();
+    rust_files(std::path::Path::new("src/bundles/bi_platform"), &mut files);
     let mut found = Vec::new();
-    for entry in std::fs::read_dir("src/bundles/bi_platform").unwrap() {
-        let path = entry.unwrap().path();
+    for path in files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "dashboards.rs" || path.extension().is_none_or(|extension| extension != "rs") {
+        if name == "dashboards.rs" {
             continue;
         }
         let source = std::fs::read_to_string(&path).unwrap();
         let mut function = String::new();
         for line in source.lines() {
-            if let Some(rest) = line.split("fn ").nth(1).filter(|_| line.trim_start().contains("fn ")) {
-                function = rest.split(['(', '<']).next().unwrap_or_default().to_owned();
+            if let Some(started) = function_of(line) {
+                function = started;
             }
-            if line.contains("spec.0") || line.contains("from_value::<Spec>") {
+            if reads_stored_spec(line) {
                 found.push((name.clone(), function.clone()));
             }
         }
@@ -1624,4 +1659,11 @@ fn stored_specs_are_read_through_one_door() {
             "{file}: {function} is listed but reads no stored spec any more"
         );
     }
+    assert!(reads_stored_spec("let Json(spec) = version.spec;"));
+    assert!(!reads_stored_spec("/// fn view reads spec.0"));
+    assert_eq!(
+        function_of("    pub(super) async fn stored_spec(v: &V)"),
+        Some("stored_spec".to_owned())
+    );
+    assert_eq!(function_of("/// a doc with fn inside"), None);
 }

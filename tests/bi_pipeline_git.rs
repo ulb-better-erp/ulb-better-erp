@@ -2086,6 +2086,62 @@ async fn a_push_with_an_odd_file_name_is_refused_with_a_comment(app: Application
 }
 
 #[laravel::test(app = with_git)]
+async fn a_first_push_with_an_odd_file_name_is_refused_with_a_comment(app: Application) {
+    org().await;
+    let hostile = "pipelines/x#y.py";
+    let mut body = push(A1, &JDOE, &[TICKETS, hostile]);
+    body["before"] = json!(ZEROS);
+    pushed(&app, &body).await;
+    assert_eq!(all_versions().await, 0, "all or nothing");
+    assert!(!read_any(TICKETS), "no file is read");
+    assert!(
+        gitlab().seen().iter().any(|seen| seen.key == tree_at(A1)),
+        "the tree is listed"
+    );
+    deliver().await;
+    let comments = comments_on(A1);
+    assert_eq!(comments.len(), 1, "one comment");
+    assert!(comments[0].contains(hostile), "the file is named: {}", comments[0]);
+}
+
+#[laravel::test(app = with_git)]
+async fn a_push_is_ignored_when_gitlab_knows_no_default_branch_head(app: Application) {
+    org().await;
+    gitlab().answer(
+        &format!("GET {API}/repository/branches/main"),
+        404,
+        json!({ "message": "404" }),
+    );
+    assert_eq!(delivered(&app, &push(A1, &JDOE, &[TICKETS])).await, 204);
+    assert!(!read_any(TICKETS), "no file is read");
+    nothing_happened(A1).await;
+}
+
+#[laravel::test(app = with_git)]
+async fn a_project_gitlab_does_not_show_is_ignored_and_a_failing_one_retried(app: Application) {
+    org().await;
+    let body = push(A1, &JDOE, &[TICKETS]);
+    gitlab().answer(&format!("GET {API}"), 503, json!({ "message": "busy" }));
+    let status = delivered(&app, &body).await;
+    assert!(
+        (500..600).contains(&status),
+        "GitLab answered 503: the job runs again, {status}"
+    );
+    nothing_happened(A1).await;
+    gitlab().answer(
+        &format!("GET {API}"),
+        404,
+        json!({ "message": "404 Project Not Found" }),
+    );
+    assert_eq!(delivered(&app, &body).await, 204, "an unknown project is ignored");
+    assert!(
+        !gitlab().seen().iter().any(|seen| seen.key.contains("/repository/")),
+        "nothing else is asked"
+    );
+    nothing_happened(A1).await;
+}
+
+#[laravel::test(app = with_git)]
 async fn the_transport_sends_no_request_whose_path_is_not_plain(_app: Application) {
     use app::bundles::gitlab_sync::transport::{Http, NOT_PLAIN};
     use ulb_bundle_gitlab_sync::api::{Request, Transport as _};
@@ -2102,10 +2158,15 @@ async fn the_transport_sends_no_request_whose_path_is_not_plain(_app: Applicatio
         "/projects/a b",
         "projects/1",
     ] {
-        let sent = http.send(&Request::new(odd)).await;
+        let request = Request::new(odd);
+        let sent = http.send(&request).await.expect("answered here");
+        assert_eq!((sent.status, &sent.body["message"]), (400, &json!(NOT_PLAIN)), "{odd}");
+        let failure = ulb_bundle_gitlab_sync::api::fetch::<Value>(&http, &request)
+            .await
+            .expect_err("a failure");
         assert!(
-            sent.as_ref().is_err_and(|error| error.starts_with(NOT_PLAIN)),
-            "{odd}: {sent:?}"
+            !ulb_bundle_gitlab_sync::items::worth_retrying(&failure),
+            "{odd}: never retried as if GitLab were down: {failure}"
         );
     }
     assert!(fake.seen().is_empty(), "nothing reached GitLab");

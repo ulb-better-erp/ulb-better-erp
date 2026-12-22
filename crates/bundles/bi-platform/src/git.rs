@@ -119,23 +119,26 @@ pub fn is_pipeline_path(path: &str) -> bool {
         && path.starts_with(DIRECTORY)
         && path.rsplit_once('.').is_some_and(|(_, extension)| extension == "py")
         && path.len() > DIRECTORY.len() + ".py".len()
-        && path
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'/'))
+        && is_plain_path(path)
+}
+
+/// Whether `path` has only the bytes `A-Z a-z 0-9 . _ - /` and no segment
+/// that is empty, `.` or `..` (#1003).
+fn is_plain_path(path: &str) -> bool {
+    path.bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'/'))
         && path.split('/').all(|segment| !matches!(segment, "" | "." | ".."))
 }
 
-/// The paths that look like pipeline files (below [`DIRECTORY`], ending in
-/// `.py`) but are none ([`is_pipeline_path`]), sorted and unique: a push
-/// with one is refused aloud instead of skipping the file unseen (#1003).
+/// The paths below [`DIRECTORY`] ending in `.py` whose name breaks the
+/// plain character set ([`is_plain_path`]), sorted and unique: a push with
+/// one is refused aloud instead of skipping the file unseen (#1003).
 fn odd<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
     paths
         .filter(|path| {
             path.starts_with(DIRECTORY)
-                && path
-                    .rsplit_once('.')
-                    .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("py"))
-                && !is_pipeline_path(path)
+                && path.rsplit_once('.').is_some_and(|(_, extension)| extension == "py")
+                && !is_plain_path(path)
         })
         .map(str::to_owned)
         .collect::<BTreeSet<_>>()

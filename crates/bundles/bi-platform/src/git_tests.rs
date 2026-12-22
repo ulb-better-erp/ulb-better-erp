@@ -1382,6 +1382,18 @@ fn a_pipeline_file_name_cannot_move_the_read_to_another_ref() {
         json!({ "type": "blob", "path": "pipelines/ok.py" }),
     ];
     assert_eq!(odd_in_tree(&tree), [hostile]);
+    let long = format!("pipelines/{}.py", "a".repeat(200));
+    let skipped = json!({ "diffs": [
+        { "new_path": "pipelines/x.PY", "deleted_file": false },
+        { "new_path": "pipelines/.py", "deleted_file": false },
+        { "new_path": long, "deleted_file": false },
+        { "new_path": "other/x?.py", "deleted_file": false },
+    ] });
+    assert_eq!(
+        (odd_in_compare(&skipped), changed_in_compare(&skipped)),
+        (Vec::new(), Vec::new()),
+        "no pipeline, but no odd name either: skipped as before"
+    );
     assert_eq!(odd_in_compare(&json!({})), Vec::<String>::new());
     let read = file(PROJECT, hostile, AFTER);
     assert!(
