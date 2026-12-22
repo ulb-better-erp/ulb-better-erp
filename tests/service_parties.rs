@@ -346,3 +346,44 @@ async fn a_party_is_named_only_to_who_sees_them(app: Application) {
     .unwrap();
     assert_eq!(kept, Some(1));
 }
+
+#[laravel::test]
+async fn an_unseen_project_lead_stays_until_a_new_one_is_named(app: Application) {
+    let org = org().await;
+    let (_, body) = draft(&app, &org, json!({})).await;
+    let id = body["id"].as_u64().unwrap();
+    let (unseen, now) = (org.institute.id, laravel::now().timestamp());
+    for (role, point) in [("project_lead", 0), ("product_owner", 0), ("expert", 1)] {
+        laravel::db::query!(
+            "INSERT INTO service_parties (service_id, user_id, role, point, created_at, updated_at)
+             VALUES ({id}, {unseen}, {role}, {point}, {now}, {now})"
+        )
+        .statement()
+        .await
+        .unwrap();
+    }
+    let stored = async || -> Vec<(String, i32)> {
+        laravel::db::query!(
+            "SELECT role, point FROM service_parties WHERE service_id = {id} AND user_id = {unseen} ORDER BY role, point"
+        )
+        .select_as()
+        .await
+        .unwrap()
+    };
+
+    // Named without a lead: the unseen lead and expert stay; a product
+    // owner is always named, so the unseen one goes.
+    let without = json!({ "service": id, "product_owner": org.lead.id });
+    let (status, body) = both(&app, &org.lead, "service_catalog.parties.update", &without).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        stored().await,
+        [("expert".to_owned(), 1), ("project_lead".to_owned(), 0)]
+    );
+
+    // A new lead replaces the unseen one; the unseen expert stays.
+    let with = json!({ "service": id, "product_owner": org.lead.id, "project_lead": org.member.id });
+    let (status, body) = both(&app, &org.lead, "service_catalog.parties.update", &with).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(stored().await, [("expert".to_owned(), 1)]);
+}
