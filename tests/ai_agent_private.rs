@@ -403,3 +403,36 @@ async fn show_pages_back_and_clear_deletes_only_the_own_rows(app: Application) {
     assert_eq!(count(&person).await, 0);
     assert_eq!(count(&other).await, 2);
 }
+
+#[laravel::test]
+async fn a_switched_off_bundle_never_answers_a_stored_message(_app: Application) {
+    let _provider = exclusive().await;
+    configure(true, "V2").await;
+    let person = User::factory().create().await.unwrap();
+    let provider = answering("Nie.");
+    let id = person.id;
+    let row = db::query!(
+        "INSERT INTO ai_agent_messages (user_id, from_agent, body, created_at, updated_at)
+         VALUES ({id}, false, 'Hallo', now(), now()) RETURNING id"
+    )
+    .scalar::<i64>()
+    .await
+    .unwrap()
+    .unwrap();
+    app::registry::set_switch("ai-agent", 0, false).await.unwrap();
+    private::run(u64::try_from(row).unwrap()).await.unwrap();
+    assert!(provider.requests.lock().unwrap().is_empty(), "off for the instance");
+    assert_eq!(count(&person).await, 1);
+    app::registry::set_switch("ai-agent", 0, true).await.unwrap();
+}
+
+#[laravel::test]
+async fn only_the_owner_passes_the_channel_check_a17(_app: Application) {
+    let (owner, other) = (
+        User::factory().create().await.unwrap(),
+        User::factory().create().await.unwrap(),
+    );
+    let owner_id = owner.id;
+    assert!(private::channel(Authenticated(owner), Params(owner_id)).await.unwrap());
+    assert!(!private::channel(Authenticated(other), Params(owner_id)).await.unwrap());
+}
