@@ -192,12 +192,15 @@ fn store(call: Call) -> CommandFuture {
         let mentioned = super::mentions::checked(call.user.id, &space, &input.mentions, &body).await?;
         let row = create!(ChatMessage {
             space_id: space.id,
-            author_id: call.user.id,
+            author_id: Some(call.user.id),
             thread: thread,
-            body: body
+            body: body,
+            agent: false,
+            on_behalf_of: None::<u64>
         })
         .await?;
         super::mentions::notify(row.id, &space, &mentioned).await?;
+        super::after_message(&row).await;
         let message = message_of(row, call.user.name.clone());
         live::publish(space.id, message.clone()).await;
         to_json(message)

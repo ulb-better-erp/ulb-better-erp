@@ -7,9 +7,13 @@ use laravel::time::Timestamp;
 pub struct ChatMessage {
     pub id: u64,
     pub space_id: u64,
-    pub author_id: u64,
+    /// `None` for a message of the agent (`agent`), which has no account.
+    pub author_id: Option<u64>,
     pub thread: Option<String>,
     pub body: String,
+    /// Written by the AI agent (CHT-09), answering `on_behalf_of`.
+    pub agent: bool,
+    pub on_behalf_of: Option<u64>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
