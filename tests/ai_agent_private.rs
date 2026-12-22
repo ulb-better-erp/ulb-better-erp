@@ -461,3 +461,31 @@ async fn both_messages_are_published_live_on_the_owners_private_channel(app: App
         .collect();
     assert_eq!(published, shown_now, "as the show command lists them");
 }
+
+#[laravel::test]
+async fn more_is_true_only_when_older_messages_exist(app: Application) {
+    let _provider = exclusive().await;
+    configure(true, "V2").await;
+    let person = User::factory().create().await.unwrap();
+    answering("Ok.");
+    send(&app, &person, "eins").await;
+    let page = |limit: u64| {
+        let (app, person) = (&app, &person);
+        async move {
+            let (_, body) = doors::rest(
+                app,
+                person,
+                command("ai_agent.conversation.show"),
+                &json!({ "limit": limit }),
+            )
+            .await;
+            (
+                body["messages"].as_array().unwrap().len(),
+                body["more"].as_bool().unwrap(),
+            )
+        }
+    };
+    assert_eq!(page(2).await, (2, false), "exactly one full page: nothing older");
+    assert_eq!(page(1).await, (1, true));
+    assert_eq!(page(3).await, (2, false));
+}
