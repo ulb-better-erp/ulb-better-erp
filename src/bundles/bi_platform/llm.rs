@@ -281,11 +281,9 @@ pub async fn chat_offered() -> laravel::Result<bool> {
     if refuse_in(ZONE).is_err() {
         return Ok(false);
     }
-    match provider(None).await {
-        Ok(_) => Ok(true),
-        Err(error) if error.status() == 404 => Ok(false),
-        Err(error) => Err(error),
-    }
+    Ok(BiLlmProvider::first_where(BiLlmProvider::is_default.eq(true))
+        .await?
+        .is_some())
 }
 
 /// Provider `name`, or the default one; `404` when there is none.
