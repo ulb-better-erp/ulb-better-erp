@@ -98,12 +98,12 @@ restricted that the graph is exactly its structure and nothing else.
   refused, so the edges are complete.
 * **[V]** Rights: `bi_platform.pipelines.view`, `.author` (create and save
   versions; the author must be cleared for the class of every source),
-  `.deploy` (a second person who did not save that version), `.run`
+  `.deploy` (a second person who wrote no version since the last
+  deployed one), `.run`
   (#378), `.python` (author Python nodes). Hidden and missing pipelines
   answer the same `404`.
 * **[V]** Deploy (#376, PR 829): `bi_platform.pipelines.deploy` by a
-  second person with the key `.deploy`, never the author of that version;
-  deployments are append-only, the latest one of a pipeline is its
+  second person with the key `.deploy`; deployments are append-only, the latest one of a pipeline is its
   deployed version. The new version must fit twice: against the deployed
   pipelines the deployer may see, with the problems about its own nodes,
   so an input from a hidden pipeline answers exactly like one nobody
@@ -112,6 +112,21 @@ restricted that the graph is exactly its structure and nothing else.
   node a hidden pipeline reads). A pipeline counts as seen when the
   deployer may see every source of every version, every service upstream
   and every pipeline it reads from. Python nodes are refused until #423.
+* **[V]** Four eyes on the content (#866, PR 1026): the deploy names the
+  version the reviewer saw (`version` is required; versions are
+  append-only, so the number pins the content). Refused (`403`) is anyone
+  who created a version after the last version ever deployed up to that
+  number: a colleague who saves the author's file again with a new title
+  does not make it reviewed. Redeploying a version that was deployed
+  before needs no new reviewer. A version imported from Git counts the
+  pusher as its author; the merge in GitLab is the review there.
+* **[V]** A stored version is checked by today's rules wherever it is
+  deployed or run (#866): versions outlive rule changes. Deploy refuses an
+  invalid one (`422`); `deployed` leaves it out, keeps its tables taken
+  (P8) and answers `complete: false`, so no sweep drops its tables until
+  a valid version replaces it; Airflow receives the checked spec, not the
+  stored JSON. Display (show, export, diff) stays lenient, so a reviewer
+  can still read an old version.
 * **[V]** `bi_platform.pipelines.deployed` is what the DAG factory reads:
   version, spec and the target table of every node, gold in the schema of
   its computed class, only what the caller may see. A deployed pipeline
@@ -241,13 +256,21 @@ restricted that the graph is exactly its structure and nothing else.
   * Webhook `POST /webhooks/bi-pipelines` (connection `gitlab`, V2; wrong
     or missing token `404`) queues the job `bi_platform.git_import` for a
     push to the default branch of that project.
-  * The payload is only a pointer. The job asks GitLab for the facts:
-    `after` must be the head of the default branch or an ancestor of it
+  * The payload is only a pointer and a filter. The job asks GitLab for
+    the facts (#913): the default branch is the project's in GitLab, not
+    the payload's; `after` must be the head of that branch or an ancestor
+    of it
     (merge base), the push must be in the project's push events with the
     same author id, branch, `commit_from` and `commit_to` (a forged event
     with the shared webhook token imports nothing), and the changed paths
     come from GitLab's compare of `before..after` (the tree of `after` for
-    a new branch). A compare GitLab cut short refuses the push.
+    a new branch). A compare GitLab cut short refuses the push. From the
+    push event on, only GitLab's facts are used (author id and name,
+    branch, commits); a payload field changes nothing.
+  * Every byte of a GitLab request path outside the RFC 3986 unreserved
+    set is percent-encoded, and the transport never sends a path that is
+    not plain (#1003). A pipeline file name outside `A-Z a-z 0-9 . _ - /`
+    refuses the push with a comment.
   * The pusher is the account linked to the GitLab user id (link source
     `gitlab-user`, the decimal id; a user name can be renamed and taken
     over). Every file is read at the pusher's own commit `after`, so a
@@ -353,9 +376,9 @@ Grammar of the form (everything else is refused):
 | P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer, also through other pipelines and their older versions | `saving_needs_the_clearance_for_every_source_req_pipe_09_2_7787`, `an_input_from_a_hidden_pipeline_answers_like_a_missing_one`, `an_older_version_upstream_keeps_its_readers_hidden` |
 | P3 | A gold table lands in a schema below its class | Schema computed from the class, never written | `a_gold_table_is_never_below_the_class_of_a_source_upstream` |
 | P4 | SQL reads a table not declared as an edge, or reaches files, settings or other SQL | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused; calls only of allowlisted functions, no writing keyword, no `pg_` catalog name, no nested comment, no field selected from a bracket or a string (#376). The boundary of a login without file roles stays open | `every_way_to_name_a_schema_in_sql_is_refused`, `a_query_reaching_files_settings_or_writes_is_refused_before_saving`; the login: open, #376 |
-| P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy`, counted per version | `a_version_reaches_airflow_only_after_a_second_person_deploys_it_req_pipe_10_2_a50e`, `four_eyes_count_per_version` |
+| P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy` who wrote no version since the last deployed one, naming the version reviewed; stored versions are checked again by today's rules | `a_version_reaches_airflow_only_after_a_second_person_deploys_it_req_pipe_10_2_a50e`, `four_eyes_count_per_version`, `four_eyes_cover_every_author_since_the_last_deployed_version`, `deploy_names_the_version_the_reviewer_saw`, `every_consumer_of_a_stored_spec_runs_todays_validator` |
 | P6 | A Python node reads credentials or calls out | Isolated runner without secrets and network | Open, #423 |
-| P11 | Someone with the webhook token, or a replayed event, imports content as another account or rolls a pipeline back | The payload is a pointer: commit on the default branch, push event of that author, paths from GitLab's compare, files read at that commit, ancestors of the newest commit seen skipped | `a_forged_push_without_its_push_event_imports_nothing_and_posts_no_comment`, `a_commit_not_on_the_default_branch_imports_nothing_and_posts_no_comment`, `a_payload_naming_more_files_than_the_comparison_imports_only_the_comparisons`, `a_push_older_than_a_revert_already_seen_adds_no_version`, `a_later_push_is_never_imported_under_an_earlier_pushers_rights` |
+| P11 | Someone with the webhook token, or a replayed event, imports content as another account or rolls a pipeline back | The payload is a pointer: commit on the default branch, push event of that author, paths from GitLab's compare, files read at that commit, ancestors of the newest commit seen skipped | `a_forged_push_without_its_push_event_imports_nothing_and_posts_no_comment`, `a_commit_not_on_the_default_branch_imports_nothing_and_posts_no_comment`, `a_payload_naming_more_files_than_the_comparison_imports_only_the_comparisons`, `a_push_older_than_a_revert_already_seen_adds_no_version`, `a_later_push_is_never_imported_under_an_earlier_pushers_rights`, `no_payload_field_decides_an_import`, `a_push_with_an_odd_file_name_is_refused_with_a_comment` |
 | P12 | A push by an account without the rights gets a pipeline in | The linked account's author key, clearance and Python key apply to every file; one refused file refuses the push | `a_push_without_the_author_key_the_clearance_or_a_linked_account_imports_nothing_and_notifies_req_pipe_13_4_42ca`, `an_account_linked_by_its_gitlab_name_alone_imports_nothing`, `a_disabled_account_imports_nothing` |
 | P13 | The comment on the commit mentions people, links issues or tells that a hidden pipeline exists | Problems as inline code, mention only of a valid pusher name, one text for hidden and not cleared | `a_hidden_pipeline_and_a_missing_clearance_read_alike` and the crate's `each_problem_is_written_as_inline_code` |
 | P10 | A text of the editor (title, docstring, SQL, code) breaks the file: control characters, line separators, wide characters that shift the formatter's line breaks | Refused by the rules every door shares | `no_character_in_free_text_breaks_the_round_trip`, `a_title_holds_only_characters_of_one_column` |
