@@ -25,7 +25,7 @@ use ulb_core::Zone;
 
 use super::BiLlmProvider;
 use crate::org::load_tree;
-use crate::outbox::connections;
+use crate::outbox::connections::{self, ai_calls, ai_calls::AiCall};
 use crate::zones::ZONE;
 
 /// The key that lets an account configure LLM providers.
@@ -196,6 +196,25 @@ pub async fn connection_kinds() -> laravel::Result<Vec<String>> {
         .iter()
         .map(|row| rules::kind(&row.name))
         .collect())
+}
+
+/// Each provider's connection kind with its models, for the page "Welche
+/// KI darf was" (CLS-03.14).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn models_by_kind() -> laravel::Result<Vec<(String, Vec<String>)>> {
+    Ok(BiLlmProvider::query()
+        .get()
+        .await?
+        .iter()
+        .map(|row| (rules::kind(&row.name), row.models.0.clone()))
+        .collect())
+}
+
+inventory::submit! {
+    ai_calls::AiModels { bundle: super::KEY, models: || Box::pin(models_by_kind()) }
 }
 
 fn refuse_in(zone: Zone) -> laravel::Result<()> {
@@ -428,24 +447,51 @@ pub async fn tokens_left(provider: &Provider, user_id: u64) -> laravel::Result<u
         .min(provider.monthly_tokens.saturating_sub(month)))
 }
 
-/// Sends `request` to `provider` for `user_id`: refused before sending when
-/// a budget is used up (`429`) or in zone V3 (`422`). An estimate of the
-/// prompt plus the request's `max_tokens` ([`rules::reservation`]) is
-/// reserved before sending and settled to the tokens the answer cost.
+/// Sends `request` to `provider` for `user_id` through `door`, with a
+/// context whose highest class is `context`: refused before sending in zone
+/// V3 (`422`), for a model the provider does not offer (`422`), for a
+/// context above the provider's clearance (`403`, CLS-03.2) or when a budget
+/// is used up (`429`). Every call, sent or refused, is logged
+/// (`ai_calls`, CLS-03.16, CLS-03.17). An estimate of the prompt plus the
+/// request's `max_tokens` ([`rules::reservation`]) is reserved before
+/// sending and settled to the tokens the answer cost.
 ///
 /// # Errors
 ///
-/// `422`, `429`, `502`, `503`; a database error.
-pub async fn complete(user_id: u64, provider: &Provider, request: &ChatRequest) -> laravel::Result<ChatAnswer> {
-    refuse_in(ZONE)?;
-    if !provider.models.contains(&request.model) {
-        return Err(laravel::abort_with(
-            422,
-            format!("model: one of {}", provider.models.join(", ")),
-        ));
+/// `403`, `422`, `429`, `502`, `503`; a database error.
+pub async fn complete(
+    user_id: u64,
+    provider: &Provider,
+    request: &ChatRequest,
+    door: &str,
+    context: ulb_core::InformationClass,
+) -> laravel::Result<ChatAnswer> {
+    let kind = rules::kind(&provider.name);
+    let call = AiCall {
+        door,
+        kind: &kind,
+        model: &request.model,
+        cleared_up_to: connections::cleared(&kind).await?,
+        context,
+    };
+    let refused = async |error: laravel::Error| -> laravel::Result<ChatAnswer> {
+        ai_calls::refused(user_id, &call, &error.to_string()).await?;
+        Err(error)
+    };
+    if let Err(error) = refuse_in(ZONE) {
+        return refused(error).await;
     }
+    if !provider.models.contains(&request.model) {
+        let error = laravel::abort_with(422, format!("model: one of {}", provider.models.join(", ")));
+        return refused(error).await;
+    }
+    ai_calls::admit(user_id, door, &kind, &request.model, context).await?;
     let reserved = rules::reservation(request);
-    let day = reserve(provider, user_id, reserved).await?;
+    let day = match reserve(provider, user_id, reserved).await {
+        Ok(day) => day,
+        Err(error) => return refused(error).await,
+    };
+    ai_calls::allowed(user_id, &call).await?;
     let held = i64::try_from(reserved).unwrap_or(i64::MAX);
     match send(provider, request).await {
         Ok(answer) => {
@@ -482,7 +528,7 @@ pub async fn test(user_id: u64, name: &str) -> laravel::Result<TestAnswer> {
     let provider = provider(Some(name)).await?;
     let request = test_request(&provider);
     let started = Instant::now();
-    let answer = complete(user_id, &provider, &request).await?;
+    let answer = complete(user_id, &provider, &request, "llm-test", ulb_core::InformationClass::V1).await?;
     Ok(TestAnswer {
         model: request.model,
         reply: answer.message.content.unwrap_or_default().chars().take(200).collect(),

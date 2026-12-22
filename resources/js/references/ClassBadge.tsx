@@ -8,6 +8,9 @@ export interface ClassView {
     service: string | null;
     /** What the personal data check proposes (CLS-02.8), while the class is below it. */
     proposal: { class: string; kinds: string[]; acceptable: boolean } | null;
+    /** The models cleared for the class (CLS-03.9) and the highest clearance of any model, `null` without one; absent
+     * only in a page's own fixtures. */
+    ai?: { models: string[]; highest: string | null };
 }
 
 const looks: Record<string, string> = {

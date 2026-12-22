@@ -11,6 +11,7 @@ use ulb_core::registry as rules;
 
 use super::{all_switches, commands, may_run};
 use crate::models::User;
+use crate::outbox::connections::ai_clients;
 
 const INSTRUCTIONS: &str = "ULB-BETTER-ERP: every tool is a command of the platform and runs with the \
     rights of the signed-in account. Tools of switched-off bundles are not listed. A refused call \
@@ -42,6 +43,16 @@ pub async fn endpoint(
     if !same_origin(text("origin"), text("host")) {
         return Ok(Response::new(Json(Value::Null)).with_status(403));
     }
+    // The client of a client token, read as the guard read it; a client
+    // token that names no client now (revoked since) is refused, never run
+    // without its model's gate.
+    let client = match text("authorization").and_then(ai_clients::bearer) {
+        Some(token) if ai_clients::is_client_token(token) => match ai_clients::of_token(token).await? {
+            Some((client, _)) => Some(client),
+            None => return Ok(Response::new(Json(Value::Null)).with_status(401)),
+        },
+        _ => None,
+    };
     let headers = Headers {
         protocol_version: text("mcp-protocol-version"),
         method: text("mcp-method"),
@@ -51,11 +62,16 @@ pub async fn endpoint(
     let (status, body) = match outcome {
         Outcome::Reply { status, body } => (status, body),
         Outcome::Call { id, name, arguments } => {
-            let result = match super::command(&name) {
-                Some(command) => crate::outbox::connections::answers::execute_over_mcp(command, user, arguments)
+            let result = match (super::command(&name), client) {
+                (Some(command), Some(client)) => ai_clients::execute(command, user, arguments, &client)
                     .await
                     .map_err(failure),
-                None => Err(Failure {
+                (Some(command), None) => {
+                    crate::outbox::connections::answers::execute_over_mcp(command, user, arguments)
+                        .await
+                        .map_err(failure)
+                }
+                (None, _) => Err(Failure {
                     status: 404,
                     message: format!("no command {name}"),
                     errors: None,

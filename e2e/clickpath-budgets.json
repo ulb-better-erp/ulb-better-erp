@@ -12,6 +12,7 @@
     "problems": 0,
     "taskSteps": {
         "absence-to-capacity": 6,
+        "ai-clearance": 1,
         "assigned": 1,
         "bi-dashboard-builder": 6,
         "board-wip-limit": 6,

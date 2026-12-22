@@ -74,6 +74,14 @@ pub struct Turn {
     /// Why the chat stopped early: `steps`, `tokens`, `repairs`, or `error`
     /// when a call failed (the audit keeps such turns too).
     pub stopped: Option<&'static str>,
+    /// The highest class of what the model was given: rows it saw, V1
+    /// before any (CLS-03.11); its answer carries this class.
+    #[serde(serialize_with = "label")]
+    pub class: InformationClass,
+}
+
+fn label<S: serde::Serializer>(class: &InformationClass, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(class.label())
 }
 
 /// Runs tool `name` with `arguments` as `user`: the command's status and
@@ -211,6 +219,9 @@ impl Run<'_> {
             let model = arguments.get("model").and_then(Value::as_str).unwrap_or_default();
             let class = class_of_model(self.user, model).await.unwrap_or(InformationClass::V4);
             let cleared = super::llm::cleared(self.provider).await.unwrap_or(InformationClass::V1);
+            if disclosure(cleared, class) == Disclosure::Full {
+                self.turn.class = self.turn.class.max(class);
+            }
             body = for_provider(body, class, cleared);
         }
         if call.name == "propose" && status == 200 {
@@ -270,6 +281,7 @@ pub async fn ask(user: &User, question: &Question) -> laravel::Result<Turn> {
             steps: 0,
             tokens: 0,
             stopped: None,
+            class: InformationClass::V1,
         },
         repairs: 0,
     };
@@ -297,7 +309,8 @@ impl Run<'_> {
                 tools: tools.clone(),
                 max_tokens: MAX_TOKENS,
             };
-            let answer = super::llm::complete(self.user.id, self.provider, &request).await?;
+            let answer =
+                super::llm::complete(self.user.id, self.provider, &request, "bi-chat", self.turn.class).await?;
             self.turn.answer.clone_from(&answer.message.content);
             let action = tool_loop.on_reply(reply_of(&answer));
             self.turn.tokens = tool_loop.tokens();

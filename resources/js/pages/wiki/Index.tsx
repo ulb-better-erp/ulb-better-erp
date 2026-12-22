@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { CommandError, command } from '../../http/command';
 import { t, type TextKey } from '../../i18n';
 import ClassBadge, { type ClassView } from '../../references/ClassBadge';
+import AiHelp from '../../references/AiHelp';
 import ClassProposal from '../../references/ClassProposal';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
@@ -355,6 +356,7 @@ export default function Index({ space, wiki, current, limits, links, candidates,
                         )}
                     </p>
                     <ClassProposal view={current.class} canDecide={wiki.can_edit} />
+                    <AiHelp view={current.class} />
                     <div className="mb-2 rounded-md border border-zinc-300 p-3 whitespace-pre-wrap dark:border-zinc-700">
                         {current.content}
                     </div>

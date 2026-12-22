@@ -24,6 +24,9 @@
 //!   records the request, a call by another holder of the key for the same
 //!   class applies it (`check_clearance_change`).
 
+pub mod ai_calls;
+pub mod ai_clients;
+mod ai_page;
 pub mod answers;
 pub mod links;
 mod page;
@@ -255,8 +258,13 @@ pub async fn admit(job: &str) -> bool {
     }
 }
 
-/// `403` unless `user` holds [`CONNECTIONS_CLEAR`] on the root unit.
+/// `403` unless `user` holds [`CONNECTIONS_CLEAR`] on the root unit. An AI
+/// client never acts with that key: clearing is a person's four-eyes
+/// decision, not a model's.
 async fn require_clear(user: &User) -> laravel::Result<()> {
+    if answers::from_client() {
+        return Err(laravel::abort_with(403, "an AI client does not clear AI connections"));
+    }
     let tree = load_tree().await?;
     let root = tree
         .root()

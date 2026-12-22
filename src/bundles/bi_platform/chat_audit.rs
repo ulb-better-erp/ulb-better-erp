@@ -20,6 +20,9 @@ pub struct TurnView {
     /// Why the chat stopped early (`steps`, `tokens`, `repairs`, `error`);
     /// empty when the model answered.
     pub stopped: String,
+    /// The class of the answer: the highest class the model was given
+    /// (CLS-03.11); empty for turns before it was kept.
+    pub class: String,
     /// RFC 3339.
     pub created_at: String,
 }
@@ -37,9 +40,10 @@ pub async fn record(user_id: u64, question: &str, turn: &Turn) -> laravel::Resul
     let proposed = turn.proposal.is_some();
     let (provider, model) = (&turn.provider, &turn.model);
     let stopped = turn.stopped.unwrap_or("");
+    let class = turn.class.label();
     laravel::db::query!(
-        "INSERT INTO bi_chat_turns (user_id, question, provider, model, tool_calls, proposed, steps, tokens, stopped, created_at)
-         VALUES ({user_id}, {question}, {provider}, {model}, CAST({calls} AS jsonb), {proposed}, {steps}, {tokens}, {stopped}, {now})"
+        "INSERT INTO bi_chat_turns (user_id, question, provider, model, tool_calls, proposed, steps, tokens, stopped, class, created_at)
+         VALUES ({user_id}, {question}, {provider}, {model}, CAST({calls} AS jsonb), {proposed}, {steps}, {tokens}, {stopped}, {class}, {now})"
     )
     .statement()
     .await?;
@@ -47,7 +51,7 @@ pub async fn record(user_id: u64, question: &str, turn: &Turn) -> laravel::Resul
 }
 
 /// id, question, provider, model, tool calls, proposed, tokens, stopped,
-/// created at.
+/// class, created at.
 type TurnRow = (
     i64,
     String,
@@ -56,6 +60,7 @@ type TurnRow = (
     serde_json::Value,
     bool,
     i64,
+    String,
     String,
     laravel::time::Timestamp,
 );
@@ -67,7 +72,7 @@ type TurnRow = (
 /// A database error.
 pub async fn own(user_id: u64) -> laravel::Result<Vec<TurnView>> {
     let rows: Vec<TurnRow> = laravel::db::query!(
-        "SELECT id, question, provider, model, tool_calls, proposed, tokens, stopped, created_at FROM bi_chat_turns
+        "SELECT id, question, provider, model, tool_calls, proposed, tokens, stopped, COALESCE(class, ''), created_at FROM bi_chat_turns
           WHERE user_id = {user_id} ORDER BY id DESC LIMIT 50"
     )
     .select_as()
@@ -75,7 +80,7 @@ pub async fn own(user_id: u64) -> laravel::Result<Vec<TurnView>> {
     Ok(rows
         .into_iter()
         .map(
-            |(id, question, provider, model, calls, proposed, tokens, stopped, created_at)| TurnView {
+            |(id, question, provider, model, calls, proposed, tokens, stopped, class, created_at)| TurnView {
                 id: id.unsigned_abs(),
                 question,
                 provider,
@@ -89,6 +94,7 @@ pub async fn own(user_id: u64) -> laravel::Result<Vec<TurnView>> {
                 proposed,
                 tokens: tokens.unsigned_abs(),
                 stopped,
+                class,
                 created_at: created_at.to_string(),
             },
         )
