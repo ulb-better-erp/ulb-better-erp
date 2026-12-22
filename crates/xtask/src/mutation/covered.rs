@@ -7,7 +7,7 @@
 
 use serde_json::Value;
 
-use super::select::{Program, TestMap, contains, select};
+use super::select::{Program, TestMap, contains, normalize, select};
 
 /// One mutant of `cargo mutants --list --json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,7 @@ pub struct Mutant {
     /// `file:line:column: what changes`.
     pub name: String,
     pub package: String,
+    /// Relative to the workspace root, without `..` steps, as in the map.
     pub file: String,
     /// The first line it changes.
     pub line: u32,
@@ -38,7 +39,7 @@ pub fn listed(json: &str) -> Result<Vec<Mutant>, String> {
                 (Some(name), Some(package), Some(file), Some(line)) => Ok(Mutant {
                     name,
                     package,
-                    file,
+                    file: normalize(&file),
                     line,
                 }),
                 _ => Err(format!("mutant list: no name, package, file or line in {entry}")),
@@ -257,6 +258,10 @@ mod tests {
                 line: 4
             }])
         );
+        // cargo-mutants keeps the steps of `#[path = "../database/x.rs"]`.
+        let stepped = entry.replace(r#""file":"src/a.rs""#, r#""file":"src/../database/x.rs""#);
+        let read = listed(&format!("[{stepped}]")).expect("a list");
+        assert_eq!(read[0].file, "database/x.rs");
         for key in ["name", "package", "file", "line"] {
             let broken = entry.replacen(&format!("\"{key}\""), "\"other\"", 1);
             assert!(listed(&format!("[{broken}]")).is_err(), "{key}");
