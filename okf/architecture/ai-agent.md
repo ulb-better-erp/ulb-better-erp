@@ -30,7 +30,7 @@ its decisions [D] hold here. The agent is a chat author of kind `agent`
 | 1 | The shared tool loop `ulb_core::agent` and the pure rules `ulb_bundle_ai_agent::rules` | Merged (PR 815): loop, rules, bundle registered with `ai_agent.status` (agent off), empty demo set |
 | 2 | Tables, admin configuration (name, provider, model, instructions, allow-list), event log, token limit per person and day | Merged (PR 832), see [Configuration](#configuration-and-limits): settings by the admin, `ai_agent_turns`, tokens per person and day |
 | 3 | Tools as registry commands: `GET` runs with the asker's rights, writes become proposals | Merged (PR 847), see [Tools](#tools); the clearance class of results and a cap on tool calls per person and day come with slice 4 (#825) |
-| 4 | 4a (#825) answer to an `@` mention, 4b (#854) provider, 4c (#855) private conversation | Open, see [Answering](/architecture/ai-agent-answering.md) |
+| 4 | 4a (#825) answer to an `@` mention (merged, PR 859), 4b (#854) provider, 4c (#855) private conversation | 4a merged, 4b/4c open, see [Answering](/architecture/ai-agent-answering.md) |
 | 5 | Proposal cards: confirm, reject, expiry, one-time run | Open, #760 |
 | 6 | Hand-over from other bundles (ticket triage, AUT-03, TKT-10) | Open, #760 |
 
