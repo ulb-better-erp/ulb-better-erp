@@ -204,13 +204,34 @@ async fn context(row: &ChatMessage) -> laravel::Result<Vec<Turn>> {
         .collect())
 }
 
+/// The BI platform's provider named in the settings, asked for `asker`;
+/// not reachable when it is not configured (also when the settings name none).
+async fn configured(
+    asker: &User,
+    settings: &ulb_bundle_ai_agent::settings::Settings,
+) -> Result<std::sync::Arc<dyn provider::Provider>, Failure> {
+    if crate::bundles::bi_platform::llm::provider(Some(&settings.provider))
+        .await
+        .is_err()
+    {
+        return Err(Failure::NotReachable);
+    }
+    Ok(std::sync::Arc::new(super::llm::Llm::new(
+        asker.id,
+        settings.provider.clone(),
+    )))
+}
+
 async fn turn(
     asker: &User,
     row: &ChatMessage,
     settings: &ulb_bundle_ai_agent::settings::Settings,
 ) -> Result<String, Failure> {
     let failed = |_: laravel::Error| Failure::Failed("database");
-    let provider = provider::current().ok_or(Failure::NotReachable)?;
+    let provider = match provider::current() {
+        Some(installed) => installed,
+        None => configured(asker, settings).await?,
+    };
     let left = usage::left(asker.id).await.map_err(failed)?;
     if left == 0 {
         return Err(Failure::BudgetUsedUp);
