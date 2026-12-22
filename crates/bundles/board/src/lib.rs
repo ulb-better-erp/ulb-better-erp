@@ -5,6 +5,7 @@
 //! web framework, the glue is `app::bundles::board`.
 
 pub mod cells;
+pub mod queue;
 
 /// The bundle's key.
 pub const KEY: &str = "board";

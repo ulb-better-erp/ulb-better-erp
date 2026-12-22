@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cellLabel, draggedCard, isAnchor, movePath, partLabel, placeOf, targetsOf } from './moves';
+import { cellLabel, draggedCard, isAnchor, movePath, partLabel, placeOf, rankStep, targetsOf } from './moves';
 import type { Board, BoardColumn, BoardPart } from './types';
 
 function card(id: number) {
@@ -42,6 +42,7 @@ const single: Board = {
         {
             id: 20,
             name: 'Alle Karten',
+            queue: false,
             count: 2,
             fields: [
                 { column_id: 10, cell: null, parts: parts(false, [1]) },
@@ -60,6 +61,7 @@ const merged: Board = {
         {
             id: 21,
             name: 'Dringend',
+            queue: true,
             count: 1,
             fields: [
                 { column_id: 10, cell: 0, parts: parts(false) },
@@ -72,6 +74,7 @@ const merged: Board = {
         {
             id: 1,
             name: 'Eilt',
+            queue: true,
             lanes: [1, 1],
             columns: [0, 1],
             lane_ids: [21, 21],
@@ -85,6 +88,7 @@ const merged: Board = {
         {
             id: 2,
             name: '',
+            queue: false,
             lanes: [0, 1],
             columns: [2, 2],
             lane_ids: [20, 21],
@@ -151,5 +155,15 @@ describe('lanes and merged cells (#27)', () => {
         expect(cellLabel(merged, { ...merged.cells[0], name: '' })).toBe('Bereit–In Arbeit');
         expect(isAnchor(merged.cells[1], 0, 2)).toBe(true);
         expect(isAnchor(merged.cells[1], 1, 2)).toBe(false);
+    });
+});
+
+describe('priority queue lanes (#28)', () => {
+    it('moves a card one place up or down, never past the edge', () => {
+        expect(rankStep({ index: 1, count: 3 }, -1)).toBe(0);
+        expect(rankStep({ index: 1, count: 3 }, 1)).toBe(2);
+        expect(rankStep({ index: 0, count: 3 }, -1)).toBeNull();
+        expect(rankStep({ index: 2, count: 3 }, 1)).toBeNull();
+        expect(rankStep({ index: 0, count: 1 }, 1)).toBeNull();
     });
 });

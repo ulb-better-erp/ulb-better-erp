@@ -17,6 +17,8 @@ pub const MAX_CELLS: usize = 100;
 pub struct Lane {
     /// The name at the start of the row.
     pub name: String,
+    /// A priority queue: its cards are ordered by rank (#28, BRD-02).
+    pub queue: bool,
 }
 
 /// The name of the lane of a board no manager has set up yet.
@@ -113,7 +115,7 @@ pub fn check_lanes(lanes: Vec<Lane>) -> Result<Vec<Lane>, CellError> {
         {
             return Err(CellError::DuplicateLane(name));
         }
-        checked.push(Lane { name });
+        checked.push(Lane { name, ..lane });
     }
     Ok(checked)
 }

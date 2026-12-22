@@ -39,6 +39,8 @@ pub struct BoardCard {
     pub lane_id: Option<u64>,
     pub part: String,
     pub state: String,
+    /// The place in a queue lane, 1 first (#28); `None` unranked.
+    pub rank: Option<i32>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -50,6 +52,8 @@ pub struct BoardLane {
     pub board_id: u64,
     pub position: i32,
     pub name: String,
+    /// A priority queue: its cards are ordered by rank (#28, BRD-02).
+    pub queue: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
