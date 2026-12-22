@@ -37,30 +37,19 @@ inventory::submit! {
 #[serde(deny_unknown_fields)]
 struct Input {
     reference: Value,
+    /// A positive number on both doors: REST turns the digits of a query into
+    /// one, and the check against the input schema refuses everything else.
     #[serde(default)]
-    before: Option<Value>,
-}
-
-/// A REST query passes numbers as text, MCP as numbers; both mean the same.
-fn cursor(value: Option<&Value>) -> laravel::Result<Option<u64>> {
-    let Some(value) = value else { return Ok(None) };
-    let parsed = match value {
-        Value::Number(number) => number.as_u64(),
-        Value::String(text) => text.parse().ok(),
-        _ => None,
-    };
-    match parsed {
-        Some(before) if before > 0 => Ok(Some(before)),
-        _ => Err(laravel::abort_with(422, "`before` must be a positive event ID")),
-    }
+    before: Option<u64>,
 }
 
 fn show(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: Input = call.input()?;
-        let before = cursor(input.before.as_ref())?;
         let reference = input.reference.as_str().unwrap_or_default();
-        let history = history(call.user.id, reference, before).await?.ok_or_else(not_found)?;
+        let history = history(call.user.id, reference, input.before)
+            .await?
+            .ok_or_else(not_found)?;
         Ok(json!(history))
     })
 }

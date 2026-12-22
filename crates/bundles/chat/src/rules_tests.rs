@@ -8,6 +8,7 @@ fn message(id: u64, thread: Option<&str>) -> Message {
         body: format!("Nachricht {id}"),
         thread: thread.map(str::to_owned),
         at: "2026-12-10T06:00:00Z".into(),
+        agent: false,
     }
 }
 

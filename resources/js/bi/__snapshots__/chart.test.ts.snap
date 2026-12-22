@@ -1,0 +1,470 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`every chart kind draws from a fixture spec (#414) > 01-kpi-valid.json 1`] = `
+{
+  "label": "tickets",
+  "type": "kpi",
+  "value": "2",
+}
+`;
+
+exports[`every chart kind draws from a fixture spec (#414) > 02-line-by-week-valid.json 1`] = `
+{
+  "legend": [
+    "Mail",
+    "Portal",
+  ],
+  "marks": [
+    {
+      "d": "M56,244.8L340,174.4L624,104",
+      "filled": false,
+      "series": 0,
+      "shape": "path",
+    },
+    {
+      "d": "M56,209.6L340,139.2L624,68.8",
+      "filled": false,
+      "series": 1,
+      "shape": "path",
+    },
+  ],
+  "type": "plot",
+  "xTicks": [
+    {
+      "at": 56,
+      "label": "2026-10-05",
+    },
+    {
+      "at": 340,
+      "label": "2026-10-12",
+    },
+    {
+      "at": 624,
+      "label": "2026-10-19",
+    },
+  ],
+  "yTicks": [
+    {
+      "at": 280,
+      "label": "0",
+    },
+    {
+      "at": 192,
+      "label": "5",
+    },
+    {
+      "at": 104,
+      "label": "10",
+    },
+    {
+      "at": 16,
+      "label": "15",
+    },
+  ],
+}
+`;
+
+exports[`every chart kind draws from a fixture spec (#414) > 03-table-anything-valid.json 1`] = `
+{
+  "columns": [
+    "state",
+    "channel",
+    "tickets",
+    "days",
+  ],
+  "rows": [
+    [
+      "offen",
+      "Mail",
+      "2",
+      "3",
+    ],
+    [
+      "offen",
+      "Portal",
+      "4",
+      "6",
+    ],
+    [
+      "gelöst",
+      "Mail",
+      "6",
+      "9",
+    ],
+    [
+      "gelöst",
+      "Portal",
+      "8",
+      "12",
+    ],
+  ],
+  "type": "table",
+}
+`;
+
+exports[`every chart kind draws from a fixture spec (#414) > 18-pie.json 1`] = `
+{
+  "legend": [
+    "Mail",
+    "Portal",
+  ],
+  "marks": [
+    {
+      "d": "M320,160L320,16A144,144 0 0 1 444.71,232Z",
+      "label": "Mail: 2",
+      "series": 0,
+      "shape": "arc",
+    },
+    {
+      "d": "M320,160L444.71,232A144,144 0 1 1 320,16Z",
+      "label": "Portal: 4",
+      "series": 1,
+      "shape": "arc",
+    },
+  ],
+  "type": "plot",
+  "xTicks": [],
+  "yTicks": [],
+}
+`;
+
+exports[`every chart kind draws from a fixture spec (#414) > 19-heatmap.json 1`] = `
+{
+  "legend": [],
+  "marks": [
+    {
+      "height": 132,
+      "label": "2026-10-05, offen: 2",
+      "series": 0,
+      "shade": 0.29,
+      "shape": "rect",
+      "width": 189.33,
+      "x": 56,
+      "y": 16,
+    },
+    {
+      "height": 132,
+      "label": "2026-10-05, gelöst: 4",
+      "series": 0,
+      "shade": 0.43,
+      "shape": "rect",
+      "width": 189.33,
+      "x": 56,
+      "y": 148,
+    },
+    {
+      "height": 132,
+      "label": "2026-10-12, offen: 6",
+      "series": 0,
+      "shade": 0.57,
+      "shape": "rect",
+      "width": 189.33,
+      "x": 245.33,
+      "y": 16,
+    },
+    {
+      "height": 132,
+      "label": "2026-10-12, gelöst: 8",
+      "series": 0,
+      "shade": 0.72,
+      "shape": "rect",
+      "width": 189.33,
+      "x": 245.33,
+      "y": 148,
+    },
+    {
+      "height": 132,
+      "label": "2026-10-19, offen: 10",
+      "series": 0,
+      "shade": 0.86,
+      "shape": "rect",
+      "width": 189.33,
+      "x": 434.67,
+      "y": 16,
+    },
+    {
+      "height": 132,
+      "label": "2026-10-19, gelöst: 12",
+      "series": 0,
+      "shade": 1,
+      "shape": "rect",
+      "width": 189.33,
+      "x": 434.67,
+      "y": 148,
+    },
+  ],
+  "type": "plot",
+  "xTicks": [
+    {
+      "at": 150.67,
+      "label": "2026-10-05",
+    },
+    {
+      "at": 340,
+      "label": "2026-10-12",
+    },
+    {
+      "at": 529.33,
+      "label": "2026-10-19",
+    },
+  ],
+  "yTicks": [
+    {
+      "at": 82,
+      "label": "offen",
+    },
+    {
+      "at": 214,
+      "label": "gelöst",
+    },
+  ],
+}
+`;
+
+exports[`every chart kind draws from a fixture spec (#414) > 21-area-valid.json 1`] = `
+{
+  "legend": [],
+  "marks": [
+    {
+      "d": "M56,192L340,104L624,16L624,280L56,280Z",
+      "filled": true,
+      "series": 0,
+      "shape": "path",
+    },
+  ],
+  "type": "plot",
+  "xTicks": [
+    {
+      "at": 56,
+      "label": "2026-10-05",
+    },
+    {
+      "at": 340,
+      "label": "2026-10-12",
+    },
+    {
+      "at": 624,
+      "label": "2026-10-19",
+    },
+  ],
+  "yTicks": [
+    {
+      "at": 280,
+      "label": "0",
+    },
+    {
+      "at": 192,
+      "label": "2",
+    },
+    {
+      "at": 104,
+      "label": "4",
+    },
+    {
+      "at": 16,
+      "label": "6",
+    },
+  ],
+}
+`;
+
+exports[`every chart kind draws from a fixture spec (#414) > 22-bar-valid.json 1`] = `
+{
+  "legend": [],
+  "marks": [
+    {
+      "height": 132,
+      "label": "offen: 2",
+      "series": 0,
+      "shape": "rect",
+      "width": 227.2,
+      "x": 84.4,
+      "y": 148,
+    },
+    {
+      "height": 264,
+      "label": "gelöst: 4",
+      "series": 0,
+      "shape": "rect",
+      "width": 227.2,
+      "x": 368.4,
+      "y": 16,
+    },
+  ],
+  "type": "plot",
+  "xTicks": [
+    {
+      "at": 198,
+      "label": "offen",
+    },
+    {
+      "at": 482,
+      "label": "gelöst",
+    },
+  ],
+  "yTicks": [
+    {
+      "at": 280,
+      "label": "0",
+    },
+    {
+      "at": 214,
+      "label": "1",
+    },
+    {
+      "at": 148,
+      "label": "2",
+    },
+    {
+      "at": 82,
+      "label": "3",
+    },
+    {
+      "at": 16,
+      "label": "4",
+    },
+  ],
+}
+`;
+
+exports[`every chart kind draws from a fixture spec (#414) > 23-stacked-bar-valid.json 1`] = `
+{
+  "legend": [
+    "Mail",
+    "Portal",
+  ],
+  "marks": [
+    {
+      "height": 35.2,
+      "label": "offen, Mail: 2",
+      "series": 0,
+      "shape": "rect",
+      "width": 227.2,
+      "x": 84.4,
+      "y": 244.8,
+    },
+    {
+      "height": 105.6,
+      "label": "gelöst, Mail: 6",
+      "series": 0,
+      "shape": "rect",
+      "width": 227.2,
+      "x": 368.4,
+      "y": 174.4,
+    },
+    {
+      "height": 70.4,
+      "label": "offen, Portal: 4",
+      "series": 1,
+      "shape": "rect",
+      "width": 227.2,
+      "x": 84.4,
+      "y": 174.4,
+    },
+    {
+      "height": 140.8,
+      "label": "gelöst, Portal: 8",
+      "series": 1,
+      "shape": "rect",
+      "width": 227.2,
+      "x": 368.4,
+      "y": 33.6,
+    },
+  ],
+  "type": "plot",
+  "xTicks": [
+    {
+      "at": 198,
+      "label": "offen",
+    },
+    {
+      "at": 482,
+      "label": "gelöst",
+    },
+  ],
+  "yTicks": [
+    {
+      "at": 280,
+      "label": "0",
+    },
+    {
+      "at": 192,
+      "label": "5",
+    },
+    {
+      "at": 104,
+      "label": "10",
+    },
+    {
+      "at": 16,
+      "label": "15",
+    },
+  ],
+}
+`;
+
+exports[`every chart kind draws from a fixture spec (#414) > 24-scatter-valid.json 1`] = `
+{
+  "legend": [
+    "Mail",
+    "Portal",
+  ],
+  "marks": [
+    {
+      "cx": 340,
+      "cy": 148,
+      "label": "Mail: 3, 2",
+      "series": 0,
+      "shape": "circle",
+    },
+    {
+      "cx": 624,
+      "cy": 16,
+      "label": "Portal: 6, 4",
+      "series": 1,
+      "shape": "circle",
+    },
+  ],
+  "type": "plot",
+  "xTicks": [
+    {
+      "at": 56,
+      "label": "0",
+    },
+    {
+      "at": 245.33,
+      "label": "2",
+    },
+    {
+      "at": 434.67,
+      "label": "4",
+    },
+    {
+      "at": 624,
+      "label": "6",
+    },
+  ],
+  "yTicks": [
+    {
+      "at": 280,
+      "label": "0",
+    },
+    {
+      "at": 214,
+      "label": "1",
+    },
+    {
+      "at": 148,
+      "label": "2",
+    },
+    {
+      "at": 82,
+      "label": "3",
+    },
+    {
+      "at": 16,
+      "label": "4",
+    },
+  ],
+}
+`;

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { t } from '../i18n';
 import type { SearchGroup } from '../shell/palette';
+import ClassBadge from '../references/ClassBadge';
 import Page from '../shell/Page';
 import Shell from '../shell/Shell';
 import { ActionLink } from '../ui/controls';
@@ -36,6 +37,12 @@ export default function Search({ query, groups }: { query: string; groups: Searc
                                             href={hit.href}
                                             className="inline-block py-1 underline"
                                         />
+                                        {hit.class != null && (
+                                            <>
+                                                {' '}
+                                                <ClassBadge value={hit.class} />
+                                            </>
+                                        )}
                                     </li>
                                 ))}
                             </ul>

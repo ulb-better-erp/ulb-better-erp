@@ -1,3 +1,5 @@
+import type { ClassView } from '../references/ClassBadge';
+
 // Requirements (issue 72, ANF-01, ANF-07): the shapes the server sends and the pure helpers of the page.
 // Markers are numbers per mille of the image; the client draws them as SVG, never from markup.
 
@@ -62,6 +64,8 @@ export interface Detail {
     /** Whether the viewer sees the space; else only its own submission, without workflow and approvals. */
     sees_space: boolean;
     may_write: boolean;
+    /** Its confidentiality class (CLS-02.13). */
+    class: ClassView;
 }
 
 /** A space's door for submissions from outside its team (issue 74, ANF-11). */
@@ -85,6 +89,8 @@ export interface Summary {
     released_version: number | null;
     updated_at: string;
     url: string;
+    /** Its confidentiality class (CLS-02.14). */
+    class: string;
 }
 
 export interface Limits {

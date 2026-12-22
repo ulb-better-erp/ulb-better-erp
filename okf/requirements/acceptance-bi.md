@@ -19,13 +19,13 @@ BI-07.1 stay on the main page.
 
 | Criterion | What is checked | Release 1 |
 |---|---|---|
-| BI-07.2 | Dashboards render natively in the platform; each tile from its query through the same gate as the commands | gap #414 |
+| BI-07.2 | Dashboards render natively in the platform; each tile from its query through the same gate as the commands | test |
 | BI-08.1 | Dashboards built by text chat on the gold layer: the model proposes a spec the validator accepts; saving is the person's click | test |
 | BI-09.1 | Models of the semantic layer are shown only with their visible dataset, never with table, column or SQL | test |
-| BI-09.2 | Builder and chat work only on the semantic layer | gap #414 |
+| BI-09.2 | Builder and chat work only on the semantic layer | test |
 | BI-10.1 | A dashboard spec is checked against its schema and rules; every refusal names path and fix | test |
 | BI-11.1 | The admin configures several OpenAI-compatible providers; each answers through its endpoint with its key file | test |
-| BI-12.1 | Manual builder without LLM: it writes the same spec, checked by the same validator | gap #414 |
+| BI-12.1 | Manual builder without LLM: it writes the same spec, checked by the same validator | test |
 | BI-13.1 | Every save appends a version that is never changed; history, diff and restore as a new version | test |
 | BI-13.2 | Certified dashboards are reviewed files in the repository: every file validates, a certified dashboard refuses save, a copy is editable | gap #417 |
 | BI-14.1 | A dashboard and each version are shown only with its space and every model any version names; else 404 | test |

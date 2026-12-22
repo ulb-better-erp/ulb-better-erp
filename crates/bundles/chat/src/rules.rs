@@ -145,6 +145,9 @@ pub struct Message {
     pub thread: Option<String>,
     /// When it was written (RFC 3339).
     pub at: String,
+    /// Written by the AI agent, which is no person: never hidden by
+    /// [`hide_authors`].
+    pub agent: bool,
 }
 
 /// One entry of the space timeline.
@@ -232,7 +235,7 @@ pub fn hide_authors<'a>(messages: impl IntoIterator<Item = &'a mut Message>, vie
         return;
     }
     for message in messages {
-        if message.author_id != Some(viewer) {
+        if !message.agent && message.author_id != Some(viewer) {
             message.author_id = None;
             message.author = None;
         }
@@ -266,3 +269,7 @@ pub fn mention_mail(space: &str, link: &str) -> (String, String) {
 #[cfg(test)]
 #[path = "rules_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_tests.rs"]
+mod agent_tests;

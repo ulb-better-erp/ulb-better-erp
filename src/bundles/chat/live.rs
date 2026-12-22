@@ -24,6 +24,7 @@ pub struct MessagePosted {
     pub body: String,
     pub thread: Option<String>,
     pub at: String,
+    pub agent: bool,
 }
 
 /// Publishes `message`; a failure is logged, never returned, since the
@@ -36,6 +37,7 @@ pub async fn publish(space_id: u64, message: Message) {
         body,
         thread,
         at,
+        agent,
     } = message;
     let event = MessagePosted {
         space_id,
@@ -45,6 +47,7 @@ pub async fn publish(space_id: u64, message: Message) {
         body,
         thread,
         at,
+        agent,
     };
     if let Err(error) = event.dispatch().await {
         tracing::warn!(%error, space_id, "chat: publishing a message failed");

@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { ActionLink } from '../ui/controls';
 import Badge from './Badge';
+import ClassBadge from './ClassBadge';
 import { type BadgeInfo, badgeStore } from './badges';
 
 /** Other entries linked to `artifact`, such as a ticket and the work items made from it (WI-06). */
@@ -13,6 +14,7 @@ export default function Linked({ artifact, linked }: { artifact: string; linked:
                     {linked.map(({ other }) => (
                         <li key={other.id} className="flex flex-wrap items-center gap-2">
                             <Badge badge={other} />
+                            <ClassBadge value={other.class} />
                             <span>{other.title}</span>
                         </li>
                     ))}

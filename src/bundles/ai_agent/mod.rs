@@ -16,8 +16,10 @@ use crate::registry::{
 };
 use crate::roles::PermissionEntry;
 
+pub mod answer;
 pub mod audit;
 mod models;
+pub mod provider;
 pub mod settings;
 pub mod tools;
 pub mod usage;

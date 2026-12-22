@@ -38,6 +38,7 @@ use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 mod doors;
+mod parts;
 
 /// Path parameters that address one artifact of a type, by the type's
 /// prefix. A door with such a parameter must hide a flagged artifact.
@@ -717,9 +718,73 @@ async fn doors_reach(app: &Application, user: &User, seed: &Seed) -> Vec<String>
 /// For every registered artifact type: a flagged seed is gone at every door
 /// for a normal account who saw it, and stays at every door for the
 /// reviewer; a deleted one is gone for the reviewer too.
+/// The walk over the types runs in [`TYPE_PARTS`] parts, each a test of its
+/// own.
 #[laravel::test]
 async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type(app: Application) {
-    let file = password_file("every-door");
+    walk_every_type(&app, 0).await;
+}
+
+#[laravel::test]
+async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type_part_2(app: Application) {
+    walk_every_type(&app, 1).await;
+}
+
+#[laravel::test]
+async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type_part_3(app: Application) {
+    walk_every_type(&app, 2).await;
+}
+
+#[laravel::test]
+async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type_part_4(app: Application) {
+    walk_every_type(&app, 3).await;
+}
+
+/// The parts of the walk over every artifact type.
+const TYPE_PARTS: usize = 4;
+
+#[test]
+fn every_part_of_the_type_walk_is_a_test() {
+    parts::assert_every_part_runs(include_str!("v4_flags_doors.rs"), "walk_every_type(&app, ", TYPE_PARTS);
+}
+
+/// Every search source finds a seed of some type, so the walk reaches it.
+#[laravel::test]
+async fn every_search_source_finds_a_seed(app: Application) {
+    let demo = demo(&app, "every-source").await;
+    let mut found: BTreeSet<String> = BTreeSet::new();
+    for kind in app::references::types() {
+        if door_params(kind.prefix).is_empty() {
+            continue; // EXEMPT_TYPES, checked above.
+        }
+        if let Some(seed) = a_seed(&app, kind, &demo.users, &demo.numbers, demo.review_role, demo.root).await {
+            found.extend(search_groups(&app, &seed.viewer, &seed).await);
+        }
+    }
+    let missing: Vec<&str> = search::sources()
+        .into_iter()
+        .map(|source| source.group)
+        .filter(|group| !EXEMPT_SOURCES.iter().any(|(exempt, _)| exempt == group) && !found.contains(*group))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "search sources {missing:?} found none of the seeds; cover their type or declare them in EXEMPT_SOURCES with the reason"
+    );
+}
+
+/// The demo data, whose artifacts are the seeds.
+struct Demo {
+    /// The numbers the demo seed gave out.
+    numbers: Vec<u64>,
+    /// The accounts that can sign in and write.
+    users: Vec<User>,
+    root: u64,
+    /// A role at the root with the review key.
+    review_role: u64,
+}
+
+async fn demo(app: &Application, test: &str) -> Demo {
+    let file = password_file(test);
     let before = sequence_values().await;
     app.command_args(["demo:seed", "--password-file", &file])
         .await
@@ -741,22 +806,30 @@ async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type(app: Application
     })
     .await
     .unwrap();
+    Demo {
+        numbers,
+        users,
+        root,
+        review_role: role.id,
+    }
+}
 
+async fn walk_every_type(app: &Application, part: usize) {
+    let demo = demo(app, &format!("every-door-{part}")).await;
     let mut failures = Vec::new();
-    let mut sources_found: BTreeSet<String> = BTreeSet::new();
-    for kind in app::references::types() {
-        if door_params(kind.prefix).is_empty() {
-            continue; // EXEMPT_TYPES, checked above.
-        }
+    let kinds = app::references::types()
+        .into_iter()
+        .filter(|kind| !door_params(kind.prefix).is_empty()); // EXEMPT_TYPES, checked above.
+    for kind in parts::part_of(kinds, part, TYPE_PARTS) {
         V4Flag::query().delete().await.unwrap();
-        let Some(seed) = a_seed(&app, kind, &users, &numbers, role.id, root).await else {
+        let Some(seed) = a_seed(app, kind, &demo.users, &demo.numbers, demo.review_role, demo.root).await else {
             failures.push(format!("{}: no demo artifact that a normal account sees", kind.prefix));
             continue;
         };
         let p = seed.prefix;
 
-        let viewer_before = sight(&app, &seed.viewer, &seed).await;
-        let reviewer_before = sight(&app, &seed.reviewer, &seed).await;
+        let viewer_before = sight(app, &seed.viewer, &seed).await;
+        let reviewer_before = sight(app, &seed.reviewer, &seed).await;
         let reached: Vec<&&str> = viewer_before
             .doors
             .iter()
@@ -771,10 +844,9 @@ async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type(app: Application
         if reached.is_empty() {
             failures.push(format!("{p}: before the flag, no read door reaches {}", seed.reference));
         }
-        sources_found.extend(viewer_before.search.iter().cloned());
 
         let (status, body) = post(
-            &app,
+            app,
             &seed.viewer,
             "/api/v4-flags",
             json!({ "reference": seed.reference }),
@@ -782,21 +854,21 @@ async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type(app: Application
         .await;
         assert_eq!(status, 201, "{p}: flag {}: {body}", seed.reference);
 
-        let reviewer_flagged = sight(&app, &seed.reviewer, &seed).await;
+        let reviewer_flagged = sight(app, &seed.reviewer, &seed).await;
         for lost in lost(&reviewer_before, &reviewer_flagged) {
             failures.push(format!(
                 "{p}: flagged {} hidden from the reviewer: {lost}",
                 seed.reference
             ));
         }
-        let viewer_flagged = sight(&app, &seed.viewer, &seed).await;
+        let viewer_flagged = sight(app, &seed.viewer, &seed).await;
         for shown in still_shown(&viewer_before, &viewer_flagged) {
             failures.push(format!(
                 "{p}: flagged {} still readable by the viewer: {shown}",
                 seed.reference
             ));
         }
-        for reached in doors_reach(&app, &seed.viewer, &seed).await {
+        for reached in doors_reach(app, &seed.viewer, &seed).await {
             failures.push(format!(
                 "{p}: flagged {} still reached by the viewer: {reached}",
                 seed.reference
@@ -804,23 +876,13 @@ async fn a_flagged_artifact_is_hidden_at_every_door_of_its_type(app: Application
         }
 
         let path = format!("/api/v4-flags/{}/delete", seed.reference);
-        let (status, body) = post(&app, &seed.reviewer, &path, json!({})).await;
+        let (status, body) = post(app, &seed.reviewer, &path, json!({})).await;
         assert_eq!(status, 200, "{p}: delete {}: {body}", seed.reference);
-        let reviewer_deleted = sight(&app, &seed.reviewer, &seed).await;
+        let reviewer_deleted = sight(app, &seed.reviewer, &seed).await;
         for shown in still_shown(&reviewer_before, &reviewer_deleted) {
             failures.push(format!(
                 "{p}: deleted {} still readable by the reviewer: {shown}",
                 seed.reference
-            ));
-        }
-    }
-
-    for source in search::sources() {
-        let exempt = EXEMPT_SOURCES.iter().any(|(group, _)| *group == source.group);
-        if !exempt && !sources_found.contains(source.group) {
-            failures.push(format!(
-                "search source `{}` found none of the seeds; cover its type or declare it in EXEMPT_SOURCES with the reason",
-                source.group
             ));
         }
     }

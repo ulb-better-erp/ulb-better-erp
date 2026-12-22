@@ -419,7 +419,7 @@ inventory::submit! { CommandSpace { command: "bi_platform.dashboards.restore", s
 
 /// The space of the addressed dashboard; `404` before the switch check for
 /// one the caller may not see.
-fn space_of_dashboard(call: &Call) -> SpaceFuture<'_> {
+pub(super) fn space_of_dashboard(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
         let (_, space) = super::dashboards::find(call.user.id, call.id("dashboard_id")?).await?;
         Ok(Some(space.id))

@@ -17,9 +17,15 @@ fn find<'a>(_user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a>
             .limit(CANDIDATES)
             .get()
             .await?;
+        let classes = crate::references::classes::classes_of(
+            super::PREFIX,
+            &candidates.iter().map(|page| page.id).collect::<Vec<_>>(),
+        )
+        .await?;
         Ok(candidates
             .into_iter()
             .map(|page| Hit {
+                class: classes.get(&page.id).map(|class| class.label()),
                 href: format!("/wiki/spaces/{}?page={}", page.space_id, page.id),
                 title: page.title,
                 space: Some(page.space_id),

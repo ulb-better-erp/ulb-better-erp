@@ -88,7 +88,8 @@ export function entriesOf(
 
 export interface SearchGroup {
     group: string;
-    hits: { title: string; href: string }[];
+    /** `class` is the confidentiality class of a classed artefact (CLS-02.14), else null. */
+    hits: { title: string; href: string; class?: string | null }[];
 }
 
 /** The server's hits as items, the source's heading as detail. */

@@ -13,10 +13,12 @@ mod app;
 mod classes;
 mod commands;
 mod demo;
-mod live;
+pub(crate) mod live;
 mod mentions;
 mod models;
 mod page;
+
+use std::future::Future;
 
 use laravel::db;
 use ulb_bundle_chat::rules::{self, Entry, Message, Timeline};
@@ -36,6 +38,22 @@ use crate::spaces::Space;
 /// A database error.
 pub async fn sees_authors(viewer_id: u64, space: &Space) -> laravel::Result<bool> {
     crate::org::sees_persons_in(viewer_id, Some(space.team_id)).await
+}
+
+/// What runs after a person's message is stored (the agent answers a
+/// mention, CHT-09.1): the message, written by the person `author_id`.
+pub struct AfterMessage {
+    /// Called with the stored message.
+    pub run: for<'a> fn(&'a ChatMessage) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>>,
+}
+
+inventory::collect!(AfterMessage);
+
+/// Runs every [`AfterMessage`] hook; a hook never fails the message.
+pub(crate) async fn after_message(message: &ChatMessage) {
+    for hook in inventory::iter::<AfterMessage> {
+        (hook.run)(message).await;
+    }
 }
 
 /// The bundle's key.
@@ -72,17 +90,26 @@ async fn authors(ids: &[u64]) -> laravel::Result<Vec<(u64, String)>> {
 }
 
 /// The rows as the rules see them, with their authors' names.
-async fn messages(rows: Vec<ChatMessage>) -> laravel::Result<Vec<Message>> {
-    let mut ids: Vec<u64> = rows.iter().map(|row| row.author_id).collect();
+pub(crate) async fn messages(rows: Vec<ChatMessage>) -> laravel::Result<Vec<Message>> {
+    let mut ids: Vec<u64> = rows.iter().filter_map(|row| row.author_id).collect();
     ids.sort_unstable();
     ids.dedup();
     let names = authors(&ids).await?;
+    // The agent's name is its configured one (it has no account).
+    let agent_name = if rows.iter().any(|row| row.agent) {
+        crate::bundles::ai_agent::settings::load().await?.name
+    } else {
+        String::new()
+    };
     Ok(rows
         .into_iter()
         .map(|row| {
+            if row.agent {
+                return message_of(row, agent_name.clone());
+            }
             let author = names
                 .iter()
-                .find(|(id, _)| *id == row.author_id)
+                .find(|(id, _)| Some(*id) == row.author_id)
                 .map(|(_, name)| name.clone())
                 .unwrap_or_default();
             message_of(row, author)
@@ -90,14 +117,15 @@ async fn messages(rows: Vec<ChatMessage>) -> laravel::Result<Vec<Message>> {
         .collect())
 }
 
-fn message_of(row: ChatMessage, author: String) -> Message {
+pub(crate) fn message_of(row: ChatMessage, author: String) -> Message {
     Message {
         id: row.id,
-        author_id: Some(row.author_id),
+        author_id: row.author_id,
         author: Some(author),
         body: row.body,
         thread: row.thread,
         at: row.created_at.to_string(),
+        agent: row.agent,
     }
 }
 
