@@ -58,4 +58,8 @@ exclude_re = [
     # (`a_mention_in_a_v3_space_sends_no_mail`) pins it.
     "replace \\|\\| with && in mail$",
     "replace > with < in mail$",
+    # Equivalent in zone N: an artefact in a V3 space is hidden (404) before
+    # a lowering reaches this check; tests/artifact_classes_v3/raised.rs pins
+    # the 422 (CLS-02.7).
+    "replace refuse_in_secret_space -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
 ]

@@ -578,3 +578,155 @@ async fn a_submitter_reads_only_their_own_requirement_at_v3(app: Application) {
         .unwrap();
     assert_eq!(hidden.into_iter().collect::<Vec<_>>(), [other]);
 }
+
+#[laravel::test]
+async fn lowering_below_the_default_waits_for_a_second_person_and_names_a_reason_req_cls_02_7_47c5(app: Application) {
+    let org = org(&app).await;
+    let second = join(&org.team).await;
+    app::roles::give_root_role(app::roles::LEAD, |entry| !entry.root_only, second.id, org.team.id)
+        .await
+        .unwrap();
+    let (_, created) = requirement(&app, &org, &json!({})).await;
+    let reference = created["ref"].as_str().unwrap().to_owned();
+    let only = json!({ "reference": reference });
+    let class = || async {
+        let (_, shown) = call(
+            &app,
+            &org.member,
+            "requirements.show",
+            &json!({ "requirement_id": created["id"] }),
+        )
+        .await;
+        shown["class"]["class"].clone()
+    };
+    // Without a reason: refused. With one: it waits, the class stays.
+    let lower = |reason: &str| json!({ "reference": reference, "class": "V1", "reason": reason });
+    let without = json!({ "reference": reference, "class": "V1" });
+    let (status, body) = call(&app, &org.lead, "references.class.update", &without).await;
+    assert_eq!(status, 422, "{body}");
+    let (status, body) = call(&app, &org.lead, "references.class.update", &lower("  ")).await;
+    assert_eq!(status, 422, "a blank reason is none: {body}");
+    let (status, body) = call(&app, &org.lead, "references.class.update", &lower(&"x".repeat(1001))).await;
+    assert_eq!(status, 422, "at most 1000 characters: {body}");
+    let (status, body) = call(&app, &org.lead, "references.class.update", &lower(&"x".repeat(1000))).await;
+    assert_eq!(status, 200, "1000 characters are fine: {body}");
+    let (status, body) = call(&app, &org.lead, "references.class.withdraw", &only).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = call(
+        &app,
+        &org.lead,
+        "references.class.update",
+        &lower("Nur Titel, keine Daten"),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(class().await, "V2", "nothing changes before the approval");
+    // Who may edit reads the request: what, why and whether they asked.
+    let (status, read) = call(&app, &second, "references.class.request", &only).await;
+    assert_eq!(status, 200, "{read}");
+    let waiting = &read["waiting"];
+    assert_eq!(waiting["class"], "V1");
+    assert_eq!(waiting["reason"], "Nur Titel, keine Daten");
+    assert!(waiting.get("requested_by").is_none(), "names no person: {waiting}");
+    assert_eq!(waiting["own"], false);
+    let (_, mine) = call(&app, &org.lead, "references.class.request", &only).await;
+    assert_eq!(mine["waiting"]["own"], true);
+    let (status, _) = call(&app, &org.member, "references.class.request", &only).await;
+    assert_eq!(status, 403, "a reader who may not edit sees no request");
+    let (status, _) = call(&app, &second, "references.class.update", &lower("Noch einmal")).await;
+    assert_eq!(status, 409, "one lowering waits at a time");
+    // Not the person who asked, not someone who may not edit, and only
+    // the request the approver read.
+    let id = waiting["id"].as_u64().unwrap();
+    let approve = |id: u64| json!({ "reference": reference, "request_id": id });
+    let (status, _) = call(&app, &org.lead, "references.class.approve", &approve(id)).await;
+    assert_eq!(status, 403, "four eyes: not the person who asked");
+    let (status, _) = call(&app, &org.member, "references.class.approve", &approve(id)).await;
+    assert_eq!(status, 403, "only who may edit approves");
+    let (status, _) = call(&app, &second, "references.class.approve", &approve(id + 1)).await;
+    assert_eq!(status, 409, "another request than the one read");
+    assert_eq!(class().await, "V2");
+    let (status, body) = call(&app, &second, "references.class.approve", &approve(id)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(class().await, "V1");
+    assert_eq!(body["class"]["default_class"], "V2", "the default stays the bound");
+    let (_, read) = call(&app, &second, "references.class.request", &only).await;
+    assert!(read["waiting"].is_null(), "{read}");
+    let (who, why): (Option<i64>, Option<String>) =
+        laravel::db::query!("SELECT decided_by, reason FROM artifact_class_requests WHERE status = 'approved'")
+            .select_as::<(Option<i64>, Option<String>)>()
+            .await
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+    assert_eq!(
+        who,
+        Some(i64::try_from(second.id).unwrap()),
+        "the record keeps who approved"
+    );
+    assert_eq!(why.as_deref(), Some("Nur Titel, keine Daten"));
+    let (status, _) = call(&app, &second, "references.class.approve", &approve(id)).await;
+    assert_eq!(status, 404, "nothing waits any more");
+}
+
+#[laravel::test]
+async fn a_waiting_lowering_is_withdrawn_or_replaced_by_a_class_set_directly(app: Application) {
+    let org = org(&app).await;
+    let (_, created) = requirement(&app, &org, &json!({})).await;
+    let reference = created["ref"].as_str().unwrap().to_owned();
+    let lower = json!({ "reference": reference, "class": "V1", "reason": "Öffentlich" });
+    let only = json!({ "reference": reference });
+    let waits = || async { !call(&app, &org.lead, "references.class.request", &only).await.1["waiting"].is_null() };
+    assert_eq!(call(&app, &org.lead, "references.class.update", &lower).await.0, 200);
+    assert!(waits().await);
+    let (status, _) = call(&app, &org.member, "references.class.withdraw", &only).await;
+    assert_eq!(status, 403, "only who may edit withdraws");
+    let (status, body) = call(&app, &org.lead, "references.class.withdraw", &only).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["class"]["class"], "V2");
+    assert!(!waits().await);
+    assert_eq!(call(&app, &org.lead, "references.class.withdraw", &only).await.0, 404);
+    // A new request after a withdrawal; a class set directly replaces it.
+    assert_eq!(call(&app, &org.lead, "references.class.update", &lower).await.0, 200);
+    let set = json!({ "reference": reference, "class": "V2" });
+    let (status, body) = call(&app, &org.lead, "references.class.update", &set).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(!waits().await);
+    let statuses: Vec<(String,)> = laravel::db::query!("SELECT status FROM artifact_class_requests ORDER BY id")
+        .select_as()
+        .await
+        .unwrap();
+    assert_eq!(statuses, [("withdrawn".to_owned(),), ("superseded".to_owned(),)]);
+    // A reason for a class that is not below the default is refused.
+    let raise = json!({ "reference": reference, "class": "V2", "reason": "Warum nicht" });
+    assert_eq!(call(&app, &org.lead, "references.class.update", &raise).await.0, 422);
+}
+
+#[laravel::test]
+async fn a_ticket_requester_never_sees_a_lowering_of_their_ticket(app: Application) {
+    let org = org(&app).await;
+    let (_, asked) = ticket(&app, &org.member, &json!({})).await;
+    let lower = json!({ "reference": asked["ref"], "class": "V1", "reason": "Interner Grund" });
+    let (status, body) = call(&app, &org.lead, "references.class.update", &lower).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, shown) = call(&app, &org.member, "tickets.show", &json!({ "ticket_id": asked["id"] })).await;
+    assert_eq!(status, 200, "{shown}");
+    assert!(!shown.to_string().contains("Interner Grund"), "{shown}");
+    let (status, _) = call(
+        &app,
+        &org.member,
+        "references.class.request",
+        &json!({ "reference": asked["ref"] }),
+    )
+    .await;
+    assert_eq!(status, 403);
+    // Approving tells them nothing either: 403 whether a lowering waits or not.
+    let approve = json!({ "reference": asked["ref"], "request_id": 1 });
+    let (status, _) = call(&app, &org.member, "references.class.approve", &approve).await;
+    assert_eq!(status, 403, "while one waits");
+    let only = json!({ "reference": asked["ref"] });
+    assert_eq!(call(&app, &org.lead, "references.class.withdraw", &only).await.0, 200);
+    let (status, _) = call(&app, &org.member, "references.class.approve", &approve).await;
+    assert_eq!(status, 403, "while none waits");
+}

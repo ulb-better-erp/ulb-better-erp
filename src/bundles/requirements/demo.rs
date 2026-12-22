@@ -212,6 +212,32 @@ async fn marked_one(space: u64) -> laravel::Result<()> {
     Ok(())
 }
 
+/// CLS-02.7: lowering "Barrierefreie Trefferliste" below its default V2
+/// waits for a second person, with its reason.
+async fn lowering_one() -> laravel::Result<()> {
+    let Some(requirement) = existing("Barrierefreie Trefferliste").await? else {
+        return Ok(());
+    };
+    let number = requirement.id;
+    let asked: Option<i64> = laravel::db::query!(
+        "SELECT count(*) FROM artifact_class_requests WHERE artifact_prefix = 'REQ' AND artifact_number = {number}"
+    )
+    .scalar()
+    .await?;
+    if asked.unwrap_or(0) > 0 {
+        return Ok(());
+    }
+    let writer = account(WRITER).await?;
+    crate::references::lowering::request(
+        writer.id,
+        &artifact(number),
+        "V1",
+        Some("Zeigt nur Bildschirmfotos der öffentlichen Oberfläche."),
+    )
+    .await?;
+    Ok(())
+}
+
 /// The open intake of the space and "Fernleihe im Konto anzeigen",
 /// submitted through it.
 async fn submitted_one(space: u64) -> laravel::Result<()> {
@@ -239,6 +265,7 @@ fn seed_requirements(_: &DemoContext) -> DemoFuture<'_> {
         released_one(space).await?;
         chain_of_released().await?;
         marked_one(space).await?;
+        lowering_one().await?;
         submitted_one(space).await?;
         Ok(())
     })

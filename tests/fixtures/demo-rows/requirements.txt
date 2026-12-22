@@ -1,5 +1,6 @@
 approval_methods 1
 approval_rules 1
+artifact_class_requests 1
 artifact_classes 3
 requirement_feedback 2
 requirement_intakes 1

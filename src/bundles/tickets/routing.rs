@@ -465,6 +465,9 @@ fn route(call: Call) -> CommandFuture {
                 db::query!(tx, "DELETE FROM ticket_assignments WHERE ticket_id = {id}")
                     .statement()
                     .await?;
+                // A lowering asked by the old team does not wait in the new
+                // one; the request row first, in the same order as an approval.
+                crate::references::lowering::supersede(ulb_bundle_tickets::rules::PREFIX, ticket.id).await?;
                 // The class goes with the ticket: the new team's clearance
                 // decides. It never sinks on the way: at least the class of
                 // the space it leaves and of the one it enters (CLS-02.5).
