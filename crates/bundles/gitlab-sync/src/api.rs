@@ -174,22 +174,18 @@ pub fn path_is_plain(path: &str) -> bool {
 
 /// Whether `segment` has only unreserved bytes and complete `%XX` escapes.
 fn is_escaped(segment: &str) -> bool {
-    let bytes = segment.as_bytes();
-    let mut index = 0;
-    while let Some(&byte) = bytes.get(index) {
-        if byte == b'%' {
-            let hex = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_hexdigit);
-            if !(hex(index + 1) && hex(index + 2)) {
-                return false;
-            }
-            index += 3;
-        } else if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            index += 1;
-        } else {
-            return false;
-        }
-    }
-    true
+    let unreserved = |text: &str| {
+        text.bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte))
+    };
+    let mut parts = segment.split('%');
+    let first = parts.next().unwrap_or_default();
+    unreserved(first)
+        && parts.all(|part| {
+            part.get(..2)
+                .is_some_and(|hex| hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                && unreserved(&part[2..])
+        })
 }
 
 /// A query value with every byte but the unreserved ones of RFC 3986
