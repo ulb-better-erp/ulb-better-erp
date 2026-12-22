@@ -9,6 +9,7 @@ import Editor from '../../requirements/Editor';
 import Marked from '../../requirements/Marked';
 import { changedKeys, type Detail, type Limits, type VersionEntry } from '../../requirements/types';
 import ClassBadge from '../../references/ClassBadge';
+import ClassProposal from '../../references/ClassProposal';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionButton, ActionLink } from '../../ui/controls';
@@ -46,6 +47,7 @@ export default function Show({ requirement, limits }: Props) {
                         {t('requirements.inSpace', { space: requirement.space.name })} ·{' '}
                         {t('requirements.version', { version: String(shown.number) })}
                     </p>
+                    <ClassProposal view={requirement.class} canDecide={requirement.may_write} />
                     {requirement.submitted !== null && (
                         <p className={`mb-2 ${muted}`}>
                             {requirement.submitted.mine
