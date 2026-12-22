@@ -829,20 +829,36 @@ jobs:
                   cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 600 --baseline skip
                   || cargo xtask mutants-exit $? --missed-fails
 
-    image:
-        name: Image
+    # The two images build side by side, each on its own runner: one after the
+    # other they took 40 to 51 of the queue's 60 minutes (2026-12-22), most of
+    # it fat LTO on one core. Each build checks its size at once; an image over
+    # the budget showed only after both builds, six times that day
+    # (crates/xtask/tests/image_jobs.rs).
+    image-build:
+        name: Image build (zone ${{ matrix.zone }})
         needs: changes
         if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        timeout-minutes: 60
-        env:
-            # Pinned by digest; the CLI image instead of a third-party action.
-            TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        timeout-minutes: 50
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - zone: n
+                      tag: ulb-better-erp:ci
+                      features: ''
+                      cache: buildkit # BuildKit's default scope
+                    # Zone V3 (#160): the same Dockerfile with the V3 feature.
+                    - zone: v3
+                      tag: ulb-better-erp-v3:ci
+                      features: zone-v3
+                      cache: v3
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
             - name: hadolint
+              if: matrix.zone == 'n'
               run: docker run --rm -i ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d hadolint --failure-threshold warning - < Dockerfile
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
               with:
@@ -854,28 +870,52 @@ jobs:
                   context: .
                   load: true
                   push: false
-                  tags: ulb-better-erp:ci
-                  cache-from: type=gha
-                  cache-to: type=gha,mode=max
-            # Zone V3 (#160): the same Dockerfile with the V3 feature; the cache
-            # mounts of the build above make it a rebuild of the app crate only.
-            - name: Build the zone V3 image
-              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-              with:
-                  context: .
-                  load: true
-                  push: false
-                  build-args: FEATURES=zone-v3
-                  tags: ulb-better-erp-v3:ci
-                  cache-from: type=gha,scope=v3
-                  cache-to: type=gha,mode=max,scope=v3
+                  build-args: FEATURES=${{ matrix.features }}
+                  tags: ${{ matrix.tag }}
+                  cache-from: type=gha,scope=${{ matrix.cache }}
+                  cache-to: type=gha,mode=max,scope=${{ matrix.cache }}
             - name: Entry point, user, health check and size budget
+              env:
+                  TAG: ${{ matrix.tag }}
               run: |
-                  for image in ulb-better-erp:ci ulb-better-erp-v3:ci; do
-                    docker image inspect "$image" > inspect.json
-                    jq '.[0].Size' inspect.json
-                    cargo xtask image-check inspect.json budgets.json
+                  docker image inspect "$TAG" > inspect.json
+                  jq '.[0].Size' inspect.json
+                  cargo xtask image-check inspect.json budgets.json
+            - name: The image for the job "Image"
+              env:
+                  TAG: ${{ matrix.tag }}
+              run: docker save "$TAG" -o built-image.tar
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: image-${{ matrix.zone }}
+                  path: built-image.tar
+                  if-no-files-found: error
+                  overwrite: true
+                  retention-days: 1
+
+    image:
+        name: Image
+        needs: [changes, image-build]
+        if: needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        env:
+            # Pinned by digest; the CLI image instead of a third-party action.
+            TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+              with:
+                  pattern: image-*
+                  path: built-images
+            - name: Load both images
+              run: |
+                  for tar in built-images/image-n/built-image.tar built-images/image-v3/built-image.tar; do
+                    docker load -i "$tar"
                   done
+                  rm -r built-images
             - name: No shell in the images, the CLI answers
               run: |
                   # Each zone starts only with its own settings: none in N; in V3 the networks, N's address and N's token (#159).
@@ -1206,6 +1246,7 @@ jobs:
                 upgrade,
                 mutation-map,
                 mutation,
+                image-build,
                 image,
                 bi,
                 security,
