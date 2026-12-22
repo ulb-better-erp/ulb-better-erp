@@ -75,8 +75,22 @@ sources:
   `@modelcontextprotocol/server`. `cargo xtask npm-deps` keeps unused
   packages out ([CI](/ops/ci.md)).
 
+* **[D]** A page never names a prop the shell shares (`spaces`,
+  `navigation`, `auth`, every key of the middleware's `props!` in
+  `src/http/middleware/handle_inertia_requests.rs`). A page prop of the
+  same name replaces the shared one without an error: `/bi` and
+  `/requirements` sent their own `spaces` (where the person may build or
+  write) and the navigation lost the other spaces on these pages (#1014,
+  found by the usability audit of 2026-12-22). Pages name what the list
+  means (`editableSpaces`, `writableSpaces`) and write their props with
+  `props! { ... }`, the form the check reads.
+
 # Tests
 
+* `tests/page_props.rs`: reads every `props! { ... }` of `src/` and
+  `crates/` and fails on a key the middleware shares, and on a `props!`
+  with other brackets. **[U]** Props added without the macro are not read;
+  none exist today.
 * Rust feature tests `tests/shell.rs`: pages, German `lang`, search term.
 * Unit tests `npm test` (Vite+ test): theme, chat default, props, navigation order, text table
   (no empty text, no jargon).
