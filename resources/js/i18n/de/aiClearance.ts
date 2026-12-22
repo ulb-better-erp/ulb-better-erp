@@ -10,6 +10,19 @@ const texts = {
     allowed: 'erlaubt',
     refused: 'nicht erlaubt',
     none: 'Noch ist kein KI-Modell angebunden.',
+    clients: 'Meine KI-Clients',
+    clientsIntro:
+        'Ein KI-Client (etwa ein Assistent auf Ihrem Rechner) ruft die Plattform über MCP mit Ihren Rechten auf, aber nur bis zu der Klasse, für die sein Modell freigegeben ist.',
+    tokenOnce: 'Zugangsschlüssel, wird nur jetzt angezeigt:',
+    clientModel: 'Modell {model}, freigegeben bis {class}',
+    revoked: 'widerrufen',
+    revoke: 'Client {name} widerrufen',
+    revokeShort: 'Widerrufen',
+    noModels: 'Noch ist kein Modell für KI-Clients freigegeben.',
+    clientName: 'Name des Clients',
+    clientModelField: 'Modell',
+    register: 'Client anlegen',
+    failed: 'Das hat nicht geklappt: {message}',
 };
 
 export default texts;

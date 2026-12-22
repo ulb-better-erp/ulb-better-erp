@@ -74,7 +74,31 @@ pub async fn admit(
 ///
 /// A database error.
 pub async fn allowed(user_id: u64, call: &AiCall<'_>) -> laravel::Result<()> {
-    record(user_id, call, "allowed", "").await
+    record(user_id, call, "allowed", "", None).await
+}
+
+/// Logs a tool call of MCP client `client_id`: `command` sent, or refused
+/// for `refusal`.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn client_call(
+    user_id: u64,
+    call: &AiCall<'_>,
+    client_id: u64,
+    command: &str,
+    refusal: Option<&str>,
+) -> laravel::Result<()> {
+    let outcome = if refusal.is_some() { "refused" } else { "allowed" };
+    record(
+        user_id,
+        call,
+        outcome,
+        refusal.unwrap_or_default(),
+        Some((client_id, command)),
+    )
+    .await
 }
 
 /// Logs `call` as refused for `reason`.
@@ -83,17 +107,25 @@ pub async fn allowed(user_id: u64, call: &AiCall<'_>) -> laravel::Result<()> {
 ///
 /// A database error.
 pub async fn refused(user_id: u64, call: &AiCall<'_>, reason: &str) -> laravel::Result<()> {
-    record(user_id, call, "refused", reason).await
+    record(user_id, call, "refused", reason, None).await
 }
 
-async fn record(user_id: u64, call: &AiCall<'_>, outcome: &str, reason: &str) -> laravel::Result<()> {
+async fn record(
+    user_id: u64,
+    call: &AiCall<'_>,
+    outcome: &str,
+    reason: &str,
+    client: Option<(u64, &str)>,
+) -> laravel::Result<()> {
     let (door, kind, model) = (call.door, call.kind, call.model);
     let (cleared, context) = (call.cleared_up_to.label(), call.context.label());
     let reason: String = reason.chars().take(255).collect();
+    let client_id = client.map(|(id, _)| id.cast_signed());
+    let command = client.map(|(_, command)| command);
     let now = laravel::now().timestamp();
     laravel::db::query!(
-        "INSERT INTO ai_calls (user_id, door, kind, model, cleared_up_to, context_class, outcome, reason, created_at)
-         VALUES ({user_id}, {door}, {kind}, {model}, {cleared}, {context}, {outcome}, {reason}, {now})"
+        "INSERT INTO ai_calls (user_id, door, kind, model, cleared_up_to, context_class, outcome, reason, client_id, command, created_at)
+         VALUES ({user_id}, {door}, {kind}, {model}, {cleared}, {context}, {outcome}, {reason}, {client_id}, {command}, {now})"
     )
     .statement()
     .await?;

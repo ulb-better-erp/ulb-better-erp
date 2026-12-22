@@ -12,6 +12,7 @@ import { expect, test } from './fixtures';
 
 test.beforeAll(() => {
     cli(['demo:seed', '--only', 'bi-platform']);
+    cli(['demo:seed', '--only', 'core-ai-clients']);
 });
 
 async function navigation(page: Page) {
@@ -41,5 +42,30 @@ test('every member sees which model may get which class @CLS-03.14:7ea8', async 
     await expect(door.getByRole('cell').nth(1)).toHaveText('V2');
     await expect(door.getByRole('cell').nth(2)).toHaveText('erlaubt');
     await expect(door.getByRole('cell').nth(3)).toHaveText('erlaubt');
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+// CLS-03.4: a person registers an MCP client for a model the admin listed (the demo lists `assistent`), sees its
+// key once and revokes it. That the key works at the MCP door only is tested in tests/ai_clients.rs.
+test('a person registers an MCP client, sees its key once and revokes it @CLS-03.4:f4a6', async ({
+    browser,
+    baseURL,
+}) => {
+    const page = await signIn(browser, baseURL, newAccount('KiClient'));
+    await page.goto('/ai-clearance');
+    const section = page.getByRole('region', { name: 'Meine KI-Clients' });
+    await section.getByRole('textbox', { name: 'Name des Clients' }).fill('Laptop');
+    await section.getByRole('combobox', { name: 'Modell' }).selectOption('assistent');
+    await section.getByRole('button', { name: 'Client anlegen' }).click();
+    await expect(section.getByRole('status')).toContainText(/ulbmcp_[A-Za-z0-9]{48}/);
+    const client = section.getByRole('list', { name: 'Meine KI-Clients' }).getByRole('listitem');
+    await expect(client).toHaveCount(1);
+    await expect(client).toContainText('Laptop');
+    await expect(client).toContainText('Modell assistent, freigegeben bis V1');
+    await client.getByRole('button', { name: 'Client Laptop widerrufen' }).click();
+    await expect(client).toContainText('widerrufen');
+    await expect(client.getByRole('button')).toHaveCount(0);
+    await page.reload();
+    await expect(section.getByRole('status')).toHaveCount(0);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

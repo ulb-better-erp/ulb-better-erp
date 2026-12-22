@@ -26,11 +26,11 @@ which many pull requests share.
 | CLS-03.1 | Each LLM provider has a clearance, V1 until raised by two | test |
 | CLS-03.2 | A context goes to a model only up to the model's clearance, by its highest class | test |
 | CLS-03.3 | An artefact the person may not read enters no AI context | test |
-| CLS-03.4 | A person registers an MCP client with its model and gets a token | gap #708 |
-| CLS-03.5 | A client token carries its model's clearance, never above the door's | gap #708 |
-| CLS-03.6 | An MCP bearer token that is no registered client is refused | gap #708 |
-| CLS-03.7 | Over MCP an artefact the person may not read answers 404, whatever the model | gap #708 |
-| CLS-03.8 | Above the model's clearance: title and "nicht freigegeben für dieses Modell" only | gap #708 |
+| CLS-03.4 | A person registers an MCP client with its model and gets a token | test |
+| CLS-03.5 | A client token carries its model's clearance, never above the door's | test |
+| CLS-03.6 | An MCP bearer token that is no registered client is refused | test |
+| CLS-03.7 | Over MCP an artefact the person may not read answers 404, whatever the model | test |
+| CLS-03.8 | Above the model's clearance: title and "nicht freigegeben für dieses Modell" only | test |
 | CLS-03.9 | The artefact page says which models may help, or why none | gap #708 |
 | CLS-03.10 | An AI action above every clearance it can use is disabled with the reason | gap #760 |
 | CLS-03.11 | An AI output carries the highest class of its inputs | test |

@@ -81,6 +81,60 @@ pub fn beyond_door(class: InformationClass) -> bool {
     DOOR.try_with(|ceiling| class > *ceiling).unwrap_or(false)
 }
 
+/// The model of an MCP client the current command answers (CLS-03.8): what
+/// the person reads but the model is not cleared for is hidden from them in
+/// this call and noted, so a single answer can name it.
+pub struct ModelGate {
+    user_id: u64,
+    ceiling: InformationClass,
+    refused: std::sync::Mutex<Vec<(String, u64)>>,
+}
+
+tokio::task_local! {
+    static MODEL: Option<ModelGate>;
+}
+
+/// Runs `work` for `user_id` through a model cleared up to `ceiling`;
+/// answers its output and the artefacts hidden only for the model, in the
+/// order they were met.
+pub async fn for_model<F: Future>(user_id: u64, ceiling: InformationClass, work: F) -> (F::Output, Vec<(String, u64)>) {
+    let gate = ModelGate {
+        user_id,
+        ceiling,
+        refused: std::sync::Mutex::new(Vec::new()),
+    };
+    MODEL
+        .scope(Some(gate), async {
+            let output = work.await;
+            let refused = MODEL.with(|gate| {
+                gate.as_ref()
+                    .map(|gate| {
+                        std::mem::take(&mut *gate.refused.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+                    })
+                    .unwrap_or_default()
+            });
+            (output, refused)
+        })
+        .await
+}
+
+/// Whether the model the current command answers is not cleared for
+/// `class`, read by `user_id`; notes artefact `prefix`-`number` when so.
+fn refused_by_model(user_id: u64, class: InformationClass, prefix: &str, number: u64) -> bool {
+    MODEL
+        .try_with(|gate| match gate {
+            Some(gate) if gate.user_id == user_id && class > gate.ceiling => {
+                gate.refused
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push((prefix.to_owned(), number));
+                true
+            }
+            _ => false,
+        })
+        .unwrap_or(false)
+}
+
 /// The class mail is cleared for: nothing above it leaves by mail.
 pub const MAIL: InformationClass = InformationClass::V2;
 
@@ -92,7 +146,12 @@ pub const MAIL: InformationClass = InformationClass::V2;
 ///
 /// A database error.
 pub async fn mail_hides(user_id: u64, prefix: &str, number: u64) -> laravel::Result<bool> {
-    Ok(!behind_door(MAIL, crate::v4_flags::hidden(user_id, prefix, &[number]))
+    // A mail does not go to the model of the call that sends it.
+    Ok(!MODEL
+        .scope(
+            None,
+            behind_door(MAIL, crate::v4_flags::hidden(user_id, prefix, &[number])),
+        )
         .await?
         .is_empty())
 }
@@ -489,26 +548,44 @@ pub async fn hidden(user_id: u64, prefix: &str, numbers: &[u64]) -> laravel::Res
             hidden.insert(number);
             continue;
         }
-        if !needs_clearance(class) {
-            continue;
+        // What the person may not read is hidden and never noted: the
+        // model's refusal names only what the person reads (CLS-03.7).
+        if (needs_clearance(class) && !readable(user_id, kind, class, &found, number, &mut who).await?)
+            || refused_by_model(user_id, class, prefix, number)
+        {
+            hidden.insert(number);
         }
+    }
+    Ok(hidden)
+}
+
+type Who = Option<(ulb_core::org::OrgTree, ulb_core::org::roles::Actor)>;
+
+/// Whether `user_id` may read artefact `number` of class `class` (above V2)
+/// by the rights in its space's team, or anyway.
+async fn readable(
+    user_id: u64,
+    kind: &ClassedType,
+    class: InformationClass,
+    found: &Effective,
+    number: u64,
+    who: &mut Who,
+) -> laravel::Result<bool> {
+    {
         if who.is_none() {
-            who = Some((crate::org::load_tree().await?, crate::roles::actor(user_id).await?));
+            *who = Some((crate::org::load_tree().await?, crate::roles::actor(user_id).await?));
         }
         let team = match (found.secret_team, found.space_id) {
             (Some(team), _) => Some(team),
             (None, Some(space)) => crate::spaces::Space::find(space).await?.map(|space| space.team_id),
             (None, None) => None,
         };
-        let readable = match (&who, team) {
+        let readable = match (&*who, team) {
             (Some((tree, actor)), Some(owner)) => may_view(actor, tree, ZONE, &[Source { class, owner }]),
             _ => false,
         };
-        if !readable && !(kind.reads_anyway)(user_id, number).await? {
-            hidden.insert(number);
-        }
+        Ok(readable || (kind.reads_anyway)(user_id, number).await?)
     }
-    Ok(hidden)
 }
 
 /// What a class change answers.

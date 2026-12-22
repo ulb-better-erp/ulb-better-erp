@@ -181,13 +181,44 @@ fn answer_of(command: &str, input: &Map<String, Value>) -> Option<(String, Gover
         .and_then(|answer| (answer.service)(input).map(|service| (service, answer.group)))
 }
 
-/// The reason the door may not carry `class`, or `None`.
+tokio::task_local! {
+    /// The connection kind of the model behind the MCP client of the
+    /// current call (`mcp-<model>`, CLS-03.5).
+    static MODEL_KIND: String;
+}
+
+/// Runs `work` for a client whose model is connection kind `kind`: the
+/// door carries a class only when that kind is cleared for it too.
+pub async fn for_model_kind<F: Future>(kind: String, work: F) -> F::Output {
+    MODEL_KIND.scope(kind, work).await
+}
+
+/// Whether the current call comes from a registered MCP client.
+#[must_use]
+pub fn from_client() -> bool {
+    MODEL_KIND.try_with(|_| ()).is_ok()
+}
+
+/// The reason the door, or the model of the client behind it, may not
+/// carry `class`, or `None`.
 async fn held_at(class: InformationClass) -> Option<String> {
-    held(Connection::External {
+    if let Some(reason) = held(Connection::External {
         kind: MCP_KIND,
         carries: class,
     })
     .await
+    {
+        return Some(reason);
+    }
+    let kind = MODEL_KIND.try_with(Clone::clone).ok()?;
+    match super::cleared(&kind).await {
+        Ok(cleared) if ulb_core::zone::data_access::may_transfer(crate::zones::ZONE, class, cleared) => None,
+        Ok(cleared) => Some(format!(
+            "{}: the model `{kind}` is cleared up to {cleared}, the data is {class}",
+            super::ai_calls::NOT_CLEARED
+        )),
+        Err(error) => Some(format!("held: clearance of `{kind}` unknown: {error}")),
+    }
 }
 
 async fn held_by_door(command: &Command, input: &Map<String, Value>) -> Option<String> {
@@ -331,7 +362,7 @@ async fn corrected(command: &Command, mut value: Value, asked: Asked) -> laravel
 
 /// The highest class the MCP door is cleared for now; V1 passes always
 /// (open data), so it is the floor.
-async fn door_ceiling() -> InformationClass {
+pub async fn door_ceiling() -> InformationClass {
     for class in [InformationClass::V3, InformationClass::V2] {
         if held(Connection::External {
             kind: MCP_KIND,

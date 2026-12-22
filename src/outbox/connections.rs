@@ -25,6 +25,7 @@
 //!   class applies it (`check_clearance_change`).
 
 pub mod ai_calls;
+pub mod ai_clients;
 mod ai_page;
 pub mod answers;
 pub mod links;
