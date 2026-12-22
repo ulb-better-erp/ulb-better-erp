@@ -839,7 +839,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        timeout-minutes: 50
+        timeout-minutes: 40
         strategy:
             fail-fast: false
             matrix:
@@ -891,14 +891,14 @@ jobs:
                   path: built-image.tar
                   if-no-files-found: error
                   overwrite: true
-                  retention-days: 1
+                  retention-days: 3 # a re-run of only the job Image needs them
 
     image:
         name: Image
         needs: [changes, image-build]
         if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        timeout-minutes: 30
+        timeout-minutes: 20
         env:
             # Pinned by digest; the CLI image instead of a third-party action.
             TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
