@@ -383,7 +383,7 @@ page that defines its ID.
 | CAT-05.2 | A dependency graph of systems, components, APIs and resources | gap #341 |
 | BI-01 | Superset shows BI data | replaced by native dashboards BI-07, owner 2026-12-16 ([BI platform](/requirements/bi-platform.md)) |
 | BI-02.1 | pg_ducklake runs as the warehouse of the BI stack | gap #783 |
-| BI-03.1 | Medallion layers bronze, silver, gold with the first pipeline | gap #376 |
+| BI-03.1 | Medallion layers bronze, silver, gold with the first pipeline | test |
 | BI-04.1 | Airflow runs as the processing service of the BI stack | gap #783 |
 | BI-05.1 | Airflow's processing view in the platform | gap #378 |
 | BI-06.1 | What a viewer sees is decided by the data class of the source services | test |
