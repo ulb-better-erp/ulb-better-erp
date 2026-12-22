@@ -261,8 +261,17 @@ pub async fn flag(user_id: u64, reference: &str) -> laravel::Result<Result<Strin
     if let Some((_, why)) = NOT_FLAGGABLE.iter().find(|(prefix, _)| *prefix == id.prefix()) {
         return Ok(Err(Refusal::NotFlaggable(why)));
     }
-    if id.prefix() == "ORG" && load_tree().await?.root() == Some(id.number()) {
-        return Ok(Err(Refusal::Root));
+    if id.prefix() == "ORG" {
+        let tree = load_tree().await?;
+        if tree.root() == Some(id.number()) {
+            return Ok(Err(Refusal::Root));
+        }
+        // The chart shows every unit to every account, so sight alone
+        // would let anyone hide any department with all it owns (#992):
+        // a unit is flagged from inside it or from above.
+        if !tree.can_manage(&crate::org::units_of(user_id).await?, id.number()) {
+            return Ok(Err(Refusal::NotFound));
+        }
     }
     locked(async || {
         let row = row_of(&id).await?;

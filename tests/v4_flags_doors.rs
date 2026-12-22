@@ -828,6 +828,34 @@ async fn walk_every_type(app: &Application, part: usize) {
         };
         let p = seed.prefix;
 
+        // A unit is flagged from inside it or from above (#992): the chart
+        // shows every unit to every account, so sight alone is no right.
+        if p == "ORG" {
+            let member = OrgUnitMember::query()
+                .filter(OrgUnitMember::org_unit_id.eq(seed.number) & OrgUnitMember::user_id.eq(seed.viewer.id))
+                .first()
+                .await
+                .unwrap();
+            if member.is_none() {
+                create!(OrgUnitMember {
+                    org_unit_id: seed.number,
+                    user_id: seed.viewer.id
+                })
+                .await
+                .unwrap();
+            }
+        }
+        // An account without unit and role flags nothing, whatever the type.
+        let nobody = User::factory().create().await.unwrap();
+        let (status, body) = post(app, &nobody, "/api/v4-flags", json!({ "reference": seed.reference })).await;
+        if status != 404 {
+            failures.push(format!(
+                "{p}: an account without unit and role flags {}: {status} {body}",
+                seed.reference
+            ));
+            V4Flag::query().delete().await.unwrap();
+        }
+
         let viewer_before = sight(app, &seed.viewer, &seed).await;
         let reviewer_before = sight(app, &seed.reviewer, &seed).await;
         let reached: Vec<&&str> = viewer_before
