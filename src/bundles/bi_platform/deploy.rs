@@ -376,13 +376,18 @@ pub(crate) async fn record(pipeline_id: u64, version: &BiPipelineVersion, user_i
 /// nodes and every pipeline it reads from. A pipeline that no longer fits
 /// the graph (a service left the catalog) is left out, the others stay.
 ///
+/// The list comes with whether it is complete: the caller holds a key and
+/// sees every pipeline that is listed for anyone. Only a complete list may
+/// decide which tables leave the warehouse (B10): a lost role or clearance
+/// must not wipe the layers (#376 review).
+///
 /// # Errors
 ///
 /// A database error.
-pub async fn deployed(user_id: u64) -> laravel::Result<Vec<Deployed>> {
+pub async fn deployed(user_id: u64) -> laravel::Result<(Vec<Deployed>, bool)> {
     let (actor, tree) = actor_and_tree(user_id).await?;
     if !holds(&actor, &tree, &[VIEW, AUTHOR, DEPLOY]) {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
     let all = current().await?;
     let specs: Vec<Spec> = all
@@ -406,7 +411,8 @@ pub async fn deployed(user_id: u64) -> laravel::Result<Vec<Deployed>> {
             });
         }
     }
-    Ok(shown)
+    let complete = shown.len() == specs.len();
+    Ok((shown, complete))
 }
 
 async fn sees_every_version(actor: &Actor, tree: &OrgTree, pipeline_id: u64) -> laravel::Result<bool> {

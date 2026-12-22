@@ -1032,6 +1032,18 @@ impl Lake {
         };
         let options: db::sqlx::postgres::PgConnectOptions = url.parse().unwrap();
         let mut server = db::sqlx::postgres::PgConnection::connect_with(&options).await.unwrap();
+        // Left by a failed run of an earlier process: tests of this binary
+        // share its process id.
+        let left: Vec<String> = db::sqlx::query_scalar(
+            "SELECT datname FROM pg_database WHERE datname LIKE 'bi\\_lake\\_%' AND datname NOT LIKE $1",
+        )
+        .bind(format!("bi\\_lake\\_{}\\_%", std::process::id()))
+        .fetch_all(&mut server)
+        .await
+        .unwrap();
+        for old in left {
+            Self::exec(&mut server, &format!("DROP DATABASE IF EXISTS \"{old}\" WITH (FORCE)")).await;
+        }
         let name = format!("bi_lake_{}_{}", std::process::id(), rand_suffix());
         Self::exec(&mut server, &format!("CREATE DATABASE {name}")).await;
         let mut session = db::sqlx::postgres::PgConnection::connect_with(&options.database(&name))
@@ -1066,6 +1078,11 @@ impl Lake {
             .unwrap_or_else(|error| panic!("{error}: {sql}"));
     }
 
+    /// Runs `sql` as the server's administrator.
+    async fn admin(&mut self, sql: &str) {
+        Self::exec(self.session.as_mut().unwrap(), sql).await;
+    }
+
     /// Runs `sql` as the pipeline login, as Airflow's tasks do.
     async fn run(&mut self, sql: &str) {
         let session = self.session.as_mut().unwrap();
@@ -1074,13 +1091,18 @@ impl Lake {
         Self::exec(session, "RESET ROLE").await;
     }
 
-    /// Every table of a layer, as `schema.table`, sorted.
+    /// Every table, view or partition of a layer, as `schema.table`, sorted.
     async fn tables(&mut self) -> Vec<String> {
-        db::sqlx::query_scalar(
+        self.objects("n.nspname IN ('bronze', 'silver') OR n.nspname ~ '^gold_v[0-9]+$'")
+            .await
+    }
+
+    /// Every table, view or partition in the schemas `filter` selects.
+    async fn objects(&mut self, filter: &str) -> Vec<String> {
+        db::sqlx::query_scalar(db::sqlx::AssertSqlSafe(format!(
             "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-             WHERE c.relkind = 'r' AND (n.nspname IN ('bronze', 'silver') OR n.nspname LIKE 'gold\\_v%') \
-             ORDER BY 1",
-        )
+             WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND ({filter}) ORDER BY 1"
+        )))
         .fetch_all(self.session.as_mut().unwrap())
         .await
         .unwrap()
@@ -1172,11 +1194,26 @@ async fn a_table_no_deployed_pipeline_writes_leaves_every_layer_on_the_next_run(
     let org = org().await;
     let second = two_classes(&app, &org).await;
     let mut lake = Lake::open().await;
-    lake.run("CREATE TABLE bronze.stale (doc json); CREATE TABLE gold_v1.stale AS SELECT 1 AS n")
-        .await;
+    lake.run(
+        "CREATE TABLE bronze.stale (doc json); CREATE TABLE gold_v1.stale AS SELECT 1 AS n; \
+         CREATE VIEW gold_v1.stale_view AS SELECT * FROM gold_v1.stale; \
+         CREATE MATERIALIZED VIEW silver.stale_mat AS SELECT 1 AS n; \
+         CREATE TABLE silver.stale_parts (n int) PARTITION BY RANGE (n); \
+         CREATE TABLE silver.stale_part PARTITION OF silver.stale_parts FOR VALUES FROM (0) TO (9); \
+         CREATE SCHEMA gold_v10; CREATE TABLE gold_v10.stale (n int); \
+         CREATE SCHEMA gold_vx; CREATE TABLE gold_vx.kept (n int)",
+    )
+    .await;
+    lake.admin("CREATE TABLE public.gold_v1_old (n int)").await;
     lake.run(&plan_script(&deployed(&app, &second).await)).await;
-    assert_eq!(lake.tables().await.len(), 5, "the stale tables are gone");
-    assert!(!lake.tables().await.iter().any(|table| table.ends_with(".stale")));
+    let kept = lake.tables().await;
+    assert!(!kept.iter().any(|table| table.contains(".stale")), "{kept:?}");
+    assert_eq!(kept.len(), 5, "{kept:?}");
+    assert_eq!(
+        lake.objects("n.nspname IN ('gold_vx', 'public')").await,
+        ["gold_vx.kept", "public.gold_v1_old"],
+        "schemas other than the layers stay"
+    );
 
     service("component:default/open", "V4", &org.teams[0]).await;
     let list = deployed(&app, &second).await;
@@ -1266,4 +1303,28 @@ print(json.dumps({d.dag_id: sorted(d.tasks) for d in made}))
             "ulb_sweep": ["sweep"],
         })
     );
+}
+
+/// Whether the list is complete: only then may Airflow drop the tables no
+/// listed pipeline writes. An account without a key, or one that does not
+/// see every deployed pipeline, gets `complete: false`, so a lost role
+/// never wipes the warehouse (#376 review).
+#[laravel::test]
+async fn only_an_account_seeing_every_deployed_pipeline_gets_a_complete_list(app: Application) {
+    let org = org().await;
+    let complete = async |user: &User| {
+        let (status, body) = read(&app, user, "bi_platform.pipelines.deployed", &json!({})).await;
+        assert_eq!(status, 200, "{body}");
+        (body["pipelines"].as_array().unwrap().len(), body["complete"].clone())
+    };
+    let nobody = person(&org, &[]).await;
+    let v1 = person(&org, &[VIEW]).await;
+    let v2 = person(&org, &[VIEW, READ_V2]).await;
+    assert_eq!(complete(&nobody).await, (0, json!(false)), "no key");
+    assert_eq!(complete(&v1).await, (0, json!(true)), "nothing deployed");
+    let second = two_classes(&app, &org).await;
+    assert_eq!(complete(&second).await, (2, json!(true)));
+    assert_eq!(complete(&v2).await, (2, json!(true)));
+    assert_eq!(complete(&v1).await, (1, json!(false)), "the V2 pipeline is hidden");
+    assert_eq!(complete(&nobody).await, (0, json!(false)));
 }

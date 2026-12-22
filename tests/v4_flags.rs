@@ -239,10 +239,11 @@ async fn a_technical_account_never_reviews_even_with_the_key(app: Application) {
         .await
         .unwrap()
         .unwrap();
-    let role = Role::first_where(Role::org_unit_id.eq(org.root.id))
+    let role = Role::first_where(Role::name.eq("Prüfung")).await.unwrap().unwrap();
+    let key = RolePermission::first_where(RolePermission::role_id.eq(role.id) & RolePermission::permission.eq(REVIEW))
         .await
-        .unwrap()
         .unwrap();
+    assert!(key.is_some(), "the role carries the review key");
     create!(RoleAssignment {
         role_id: role.id,
         user_id: bot.id,

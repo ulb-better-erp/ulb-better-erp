@@ -86,6 +86,7 @@ script=$(python3 -I -B bi/dags/ulb_plan.py tests/bi/deployed-demo.json --fixture
     || fail "the factory cannot plan the demo pipeline"
 rows=$(printf 'SET client_min_messages = warning;\nBEGIN;\n%s\nSELECT count(*) FROM gold_v2.opac_tickets_per_day;\nROLLBACK;\n' "$script" |
     $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse) || fail "the demo pipeline fails on the warehouse"
+rows=$(printf "%s\n" "$rows" | tail -n 1) # the script prints the counts of the DuckLake cleanup first
 [ "$rows" = 3 ] || fail "the demo gold table holds $rows rows, expected 3"
 
 echo "Every reader tries every table of the filled warehouse: gold up to its class only (B4, #376)"
@@ -106,12 +107,15 @@ lake=$(sql postgres "SELECT string_agg(n.nspname || '.' || c.relname, ',') FROM 
     WHERE n.nspname ~ '^gold_v[0-9]+$' AND a.amname = 'ducklake'")
 [ -z "$lake" ] || fail "gold tables in DuckLake, which ignores grants: $lake"
 
-echo "The sweep drops every table no deployed pipeline writes, DuckLake ones too (B10, #376)"
+echo "The sweep drops every table no deployed pipeline writes, and DuckLake forgets their rows (B10, #376)"
 echo '[]' > "${TMPDIR:-/tmp}/ulb-none.json"
-{ echo 'SET client_min_messages = warning;'; python3 -I -B bi/dags/ulb_plan.py "${TMPDIR:-/tmp}/ulb-none.json"; } |
+{ echo 'SET client_min_messages = warning;'; python3 -I -B bi/dags/ulb_plan.py "${TMPDIR:-/tmp}/ulb-none.json" --retention '0 seconds'; } |
     $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse > /dev/null || fail "the sweep fails"
 left=$(sql postgres "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relkind = 'r' AND (n.nspname IN ('bronze', 'silver') OR n.nspname ~ '^gold_v[0-9]+$')")
 [ "$left" = 0 ] || fail "$left tables stay after the sweep of an empty plan"
+kept=$(sql postgres "SELECT (SELECT count(*) FROM ducklake.ducklake_data_file) + (SELECT count(*) FROM ducklake.ducklake_inlined_data_tables)")
+[ "$kept" = 0 ] || fail "DuckLake keeps $kept data files or inlined tables of dropped tables"
+$compose exec -T bi-db sh -c 'find /var/lib/postgresql -name "*.parquet"' | grep -q . && fail "Parquet files of dropped tables stay on disk"
 
 echo "BI smoke passed"

@@ -21,7 +21,15 @@ import pathlib
 import urllib.error
 import urllib.request
 
-from ulb_plan import SWEEP_DAG, dag_of, insert_rows, sweep, targets_of
+from ulb_plan import (
+    SWEEP_DAG,
+    dag_of,
+    drop,
+    insert_rows,
+    lake_cleanup,
+    stale_query,
+    targets_of,
+)
 
 SECRETS = pathlib.Path(os.environ.get("ULB_BI_SECRETS", "/run/bi-secrets"))
 API = os.environ.get("ULB_API_URL", "")
@@ -95,17 +103,27 @@ def deployed():
     return listed() or []
 
 
-def listed():
-    """The deployed pipelines, or None when the platform could not say:
-    then there are no DAGs and no sweep, which would drop every table."""
+def answer():
+    """The platform's answer about the deployed pipelines, or None when it
+    could not say: then there are no DAGs and no sweep."""
     if not API or not token():
         return None
     try:
-        pipelines = get("/api/bi/deployed-pipelines")["pipelines"]
+        answered = get("/api/bi/deployed-pipelines")
     except Exception:  # no DAGs is safer than a half list
         log.exception("the platform's deployed pipelines could not be read")
         return None
-    return pipelines if isinstance(pipelines, list) else None
+    if not isinstance(answered, dict) or not isinstance(
+        answered.get("pipelines"), list
+    ):
+        return None
+    return answered
+
+
+def listed():
+    """The deployed pipelines, or None when the platform could not say."""
+    answered = answer()
+    return None if answered is None else answered["pipelines"]
 
 
 def run_task(task):
@@ -132,7 +150,7 @@ def build():
     pipelines = listed()
     if pipelines is None:
         return
-    sweeper = sweep_dag(sweep(pipelines), DAG, PythonOperator)
+    sweeper = sweep_dag(DAG, PythonOperator)
     globals()[sweeper.dag_id] = sweeper
     targets = targets_of(pipelines)
     for pipeline in pipelines:
@@ -144,9 +162,49 @@ def build():
         globals()[dag.dag_id] = dag
 
 
-def sweep_dag(statement, DAG, PythonOperator):
-    """Every hour, the tables no deployed node writes leave the warehouse
-    (B10): the list is the one this DAG was parsed from."""
+def stale(pipelines):
+    """The objects no node of ``pipelines`` writes, as rows of the catalog."""
+    import psycopg2
+
+    connection = psycopg2.connect(secret("bi_pipeline_url"))
+    try:
+        with connection, connection.cursor() as cursor:
+            cursor.execute(stale_query(pipelines))
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
+def run_sweep():
+    """Drops what no deployed node writes, by the list as it is now, then
+    lets DuckLake forget the dropped rows (B10). Only a complete list
+    decides: an account that lost a key or a clearance sees fewer pipelines
+    and must not wipe their tables, so the task fails instead and says why.
+    One object per transaction (DuckDB has no subtransactions), so one that
+    cannot be dropped does not keep the others; the task then fails naming
+    it."""
+    answered = answer()
+    if answered is None or answered.get("complete") is not True:
+        raise RuntimeError(
+            "the platform's list is missing or not complete (the account lacks "
+            "a key or does not see every deployed pipeline): nothing is dropped"
+        )
+    failed = []
+    for schema, name, kind in stale(answered["pipelines"]):
+        try:
+            run_task({"kind": "sql", "statements": [drop(schema, name, kind)]})
+        except Exception as error:  # the others still go
+            log.exception("%s.%s was not dropped", schema, name)
+            failed.append(f"{schema}.{name} ({error})")
+    for statement in lake_cleanup():
+        run_task({"kind": "sql", "statements": [statement]})
+    if failed:
+        raise RuntimeError(f"not dropped: {', '.join(failed)}")
+
+
+def sweep_dag(DAG, PythonOperator):
+    """Every hour, what no deployed node writes leaves the warehouse (B10),
+    by the list the platform gives when the task runs."""
     with DAG(
         dag_id=SWEEP_DAG,
         description="Drops the tables no deployed pipeline writes",
@@ -155,11 +213,7 @@ def sweep_dag(statement, DAG, PythonOperator):
         catchup=False,
         tags=["ulb"],
     ) as dag:
-        PythonOperator(
-            task_id="sweep",
-            python_callable=run_task,
-            op_kwargs={"task": {"kind": "sql", "statements": [statement]}},
-        )
+        PythonOperator(task_id="sweep", python_callable=run_sweep)
     return dag
 
 
