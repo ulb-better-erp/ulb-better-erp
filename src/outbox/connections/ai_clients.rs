@@ -467,10 +467,6 @@ inventory::submit! {
     }
 }
 
-inventory::submit! {
-    ShowsNoPersons { command: "data_access.ai_clients.create", reason: "the caller's own client" }
-}
-
 fn text(call: &Call, name: &str) -> String {
     call.input
         .get(name)

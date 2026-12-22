@@ -285,7 +285,10 @@ async fn a_failing_provider_is_an_error_whose_text_has_no_key(app: Application) 
     let Err(text) = outcome else {
         panic!("a 500 must be an error");
     };
-    assert!(!text.contains("nicht freigegeben"), "the call reached the provider: {text}");
+    assert!(
+        !text.contains("nicht freigegeben"),
+        "the call reached the provider: {text}"
+    );
     assert!(!text.contains(KEY_TEXT), "the error text must not hold the key");
 }
 
