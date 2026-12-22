@@ -18,6 +18,7 @@ use crate::roles::PermissionEntry;
 
 pub mod answer;
 pub mod audit;
+pub mod llm;
 mod models;
 pub mod provider;
 pub mod settings;
