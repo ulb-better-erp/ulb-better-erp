@@ -3,4 +3,4 @@ gitlab_group_links 3
 gitlab_merge_requests 1
 gitlab_pull_cursors 1
 gitlab_refreshes 2
-work_items 4
+work_items 5

@@ -14,6 +14,8 @@ import { expect, test } from './fixtures';
 // A demo work item of Team 1.1.1 (demo set gitlab-sync); the e2e account leads the team. It stays in
 // open columns, so the specs that read it as "offen" keep doing so.
 const TITLE = 'Katalogexport beschleunigen';
+// The team's second open demo work item, for the order of a queue place (BRD-02.2).
+const SECOND = 'Dubletten zusammenführen';
 async function cardId(page: Page, title: string): Promise<string> {
     const href = await page.getByRole('link', { name: new RegExp(`${title} öffnen`) }).getAttribute('href');
     return (href ?? '').split('/').pop() ?? '';
@@ -115,8 +117,7 @@ test('the compact density shows ID and title only and is remembered @BRD-04.3:2c
 });
 
 test('a queue lane with a merged cell takes a card at a rank', async ({ page }, testInfo) => {
-    // Team 1.1.1 has one open demo card, so the reordering of several cards is tested in
-    // tests/board.rs (REST and MCP) and resources/js/board/moves.test.ts.
+    // The reordering of several cards is the next test.
     test.skip(testInfo.project.name !== 'desktop', 'the shared demo card is moved by one project only');
     await openBoard(page);
     const table = page.getByRole('table', { name: 'Spalten des Boards' });
@@ -133,5 +134,41 @@ test('a queue lane with a merged cell takes a card at a rank', async ({ page }, 
 
     // Back where the first test expects it.
     await moveTo(page, id, 'Alle Karten · Bereit');
+    await expect(cell.getByRole('link')).toHaveCount(0);
+});
+
+test('a manager reorders a queue place by keyboard and by drag @BRD-02.2:4cec', async ({ page }, testInfo) => {
+    // Both open demo cards of the team go into the merged cell "Eilt"; one browser moves them.
+    test.skip(testInfo.project.name !== 'desktop', 'the shared demo cards are moved by one project only');
+    await openBoard(page);
+    const cell = part(page, 'Dringend · Eilt');
+    const first = await cardId(page, TITLE);
+    const second = await cardId(page, SECOND);
+    await moveTo(page, first, 'Dringend · Eilt');
+    await expect(cell.getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
+    await moveTo(page, second, 'Dringend · Eilt');
+    const ranks = () => cell.getByRole('listitem').getByRole('link');
+    await expect(ranks()).toHaveText([new RegExp(TITLE), new RegExp(SECOND)]);
+
+    // Without a mouse: the second card moves one place up.
+    await page.getByRole('button', { name: `WI-${second} verschieben` }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: `WI-${second} einen Platz höher` }).focus();
+    await page.keyboard.press('Enter');
+    await expect(ranks()).toHaveText([new RegExp(SECOND), new RegExp(TITLE)]);
+    await expect(cell.getByRole('listitem').filter({ hasText: SECOND })).toContainText('Platz 1');
+
+    // With a mouse: the first card dropped on the second takes its place.
+    await cell
+        .getByRole('listitem')
+        .filter({ hasText: TITLE })
+        .dragTo(cell.getByRole('listitem').filter({ hasText: SECOND }));
+    await expect(ranks()).toHaveText([new RegExp(TITLE), new RegExp(SECOND)]);
+    await expect(cell.getByRole('listitem').filter({ hasText: TITLE })).toContainText('Platz 1');
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    // Back where the first test expects them.
+    await moveTo(page, first, 'Alle Karten · Bereit');
+    await moveTo(page, second, 'Alle Karten · Bereit');
     await expect(cell.getByRole('link')).toHaveCount(0);
 });
