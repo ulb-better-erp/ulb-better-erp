@@ -315,10 +315,12 @@ fn closed(rest: &[char], close: char) -> usize {
 /// The length of a `{name}` at the start of `rest`, the only braces the
 /// factory replaces; any other `{` is a mark.
 fn placeholder(rest: &[char]) -> Option<usize> {
+    if rest.first() != Some(&'{') {
+        return None;
+    }
     let end = rest.iter().position(|&c| c == '}')?;
     let name = &rest[1..end];
-    let identifier = rest[0] == '{'
-        && !name.is_empty()
+    let identifier = !name.is_empty()
         && name
             .iter()
             .all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');

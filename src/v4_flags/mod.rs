@@ -252,8 +252,37 @@ fn lower_choices(id: &RefId) -> Vec<InformationClass> {
         .unwrap_or_default()
 }
 
+/// Whether `user_id` may flag the unit `unit`: the chart shows every unit
+/// to every account, so sight alone would let anyone hide any department
+/// with all it owns (#992). A unit is flagged from inside it or from above.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn may_flag_unit(user_id: u64, tree: &ulb_core::org::OrgTree, unit: u64) -> laravel::Result<bool> {
+    Ok(tree.can_manage(&crate::org::units_of(user_id).await?, unit))
+}
+
+/// Whether the page of `reference` offers `user_id` the flag button: not
+/// for a unit they could not flag, and not for the root.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn offers_flag(user_id: u64, reference: &str) -> laravel::Result<bool> {
+    let Ok(id) = reference.parse::<RefId>() else {
+        return Ok(false);
+    };
+    if id.prefix() != "ORG" {
+        return Ok(true);
+    }
+    let tree = load_tree().await?;
+    Ok(tree.root() != Some(id.number()) && may_flag_unit(user_id, &tree, id.number()).await?)
+}
+
 /// `user_id` flags the artifact `reference` as possibly V4. They must see
-/// it; it is hidden at once, for them too.
+/// it, and a unit only from inside it or from above; it is hidden at
+/// once, for them too.
 ///
 /// # Errors
 ///
@@ -270,8 +299,14 @@ pub async fn flag(user_id: u64, reference: &str) -> laravel::Result<Result<Strin
     if let Some((_, why)) = NOT_FLAGGABLE.iter().find(|(prefix, _)| *prefix == id.prefix()) {
         return Ok(Err(Refusal::NotFlaggable(why)));
     }
-    if id.prefix() == "ORG" && load_tree().await?.root() == Some(id.number()) {
-        return Ok(Err(Refusal::Root));
+    if id.prefix() == "ORG" {
+        let tree = load_tree().await?;
+        if tree.root() == Some(id.number()) {
+            return Ok(Err(Refusal::Root));
+        }
+        if !may_flag_unit(user_id, &tree, id.number()).await? {
+            return Ok(Err(Refusal::NotFound));
+        }
     }
     locked(async || {
         let row = row_of(&id).await?;

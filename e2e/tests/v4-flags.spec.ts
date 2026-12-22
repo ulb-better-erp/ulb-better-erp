@@ -35,6 +35,29 @@ async function newUnit(page: Page, name: string): Promise<Unit> {
     return (await response.json()) as Unit;
 }
 
+/** The id of `page`'s account, from the page data every page carries. */
+async function accountId(page: Page): Promise<number> {
+    await page.goto('/');
+    const data = await page
+        .locator('[data-page]')
+        .first()
+        .evaluate((element) => {
+            const attribute = element.getAttribute('data-page') ?? '';
+            return attribute.startsWith('{') ? attribute : (element.textContent ?? '{}');
+        });
+    return (JSON.parse(data) as { props: { auth: { user: { id: number } } } }).props.auth.user.id;
+}
+
+/** Makes `userId` a member of `unit`: a unit is flagged from inside it or from above (#992). */
+async function addMember(page: Page, unit: Unit, userId: number) {
+    const token = (await page.context().cookies()).find((cookie) => cookie.name === 'XSRF-TOKEN')?.value ?? '';
+    const response = await page.request.post(`/api/org/units/${unit.id}/members`, {
+        data: { user_id: userId },
+        headers: { 'X-XSRF-TOKEN': decodeURIComponent(token), Accept: 'application/json' },
+    });
+    expect(response.status(), await response.text()).toBeLessThan(300);
+}
+
 async function expectAccessible(page: Page) {
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(results.violations).toEqual([]);
@@ -52,6 +75,7 @@ test('a flagged artifact disappears for others until the reviewer lowers it', as
     const reviewer = await signIn(browser, baseURL, reviewerAccount);
     const target = await newUnit(reviewer, `Prüfeinheit ${testInfo.project.name} ${randomBytes(3).toString('hex')}`);
     const ref = `ORG-${target.id}`;
+    await addMember(reviewer, target, await accountId(page));
 
     await other.goto(`/references/${ref}`);
     await expect(other.getByRole('heading', { level: 1 })).toHaveText(`${ref} ${target.name}`);

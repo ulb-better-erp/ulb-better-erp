@@ -503,6 +503,7 @@ fn assign(call: Call) -> CommandFuture {
             actor
                 .check_assignment_rights(tree, role.org_unit_id, &keys, input.org_unit_id)
                 .map_err(|error| refused(&error))?;
+            super::check_power(&actor, tree, role.id, input.org_unit_id).await?;
             let assignee = User::query().find(input.user_id).await?;
             let assignee_units = match &assignee {
                 Some(assignee) => crate::org::units_of(assignee.id).await?,
@@ -582,6 +583,7 @@ fn revoke(call: Call) -> CommandFuture {
                     assignment.org_unit_id,
                 )
                 .map_err(|error| refused(&error))?;
+            super::check_power(&actor, tree, role.id, assignment.org_unit_id).await?;
             let id = assignment.id;
             assignment.delete().await?;
             Ok(id)

@@ -150,6 +150,7 @@ def build():
     pipelines = listed()
     if pipelines is None:
         return
+    PythonOperator = untemplated(PythonOperator)
     sweeper = sweep_dag(DAG, PythonOperator)
     globals()[sweeper.dag_id] = sweeper
     targets = targets_of(pipelines)
@@ -160,6 +161,17 @@ def build():
             log.exception("pipeline %s has no DAG", pipeline.get("key"))
             continue
         globals()[dag.dag_id] = dag
+
+
+def untemplated(operator):
+    """The operator without templated fields: Airflow renders `op_kwargs`
+    as a Jinja template, and a task's statements are text the platform
+    checked as SQL, never a template."""
+
+    class Untemplated(operator):
+        template_fields = ()
+
+    return Untemplated
 
 
 def stale(pipelines):

@@ -166,7 +166,7 @@ fn members_index(call: Call) -> CommandFuture {
 inventory::submit! {
     Command {
         bundle: CORE, name: "org.members.store", method: Method::Post, path: "/api/org/units/{org_unit}/members",
-        status: 201, description: "Adds a member to a unit. Needs org.members.manage. Membership gives sight, never rights; rights come from roles.",
+        status: 201, description: "Adds a member to a unit. Needs org.members.manage. Membership gives sight and lets a member flag the unit as possibly V4; other rights come from roles.",
         input_schema: || schema(json!({
             "org_unit": id(), "user_id": id(),
         }), &["org_unit", "user_id"]),

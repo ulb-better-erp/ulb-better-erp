@@ -133,6 +133,18 @@ async fn user() -> User {
     User::factory().create().await.unwrap()
 }
 
+/// An account that belongs to `unit`, without any role.
+async fn member_of(unit: &OrgUnit) -> User {
+    let user = user().await;
+    create!(OrgUnitMember {
+        org_unit_id: unit.id,
+        user_id: user.id
+    })
+    .await
+    .unwrap();
+    user
+}
+
 async fn get(app: &Application, user: &User, path: &str) -> (u16, Value) {
     let response = app.get(path).acting_as(user).header("accept", "application/json").await;
     (response.status().as_u16(), response.json())
@@ -498,8 +510,47 @@ async fn the_same_commands_work_over_mcp(app: Application) {
 #[laravel::test]
 async fn a_flagged_unit_leaves_the_chart_and_the_root_cannot_be_flagged(app: Application) {
     let org = org().await;
-    let flagger = user().await;
+    let flagger = member_of(&org.child).await;
     let child = format!("ORG-{}", org.child.id);
+    // The chart shows every unit to every account, so a unit is flagged
+    // only from inside it or from above (#992): not without a unit, and
+    // not from below. The refusal is that of an unknown reference.
+    let unknown = post(&app, &flagger, "/api/v4-flags", json!({ "reference": "ORG-999999999" })).await;
+    assert_eq!(unknown.0, 404);
+    for outsider in [user().await, member_of(&org.grandchild).await] {
+        let refused = post(&app, &outsider, "/api/v4-flags", json!({ "reference": child })).await;
+        assert_eq!(refused, unknown, "an outsider flags the unit");
+        assert_eq!(
+            get(&app, &outsider, &format!("/api/org/units/{}", org.child.id))
+                .await
+                .0,
+            200
+        );
+    }
+    // The page offers the button to whoever may flag: not to an outsider,
+    // not for the root, and for other types as before.
+    let offered = [
+        (&flagger, child.clone(), true),
+        (&org.reviewer, child.clone(), true),
+        (&flagger, format!("ORG-{}", org.root.id), false),
+        (&flagger, "VF-1".to_owned(), true),
+        (&flagger, "VF-x".to_owned(), false),
+    ];
+    for (account, reference, offer) in offered {
+        let offers = app::v4_flags::offers_flag(account.id, &reference).await.unwrap();
+        assert_eq!(offers, offer, "{reference}");
+    }
+    let outsider = user().await;
+    assert!(!app::v4_flags::offers_flag(outsider.id, &child).await.unwrap());
+    for (account, offer) in [(&outsider, false), (&flagger, true)] {
+        app.get(format!("/references/{child}"))
+            .acting_as(account)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .component("references/Show")
+            .equals("flaggable", offer);
+    }
     let (status, _) = post(
         &app,
         &flagger,
@@ -534,7 +585,7 @@ async fn a_flagged_unit_leaves_the_chart_and_the_root_cannot_be_flagged(app: App
 #[laravel::test]
 async fn a_unit_below_a_flagged_one_is_hidden_with_it_and_cannot_be_a_parent(app: Application) {
     let org = org().await;
-    let flagger = user().await;
+    let flagger = member_of(&org.child).await;
     let grandchild = format!("ORG-{}", org.grandchild.id);
     assert_eq!(
         badges(&app, &flagger, &grandchild).await,

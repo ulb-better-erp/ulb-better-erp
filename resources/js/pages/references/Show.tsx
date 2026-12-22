@@ -15,10 +15,12 @@ import { primaryAction } from '../../ui/surfaces';
 interface Props {
     badge: BadgeInfo;
     links: { other: BadgeInfo }[];
+    /** Whether this account may flag the artifact as possibly V4 (a unit: only from inside or above). */
+    flaggable: boolean;
 }
 
 /** One artifact with its links on both sides (WI-03); the full page of types without their own. */
-export default function Show({ badge, links }: Props) {
+export default function Show({ badge, links, flaggable }: Props) {
     badgeStore.seed([badge, ...links.map((link) => link.other)]);
     const form = useForm({ to: '' });
     const submit = (event: FormEvent) => {
@@ -26,7 +28,7 @@ export default function Show({ badge, links }: Props) {
         form.post(`/references/${badge.id}/links`, { preserveScroll: true, onSuccess: () => form.reset() });
     };
     return (
-        <Page title={`${badge.id} ${badge.title}`} v4Reference={badge.id}>
+        <Page title={`${badge.id} ${badge.title}`} v4Reference={flaggable ? badge.id : undefined}>
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 {badge.kind} · {t('references.class', { class: badge.class })}
             </p>

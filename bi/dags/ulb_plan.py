@@ -79,6 +79,10 @@ def node_statements(node, targets, ducklake):
         query = node["sql"]
         for name in node["inputs"]:
             query = query.replace("{" + name + "}", qualified(targets[name]))
+        if any(mark in query for mark in ("{{", "{%", "{#")):
+            # Airflow can render these as a template; the platform's check
+            # refuses them, and a stored version it never read gets no task.
+            raise ValueError(f"node {node['name']}: the SQL opens a template")
         return [
             f"DROP TABLE IF EXISTS {table};",
             f"CREATE TABLE {table}{clause} AS\n{query};",

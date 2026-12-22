@@ -226,6 +226,12 @@ fn sql_problems(node: &Node, sql: &str) -> Vec<String> {
     if !dedented || blank_kept || sql != sql.trim_matches('\n') {
         problems.push("the query is dedented, without blank lines around it or lines of only spaces".to_owned());
     }
+    if template_mark(sql) {
+        problems.push(
+            "the query holds no `{{`, `{%` or `{#`, also not inside strings and comments: Airflow would render them as a template"
+                .to_owned(),
+        );
+    }
     let used = placeholders(sql);
     let inputs: BTreeSet<&str> = node.inputs.iter().map(String::as_str).collect();
     for name in used.difference(&inputs) {
@@ -241,6 +247,18 @@ fn sql_problems(node: &Node, sql: &str) -> Vec<String> {
     }
     problems.extend(super::calls::forbidden(sql));
     problems
+}
+
+/// What opens a Jinja expression, statement or comment.
+const TEMPLATE_MARKS: [&str; 3] = ["{{", "{%", "{#"];
+
+/// Whether `sql` opens a template, wherever it stands. The factory's SQL
+/// reaches Airflow, which can render `{{ … }}`, `{% … %}` and `{# … #}`
+/// as a Jinja template after this check has read the text: a template
+/// builds any name or `;` out of pieces, and it does so inside SQL strings
+/// and comments too. A single brace, as in `'{}'::jsonb`, opens nothing.
+fn template_mark(sql: &str) -> bool {
+    TEMPLATE_MARKS.iter().any(|mark| sql.contains(mark))
 }
 
 /// The names written as `{name}` in `sql`.
@@ -285,7 +303,7 @@ fn schema_named(sql: &str) -> Option<String> {
             let end = rest[1..]
                 .iter()
                 .position(|&c| c == '"')
-                .map_or(rest.len() - 1, |end| end + 1);
+                .map_or(rest.len(), |end| end + 1);
             last = Some(rest[1..end].iter().collect::<String>().to_lowercase());
             at += end + 1;
         } else if ch.is_alphanumeric() || ch == '_' {
