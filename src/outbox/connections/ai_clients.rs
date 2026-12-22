@@ -72,12 +72,12 @@ pub fn kind_of(model: &str) -> String {
     format!("{KIND_PREFIX}{model}")
 }
 
-/// Whether `model` may be listed: its kind is a valid connection kind and
-/// not the door's own (`mcp-client`).
+/// Whether `model` may be listed: a name whose kind is a valid connection
+/// kind and not the door's own (`mcp-client`).
 #[must_use]
 pub fn model_is_valid(model: &str) -> bool {
     let kind = kind_of(model);
-    super::kind_is_valid(&kind) && kind != super::MCP_KIND
+    !model.is_empty() && super::kind_is_valid(&kind) && kind != super::MCP_KIND
 }
 
 /// The bearer token of an `Authorization` value, read as the request's
@@ -582,4 +582,33 @@ fn seed_demo(_context: &crate::registry::demo::DemoContext) -> crate::registry::
         }
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bearer_token_is_read_as_the_guard_reads_it() {
+        assert_eq!(bearer("Bearer abc"), Some("abc"));
+        assert_eq!(bearer("bearer  abc"), Some("abc"));
+        assert_eq!(bearer("Basic abc"), None, "another scheme");
+        assert_eq!(bearer("Bearer  "), None, "no token");
+        assert_eq!(bearer("Bearer"), None);
+    }
+
+    #[test]
+    fn a_model_is_a_short_lower_case_name_but_not_the_door() {
+        assert!(model_is_valid("claude-sonnet"));
+        for model in ["client", "Claude", "x y", "", &"a".repeat(29)] {
+            assert!(!model_is_valid(model), "{model}");
+        }
+    }
+
+    #[test]
+    fn a_refused_context_is_counted_one_class_above_the_reach() {
+        assert_eq!(above(InformationClass::V1), InformationClass::V2);
+        assert_eq!(above(InformationClass::V2), InformationClass::V3);
+        assert_eq!(above(InformationClass::V3), InformationClass::V4);
+    }
 }

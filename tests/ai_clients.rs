@@ -191,6 +191,28 @@ async fn a_person_registers_a_client_for_a_listed_model_and_revokes_it_req_cls_0
     .await;
     assert_eq!(status, 403, "only the clearing key lists models: {body}");
 
+    for (name, why) in [
+        ("   ", "a blank name"),
+        ("", "an empty name"),
+        (&*"x".repeat(81), "a name too long"),
+    ] {
+        let input = json!({ "name": name, "model": "claude" });
+        let (status, body) = doors::rest(&app, &setup.lead, command("data_access.ai_clients.create"), &input).await;
+        assert_eq!(status, 422, "{why}: {body}");
+    }
+    let long = json!({ "name": "x".repeat(80), "model": "claude" });
+    let (status, body) = doors::rest(&app, &setup.stranger, command("data_access.ai_clients.create"), &long).await;
+    assert_eq!(status, 201, "80 characters are fine: {body}");
+    for model in ["client", "Claude", "x y"] {
+        let (status, body) = doors::rest(
+            &app,
+            &setup.clearers[0],
+            command("data_access.ai_client_models.add"),
+            &json!({ "model": model }),
+        )
+        .await;
+        assert_eq!(status, 422, "{model}: {body}");
+    }
     let token = register(&app, &setup.lead, "claude").await;
     assert!(token.starts_with("ulbmcp_"), "{token}");
     let (status, list) = doors::rest(&app, &setup.lead, command("data_access.ai_clients.index"), &json!({})).await;
@@ -213,7 +235,15 @@ async fn a_person_registers_a_client_for_a_listed_model_and_revokes_it_req_cls_0
         &json!({}),
     )
     .await;
-    assert_eq!(theirs["clients"], json!([]), "another's clients are not listed");
+    assert_eq!(
+        theirs["clients"].as_array().unwrap().len(),
+        1,
+        "only their own: {theirs}"
+    );
+    assert!(
+        !theirs.to_string().contains("Laptop"),
+        "another's clients are not listed: {theirs}"
+    );
     let (status, body) = with_token(&app, &token, "data_access.ai_clients.index", &json!({})).await;
     assert_eq!(status, 403, "a V1 model gets no intranet answer: {body}");
     clear(&app, &setup, "mcp-claude", "V2").await;
@@ -246,6 +276,14 @@ async fn a_person_registers_a_client_for_a_listed_model_and_revokes_it_req_cls_0
             .0,
         200
     );
+    let stranger_token = register(&app, &setup.stranger, "claude").await;
+    let id = setup.stranger.id;
+    laravel::db::query!("UPDATE users SET disabled_at = now() WHERE id = {id}")
+        .statement()
+        .await
+        .unwrap();
+    let (status, _) = with_token(&app, &stranger_token, "data_access.ai_clients.index", &json!({})).await;
+    assert_eq!(status, 401, "a disabled person's token stops working");
     let (status, body) = doors::rest(
         &app,
         &setup.clearers[1],

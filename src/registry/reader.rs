@@ -71,9 +71,8 @@ pub async fn api_caller(request: Request, next: Next) -> laravel::Result<Respons
         Authenticate::via::<ai_clients::ClientTokens>()
             .handle(request, next)
             .await
-    } else if ZONE == Zone::N && client {
-        Err(laravel::abort_with(401, "a client token works at the MCP door only"))
     } else if ZONE == Zone::N && request.bearer_token().is_some() {
+        // A client token elsewhere is no reader token either: `401`.
         Authenticate::via::<ReaderTokens>().handle(request, next).await
     } else {
         Authenticate.handle(request, next).await

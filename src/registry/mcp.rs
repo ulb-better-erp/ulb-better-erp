@@ -48,9 +48,8 @@ pub async fn endpoint(
     // without its model's gate.
     let client = match text("authorization").and_then(ai_clients::bearer) {
         Some(token) if ai_clients::is_client_token(token) => match ai_clients::of_token(token).await? {
-            // Only the client's own person: a session never borrows another's.
-            Some((client, owner)) if owner.id == user.id => Some(client),
-            _ => return Ok(Response::new(Json(Value::Null)).with_status(401)),
+            Some((client, _)) => Some(client),
+            None => return Ok(Response::new(Json(Value::Null)).with_status(401)),
         },
         _ => None,
     };
