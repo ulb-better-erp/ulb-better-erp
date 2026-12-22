@@ -1331,5 +1331,9 @@ async fn only_an_account_seeing_every_deployed_pipeline_gets_a_complete_list(app
     // the list stays complete, so the sweep drops its tables (B10).
     service("component:default/open", "V4", &org.teams[0]).await;
     assert_eq!(complete(&second).await, (1, json!(true)));
-    assert_eq!(complete(&v1).await, (0, json!(false)), "the V2 pipeline is still hidden");
+    assert_eq!(
+        complete(&v1).await,
+        (0, json!(false)),
+        "the V2 pipeline is still hidden"
+    );
 }
