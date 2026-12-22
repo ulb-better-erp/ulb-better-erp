@@ -25,7 +25,7 @@ import { primaryAction } from '../../ui/surfaces';
 interface Props {
     models: ModelView[];
     dashboard: { id: number; title: string; latest: number; spec: Spec } | null;
-    spaces: { id: number; name: string }[];
+    editableSpaces: { id: number; name: string }[];
     space: number | null;
     /** The spec of a dashboard to copy, such as a certified one (issue 417). */
     start: Spec | null;
@@ -330,7 +330,7 @@ function ChatPanel({ onProposal }: { onProposal: (spec: Spec) => void }) {
 }
 
 // The manual builder (issue 414, BI-12): the same spec and validator as the chat, usable without any LLM.
-export default function Builder({ models, dashboard, spaces, space, start, chat }: Props) {
+export default function Builder({ models, dashboard, editableSpaces: spaces, space, start, chat }: Props) {
     const [spec, setSpec] = useState<Spec>(
         () =>
             dashboard?.spec ?? (start ? { ...start, title: t('bi.copyTitle', { title: start.title }) } : emptySpec('')),

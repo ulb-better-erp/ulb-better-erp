@@ -182,7 +182,7 @@ async fn the_builder_works_without_any_llm_provider_req_bi_09_2_b5d8(app: Applic
         );
     }
     assert_eq!(
-        page.prop("spaces"),
+        page.prop("editableSpaces"),
         Some(&json!([{ "id": board.space.id, "name": "Katalog" }]))
     );
     assert_eq!(page.prop("chat"), Some(&json!(false)), "no provider, no chat to offer");
@@ -263,7 +263,7 @@ async fn a_switched_off_space_is_left_out_like_the_commands_do(app: Application)
         .assert_ok()
         .assert_inertia();
     assert_eq!(index.prop("dashboards"), Some(&json!([])));
-    assert_eq!(index.prop("spaces"), Some(&json!([])));
+    assert_eq!(index.prop("editableSpaces"), Some(&json!([])));
     app.get(format!("/bi/builder?space={}", board.space.id))
         .acting_as(&board.editor)
         .await

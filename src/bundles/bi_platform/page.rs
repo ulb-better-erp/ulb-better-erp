@@ -172,7 +172,7 @@ async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page
         "bi/Index",
         props! {
             dashboards => shown,
-            spaces => editable_spaces(user.id).await?,
+            editableSpaces => editable_spaces(user.id).await?,
         },
     ))
 }
@@ -246,7 +246,7 @@ async fn builder(Authenticated(user): Authenticated<User>, Query(query): Query<B
         props! {
             models => semantic::index(user.id).await?,
             dashboard => dashboard,
-            spaces => spaces,
+            editableSpaces => spaces,
             space => space,
             start => start,
             chat => super::llm::chat_offered().await?,

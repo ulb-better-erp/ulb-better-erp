@@ -15,11 +15,11 @@ interface Summary {
 
 interface Props {
     dashboards: Summary[];
-    spaces: { id: number; name: string }[];
+    editableSpaces: { id: number; name: string }[];
 }
 
 // The dashboards a person sees (issue 414, BI-07): each lies in a space and shows only with every model it uses.
-export default function Index({ dashboards, spaces }: Props) {
+export default function Index({ dashboards, editableSpaces: spaces }: Props) {
     return (
         <Page title={t('bi.title')}>
             <p className="mb-4 max-w-prose text-zinc-700 dark:text-zinc-300">{t('bi.intro')}</p>
