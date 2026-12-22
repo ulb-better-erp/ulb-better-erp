@@ -1398,9 +1398,16 @@ async fn a_push_whose_branch_or_merge_base_gitlab_does_not_know_is_ignored(app: 
     let mut trunk = push(A1, &JDOE, &[TICKETS]);
     trunk["ref"] = json!("refs/heads/trunk");
     trunk["project"]["default_branch"] = json!("trunk");
-    assert_eq!(delivered(&app, &trunk).await, 204, "a branch GitLab answers 404 for");
+    assert_eq!(
+        delivered(&app, &trunk).await,
+        204,
+        "a branch GitLab does not call the default"
+    );
     let asked = format!("GET {API}/repository/branches/trunk");
-    assert!(gitlab().seen().iter().any(|seen| seen.key == asked), "{asked}");
+    assert!(
+        !gitlab().seen().iter().any(|seen| seen.key == asked),
+        "GitLab's default branch is main, the payload's name is never asked for (#913): {asked}"
+    );
     for (what, after) in [("unknown commit (404)", LOST), ("no merge base (400)", ODD)] {
         assert_eq!(delivered(&app, &push(after, &JDOE, &[TICKETS])).await, 204, "{what}");
         nothing_happened(after).await;
@@ -1948,4 +1955,162 @@ async fn a_database_error_while_saving_stays_the_databases_error_without_a_comme
         "the database's own error, not one that names the file like a refusal: {error}"
     );
     nothing_happened(A1).await;
+}
+
+// --- #913: a payload is a claim, GitLab has the facts ----------------------------
+
+/// A row of [`no_payload_field_decides_an_import`]: what is changed, and the change.
+type Flip = (&'static str, fn(&mut Value));
+
+/// Flips after which nothing may be imported: the push they claim is not
+/// one GitLab knows on its default branch.
+const NOT_IMPORTED: [Flip; 8] = [
+    ("the payload's default branch and ref (an unmerged branch)", |body| {
+        body["ref"] = json!("refs/heads/feature/neu");
+        body["project"]["default_branch"] = json!("feature/neu");
+    }),
+    ("the ref", |body| body["ref"] = json!("refs/heads/feature/neu")),
+    ("the default branch", |body| {
+        body["project"]["default_branch"] = json!("feature/neu")
+    }),
+    ("the pushed commit", |body| body["after"] = json!(A2)),
+    ("the commit before", |body| body["before"] = json!(A3)),
+    ("the pusher's id (another linked author)", |body| {
+        body["user_id"] = json!(VREADER.id)
+    }),
+    ("the project", |body| {
+        body["project"]["path_with_namespace"] = json!("bi/other")
+    }),
+    ("the kind of event", |body| body["object_kind"] = json!("tag_push")),
+];
+
+/// Flips the import never reads: it imports exactly what GitLab says.
+const IGNORED: [Flip; 5] = [
+    ("the pusher's name", |body| body["user_username"] = json!(VREADER.name)),
+    ("the pusher's full name", |body| {
+        body["user_name"] = json!("Someone Else")
+    }),
+    ("the files of the commits", |body| {
+        body["commits"][0]["added"] = json!([BUDGET])
+    }),
+    ("the project id", |body| body["project_id"] = json!(999)),
+    ("the project's web address", |body| {
+        body["project"]["web_url"] = json!("https://evil.example.test/bi/pipelines");
+    }),
+];
+
+#[laravel::test(app = with_git)]
+async fn no_payload_field_decides_an_import(app: Application) {
+    let org = org().await;
+    let other = person(&org.root, &[AUTHOR]).await;
+    link(&VREADER, &other).await;
+    let truth = push(A1, &JDOE, &[TICKETS]);
+    announce(&truth);
+    // GitLab also knows the unmerged branch of the first row, with its own
+    // push event by jdoe: only its claim to be the default branch is false.
+    let branch = json!({ "name": "feature/neu", "default": false, "commit": { "id": A1 } });
+    gitlab().answer(&format!("GET {API}/repository/branches/feature%2Fneu"), 200, branch);
+    for (what, flip) in NOT_IMPORTED {
+        let mut body = truth.clone();
+        flip(&mut body);
+        if what.starts_with("the payload's default branch") {
+            verified(&body);
+        }
+        assert_eq!(sent(&app, &body).await, 204, "{what}");
+        assert_eq!(all_versions().await, 0, "{what}: nothing imported");
+    }
+    let asked = format!("GET {API}/repository/branches/feature%2Fneu");
+    assert!(
+        !gitlab().seen().iter().any(|seen| seen.key == asked),
+        "a branch the payload names is never asked for"
+    );
+    nothing_happened(A1).await;
+    for (what, flip) in IGNORED {
+        let mut body = truth.clone();
+        flip(&mut body);
+        assert_eq!(sent(&app, &body).await, 204, "{what}");
+        assert_eq!(
+            versions(&app, &org.reader, "opac_tickets").await,
+            [(1, org.author.id)],
+            "{what}: jdoe's push as GitLab knows it"
+        );
+        assert_eq!(
+            git_link("opac_tickets").await,
+            (TICKETS.to_owned(), A1.to_owned()),
+            "{what}"
+        );
+        assert_eq!(
+            versions(&app, &org.reader, "budget").await,
+            [],
+            "{what}: GitLab's files only"
+        );
+    }
+    assert_eq!(deliver().await, 0, "nothing to tell GitLab");
+}
+
+#[laravel::test(app = with_git)]
+async fn the_refusal_mentions_gitlabs_author_not_the_payloads_name(app: Application) {
+    let org = org().await;
+    let viewer = person(&org.root, &[VIEW]).await;
+    link(&VREADER, &viewer).await;
+    let mut body = push(A1, &VREADER, &[TICKETS]);
+    announce(&body);
+    body["user_username"] = json!(JDOE.name);
+    assert_eq!(sent(&app, &body).await, 204);
+    assert_eq!(all_versions().await, 0, "a viewer imports nothing");
+    deliver().await;
+    let comments = comments_on(A1);
+    assert_eq!(comments.len(), 1, "one comment");
+    assert!(comments[0].starts_with("@vreader "), "GitLab's author: {}", comments[0]);
+    assert!(!comments[0].contains("@jdoe"), "{}", comments[0]);
+}
+
+// --- #1003: a file name never moves a request -----------------------------------
+
+#[laravel::test(app = with_git)]
+async fn a_push_with_an_odd_file_name_is_refused_with_a_comment(app: Application) {
+    org().await;
+    let hostile = "pipelines/x?ref=unreviewed#.py";
+    pushed(&app, &push(A1, &JDOE, &[TICKETS, hostile])).await;
+    assert_eq!(all_versions().await, 0, "all or nothing");
+    assert!(!read_any(TICKETS), "no file is read");
+    assert!(
+        !gitlab().seen().iter().any(|seen| seen.key.contains("unreviewed")),
+        "the odd name never reaches GitLab"
+    );
+    deliver().await;
+    let comments = comments_on(A1);
+    assert_eq!(comments.len(), 1, "one comment");
+    assert!(comments[0].contains(hostile), "the file is named: {}", comments[0]);
+    assert!(comments[0].contains("A-Z a-z 0-9 . _ - /"), "{}", comments[0]);
+}
+
+#[laravel::test(app = with_git)]
+async fn the_transport_sends_no_request_whose_path_is_not_plain(_app: Application) {
+    use app::bundles::gitlab_sync::transport::{Http, NOT_PLAIN};
+    use ulb_bundle_gitlab_sync::api::{Request, Transport as _};
+    let fake = gitlab();
+    let token = std::fs::read_to_string(&fake.token_file).expect("token");
+    let http = Http::new(&fake.url, token.trim());
+    for odd in [
+        "/projects/1/../2",
+        "/projects/1/%2e%2E/2",
+        "/projects/./1",
+        "/projects//1",
+        "/projects/1?ref=x",
+        "/projects/1#x",
+        "/projects/a b",
+        "projects/1",
+    ] {
+        let sent = http.send(&Request::new(odd)).await;
+        assert!(
+            sent.as_ref().is_err_and(|error| error.starts_with(NOT_PLAIN)),
+            "{odd}: {sent:?}"
+        );
+    }
+    assert!(fake.seen().is_empty(), "nothing reached GitLab");
+    let plain = http
+        .send(&Request::new(format!("/projects/{}", "bi%2Fpipelines")))
+        .await;
+    assert_eq!(plain.map(|answer| answer.status), Ok(200), "a plain path is sent");
 }

@@ -55,13 +55,16 @@ pub fn lock_ids<'a>(keys: impl IntoIterator<Item = &'a str>) -> Vec<i32> {
         .collect()
 }
 
-/// One push to the repository, as the webhook reads it.
+/// One push to the repository, as the webhook reads it: a claim, until
+/// [`confirm`] builds the facts from GitLab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Push {
     /// `project.path_with_namespace`, such as `bi/pipelines`.
     pub project: String,
     /// The pushed branch, without `refs/heads/`.
     pub branch: String,
+    /// The default branch as the payload claims it; the import replaces it
+    /// with GitLab's ([`on_default_branch`], #913).
     pub default_branch: String,
     pub before: String,
     pub after: String,
@@ -108,14 +111,30 @@ const MAX_PROBLEMS: usize = 20;
 const MAX_PROBLEM_CHARS: usize = 300;
 
 /// Whether `path` is a pipeline file of the repository: `*.py` below
-/// [`DIRECTORY`], no `..` segment, at most 200 bytes.
+/// [`DIRECTORY`], at most 200 bytes, only the bytes `A-Z a-z 0-9 . _ - /`
+/// (#1003) and no segment that is empty, `.` or `..`.
 #[must_use]
 pub fn is_pipeline_path(path: &str) -> bool {
     path.len() <= MAX_PATH
         && path.starts_with(DIRECTORY)
         && path.rsplit_once('.').is_some_and(|(_, extension)| extension == "py")
         && path.len() > DIRECTORY.len() + ".py".len()
-        && path.split('/').all(|segment| segment != "..")
+        && path
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'/'))
+        && path.split('/').all(|segment| !matches!(segment, "" | "." | ".."))
+}
+
+/// The paths that look like pipeline files (below [`DIRECTORY`], ending in
+/// `.py`) but are none ([`is_pipeline_path`]), sorted and unique: a push
+/// with one is refused aloud instead of skipping the file unseen (#1003).
+fn odd<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
+    paths
+        .filter(|path| path.starts_with(DIRECTORY) && path.ends_with(".py") && !is_pipeline_path(path))
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 fn text<'a>(body: &'a Value, path: &[&str]) -> Option<&'a str> {
@@ -189,6 +208,19 @@ pub fn changed_in_compare(body: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The odd pipeline paths ([`odd`]) a comparison adds, changes or renames to.
+#[must_use]
+pub fn odd_in_compare(body: &Value) -> Vec<String> {
+    let diffs = body
+        .get("diffs")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    odd(diffs
+        .iter()
+        .filter(|diff| diff.get("deleted_file").and_then(Value::as_bool) != Some(true))
+        .filter_map(|diff| text(diff, &["new_path"])))
+}
+
 /// Whether a comparison lists every change (#424 review 3, D4): GitLab
 /// cuts the list when the comparison takes too long (`compare_timeout`) or
 /// is too large (`overflow`); without a `diffs` array there is no list.
@@ -226,6 +258,15 @@ pub fn paths_in_tree(items: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// The odd pipeline paths ([`odd`]) of a tree listing's blobs.
+#[must_use]
+pub fn odd_in_tree(items: &[Value]) -> Vec<String> {
+    odd(items
+        .iter()
+        .filter(|item| text(item, &["type"]) == Some("blob"))
+        .filter_map(|item| text(item, &["path"])))
+}
+
 /// The merge base of commits `a` and `b` (#424 fix 1): `a` is `b` or an
 /// ancestor of `b` exactly when the answer's `id` is `a`.
 #[must_use]
@@ -247,14 +288,50 @@ pub fn push_events(project: &str, after_date: &str) -> Request {
     }
 }
 
-/// Whether GitLab's push `events` hold the push the webhook named: the
-/// same author (`author_id == user_id`), a branch push (`ref_type`) to the
-/// default branch (`ref`, without `refs/heads/`), from `before` (`null` on
-/// a new branch, then `before` is all zeros) to `after` (#424 review 4, F2).
+/// The project `project` itself (its `default_branch`).
 #[must_use]
-pub fn is_verified_push(events: &[Value], push: &Push) -> bool {
+pub fn project(project: &str) -> Request {
+    Request::new(project_path(project))
+}
+
+/// The push of the webhook with the default branch GitLab names for the
+/// configured project (`project_body`, the answer of [`project`]), if it
+/// still imports then (#913): the payload's `project.default_branch` is
+/// only the caller's claim. `None` when GitLab names no default branch.
+#[must_use]
+pub fn on_default_branch(push: &Push, configured: &str, project_body: &Value) -> Option<Push> {
+    let default_branch = text(project_body, &["default_branch"])?;
+    let push = Push {
+        default_branch: default_branch.to_owned(),
+        ..push.clone()
+    };
+    imports(&push, configured).then_some(push)
+}
+
+/// A push whose every fact the import decides on comes from GitLab (#913):
+/// built by [`confirm`] from GitLab's push event, never from a payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Confirmed(Push);
+
+impl Confirmed {
+    /// The confirmed facts.
+    #[must_use]
+    pub const fn push(&self) -> &Push {
+        &self.0
+    }
+}
+
+/// The push of GitLab's push `events` that the webhook named: the same
+/// author (`author_id == user_id`), a branch push (`ref_type`) to the
+/// default branch (`ref`, without `refs/heads/`; `push.default_branch` must
+/// be GitLab's, [`on_default_branch`]), from `before` (`null` on a new
+/// branch, then `before` is all zeros) to `after` (#424 review 4, F2). The
+/// facts are the event's: its author id and user name (`author_username`,
+/// none: no mention), ref and commits (#913).
+#[must_use]
+pub fn confirm(events: &[Value], push: &Push) -> Option<Confirmed> {
     let zero = push.before.bytes().all(|byte| byte == b'0');
-    events.iter().any(|event| {
+    let event = events.iter().find(|event| {
         let from = event.pointer("/push_data/commit_from").and_then(Value::as_str);
         event.get("author_id").and_then(Value::as_u64) == Some(push.user_id)
             && text(event, &["push_data", "ref"]) == Some(push.default_branch.as_str())
@@ -264,7 +341,26 @@ pub fn is_verified_push(events: &[Value], push: &Push) -> bool {
                 Some(from) => from == push.before,
                 None => zero,
             }
-    })
+    })?;
+    let fact = |path: &[&str]| text(event, path).map(str::to_owned);
+    let branch = fact(&["push_data", "ref"])?;
+    Some(Confirmed(Push {
+        project: push.project.clone(),
+        default_branch: branch.clone(),
+        branch,
+        before: fact(&["push_data", "commit_from"]).unwrap_or_else(|| "0".repeat(push.before.len())),
+        after: fact(&["push_data", "commit_to"])?,
+        user_id: event.get("author_id")?.as_u64()?,
+        username: fact(&["author_username"])
+            .or_else(|| fact(&["author", "username"]))
+            .unwrap_or_default(),
+    }))
+}
+
+/// Whether GitLab's push `events` hold the push the webhook named ([`confirm`]).
+#[must_use]
+pub fn is_verified_push(events: &[Value], push: &Push) -> bool {
+    confirm(events, push).is_some()
 }
 
 /// The branch `name` of the project (its `commit.id` is the head).
@@ -487,7 +583,7 @@ pub async fn ensure(transport: &impl Transport, proposal: &Proposal) -> Result<M
     {
         return Ok(found);
     }
-    let project: Project = api::fetch(transport, &Request::new(project_path(&proposal.project))).await?;
+    let project: Project = api::fetch(transport, &project(&proposal.project)).await?;
     let base = project
         .default_branch
         .ok_or_else(|| Failure::Invalid(format!("project {} has no default branch", proposal.project)))?;

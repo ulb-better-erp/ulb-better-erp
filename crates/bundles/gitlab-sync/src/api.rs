@@ -148,11 +148,48 @@ pub fn projects(id: u64) -> Request {
     }
 }
 
-/// A group path as one URL path segment: GitLab takes `ulb%2Fit` for `ulb/it`.
-/// The other characters of a checked path need no encoding.
+/// A name as one URL path segment: GitLab takes `ulb%2Fit` for `ulb/it`.
+/// Every byte but the unreserved ones of RFC 3986 is percent-encoded
+/// (#1003), so a `?`, `#` or `%` of a file or branch name cannot move a
+/// request to another resource, query or ref.
 #[must_use]
 pub fn encode_path(path: &str) -> String {
-    path.replace('/', "%2F")
+    encode_value(path)
+}
+
+/// Whether `path` (a [`Request`]'s path) names exactly the resource it
+/// spells (#1003): only `/`, unreserved bytes and `%XX` escapes, starting
+/// with `/`, and no segment that is empty or a dot segment, also not an
+/// escaped one such as `%2e%2E`, which URL parsers resolve like `..`.
+#[must_use]
+pub fn path_is_plain(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix('/') else {
+        return false;
+    };
+    rest.split('/').all(|segment| {
+        let dots = segment.to_ascii_lowercase().replace("%2e", ".");
+        !segment.is_empty() && dots != "." && dots != ".." && is_escaped(segment)
+    })
+}
+
+/// Whether `segment` has only unreserved bytes and complete `%XX` escapes.
+fn is_escaped(segment: &str) -> bool {
+    let bytes = segment.as_bytes();
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        if byte == b'%' {
+            let hex = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_hexdigit);
+            if !(hex(index + 1) && hex(index + 2)) {
+                return false;
+            }
+            index += 3;
+        } else if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            index += 1;
+        } else {
+            return false;
+        }
+    }
+    true
 }
 
 /// A query value with every byte but the unreserved ones of RFC 3986
@@ -304,6 +341,78 @@ mod tests {
             "2026-12-10T08%3A15%3A30.123%2B01%3A00"
         );
         assert_eq!(encode_value("ulb:WI-7 a~b_c"), "ulb%3AWI-7%20a~b_c");
+    }
+
+    /// Decodes `%XX` escapes.
+    fn decode(text: &str) -> Vec<u8> {
+        let bytes = text.as_bytes();
+        let mut out = Vec::new();
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] == b'%' {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).expect("hex");
+                out.push(u8::from_str_radix(hex, 16).expect("escape"));
+                index += 3;
+            } else {
+                out.push(bytes[index]);
+                index += 1;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn encode_path_leaves_only_unreserved_bytes() {
+        let every_char: Vec<String> = (0..=0x2FF_u32)
+            .filter_map(char::from_u32)
+            .map(String::from)
+            .chain(["x?ref=b#.py", "..%2F..%2Fx", "a\r\nb", "&ref=x", "ü€😀"].map(str::to_owned))
+            .collect();
+        for raw in &every_char {
+            let encoded = encode_path(raw);
+            assert!(
+                is_escaped(&encoded),
+                "{raw:?} gives only unreserved bytes and escapes: {encoded}"
+            );
+            assert_eq!(decode(&encoded), raw.as_bytes(), "{raw:?} decodes back");
+        }
+        assert_eq!(encode_path("ulb/it"), "ulb%2Fit");
+    }
+
+    #[test]
+    fn a_plain_path_names_exactly_what_it_spells() {
+        for plain in [
+            "/metadata",
+            "/groups/ulb%2Fit",
+            "/projects/1/files/a%3Fb%23c",
+            "/a/.b/c..",
+            "/~x",
+        ] {
+            assert!(path_is_plain(plain), "{plain}");
+        }
+        for odd in [
+            "",
+            "metadata",
+            "/",
+            "/a//b",
+            "/a/",
+            "/a/./b",
+            "/a/../b",
+            "/a/%2e%2E/b",
+            "/a/%2E/b",
+            "/a/.%2e",
+            "/a?b",
+            "/a#b",
+            "/a b",
+            "/a%2",
+            "/a%zz",
+            "/a%",
+            "/ä",
+            "/a\\b",
+            "/a;b",
+        ] {
+            assert!(!path_is_plain(odd), "{odd:?}");
+        }
     }
 
     #[test]
