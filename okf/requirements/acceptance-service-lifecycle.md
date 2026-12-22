@@ -49,7 +49,6 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 | CLS-02.12 | An export leaves out artefacts above the clearance | gap #676 |
 | CLS-02.13 | Every artefact page shows its class badge | test |
 | CLS-02.14 | Every artefact list shows each row's class badge | test |
-| CLS-03 | KI-Freigabe nach Kontextklasse und Modell (whole requirement, split into criteria when its slice is built) | gap #708 |
 | DOC-01 | OKF-Bündel in jedem GitLab-Projekt (whole requirement, split into criteria when its slice is built) | gap #672 |
 | DOC-02 | Doku-Agent pflegt die Bündel aus Entscheidungen und Diskussionen (whole requirement, split into criteria when its slice is built) | gap #673 |
 | DOC-03 | Repository-Informationen im ERP (whole requirement, split into criteria when its slice is built) | gap #674 |

@@ -131,6 +131,23 @@ restricted that the graph is exactly its structure and nothing else.
   account needs `bi_platform.pipelines.view` and the clearance of the
   sources it should run. Rows go into bronze as `VALUES` in chunks of 500,
   because DuckDB has no `json_array_elements`.
+* **[V]** Sweep of the warehouse (#376, B10, PR 988): the DAG
+  `ulb_sweep` drops every hour each table, view or partitioned table in
+  bronze, silver and `gold_v<n>` that no deployed node writes, one object
+  per transaction (pg_ducklake has no subtransactions), then expires
+  DuckLake snapshots older than an hour (`expire_older_than`, set by
+  `initdb.sh`) and deletes their files, so the rows leave the disk two to
+  three hours after the drop. Time travel further back is not needed:
+  every run rebuilds its tables. It reads the list when it runs and drops
+  only when `bi_platform.pipelines.deployed` answers `complete: true`
+  (the caller holds a key and sees every deployed pipeline; one left out
+  because a source rose to V4 does not count). That one bit says whether
+  hidden pipelines exist, accepted. An account that does not see every
+  pipeline blocks the sweep; only the failed task says so (follow-up).
+  A node's table must be a plain name (`bronze_1x` is refused).
+* **[V]** A technical account is never a V4 reviewer, even holding
+  `core.v4.review`: its token feeds Airflow and zone V3, where a flagged
+  artifact must vanish on the next run (#376).
 * **[V]** Secrets of imports (PIPE-16, slice 1): a named value with a data
   class, stored by an author cleared for that class on REST or MCP and
   encrypted with the application key; the model holds no value, so no
