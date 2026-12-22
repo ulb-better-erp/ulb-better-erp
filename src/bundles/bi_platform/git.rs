@@ -7,11 +7,15 @@
 //!   ignores pushes and a proposal answers `409`.
 //! * **Import:** `POST /webhooks/bi-pipelines` takes a push to the default
 //!   branch of that project and queues [`ImportPush`]. The payload is only a
-//!   pointer, GitLab is asked for the facts: the commit must be the head of
-//!   the default branch or an ancestor of it, and the project's push events
-//!   (Events API, since yesterday UTC) must hold this push (author, branch,
-//!   `commit_from`, `commit_to`); otherwise the push is ignored, without a
-//!   comment. The changed files come from the comparison of `before` and
+//!   pointer and a filter, GitLab is asked for the facts (#913): the
+//!   default branch is the project's in GitLab, not the payload's; the
+//!   commit must be the head of that branch or an ancestor of it; and the
+//!   project's push events (Events API, three days back) must hold this push
+//!   (author, branch, `commit_from`, `commit_to`); otherwise the push is
+//!   ignored, without a comment. From then on only the event's facts are
+//!   used ([`Confirmed`]): author id and name, branch, commits. A file name
+//!   below `pipelines/` outside `A-Z a-z 0-9 . _ - /` refuses the push
+//!   (#1003). The changed files come from the comparison of `before` and
 //!   `after` (the tree at `after` for a new branch), never from the payload;
 //!   a comparison GitLab cut (`compare_timeout`, `overflow`, no `diffs`) is
 //!   refused, not guessed. Every file is read AT the pushed commit and saved
@@ -43,7 +47,7 @@ use laravel::time::ToSpan as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use ulb_bundle_bi_platform::git::{self as rules, Proposal, Push};
+use ulb_bundle_bi_platform::git::{self as rules, Confirmed, Proposal, Push};
 use ulb_bundle_gitlab_sync::api::{self, Failure};
 use ulb_bundle_gitlab_sync::delivery::{EVENT_HEADER, TOKEN_HEADER, token_matches};
 use ulb_bundle_gitlab_sync::items::worth_retrying;
@@ -185,16 +189,19 @@ fn failed(failure: &Failure, what: &str) -> laravel::Result<String> {
 /// of `before` and `after` (a first push of a branch: the tree at the pushed
 /// commit, none without a `pipelines/` directory). A failure that may pass
 /// is a job error; any other, and a comparison GitLab cut, is the problem text.
-async fn changed_files(http: &Http, project: &str, push: &Push) -> laravel::Result<Result<Vec<String>, String>> {
+async fn changed_files(http: &Http, project: &str, push: &Confirmed) -> laravel::Result<Result<Vec<String>, String>> {
+    let push = push.push();
     if push.before.bytes().all(|byte| byte == b'0') {
         return match api::fetch_all::<Value>(http, &rules::tree(project, &push.after)).await {
-            Ok(items) => Ok(Ok(rules::paths_in_tree(&items))),
+            Ok(items) => Ok(plain(rules::odd_in_tree(&items), rules::paths_in_tree(&items))),
             Err(Failure::NotFound(_)) => Ok(Ok(Vec::new())),
             Err(failure) => failed(&failure, "die Dateiliste des Commits").map(Err),
         };
     }
     match api::fetch::<Value>(http, &rules::compare(project, &push.before, &push.after)).await {
-        Ok(body) if rules::compare_is_complete(&body) => Ok(Ok(rules::changed_in_compare(&body))),
+        Ok(body) if rules::compare_is_complete(&body) => {
+            Ok(plain(rules::odd_in_compare(&body), rules::changed_in_compare(&body)))
+        }
         Ok(_) => Ok(Err(
             "zu viele Änderungen in einem Push; bitte in kleineren Pushes".to_owned()
         )),
@@ -202,26 +209,39 @@ async fn changed_files(http: &Http, project: &str, push: &Push) -> laravel::Resu
     }
 }
 
-/// Whether GitLab's push events hold the push of the webhook: a push the
-/// payload merely claims proves nothing. A failure that may pass is a job
-/// error; any other failure and no matching event ignore the push.
+/// The pipeline files, or the problem when a file below `pipelines/` has a
+/// name outside the plain character set (#1003).
+fn plain(odd: Vec<String>, paths: Vec<String>) -> Result<Vec<String>, String> {
+    if odd.is_empty() {
+        Ok(paths)
+    } else {
+        Err(format!(
+            "Dateinamen erlaubt nur A-Z a-z 0-9 . _ - /: {}",
+            odd.join(", ")
+        ))
+    }
+}
+
+/// GitLab's push event of the push of the webhook ([`rules::confirm`]): a
+/// push the payload merely claims proves nothing. A failure that may pass
+/// is a job error; any other failure and no matching event ignore the push.
 ///
 /// The events are asked for from three days before the job's clock: GitLab's
 /// `after` is exclusive by whole day, so a push made near midnight, or a job
 /// that runs again a day later, must still find its event. The wider window is
 /// safe, as the exact author, ref and commit match decides, not the day.
-async fn is_verified(http: &Http, project: &str, push: &Push) -> laravel::Result<bool> {
+async fn confirmed(http: &Http, project: &str, push: &Push) -> laravel::Result<Option<Confirmed>> {
     let day = laravel::now()
         .checked_sub(3.days())
         .map_err(|error| laravel::abort_with(500, error.to_string()))?
         .strftime("%Y-%m-%d")
         .to_string();
     match api::fetch_all::<Value>(http, &rules::push_events(project, &day)).await {
-        Ok(events) => Ok(rules::is_verified_push(&events, push)),
+        Ok(events) => Ok(rules::confirm(&events, push)),
         Err(failure) if worth_retrying(&failure) => Err(laravel::abort_with(502, format!("GitLab: {failure}"))),
         Err(failure) => {
             tracing::warn!(project, %failure, "the push events are not readable, push ignored");
-            Ok(false)
+            Ok(None)
         }
     }
 }
@@ -335,7 +355,8 @@ fn short_hash(text: &str) -> String {
 }
 
 /// Imports nothing: logs the problems and records the comment on the commit.
-async fn refuse(project: &str, push: &Push, problems: &[String]) -> laravel::Result<()> {
+async fn refuse(project: &str, push: &Confirmed, problems: &[String]) -> laravel::Result<()> {
+    let push = push.push();
     let note = rules::refusal_note(&push.username, problems);
     tracing::warn!(project, commit = %push.after, problems = problems.len(), "push of pipelines refused");
     let key = format!("{COMMENT}:{}:{}", push.after, short_hash(&note));
@@ -355,37 +376,57 @@ async fn refuse(project: &str, push: &Push, problems: &[String]) -> laravel::Res
 ///
 /// A database error, or GitLab is not reachable (the job runs again).
 pub async fn import_push(http: &Http, project: &str, push: &Push) -> laravel::Result<()> {
-    if !is_on_branch(http, project, push).await? {
+    let Some(push) = on_default_branch(http, project, push).await? else {
+        tracing::warn!(project, commit = %push.after, "push of pipelines is not to GitLab's default branch, ignored");
+        return Ok(());
+    };
+    if !is_on_branch(http, project, &push).await? {
         tracing::warn!(project, commit = %push.after, "push of pipelines is not on the default branch, ignored");
         return Ok(());
     }
-    if !is_verified(http, project, push).await? {
+    let Some(push) = confirmed(http, project, &push).await? else {
         tracing::warn!(project, commit = %push.after, "push of pipelines has no push event in GitLab, ignored");
         return Ok(());
-    }
-    let paths = match changed_files(http, project, push).await? {
+    };
+    let paths = match changed_files(http, project, &push).await? {
         Ok(paths) => paths,
-        Err(problem) => return refuse(project, push, &[problem]).await,
+        Err(problem) => return refuse(project, &push, &[problem]).await,
     };
     if paths.is_empty() {
         return Ok(());
     }
-    let Some(user) = account_of(push.user_id).await? else {
+    let facts = push.push();
+    let Some(user) = account_of(facts.user_id).await? else {
         let problem = format!(
             "kein aktives Konto der Plattform ist mit dem GitLab-Konto {} verknüpft",
-            push.username
+            facts.username
         );
-        return refuse(project, push, &[problem]).await;
+        return refuse(project, &push, &[problem]).await;
     };
-    let (found, mut problems) = read_all(http, project, &push.after, user, &paths).await?;
+    let (found, mut problems) = read_all(http, project, &facts.after, user, &paths).await?;
     problems.extend(conflicts(&found));
     problems.extend(relinked(&found).await?);
     if !problems.is_empty() {
-        return refuse(project, push, &problems).await;
+        return refuse(project, &push, &problems).await;
     }
-    match store(http, project, user, &push.after, &found).await {
-        Err(error) if error.status().is_client_error() => refuse(project, push, &[error.to_string()]).await,
+    match store(http, project, user, &facts.after, &found).await {
+        Err(error) if error.status().is_client_error() => refuse(project, &push, &[error.to_string()]).await,
         other => other,
+    }
+}
+
+/// The push with the default branch GitLab names for `project`
+/// ([`rules::on_default_branch`]), `None` when it is not a push to it (#913).
+/// GitLab not knowing the project ignores the push; a failure that may pass
+/// is a job error.
+async fn on_default_branch(http: &Http, project: &str, push: &Push) -> laravel::Result<Option<Push>> {
+    match api::fetch::<Value>(http, &rules::project(project)).await {
+        Ok(body) => Ok(rules::on_default_branch(push, project, &body)),
+        Err(failure) if worth_retrying(&failure) => Err(laravel::abort_with(502, format!("GitLab: {failure}"))),
+        Err(failure) => {
+            tracing::warn!(project, %failure, "the project is not readable, push ignored");
+            Ok(None)
+        }
     }
 }
 

@@ -411,9 +411,22 @@ async fn deploy(app: &Application, user: &User, key: &str) -> (u16, Value) {
         app,
         user,
         command("bi_platform.pipelines.deploy"),
-        &json!({ "key": key }),
+        &json!({ "key": key, "version": latest_number(key).await.unwrap_or(1) }),
     )
     .await
+}
+
+/// The number of the latest version of `key`, read from the database (a
+/// deploy names the version the reviewer saw, #866).
+async fn latest_number(key: &str) -> Option<i64> {
+    db::query!(
+        "SELECT max(v.number) FROM bi_pipeline_versions v JOIN bi_pipelines p ON p.id = v.pipeline_id
+         WHERE p.key = {key}"
+    )
+    .scalar::<Option<i64>>()
+    .await
+    .expect("database")
+    .flatten()
 }
 
 async fn deployed(app: &Application, user: &User) -> Value {
@@ -605,8 +618,8 @@ async fn a_pipeline_with_a_python_node_is_not_deployed_yet(app: Application) {
     assert_eq!(deployed(&app, &second).await, json!([]));
 }
 
-/// Four eyes count per version, not per pipeline: whoever saved a version
-/// may deploy the other one's.
+/// Four eyes count every version since the last deployed one (#866): a
+/// colleague's new title does not make the first author's file reviewed.
 #[laravel::test]
 async fn four_eyes_count_per_version(app: Application) {
     let org = org().await;
@@ -619,13 +632,18 @@ async fn four_eyes_count_per_version(app: Application) {
     assert_eq!(deploy(&app, &second, "shared").await.0, 403, "second saved version 2");
     assert_eq!(
         deploy(&app, &first, "shared").await.0,
-        201,
-        "first may deploy version 2"
+        403,
+        "first wrote version 1, which nobody reviewed yet"
     );
     let one = json!({ "key": "shared", "version": 1 });
     let command = command("bi_platform.pipelines.deploy");
     assert_eq!(doors::rest(&app, &first, command, &one).await.0, 403);
     assert_eq!(doors::rest(&app, &second, command, &one).await.0, 201);
+    assert_eq!(
+        deploy(&app, &first, "shared").await.0,
+        201,
+        "version 1 is reviewed, first may deploy second's version 2"
+    );
 }
 
 /// A pipeline that reads another pipeline's table needs the clearance for
@@ -1336,4 +1354,316 @@ async fn only_an_account_seeing_every_deployed_pipeline_gets_a_complete_list(app
         (0, json!(false)),
         "the V2 pipeline is still hidden"
     );
+}
+
+// --- #866: four eyes on the content, the version named, stored specs checked again
+
+/// Deploys version `number` of `key` as `user` on the REST door.
+async fn deploy_version(app: &Application, user: &User, key: &str, number: i64) -> u16 {
+    let input = json!({ "key": key, "version": number });
+    doors::rest(app, user, command("bi_platform.pipelines.deploy"), &input)
+        .await
+        .0
+}
+
+async fn deployment_count() -> i64 {
+    db::query!("SELECT count(*) FROM bi_pipeline_deployments")
+        .scalar::<i64>()
+        .await
+        .expect("count")
+        .unwrap_or_default()
+}
+
+/// Who may deploy, step by step: nobody who wrote a version since the last
+/// deployed one up to the version deployed.
+#[laravel::test]
+async fn four_eyes_cover_every_author_since_the_last_deployed_version(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    let a = person(&org, &[AUTHOR, DEPLOY]).await;
+    let b = person(&org, &[AUTHOR, DEPLOY]).await;
+    let c = person(&org, &[AUTHOR, DEPLOY]).await;
+    let text = file("guarded", "Erst", &["component:default/open"]);
+    assert_eq!(import(&app, &a, &text).await.0, 201, "a saves version 1");
+    assert_eq!(
+        import(&app, &b, &text.replace("Erst", "Nur ein Titel")).await.0,
+        201,
+        "b saves version 2 with only a new title"
+    );
+    let steps: [(&str, &User, i64, u16); 9] = [
+        ("a wrote version 1, still in the range of 2", &a, 2, 403),
+        ("b wrote version 2", &b, 2, 403),
+        ("a wrote version 1 itself", &a, 1, 403),
+        ("c wrote nothing", &c, 2, 201),
+        ("2 is deployed: a redeploys it", &a, 2, 201),
+        ("1 was never deployed: its author still may not", &a, 1, 403),
+        ("b did not write version 1", &b, 1, 201),
+        ("1 is deployed now: a rolls back to it", &a, 1, 201),
+        ("a missing version", &c, 9, 404),
+    ];
+    for (what, who, number, expected) in steps {
+        assert_eq!(deploy_version(&app, who, "guarded", number).await, expected, "{what}");
+    }
+    let restore = json!({ "key": "guarded", "number": 1 });
+    let (status, body) = doors::rest(&app, &a, command("bi_platform.pipelines.restore"), &restore).await;
+    assert_eq!(status, 201, "a restores version 1 as version 3: {body}");
+    assert_eq!(deploy_version(&app, &a, "guarded", 3).await, 403, "a wrote version 3");
+    assert_eq!(deploy_version(&app, &b, "guarded", 3).await, 201, "b reviews it");
+}
+
+/// A deploy names the version the reviewer saw: a version saved after the
+/// review is never deployed in its place.
+#[laravel::test]
+async fn deploy_names_the_version_the_reviewer_saw(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    service("component:default/secret", "V2", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let reviewer = person(&org, &[DEPLOY, VIEW]).await;
+    let text = file("named", "Erst", &["component:default/open"]);
+    assert_eq!(import(&app, &author, &text).await.0, 201);
+    assert_eq!(
+        import(&app, &author, &file("hidden", "Geheim", &["component:default/secret"]))
+            .await
+            .0,
+        201
+    );
+    let command = command("bi_platform.pipelines.deploy");
+    let mut answers = Vec::new();
+    for key in ["named", "hidden", "missing"] {
+        let input = json!({ "key": key });
+        let rest = doors::rest(&app, &reviewer, command, &input).await;
+        let mcp = doors::tool(&app, &reviewer, command, &input).await;
+        assert_eq!(rest.0, mcp.0, "{key}: both doors alike: {} {}", rest.1, mcp.1);
+        answers.push(rest);
+    }
+    assert_eq!(answers[0].0, 422, "no version named: {}", answers[0].1);
+    assert_eq!(answers[1], answers[2], "hidden answers exactly like missing");
+    assert_eq!(
+        app::bundles::bi_platform::deploy::deploy(reviewer.id, "named", None)
+            .await
+            .map_err(|error| error.status().as_u16())
+            .map(|_| ()),
+        Err(422),
+        "the function itself"
+    );
+    assert_eq!(deployment_count().await, 0, "nothing deployed");
+    assert_eq!(import(&app, &author, &text.replace("Erst", "Danach")).await.0, 201);
+    assert_eq!(deploy_version(&app, &reviewer, "named", 1).await, 201);
+    let listed = deployed(&app, &reviewer).await;
+    assert_eq!(listed[0]["version"], 1, "the reviewed version runs: {listed}");
+}
+
+/// Writes version `number` of `key` straight into the database, as a
+/// version saved before today's rules: `spec` (JSON) and its file `text`.
+async fn plant(key: &str, number: i64, text: &str, spec: &str) {
+    let statement = format!(
+        "INSERT INTO bi_pipeline_versions (pipeline_id, number, text, spec, sources, created_by, saved_at)
+         SELECT pipeline_id, {number}, $f${text}$f$, CAST($s${spec}$s$ AS jsonb), sources, created_by, saved_at
+         FROM bi_pipeline_versions WHERE number = 1
+           AND pipeline_id = (SELECT id FROM bi_pipelines WHERE key = '{key}')"
+    );
+    db::transaction(async |tx| tx.query(db::sqlx::AssertSqlSafe(statement)).statement().await)
+        .await
+        .unwrap();
+}
+
+/// Records a deployment of version `number` of `key` by `user` straight in
+/// the database, as one made before today's rules.
+async fn plant_deployment(key: &str, number: i64, user: &User) {
+    let id = user.id;
+    db::query!(
+        "INSERT INTO bi_pipeline_deployments (pipeline_id, version_id, deployed_by, deployed_at)
+         SELECT v.pipeline_id, v.id, {id}, now() FROM bi_pipeline_versions v JOIN bi_pipelines p ON p.id = v.pipeline_id
+         WHERE p.key = {key} AND v.number = {number}"
+    )
+    .statement()
+    .await
+    .unwrap();
+}
+
+/// What a stored version may hold that today's rules refuse: the SQL of the
+/// gold node replaced, or a spec of another shape.
+const STORED: [(&str, Option<&str>); 5] = [
+    ("a file read", Some("SELECT pg_read_file('/etc/passwd')")),
+    ("a write", Some("DELETE count(*)")),
+    (
+        "a stacked statement",
+        Some("SELECT 1; DROP TABLE gold_v1.x; SELECT count(*)"),
+    ),
+    (
+        "a schema named in the SQL",
+        Some("SELECT count(*) FROM pg_catalog.pg_authid, count(*)"),
+    ),
+    ("no spec at all", None),
+];
+
+#[laravel::test]
+async fn every_consumer_of_a_stored_spec_runs_todays_validator(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR]).await;
+    let second = person(&org, &[DEPLOY, VIEW]).await;
+    let open = ["component:default/open"];
+    for (index, (what, sql)) in STORED.into_iter().enumerate() {
+        let key = format!("stored_{index}");
+        let text = file(&key, "Alt", &open);
+        assert_eq!(import(&app, &author, &text).await.0, 201, "{what}");
+        let spec: String = db::query!(
+            "SELECT v.spec::text FROM bi_pipeline_versions v JOIN bi_pipelines p ON p.id = v.pipeline_id
+             WHERE p.key = {key} AND v.number = 1"
+        )
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap();
+        let (bad_text, bad_spec) = match sql {
+            Some(sql) => (
+                text.replace("SELECT count(*)", sql),
+                spec.replace("SELECT count(*)", sql),
+            ),
+            None => (text.clone(), r#"{"nodes": 5}"#.to_owned()),
+        };
+        let parsed = serde_json::from_str::<ulb_bundle_bi_platform::pipeline::Spec>(&bad_spec);
+        assert!(
+            parsed.is_err() || ulb_bundle_bi_platform::pipeline::validate(&parsed.unwrap()).is_err(),
+            "{what}: today's validator refuses it, the row is a real case"
+        );
+        plant(&key, 2, &bad_text, &bad_spec).await;
+        let before = deployment_count().await;
+        assert_eq!(deploy_version(&app, &second, &key, 2).await, 422, "{what}: deploy");
+        assert_eq!(deployment_count().await, before, "{what}: nothing deployed");
+        if sql.is_some() {
+            let restore = json!({ "key": key, "number": 2 });
+            let (status, body) = doors::rest(&app, &author, command("bi_platform.pipelines.restore"), &restore).await;
+            assert_eq!(status, 422, "{what}: restore {body}");
+        }
+        plant_deployment(&key, 2, &second).await;
+    }
+    assert_eq!(import(&app, &author, &file("fresh", "Neu", &open)).await.0, 201);
+    assert_eq!(
+        deploy_version(&app, &second, "fresh", 1).await,
+        201,
+        "the others still deploy"
+    );
+    let (status, body) = read(&app, &second, "bi_platform.pipelines.deployed", &json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    let keys: Vec<&str> = body["pipelines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pipeline| pipeline["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["fresh"], "no planted version is listed to run: {body}");
+    assert_eq!(body["complete"], false, "their tables stay until they are replaced");
+    let copycat = file("copycat", "Kopie", &open).replace("_copycat", "_stored_0");
+    assert_eq!(import(&app, &author, &copycat).await.0, 201);
+    assert_eq!(
+        deploy_version(&app, &second, "copycat", 1).await,
+        422,
+        "the tables of a refused version stay taken (P8)"
+    );
+}
+
+/// Every read of a stored pipeline spec in the bundle is the checked door
+/// or a use named here, with why it needs no check (#866).
+const SPEC_READERS: [(&str, &str, &str); 5] = [
+    ("pipelines.rs", "stored_spec", "the door: deserialises and validates"),
+    (
+        "pipelines.rs",
+        "spec_of",
+        "a diff for review; an old version must stay readable",
+    ),
+    ("pipelines.rs", "view", "the schedule shown in a list"),
+    (
+        "pipelines.rs",
+        "export",
+        "the stored file shown or downloaded, never run",
+    ),
+    (
+        "deploy.rs",
+        "node_names",
+        "only the names a refused version keeps taken",
+    ),
+];
+
+/// Whether `line` reads the stored spec of a version: the JSON field, a
+/// destructured `Json`, or the column in SQL.
+fn reads_stored_spec(line: &str) -> bool {
+    let code = line.trim_start();
+    !code.starts_with("//")
+        && (code.contains("spec.0")
+            || code.contains("spec.clone().0")
+            || code.contains("Json(spec")
+            || code.contains("from_value::<Spec>")
+            || ["spec FROM", "v.spec", "SELECT spec", "spec::text", "spec::jsonb"]
+                .iter()
+                .any(|sql| code.contains(sql)))
+}
+
+/// The name of the function `line` starts, if it starts one.
+fn function_of(line: &str) -> Option<String> {
+    let code = line.trim_start();
+    let code = code
+        .strip_prefix("pub(super) ")
+        .or_else(|| code.strip_prefix("pub(crate) "))
+        .unwrap_or(code);
+    let code = code.strip_prefix("pub ").unwrap_or(code);
+    let code = code.strip_prefix("const ").unwrap_or(code);
+    let code = code.strip_prefix("async ").unwrap_or(code);
+    let name = code.strip_prefix("fn ")?;
+    Some(name.split(['(', '<']).next().unwrap_or_default().to_owned())
+}
+
+fn rust_files(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn stored_specs_are_read_through_one_door() {
+    let mut files = Vec::new();
+    rust_files(std::path::Path::new("src/bundles/bi_platform"), &mut files);
+    let mut found = Vec::new();
+    for path in files {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name == "dashboards.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        let mut function = String::new();
+        for line in source.lines() {
+            if let Some(started) = function_of(line) {
+                function = started;
+            }
+            if reads_stored_spec(line) {
+                found.push((name.clone(), function.clone()));
+            }
+        }
+    }
+    for (file, function) in &found {
+        assert!(
+            SPEC_READERS.iter().any(|(f, name, _)| f == file && name == function),
+            "{file}: {function} reads a stored spec: use stored_spec or name it in SPEC_READERS"
+        );
+    }
+    for (file, function, _) in SPEC_READERS {
+        assert!(
+            found.iter().any(|(f, name)| f == file && name == function),
+            "{file}: {function} is listed but reads no stored spec any more"
+        );
+    }
+    assert!(reads_stored_spec("let Json(spec) = version.spec;"));
+    assert!(!reads_stored_spec("/// fn view reads spec.0"));
+    assert_eq!(
+        function_of("    pub(super) async fn stored_spec(v: &V)"),
+        Some("stored_spec".to_owned())
+    );
+    assert_eq!(function_of("/// a doc with fn inside"), None);
 }
