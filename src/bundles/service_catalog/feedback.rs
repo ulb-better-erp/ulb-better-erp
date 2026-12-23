@@ -250,8 +250,10 @@ pub async fn ask(user_id: u64, id: u64, question: &str, due_on: &str, asked: &[u
     let question = check_text(question, MAX_QUESTION).map_err(|error| laravel::abort_with(422, error))?;
     let today = today();
     check_due(due_on, &today).map_err(|error| laravel::abort_with(422, error))?;
+    // The input schema holds at most MAX_ASKED ids, and fewer stay after
+    // repeated ones count once.
     let asked: BTreeSet<u64> = asked.iter().copied().collect();
-    if asked.is_empty() || asked.len() > MAX_ASKED {
+    if asked.is_empty() {
         return Err(laravel::abort_with(
             422,
             format!("Fragen Sie 1 bis {MAX_ASKED} Personen."),
@@ -465,7 +467,7 @@ inventory::submit! {
                 "service": service_property(),
                 "question": { "type": "string", "minLength": 1, "maxLength": 500 },
                 "due_on": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
-                "asked": { "type": "array", "minItems": 1, "maxItems": 30, "items": { "type": "integer", "minimum": 1 } },
+                "asked": { "type": "array", "minItems": 1, "maxItems": MAX_ASKED, "items": { "type": "integer", "minimum": 1 } },
             },
             "required": ["service", "question", "due_on", "asked"],
             "additionalProperties": false,
