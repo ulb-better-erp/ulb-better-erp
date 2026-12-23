@@ -8,6 +8,12 @@
 //! by `(` must be on a list of known harmless functions, keywords and
 //! type names. A query also names no keyword that writes or changes
 //! data, such as `INSERT` or `INTO` inside a `WITH` or a `SELECT`.
+//!
+//! The text is cut into tokens the way PostgreSQL cuts it (which
+//! characters belong to a name, how a quote inside a quoted name is
+//! written, which letters fold to lower case), so two spellings stand for
+//! one name here exactly when they do there. `tables.rs` then follows the
+//! `FROM` clauses over the same tokens (#865).
 
 /// Functions without side effects and without access to files, settings
 /// or other queries.
@@ -188,18 +194,21 @@ const WRITES: [&str; 21] = [
 
 /// A token of a query, without spaces and comments.
 #[derive(Clone, PartialEq)]
-enum Token {
+pub(super) enum Token {
     /// A name as written outside quotes, in lower case.
     Word(String),
     /// A name in double quotes, as written.
     Quoted(String),
     /// A string: never called, never followed by `.`.
     Literal,
-    /// A `{placeholder}`, which becomes `schema.table`.
-    Input,
+    /// A `{placeholder}` and its name, which becomes `schema.table`.
+    Input(String),
     /// A block comment inside a block comment, which PostgreSQL nests and
     /// a simple scan would end too early (#376 review).
     Nested,
+    /// A name, a number or an input written right against an input's
+    /// braces: the table's name put there would run into it.
+    Glued,
     /// Anything else: an operator, a comma, a bracket.
     Mark(char),
 }
@@ -209,20 +218,44 @@ enum Token {
 /// keyword that writes, a name of the server's catalog or a nested
 /// comment, outside strings, comments and placeholders.
 pub(super) fn forbidden(sql: &str) -> Option<String> {
-    let chars: Vec<char> = sql.chars().collect();
-    let mut at = 0;
+    let tokens = tokens(sql);
     let mut before = [Token::Mark(' '), Token::Mark(' ')];
-    while at < chars.len() {
-        let (len, token) = token(&chars[at..]);
-        at += len;
-        let Some(token) = token else { continue };
-        if let Some(problem) = alone(&token).or_else(|| after(&before, &token)) {
+    for token in &tokens {
+        if let Some(problem) = alone(token).or_else(|| after(&before, token)) {
             return Some(problem);
         }
-        before = [before[1].clone(), token];
+        before = [before[1].clone(), token.clone()];
     }
-    None
+    super::tables::problem(&tokens)
 }
+
+/// The tokens of `sql`, without spaces and comments.
+fn tokens(sql: &str) -> Vec<Token> {
+    let chars: Vec<char> = sql.chars().collect();
+    let mut tokens = Vec::new();
+    let mut rest = chars.as_slice();
+    let mut touching = false;
+    while !rest.is_empty() {
+        let (len, token) = token(rest);
+        rest = &rest[len..];
+        let Some(token) = token else {
+            touching = false;
+            continue;
+        };
+        let named = matches!(token, Token::Word(_) | Token::Quoted(_) | Token::Input(_));
+        let input = matches!(token, Token::Input(_)) || matches!(tokens.last(), Some(Token::Input(_)));
+        if touching && named && input {
+            tokens.push(Token::Glued);
+        }
+        touching = named;
+        tokens.push(token);
+    }
+    tokens
+}
+
+/// The longest name PostgreSQL keeps; it cuts a longer one, so that two
+/// names written differently would be one.
+const MAX_NAME: usize = 63;
 
 /// The problem of a token on its own.
 fn alone(token: &Token) -> Option<String> {
@@ -233,6 +266,11 @@ fn alone(token: &Token) -> Option<String> {
         Token::Word(word) | Token::Quoted(word) if catalog(&word.to_lowercase()) => Some(format!(
             "the query names `{word}` of the server's catalog; read tables only through inputs"
         )),
+        Token::Word(word) | Token::Quoted(word) if word.len() > MAX_NAME => Some(format!(
+            "a name has at most {MAX_NAME} bytes; PostgreSQL would cut a longer one"
+        )),
+        Token::Quoted(word) if word.contains(['{', '}']) => Some("a quoted name holds no `{` or `}`".to_owned()),
+        Token::Glued => Some("a name or a number touches the braces of an input; put a space between".to_owned()),
         Token::Nested => Some("the query holds no comment inside a comment".to_owned()),
         _ => None,
     }
@@ -263,8 +301,8 @@ fn refused(before: &Token) -> Option<String> {
     match before {
         Token::Word(word) if FUNCTIONS.contains(&word.as_str()) || KEYWORDS.contains(&word.as_str()) => None,
         Token::Word(word) | Token::Quoted(word) => Some(word.clone()),
-        Token::Literal | Token::Input => Some("a string".to_owned()),
-        Token::Mark(_) | Token::Nested => None,
+        Token::Literal | Token::Input(_) => Some("a string".to_owned()),
+        Token::Mark(_) | Token::Nested | Token::Glued => None,
     }
 }
 
@@ -272,7 +310,7 @@ fn refused(before: &Token) -> Option<String> {
 /// spaces and comments.
 fn token(rest: &[char]) -> (usize, Option<Token>) {
     let ch = rest[0];
-    if ch.is_whitespace() {
+    if matches!(ch, ' ' | '\n' | '\r' | '\t' | '\x0b' | '\x0c') {
         (1, None)
     } else if rest.starts_with(&['-', '-']) {
         (rest.iter().position(|&c| c == '\n').unwrap_or(rest.len()), None)
@@ -284,23 +322,46 @@ fn token(rest: &[char]) -> (usize, Option<Token>) {
     } else if ch == '\'' {
         (closed(rest, '\''), Some(Token::Literal))
     } else if let Some(len) = placeholder(rest) {
-        (len, Some(Token::Input))
+        (len, Some(Token::Input(rest[1..len - 1].iter().collect())))
     } else if ch == '"' {
-        let len = closed(rest, '"');
-        let name: String = rest[1..len.saturating_sub(1).max(1)].iter().collect();
+        let (len, name) = quoted(rest);
         (len, Some(Token::Quoted(name)))
-    } else if ch.is_alphanumeric() || ch == '_' {
-        let len = rest
-            .iter()
-            .position(|&c| !(c.is_alphanumeric() || c == '_'))
-            .unwrap_or(rest.len());
+    } else if in_name(ch) {
+        let len = rest.iter().position(|&c| !in_name(c)).unwrap_or(rest.len());
         (
             len,
-            Some(Token::Word(rest[..len].iter().collect::<String>().to_lowercase())),
+            Some(Token::Word(rest[..len].iter().collect::<String>().to_ascii_lowercase())),
         )
     } else {
         (1, Some(Token::Mark(ch)))
     }
+}
+
+/// Whether PostgreSQL reads `ch` as part of a name: ASCII letters and
+/// digits, `_`, `$` and every character outside ASCII, a no-break space
+/// too. Only ASCII letters fold to lower case there.
+const fn in_name(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_' || ch == '$' || !ch.is_ascii()
+}
+
+/// The length of the quoted name at the start of `rest` and the name; a
+/// doubled `"` inside stands for one, and the name runs to the end if it
+/// is never closed.
+fn quoted(rest: &[char]) -> (usize, String) {
+    let mut name = String::new();
+    let mut at = 1;
+    while let Some(&ch) = rest.get(at) {
+        at += 1;
+        if ch != '"' {
+            name.push(ch);
+        } else if rest.get(at) == Some(&'"') {
+            name.push(ch);
+            at += 1;
+        } else {
+            break;
+        }
+    }
+    (at, name)
 }
 
 /// The length up to and with the first `close` after the opening
