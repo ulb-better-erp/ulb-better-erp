@@ -95,7 +95,9 @@ sources:
   acceptance.
 * **[D]** `status: in arbeit` replaces `in progress` (same meaning, the
   queue reads both until the old one is gone). The thread that starts sets
-  it; it is the claim against a second start.
+  it; it is the claim against a second start. When the work is built and
+  only the acceptance is left, `status: abnahme` replaces it (2026-12-23,
+  #1091): the queue leaves the issue out, the bot test round checks it.
 * **[E]** Everything discussed with the owner is only recorded as a
   requirement plus issue and not built at once; the main task comes first
   ([owner-update]). **[D]** The file of such a requirement carries
