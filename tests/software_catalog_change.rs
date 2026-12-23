@@ -177,9 +177,8 @@ fn writes(key: &str) -> Vec<Value> {
         .collect()
 }
 
-// req: CAT-03.1
 #[laravel::test(app = with_gitlab)]
-async fn a_change_becomes_one_merge_request_through_the_outbox(app: Application) {
+async fn a_change_becomes_one_merge_request_through_the_outbox_req_cat_03_1_ac4b(app: Application) {
     let org = org(true).await;
     let (status, body) = change(
         &app,
@@ -351,7 +350,7 @@ async fn a_change_that_cannot_be_made_is_refused_with_its_reason(app: Applicatio
             422,
             "metadata.name: is not edited here",
         ),
-        (json!("Titel"), 422, "fields: is a map of field paths to values"),
+        (json!("Titel"), 422, "Das Feld „fields“ muss ein Objekt sein."),
     ];
     for (fields, status, message) in cases {
         let (got, body) = change(&app, &org.lead, fields.clone(), false).await;
@@ -431,4 +430,23 @@ async fn without_gitlab_a_change_waits_and_a_lost_one_is_dropped(app: Applicatio
         report.failed, 2,
         "a lost change and a bad payload fail at once: {report:?}"
     );
+}
+
+/// A write over MCP carries every class of its service, not only the data
+/// class: a change request of a service with V3 docs is held for a door
+/// cleared up to V2, also when the data class is V2 (CLS-01, #369). (V3
+/// code hides the entry in zone N, so it would answer 404 first.)
+#[laravel::test(app = with_gitlab)]
+async fn the_mcp_door_asks_for_no_change_of_a_service_with_a_class_above_it(app: Application) {
+    let org = org(true).await;
+    let mut values = serde_json::Map::new();
+    values.insert("confidentiality_data".to_owned(), json!("V2"));
+    values.insert("confidentiality_code".to_owned(), json!("V2"));
+    values.insert("confidentiality_docs".to_owned(), json!("V3"));
+    app::bundles::software_catalog::meta::store("component:default/portal", &values)
+        .await
+        .expect("store");
+    let (status, body) = change(&app, &org.lead, json!({ "metadata.title": "Neu" }), true).await;
+    assert_eq!(status, 403, "{body}");
+    assert!(body.to_string().contains("held"), "{body}");
 }

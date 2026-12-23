@@ -36,8 +36,40 @@ pub struct BoardCard {
     pub id: u64,
     pub work_item_id: u64,
     pub column_id: u64,
+    pub lane_id: Option<u64>,
     pub part: String,
     pub state: String,
+    /// The place in a queue lane, 1 first (#28); `None` unranked.
+    pub rank: Option<i32>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A lane (row) of board `board_id`, in `position` order (#27).
+#[model(table = "board_lanes")]
+pub struct BoardLane {
+    pub id: u64,
+    pub board_id: u64,
+    pub position: i32,
+    pub name: String,
+    /// A priority queue: its cards are ordered by rank (#28, BRD-02).
+    pub queue: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A merged cell of board `board_id` (#27, BRD-01): the rectangle between
+/// two lanes and two columns, with a WIP limit of its own.
+#[model(table = "board_cells")]
+pub struct BoardCell {
+    pub id: u64,
+    pub board_id: u64,
+    pub name: String,
+    pub lane_from_id: u64,
+    pub lane_to_id: u64,
+    pub column_from_id: u64,
+    pub column_to_id: u64,
+    pub wip_limit: Option<i32>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

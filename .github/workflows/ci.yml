@@ -15,7 +15,6 @@ on:
 
 permissions:
     contents: read
-    packages: read
 
 concurrency:
     group: ci-${{ github.ref }}
@@ -31,9 +30,6 @@ jobs:
         name: Detect changes
         runs-on: ubuntu-latest
         timeout-minutes: 30
-        permissions:
-            contents: read
-            packages: write # the mirror copy (last step)
         outputs:
             code: ${{ steps.scope.outputs.code }}
             base: ${{ steps.scope.outputs.base }}
@@ -89,59 +85,6 @@ jobs:
                   else
                     echo "code=false" >> "$GITHUB_OUTPUT"
                   fi
-            # Every container image comes from ghcr.io (okf/ops/docker.md, "Image
-            # sources"): the upstream references in .github/mirror-images.txt are
-            # copied, digest for digest, to ghcr.io/ulb-better-erp/mirror. Only a
-            # digest the mirror does not have yet is fetched upstream (once per new
-            # or bumped image); every other run only checks the mirror.
-            - name: Mirror external images to ghcr.io
-              if: steps.scope.outputs.code == 'true'
-              env:
-                  GH_TOKEN: ${{ github.token }}
-                  MIRROR: ghcr.io/ulb-better-erp/mirror
-              run: |
-                  set -euo pipefail
-                  # crane copies manifests byte for byte, so the digest stays the
-                  # upstream one (skopeo --preserve-digests refuses Docker manifest
-                  # lists that ghcr.io would store as OCI, airflow on 2026-12-17).
-                  # go install checks the module against the Go checksum database.
-                  GOBIN="$RUNNER_TEMP/bin" go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
-                  crane="$RUNNER_TEMP/bin/crane"
-                  echo "$GH_TOKEN" | "$crane" auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-                  # Same parsing as tests/image_sources.rs: "#" starts a comment, blank lines and CR are dropped.
-                  sed -e 's/#.*//' -e 's/\r//' -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' .github/mirror-images.txt | grep -v '^$' > mirror-list.txt || true
-                  while read -r source; do
-                    name_tag="${source%@*}"
-                    digest="${source#*@}"
-                    host="${name_tag%%/*}"
-                    case "$host" in
-                      mirror.gcr.io|docker.io|quay.io|registry.k8s.io|ghcr.io) ;;
-                      *) echo "::error::.github/mirror-images.txt: $source: source host $host is not allowed"; exit 1 ;;
-                    esac
-                    last="${name_tag##*/}"
-                    name="${name_tag%/*}/${last%%:*}"
-                    path="${name_tag#*/}"
-                    target="$MIRROR/$path"
-                    if out=$("$crane" manifest "$MIRROR/${path%:*}@$digest" 2>&1 > /dev/null); then
-                      echo "present: $target@$digest"
-                      continue
-                    fi
-                    # Only a missing image is fetched upstream; any other answer (auth, outage) fails here.
-                    if ! echo "$out" | grep -qiE 'manifest.unknown|not.found|name.unknown|denied'; then
-                      echo "::error::cannot check $target@$digest on ghcr.io: $out"; exit 1
-                    fi
-                    for attempt in 1 2 3 4 5; do
-                      if "$crane" copy "$name@$digest" "$target"; then
-                        break
-                      fi
-                      [ "$attempt" = 5 ] && { echo "::error::copy of $source failed"; exit 1; }
-                      sleep $((attempt * 30))
-                    done
-                    copied=$("$crane" digest "$target")
-                    if [ "$copied" != "$digest" ]; then
-                      echo "::error::$target has digest $copied, not the upstream $digest"; exit 1
-                    fi
-                  done < mirror-list.txt
 
     docs:
         name: Fragments and OKF log
@@ -275,6 +218,12 @@ jobs:
                     git diff --no-renames --name-only "$BASE" HEAD > changed-files.txt
                   fi
                   cargo xtask version-change "$head_ref" "$author" VERSION changed-files.txt
+                  # The release pull request (it changes VERSION) merges only with its whole
+                  # scope tested (okf/requirements/acceptance.md): checked again in the queue.
+                  if grep -qx VERSION changed-files.txt; then
+                    git ls-files > scope-files.txt
+                    cargo xtask release-scope scope-files.txt
+                  fi
             - name: A change of a central list stays alone (central-lists.txt)
               if: github.event_name == 'pull_request'
               env:
@@ -346,10 +295,7 @@ jobs:
         timeout-minutes: 30
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -382,11 +328,18 @@ jobs:
             # every instrumented binary in the target directory, including stale
             # ones restored by the cache, whose old line maps count as uncovered.
             - name: Tests with line coverage
+              # The libtest lines go to rust-tests.log for the job "Requirement results".
               run: |
+                  set -o pipefail
                   cargo llvm-cov clean --workspace
-                  cargo llvm-cov --workspace --no-report
-                  cargo llvm-cov --no-report -p ulb-better-erp --features zone-v3 --test zones_v3 --test proxies_v3
+                  cargo llvm-cov --workspace --no-report | tee rust-tests.log
+                  cargo llvm-cov --no-report -p ulb-better-erp --features zone-v3 --test zones_v3 --test proxies_v3 | tee -a rust-tests.log
                   cargo llvm-cov report --json --summary-only --output-path coverage.json
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: requirement-results-rust
+                  path: rust-tests.log
+                  retention-days: 7
             - name: Documentation tests (not instrumented on stable Rust)
               run: cargo test --workspace --doc
             - name: Coverage of the changed files and of the workspace (coverage-floors.txt)
@@ -452,10 +405,7 @@ jobs:
         timeout-minutes: 30
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -504,6 +454,8 @@ jobs:
                   cat server.log; exit 1
             - name: Run Playwright
               working-directory: e2e
+              env:
+                  PLAYWRIGHT_JSON_OUTPUT_FILE: results-n.json
               run: |
                   npm ci
                   npx playwright install --with-deps --only-shell chromium
@@ -596,7 +548,13 @@ jobs:
                   ZONE_V3_ALLOWED_IPS: 127.0.0.1/32, ::1/128
                   ZONE_N_URL: http://localhost:8001
                   ZONE_N_API_TOKEN_FILE: ${{ github.workspace }}/tests/fixtures/zone-n-api-token
+                  PLAYWRIGHT_JSON_OUTPUT_FILE: results-v3.json
               run: npx playwright test --trace off
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: requirement-results-e2e
+                  path: e2e/results-*.json
+                  retention-days: 7
             - if: failure()
               run: cat server.log server-demo.log server-v3.log 2> /dev/null || true
             - if: failure()
@@ -605,6 +563,33 @@ jobs:
                   name: playwright-report
                   path: e2e/playwright-report
                   retention-days: 7
+
+    # Only a test that ran green proves its criterion (okf/requirements/acceptance.md):
+    # the reports of the Rust tests and both Playwright runs against the acceptance rows.
+    requirement-results:
+        name: Requirement results
+        needs: [changes, rust, e2e]
+        if: needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - name: Toolchain from rust-toolchain.toml
+              run: rustup show active-toolchain || rustup toolchain install
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+              with:
+                  pattern: requirement-results-*
+                  path: reports
+                  merge-multiple: true
+            - name: Every test criterion has a green tagged test, no tagged test is red
+              run: |
+                  git ls-files > tracked.txt
+                  cargo xtask requirement-results tracked.txt reports/rust-tests.log reports/results-n.json reports/results-v3.json
 
     # MIG-05 (okf/ops/migrations.md): the database of the last release, with
     # demo data, upgrades to this code. Fresh migration and a second run that
@@ -617,10 +602,7 @@ jobs:
         timeout-minutes: 45
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -722,28 +704,26 @@ jobs:
     # the daily full run runs all of them, without selection on Saturday, and
     # a release needs it green. A missed mutant fails the entry; a timeout
     # does not, since a slow runner says nothing about the test.
-    # The test map and the number of shards: one shard per 12 mutants on the
-    # changed lines, at most 8; none without a mutant.
+    # The test map and the shards: one per 10 mutants on the changed lines, at
+    # most 10, the rest left to the nightly (.github/scripts/mutation-queue-shards.sh).
     mutation-map:
         name: Mutation (changed lines, test map)
         needs: changes
         if: github.event_name == 'merge_group' && needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        # Map and shards together below the queue's check timeout of 60
-        # minutes (.github/rulesets/main.json; crates/xtask/tests/mutation_selection.rs).
-        timeout-minutes: 15
+        # Map and shards below the queue's 60-minute check timeout (mutation_selection.rs);
+        # the nightly fails above 3/4 of it (job queue-budget, queue_map_budget.rs).
+        timeout-minutes: 20
         outputs:
             mutants: ${{ steps.plan.outputs.mutants }}
             shards: ${{ steps.plan.outputs.shards }}
+            total: ${{ steps.plan.outputs.total }}
         env:
-            # Listing counts as a cargo-mutants call (crates/xtask/tests/mutation_workflow.rs).
+            # Memory limit as in mutation.yml for every program this job starts.
             CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=4294967296 --
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -768,22 +748,7 @@ jobs:
               id: plan
               env:
                   BASE: ${{ needs.changes.outputs.base }}
-              run: |
-                  git diff "$BASE" HEAD -- '*.rs' ':!src/zones/' > queue.diff
-                  touch mutants.txt
-                  if [ -s queue.diff ]; then
-                    cargo mutants --list --in-diff queue.diff --workspace > mutants.txt || cargo xtask mutants-exit $?
-                  fi
-                  mutants=$(wc -l < mutants.txt)
-                  shards=$(( (mutants + 11) / 12 )); [ "$shards" -le 8 ] || shards=8
-                  echo "$mutants mutants in $shards shards"
-                  echo "mutants=$mutants" >> "$GITHUB_OUTPUT"
-                  if [ "$shards" -gt 0 ]; then
-                    list=$(seq -s, 0 $((shards - 1)))
-                    echo "shards=[$list]" >> "$GITHUB_OUTPUT"
-                  else
-                    echo "shards=[]" >> "$GITHUB_OUTPUT"
-                  fi
+              run: bash .github/scripts/mutation-queue-shards.sh
             # As in mutation.yml (job test-map), on the tree of the merge group.
             - name: Coverage of every test program
               if: steps.plan.outputs.mutants != '0'
@@ -791,7 +756,7 @@ jobs:
             - name: The test map
               if: steps.plan.outputs.mutants != '0'
               run: |
-                  cargo xtask test-map messages.json profiles "$PWD" test-map.tsv
+                  cargo xtask test-map messages.json profiles "$PWD" test-map.tsv mutants.json
                   grep -c '^target' test-map.tsv
                   grep '^target.*always$' test-map.tsv || true
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -808,11 +773,11 @@ jobs:
         needs: [changes, mutation-map]
         if: github.event_name == 'merge_group' && needs.mutation-map.outputs.mutants != '0' && needs.mutation-map.result == 'success'
         runs-on: ubuntu-latest
-        timeout-minutes: 40
+        timeout-minutes: 35
         strategy:
             fail-fast: true
-            # At most 8 runners of twenty (crates/xtask/tests/mutation_workflow.rs).
-            max-parallel: 8
+            # At most 10 runners of twenty (mutation_workflow.rs; queue_shards.rs).
+            max-parallel: 10
             matrix:
                 # Set by the job mutation-map.
                 shard: ${{ fromJSON(needs.mutation-map.outputs.shards) }}
@@ -821,10 +786,7 @@ jobs:
             CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=4294967296 --
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -858,20 +820,85 @@ jobs:
             - name: Mutate the changed lines (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
               env:
                   SHARD: ${{ matrix.shard }}
-                  TOTAL: ${{ strategy.job-total }}
+                  # All slices of the plan, also those left to the nightly.
+                  TOTAL: ${{ needs.mutation-map.outputs.total }}
                   CARGO_INCREMENTAL: 1
               # A missed mutant on a changed line fails, a timeout does not (mutants-exit --missed-fails).
-              # --timeout as in mutation.yml: an endless loop costs 10 minutes, not 5 x baseline (#758).
+              # --timeout 600 as in mutation.yml (#758); --baseline skip: the whole suite outgrew it (mutation_baseline.rs).
               run: >-
-                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 600
+                  cargo-mutants mutants --in-diff queue.diff --workspace --shard "$SHARD/$TOTAL" --sharding round-robin --no-shuffle --timeout 600 --baseline skip
                   || cargo xtask mutants-exit $? --missed-fails
 
-    image:
-        name: Image
+    # The two images build side by side, each on its own runner: one after the
+    # other they took 40 to 51 of the queue's 60 minutes (2026-12-22), most of
+    # it fat LTO on one core. Each build checks its size at once; an image over
+    # the budget showed only after both builds, six times that day
+    # (crates/xtask/tests/image_jobs.rs).
+    image-build:
+        name: Image build (zone ${{ matrix.zone }})
         needs: changes
         if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
-        timeout-minutes: 60
+        timeout-minutes: 40
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - zone: n
+                      tag: ulb-better-erp:ci
+                      features: ''
+                      cache: buildkit # BuildKit's default scope
+                    # Zone V3 (#160): the same Dockerfile with the V3 feature.
+                    - zone: v3
+                      tag: ulb-better-erp-v3:ci
+                      features: zone-v3
+                      cache: v3
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+              with:
+                  persist-credentials: false
+            - name: hadolint
+              if: matrix.zone == 'n'
+              run: docker run --rm -i ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d hadolint --failure-threshold warning - < Dockerfile
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+              with:
+                  # BuildKit from the mirror, not Docker Hub (tests/image_sources.rs).
+                  driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+            - name: Build the image
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+              with:
+                  context: .
+                  load: true
+                  push: false
+                  build-args: FEATURES=${{ matrix.features }}
+                  tags: ${{ matrix.tag }}
+                  cache-from: type=gha,scope=${{ matrix.cache }}
+                  cache-to: type=gha,mode=max,scope=${{ matrix.cache }}
+            - name: Entry point, user, health check and size budget
+              env:
+                  TAG: ${{ matrix.tag }}
+              run: |
+                  docker image inspect "$TAG" > inspect.json
+                  jq '.[0].Size' inspect.json
+                  cargo xtask image-check inspect.json budgets.json
+            - name: The image for the job "Image"
+              env:
+                  TAG: ${{ matrix.tag }}
+              run: docker save "$TAG" -o built-image.tar
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: image-${{ matrix.zone }}
+                  path: built-image.tar
+                  if-no-files-found: error
+                  overwrite: true
+                  retention-days: 3 # a re-run of only the job Image needs them
+
+    image:
+        name: Image
+        needs: [changes, image-build]
+        if: needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
         env:
             # Pinned by digest; the CLI image instead of a third-party action.
             TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
@@ -879,44 +906,16 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
               with:
                   persist-credentials: false
-            - name: Log in to ghcr.io (mirror images, okf/ops/docker.md)
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-            - name: hadolint
-              run: docker run --rm -i ghcr.io/hadolint/hadolint:v2.16.1@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d hadolint --failure-threshold warning - < Dockerfile
-            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
               with:
-                  # BuildKit from the ghcr.io mirror (tests/image_sources.rs).
-                  driver-opts: image=ghcr.io/ulb-better-erp/mirror/moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-            - name: Build the image
-              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-              with:
-                  context: .
-                  load: true
-                  push: false
-                  tags: ulb-better-erp:ci
-                  cache-from: type=gha
-                  cache-to: type=gha,mode=max
-            # Zone V3 (#160): the same Dockerfile with the V3 feature; the cache
-            # mounts of the build above make it a rebuild of the app crate only.
-            - name: Build the zone V3 image
-              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-              with:
-                  context: .
-                  load: true
-                  push: false
-                  build-args: FEATURES=zone-v3
-                  tags: ulb-better-erp-v3:ci
-                  cache-from: type=gha,scope=v3
-                  cache-to: type=gha,mode=max,scope=v3
-            - name: Entry point, user, health check and size budget
+                  pattern: image-*
+                  path: built-images
+            - name: Load both images
               run: |
-                  for image in ulb-better-erp:ci ulb-better-erp-v3:ci; do
-                    docker image inspect "$image" > inspect.json
-                    jq '.[0].Size' inspect.json
-                    cargo xtask image-check inspect.json budgets.json
+                  for tar in built-images/image-n/built-image.tar built-images/image-v3/built-image.tar; do
+                    docker load -i "$tar"
                   done
+                  rm -r built-images
             - name: No shell in the images, the CLI answers
               run: |
                   # Each zone starts only with its own settings: none in N; in V3 the networks, N's address and N's token (#159).
@@ -971,6 +970,7 @@ jobs:
                   # The demo with Keycloak (compose.keycloak.yaml, okf/ops/keycloak-demo.md).
                   docker compose -f compose.yaml -f compose.keycloak.yaml --env-file demo.env config --format json > compose-kc.json
                   cargo xtask compose-limits compose-kc.json budgets.json
+                  cargo xtask compose-secrets compose-kc.json
                   cargo xtask compose-zones compose-kc.json
             # #597: every service of every Compose file, all profiles (okf/ops/docker.md).
             # --no-env-resolution keeps each env_file's path, which the check
@@ -1006,7 +1006,8 @@ jobs:
                     python3 tests/live/smoke.py ws://127.0.0.1:8000 live-key live-secret -- docker compose $args exec -T app /ulb live:check
                     rm live-key live-secret
                     # The app runs as the runtime login, which cannot touch the log's trigger (#147).
-                    docker compose $args exec -T db sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
+                    # As the app user: the URL is its file (0400, #598); root has no capability to read it (#597).
+                    docker compose $args exec -T --user 65532 db sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
                     docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
                     docker compose $args down
                     echo "::endgroup::"
@@ -1097,7 +1098,7 @@ jobs:
                   done
                   cargo xtask compose-state ps.json || { docker compose --profile v3 logs --no-color; exit 1; }
                   # Zone V3 runs as its own runtime login too (#147).
-                  docker compose --profile v3 exec -T db-v3 sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
+                  docker compose --profile v3 exec -T --user 65532 db-v3 sh -c 'psql -q "$(sed "s/@[^:]*:/@127.0.0.1:/" /run/ulb-secrets/runtime_database_url)"' < tests/sql/runtime-role-check.sql
                   # The host is admitted (default ZONE_V3_ALLOWED_IPS = gateway of the V3 network).
                   curl -fsS http://localhost:8003/up
                   curl -fsS -o /dev/null http://localhost:8003/login
@@ -1113,17 +1114,17 @@ jobs:
                   done
                   targets="app-v3:8000 db-v3:5432 proxy-v3:8080 $app_ip:8000 $db_ip:5432 $proxy_ip:8080 172.30.230.1:8003 172.30.231.1:8003"
                   probe='for t in $0; do h=${t%:*}; p=${t##*:}; if nc -z -w 3 "$h" "$p" 2> /dev/null; then echo "reached $t"; else echo "blocked $t"; fi; done'
-                  from_n=$(docker run --rm --network ulb-zone-n ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d sh -c "$probe" "$targets")
+                  from_n=$(docker run --rm --network ulb-zone-n mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d sh -c "$probe" "$targets")
                   echo "$from_n"
                   if echo "$from_n" | grep -q '^reached'; then echo "::error::zone N reaches zone V3"; exit 1; fi
                   # Control: inside zone V3 the same probe reaches the services, so "blocked" above means something.
-                  from_v3=$(docker run --rm --network ulb-zone-v3 ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d sh -c "$probe" "app-v3:8000 db-v3:5432 $app_ip:8000 $db_ip:5432")
+                  from_v3=$(docker run --rm --network ulb-zone-v3 mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d sh -c "$probe" "app-v3:8000 db-v3:5432 $app_ip:8000 $db_ip:5432")
                   echo "$from_v3"
                   if echo "$from_v3" | grep -q '^blocked'; then echo "::error::the control probe inside zone V3 failed"; exit 1; fi
                   # A client inside the V3 network but outside the admitted addresses forges the gateway's address:
                   # through the proxy (Caddy replaces the header) and directly at the app (not a trusted proxy).
                   for url in http://proxy-v3:8080/login http://app-v3:8000/login; do
-                    status=$(docker run --rm --network ulb-zone-v3 ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d \
+                    status=$(docker run --rm --network ulb-zone-v3 mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d \
                       wget -S -q -O /dev/null --header 'Host: localhost:8003' --header 'X-Forwarded-For: 172.30.231.1' "$url" 2>&1 | awk '/HTTP\//{print $2; exit}')
                     echo "$url with forged X-Forwarded-For: $status"
                     if [ "$status" != 403 ]; then echo "::error::$url admitted a forged X-Forwarded-For"; exit 1; fi
@@ -1206,11 +1207,22 @@ jobs:
                   docker compose -f compose.yaml -f compose.bi.yaml --profile demo config --format json > compose-bi.json
                   cargo xtask compose-zones compose-bi.json
                   cargo xtask bi-compose compose-bi.json budgets.json
-            # Every image comes from the ghcr.io mirror (tests/image_sources.rs).
-            - name: Log in to ghcr.io (mirror images, okf/ops/docker.md)
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            # The one image only Docker Hub has (tests/image_sources.rs): kept in
+            # the Actions cache by digest, so a Docker Hub outage (2026-12-16)
+            # blocks the job only until one pull has succeeded.
+            - name: Cache the images only Docker Hub has
+              uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+              with:
+                  path: hub-images.tar
+                  key: hub-images-${{ hashFiles('compose.bi.yaml') }}
+            - name: Load or pull the images only Docker Hub has
+              run: |
+                  images=$(grep -o 'docker\.io/[^ ]*' compose.bi.yaml | sort -u)
+                  if [ -f hub-images.tar ]; then docker load -i hub-images.tar; exit 0; fi
+                  for image in $images; do
+                    for attempt in 1 2 3 4 5; do docker pull "$image" && break; [ "$attempt" = 5 ] && exit 1; sleep 30; done
+                  done
+                  docker save -o hub-images.tar $images
             - name: The BI stack starts healthy and keeps its separations
               run: |
                   args="-f compose.yaml -f compose.bi.yaml"
@@ -1223,7 +1235,23 @@ jobs:
     gate:
         name: CI Gate
         if: always()
-        needs: [changes, docs, rust, frontend, e2e, upgrade, mutation-map, mutation, image, bi, security, conflicts]
+        needs:
+            [
+                changes,
+                docs,
+                rust,
+                frontend,
+                e2e,
+                requirement-results,
+                upgrade,
+                mutation-map,
+                mutation,
+                image-build,
+                image,
+                bi,
+                security,
+                conflicts,
+            ]
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:

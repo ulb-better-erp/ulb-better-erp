@@ -97,7 +97,8 @@ spec:
 
 /// The fake with the recorded deliveries asked from the first start of
 /// today (system time; the start is midnight UTC, so it is the same for
-/// the whole day).
+/// the whole day) and from those of the next two days: midnight may pass
+/// between this call and the read, also for the test that travels a day.
 fn with_gitlab() -> Application {
     let now = i64::try_from(
         std::time::SystemTime::now()
@@ -110,14 +111,17 @@ fn with_gitlab() -> Application {
     let text = std::fs::read_to_string(CASSETTE).expect("cassette");
     let recorded: Value = serde_json::from_str(&text).expect("json");
     let after = recorded["after"].as_str().expect("after");
-    let moved = text.replace(&encode(after), &encode(&iso8601(first_start(now))));
-    // One file per call: tests run in parallel and may start in the same
+    // One file per call and day: tests run in parallel and may start in the same
     // millisecond, and a reader must never see another test's half-written file.
     static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("metrics-delivery-{}-{call}.json", std::process::id()));
-    std::fs::write(&path, moved).expect("write");
-    fake_gitlab::fresh(&["healthy", path.to_str().expect("path")])
+    let [today, tomorrow, after_it] = [now, now + DAY_MS, now + 2 * DAY_MS].map(|day| {
+        let start = first_start(day);
+        let path = std::env::temp_dir().join(format!("metrics-delivery-{}-{call}-{start}.json", std::process::id()));
+        std::fs::write(&path, text.replace(&encode(after), &encode(&iso8601(start)))).expect("write");
+        path.to_str().expect("path").to_owned()
+    });
+    fake_gitlab::fresh(&["healthy", &today, &tomorrow, &after_it])
 }
 
 fn command(name: &str) -> &'static Command {
@@ -221,9 +225,8 @@ fn portal() -> Value {
     json!({ "namespace": "default", "name": "portal" })
 }
 
-// req: KPI-01.1
 #[laravel::test(app = with_gitlab)]
-async fn a_read_takes_the_production_deliveries_of_the_services_linked_projects(_app: Application) {
+async fn a_read_takes_the_production_deliveries_of_the_services_linked_projects_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     let report = read().await.expect("read");
     // 101 and 103 read, 102 refused by GitLab (no answer recorded), the
@@ -306,9 +309,8 @@ async fn recent_deliveries() {
         .expect("store");
 }
 
-// req: KPI-01.1, KPI-01.2
 #[laravel::test(app = with_gitlab)]
-async fn the_metrics_read_in_plain_words_with_what_they_rest_on(app: Application) {
+async fn the_metrics_read_in_plain_words_with_what_they_rest_on_req_kpi_01_2_3b9f(app: Application) {
     let org = org().await;
     recent_deliveries().await;
     let (status, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
@@ -346,9 +348,8 @@ async fn the_metrics_read_in_plain_words_with_what_they_rest_on(app: Application
     );
 }
 
-// req: KPI-02.1
 #[laravel::test(app = with_gitlab)]
-async fn only_holders_of_the_view_key_on_the_owning_team_see_a_service(app: Application) {
+async fn only_holders_of_the_view_key_on_the_owning_team_see_a_service_req_kpi_02_1_e9d6(app: Application) {
     let org = org().await;
     recent_deliveries().await;
     // The department head sees the portal; the data system is V3, which
@@ -390,9 +391,8 @@ async fn only_holders_of_the_view_key_on_the_owning_team_see_a_service(app: Appl
     assert_eq!(status, 200);
 }
 
-// req: KPI-02.1
 #[laravel::test(app = with_gitlab)]
-async fn the_page_shows_the_first_service_and_refuses_a_hidden_one(app: Application) {
+async fn the_page_shows_the_first_service_and_refuses_a_hidden_one_req_kpi_02_1_e9d6(app: Application) {
     let org = org().await;
     recent_deliveries().await;
     app.get("/service-metrics")
@@ -464,9 +464,8 @@ fn grafana_settings() -> grafana::Settings {
     .expect("configured")
 }
 
-// req: KPI-01.3, KPI-03.1
 #[laravel::test(app = with_gitlab)]
-async fn grafanas_availability_and_response_time_show_beside_dora(app: Application) {
+async fn grafanas_availability_and_response_time_show_beside_dora_req_kpi_01_3_1bc1(app: Application) {
     let org = org().await;
     // Not configured: no Grafana, nothing to read.
     assert!(matches!(app::bundles::metrics_reports::grafana::connect(), Ok(None)));
@@ -476,18 +475,21 @@ async fn grafanas_availability_and_response_time_show_beside_dora(app: Applicati
         refuse: std::sync::atomic::AtomicBool::new(false),
         seen: std::sync::Mutex::new(Vec::new()),
     };
+    link_grafana().await;
     let report = app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
         .await
         .expect("read");
-    // Both services with an owning team are asked, each by its own name.
-    assert_eq!((report.services, report.failed.len()), (2, 0));
+    // Both services with an owning team are linked; the portal is asked by
+    // its name, the data system (V3) is held: no transfer above the
+    // clearance (V2) and never V3 in zone N (#369).
+    assert_eq!((report.services, report.held, report.failed.len()), (1, 1, 0));
     let seen = fake.seen.lock().expect("seen").clone();
     assert!(
         seen.iter().any(|path| path.contains("service%3D%22portal%22")),
         "{seen:?}"
     );
     assert!(
-        seen.iter().any(|path| path.contains("service%3D%22data%22")),
+        !seen.iter().any(|path| path.contains("service%3D%22data%22")),
         "{seen:?}"
     );
     let (status, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
@@ -500,10 +502,81 @@ async fn grafanas_availability_and_response_time_show_beside_dora(app: Applicati
     let report = app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
         .await
         .expect("read");
-    assert_eq!(report.failed.len(), 2);
+    assert_eq!(report.failed.len(), 1);
     let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
     assert_eq!(body["health"]["availability_permille"], 996);
     assert_eq!(body["health"]["problem"], "Grafana refused the token (403)");
+}
+
+/// Whatever holds a service's read (unlinked, a lowered clearance, a raised
+/// class), its last values are never shown as current: the hold is its
+/// problem until a read succeeds again (#369, final review).
+#[laravel::test(app = with_gitlab)]
+async fn values_read_before_a_hold_are_never_shown_as_current(app: Application) {
+    let org = org().await;
+    let fake = FakeGrafana {
+        refuse: std::sync::atomic::AtomicBool::new(false),
+        seen: std::sync::Mutex::new(Vec::new()),
+    };
+    link_grafana().await;
+    app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
+        .await
+        .expect("read");
+    let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+    assert_eq!(body["health"]["problem"], Value::Null);
+    let holds = ["unlinked", "clearance lowered"];
+    for hold in holds {
+        link_grafana().await;
+        match hold {
+            "unlinked" => laravel::db::query!(
+                "DELETE FROM data_connection_links WHERE kind = 'grafana' AND service = 'system:default/portal'"
+            )
+            .statement()
+            .await
+            .expect("unlink"),
+            _ => laravel::db::query!("UPDATE data_connections SET cleared_up_to = 'V1' WHERE kind = 'grafana'")
+                .statement()
+                .await
+                .expect("lower"),
+        };
+        let report = app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
+            .await
+            .expect("read");
+        assert!(report.held >= 1, "{hold}: {report:?}");
+        let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+        let problem = body["health"]["problem"].as_str().unwrap_or_default().to_owned();
+        assert!(problem.starts_with("held:"), "{hold}: {body}");
+        assert_eq!(body["health"]["availability_permille"], 996, "{hold}: last values stay");
+    }
+    // Linked and cleared again: the next read is current.
+    link_grafana().await;
+    app::bundles::metrics_reports::grafana::read(&fake, &grafana_settings())
+        .await
+        .expect("read");
+    let (_, body) = both(&app, &org.head, "metrics_reports.show", &portal()).await;
+    assert_eq!(body["health"]["problem"], Value::Null);
+}
+
+/// Clears `grafana` for V2 and links both services with an owning team to
+/// it, as two holders of `data_access.connections.clear` would (#369).
+async fn link_grafana() {
+    let now = laravel::now().timestamp();
+    laravel::db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) VALUES ('grafana', 'V2', {now}, {now})
+         ON CONFLICT (kind) DO UPDATE SET cleared_up_to = EXCLUDED.cleared_up_to"
+    )
+    .statement()
+    .await
+    .expect("clear");
+    for service in ["system:default/portal", "system:default/data"] {
+        laravel::db::query!(
+            "INSERT INTO data_connection_links (kind, service, created_at, updated_at) VALUES ('grafana', {service}, {now}, {now})
+             ON CONFLICT (kind, service) DO NOTHING"
+        )
+        .statement()
+        .await
+        .expect("link");
+    }
 }
 
 /// A Grafana on the loopback: it answers every instant query with one
@@ -589,9 +662,8 @@ fn with_grafana() -> Application {
         .create()
 }
 
-// req: KPI-03.1
 #[laravel::test(app = with_grafana)]
-async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token(app: Application) {
+async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token_req_kpi_03_1_6741(app: Application) {
     let server = GRAFANA_SERVER.get().expect("server");
     let org = org().await;
     // A new connection kind starts cleared for V1: nothing is asked.
@@ -604,11 +676,23 @@ async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token(app
     .statement()
     .await
     .expect("clear");
+    // Cleared, but no service linked yet: nothing is asked (#369).
     let report = app::bundles::metrics_reports::grafana::run()
         .await
         .expect("run")
         .expect("read");
-    assert_eq!((report.services, report.failed), (2, Vec::<String>::new()));
+    assert_eq!((report.services, report.held), (0, 2), "{report:?}");
+    assert!(server.seen.lock().expect("seen").is_empty());
+    link_grafana().await;
+    let report = app::bundles::metrics_reports::grafana::run()
+        .await
+        .expect("run")
+        .expect("read");
+    // The data system (V3) stays held.
+    assert_eq!(
+        (report.services, report.held, report.failed),
+        (1, 1, Vec::<String>::new())
+    );
     assert!(
         server
             .seen
@@ -626,7 +710,7 @@ async fn the_hourly_grafana_read_waits_for_the_clearance_and_sends_the_token(app
         .expect("run")
         .expect("read");
     server.redirect.store(false, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(report.failed.len(), 2, "{report:?}");
+    assert_eq!(report.failed.len(), 1, "{report:?}");
     assert!(
         report
             .failed
@@ -674,9 +758,8 @@ async fn old_and_new_rows(now: i64) {
     store_read(999, "elsewhere/kept", &read, now, now).await.expect("store");
 }
 
-// req: KPI-01.1
 #[laravel::test(app = with_gitlab)]
-async fn a_read_forgets_what_finished_before_the_kept_days(_app: Application) {
+async fn a_read_forgets_what_finished_before_the_kept_days_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     old_and_new_rows(now_ms()).await;
     read().await.expect("read");
@@ -704,6 +787,16 @@ async fn a_read_forgets_what_finished_before_the_kept_days(_app: Application) {
     assert_eq!(incidents, [82, 83, 84]);
 }
 
+/// Midnight UTC between the start of the application and the read moves the
+/// first start by a day: the CI run of 2026-12-23 00:00 failed on it.
+#[laravel::test(app = with_gitlab)]
+async fn the_recorded_deliveries_answer_a_read_after_midnight_too_req_kpi_01_1_ab94(app: Application) {
+    org().await;
+    app.travel(24.hours());
+    let report = read().await.expect("read");
+    assert_eq!(report.deployments, 3, "{:?}", report.failed);
+}
+
 async fn clear_gitlab(up_to: &str) {
     let now = laravel::now().timestamp();
     laravel::db::query!(
@@ -715,9 +808,8 @@ async fn clear_gitlab(up_to: &str) {
     .expect("clear");
 }
 
-// req: KPI-01.1
 #[laravel::test(app = with_gitlab)]
-async fn the_hourly_read_runs_only_cleared_configured_and_switched_on(_app: Application) {
+async fn the_hourly_read_runs_only_cleared_configured_and_switched_on_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     // Held while GitLab is cleared below the class of the work items (V2).
     clear_gitlab("V1").await;
@@ -734,17 +826,15 @@ async fn the_hourly_read_runs_only_cleared_configured_and_switched_on(_app: Appl
     assert!(run().await.expect("run").is_some());
 }
 
-// req: KPI-01.1
 #[laravel::test]
-async fn the_hourly_read_waits_for_gitlab_to_be_configured(_app: Application) {
+async fn the_hourly_read_waits_for_gitlab_to_be_configured_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     clear_gitlab("V2").await;
     assert!(run().await.expect("run").is_none());
 }
 
-// req: KPI-02.1
 #[laravel::test(app = with_gitlab)]
-async fn the_space_of_a_service_is_the_instance_and_an_unknown_one_is_404(_app: Application) {
+async fn the_space_of_a_service_is_the_instance_and_an_unknown_one_is_404_req_kpi_02_1_e9d6(_app: Application) {
     let org = org().await;
     let space = inventory::iter::<CommandSpace>
         .into_iter()
@@ -775,13 +865,78 @@ async fn the_space_of_a_service_is_the_instance_and_an_unknown_one_is_404(_app: 
     }
 }
 
-// req: KPI-01.1
 #[laravel::test(app = with_gitlab)]
-async fn the_hourly_job_stores_what_the_read_brings(_app: Application) {
+async fn the_hourly_job_stores_what_the_read_brings_req_kpi_01_1_ab94(_app: Application) {
     org().await;
     app::bundles::metrics_reports::sync::ReadDeliveries
         .dispatch_sync()
         .await
         .expect("job");
     assert_eq!(MetricsDeployment::query().count().await.expect("count"), 3);
+}
+
+/// Sets the classes of `reference`: data and, when given, KPIs (CLS-01).
+async fn classes_of(reference: &str, data: &str, kpi: Option<&str>) {
+    let mut values = meta::values_of(reference).await.expect("meta");
+    values.insert("confidentiality_data".to_owned(), json!(data));
+    match kpi {
+        Some(kpi) => values.insert("confidentiality_kpi".to_owned(), json!(kpi)),
+        None => values.remove("confidentiality_kpi"),
+    };
+    meta::store(reference, &values).await.expect("meta");
+}
+
+/// CLS-01.3: the KPI class decides who sees a service's metrics, on every
+/// door; the data class no longer does. A V3 data class with a V2 KPI
+/// class shows the metrics to who is cleared for V2; a V3 KPI class hides
+/// them like a missing service (zone N never shows V3).
+#[laravel::test(app = with_gitlab)]
+async fn the_kpi_class_decides_who_sees_a_services_metrics_req_cls_01_3_ef16(app: Application) {
+    let org = org().await;
+    recent_deliveries().await;
+    app::roles::give_root_role(
+        "Kennzahlen und V2",
+        |entry| entry.key == "metrics_reports.view" || entry.key == "data_access.read.v2",
+        org.member.id,
+        org.web.id,
+    )
+    .await
+    .expect("role");
+    classes_of("system:default/portal", "V3", Some("V2")).await;
+    let (status, listing) = both(&app, &org.member, "metrics_reports.index", &json!({})).await;
+    assert_eq!((status, names(&listing)), (200, vec!["portal".to_owned()]), "{listing}");
+    let (status, _) = both(&app, &org.member, "metrics_reports.show", &portal()).await;
+    assert_eq!(status, 200, "V2 KPIs of a service with V3 data");
+    app.get("/service-metrics?service=default/portal")
+        .acting_as(&org.member)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("metrics.service.name", "portal");
+
+    classes_of("system:default/portal", "V2", Some("V3")).await;
+    let missing = json!({ "namespace": "default", "name": "nothing" });
+    let (unknown, unknown_body) = both(&app, &org.member, "metrics_reports.show", &missing).await;
+    let (status, body) = both(&app, &org.member, "metrics_reports.show", &portal()).await;
+    assert_eq!(
+        (status, body),
+        (unknown, unknown_body),
+        "V3 KPIs hidden like a missing service"
+    );
+    let (status, listing) = both(&app, &org.member, "metrics_reports.index", &json!({})).await;
+    assert_eq!((status, listing), (200, json!({ "services": [] })));
+    let (status, listing) = both(&app, &org.head, "metrics_reports.index", &json!({})).await;
+    assert_eq!(
+        (status, names(&listing)),
+        (200, Vec::<String>::new()),
+        "also for the department head"
+    );
+
+    // Stored before the KPI class: the data class decides (CLS-01.2).
+    classes_of("system:default/portal", "V3", None).await;
+    let (status, _) = both(&app, &org.member, "metrics_reports.show", &portal()).await;
+    assert_eq!(status, 404);
+    classes_of("system:default/portal", "V2", None).await;
+    let (status, _) = both(&app, &org.member, "metrics_reports.show", &portal()).await;
+    assert_eq!(status, 200);
 }

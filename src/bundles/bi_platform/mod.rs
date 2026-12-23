@@ -8,22 +8,39 @@
 //!   everyone) reaches the class of every source. Hidden and missing
 //!   datasets answer the same `404`; lists leave hidden ones out without a
 //!   count.
-//! * **Register a dataset:** [`MANAGE`] on the root. Every dataset names at
-//!   least one source service of the catalog.
+//! * **Register a dataset:** [`MANAGE`] on the root; it names catalog services.
 //!
-//! The rules of what a dataset is are in the crate
-//! `ulb_bundle_bi_platform`; the data class of a service comes from
+//! Dataset rules: crate `ulb_bundle_bi_platform`; a service's data class:
 //! `crate::bundles::software_catalog::data_class` (#368).
 
+pub mod certified;
 mod commands;
+mod console;
 mod datasets;
 mod demo;
+pub mod deploy;
+pub mod git;
+pub mod llm;
 mod models;
+pub mod page;
+mod pipeline_commands;
+pub mod pipelines;
+pub mod semantic;
+mod writes;
+
+pub mod chat;
+mod chat_audit;
+mod command_lists;
+pub mod dashboards;
+pub mod query;
+pub mod warehouse;
 
 use ulb_core::{Classified, InformationClass};
 
-pub use datasets::{DatasetView, index, register, show, store, visible};
-pub use models::BiDataset;
+pub use command_lists::{DASHBOARD_READS, DASHBOARD_WRITES, UNGATED_READS};
+pub use datasets::{Access, DatasetView, access, index, register, show, store, visible};
+pub use models::{BiDashboard, BiDashboardVersion, BiDataset, BiLlmProvider, BiPipeline, BiPipelineVersion};
+pub use writes::{Write, writes};
 
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
@@ -37,7 +54,18 @@ pub const MANAGE: &str = "bi_platform.manage";
 /// Every read command of the bundle: each answers only through [`visible`]
 /// (`every_bi_read_command_declares_its_datasets` checks the list against
 /// the registry).
-pub const GATED_READS: [&str; 2] = ["bi_platform.datasets.index", "bi_platform.datasets.show"];
+pub const GATED_READS: [&str; 10] = [
+    "bi_platform.datasets.index",
+    "bi_platform.datasets.show",
+    "bi_platform.models.index",
+    "bi_platform.models.show",
+    "bi_platform.pipelines.index",
+    "bi_platform.pipelines.show",
+    "bi_platform.pipelines.export",
+    "bi_platform.pipelines.versions",
+    "bi_platform.pipelines.deployed",
+    "bi_platform.pipelines.diff",
+];
 
 inventory::submit! {
     BundleEntry {
@@ -55,6 +83,48 @@ inventory::submit! {
     }
 }
 
+inventory::submit! {
+    PermissionEntry {
+        key: pipelines::VIEW,
+        root_only: true,
+        description: "See the warehouse pipelines whose source services are within the clearance (PIPE-09).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: pipelines::AUTHOR,
+        root_only: true,
+        description: "Save versions of warehouse pipelines whose source services are within the clearance (PIPE-09).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: pipelines::PYTHON,
+        root_only: true,
+        description: "Save pipeline versions with Python nodes, in addition to authoring (PIPE-11).",
+    }
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: deploy::DEPLOY,
+        root_only: true,
+        description: "Deploy versions of warehouse pipelines that someone else saved (four eyes, PIPE-10).",
+    }
+}
+
+/// A pipeline names nodes, SQL and catalog services, never a person [D].
+impl Classified for BiPipeline {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// A version holds the file of a pipeline and its author's account id.
+impl Classified for BiPipelineVersion {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
 /// A dataset names a title and catalog services, never a person; its rows
 /// stay in the warehouse [D].
 impl Classified for BiDataset {
@@ -62,5 +132,46 @@ impl Classified for BiDataset {
 }
 
 inventory::submit! {
-    crate::registry::search::NotSearchable { bundle: KEY, reason: "datasets are found on the dashboards that use them (#413)" }
+    PermissionEntry {
+        key: dashboards::EDIT,
+        root_only: false,
+        description: "Save, restore and version the dashboards in the spaces of a team.",
+    }
 }
+
+/// A dashboard names a title and measures of the semantic layer; filter
+/// values in its spec are values of V2 gold tables at most.
+impl Classified for BiDashboard {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+impl Classified for BiDashboardVersion {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+inventory::submit! {
+    PermissionEntry {
+        key: llm::MANAGE_LLM,
+        root_only: true,
+        description: "Configure the LLM providers of the BI chat: endpoints, models, key files and budgets.",
+    }
+}
+
+/// A provider names an endpoint, models and the path of a key file; the
+/// key itself is never stored [D].
+impl Classified for BiLlmProvider {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+inventory::submit! {
+    crate::outbox::connections::KindSource { bundle: KEY, kinds: || Box::pin(llm::connection_kinds()), target: |kind| Box::pin(llm::connection_target(kind)) }
+}
+
+inventory::submit! {
+    crate::registry::search::NotSearchable { bundle: KEY, reason: "dashboards are listed on the BI page of a space (#414); datasets are found on the dashboards that use them" }
+}
+
+/// Reads of the bundle beside [`GATED_READS`] whose method is not `GET`
+/// (a tile query takes a JSON body): each answers only through [`visible`]
+/// as well (`every_bi_read_command_declares_its_datasets`).
+pub const GATED_POST_READS: [&str; 1] = ["bi_platform.query"];

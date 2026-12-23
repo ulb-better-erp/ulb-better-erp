@@ -9,19 +9,22 @@
 //!   so they cannot differ in rights or checks.
 //! * A [`Views`] entry is a bundle's page routes; the registry wraps them in
 //!   the bundle's switch.
-//! * A [`BundleEntry`] declares a bundle with its dependencies; every bundle
-//!   outside the core has an on/off switch per instance and per space.
+//! * A [`BundleEntry`] declares a bundle; each has a switch per instance and space.
 
 mod commands;
 mod console;
 pub mod demo;
+mod gate;
+pub mod lifecycle;
 pub mod limit;
 mod mcp;
 pub mod navigation;
 pub mod reader;
 mod rest;
 pub mod search;
+pub mod status;
 mod switches;
+pub mod tallies;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -170,6 +173,50 @@ pub struct ShowsNoPersons {
 }
 
 inventory::collect!(ShowsNoPersons);
+
+/// A command the in-app agent is never offered, whatever the allow-list
+/// says: its input carries a secret that must not reach a language model
+/// (PIPE-16.3). `tests/bi_pipeline_secrets.rs` checks that every command whose input
+/// names a secret value declares this.
+#[derive(Debug)]
+pub struct NeverForAgent {
+    /// The command's name.
+    pub command: &'static str,
+    /// Why a model must not call it.
+    pub reason: &'static str,
+}
+
+inventory::collect!(NeverForAgent);
+
+/// Whether the command `name` is declared [`NeverForAgent`].
+#[must_use]
+pub fn never_for_agent(name: &str) -> bool {
+    inventory::iter::<NeverForAgent>
+        .into_iter()
+        .any(|entry| entry.command == name)
+}
+
+/// A read command of a space whose answer is the same for every reader of
+/// that space: it depends on nothing the caller alone holds (a right, a
+/// membership, an own record), once persons are hidden
+/// (`org::without_persons`). Only such a read is offered to the in-app
+/// agent in a space, where everyone reads the answer (#1073). Declared
+/// next to the command after reading what it answers.
+#[derive(Debug)]
+pub struct SameForReaders {
+    /// The command's name.
+    pub command: &'static str,
+    /// Why every reader of the space gets the same answer.
+    pub reason: &'static str,
+}
+
+inventory::collect!(SameForReaders);
+
+/// Every [`SameForReaders`] declaration.
+#[must_use]
+pub fn same_for_readers() -> Vec<&'static SameForReaders> {
+    inventory::iter::<SameForReaders>.into_iter().collect()
+}
 
 /// Every [`ShowsNoPersons`] declaration.
 #[must_use]
@@ -465,17 +512,37 @@ fn view_param_problems(views: &[&'static Views]) -> Vec<String> {
     problems
 }
 
-/// Runs a command for `user`: refuses (`403`) a command other than `GET`
-/// for a read-only account (#159), counts every other write command against
-/// the account's limit (`429`, #237) and a command whose bundle is switched
-/// off for the instance (before any hook) or for the command's space (path,
-/// or the object's space through its hook, #205), then calls it. REST and MCP both come
-/// here.
+/// Runs a command for `user`: refuses (`403`) a command other than `GET` for a read-only
+/// account (#159), counts every other write command against the account's limit (`429`,
+/// #237), refuses a bundle switched off for the instance (before any hook) or for the
+/// command's space (path, or the object's space through its hook, #205) and input that
+/// breaks the schema (`422`, #882), then calls it. REST and MCP both come here.
 ///
 /// # Errors
 ///
 /// The refusal, the hook's `404`, or the command's own error.
 pub async fn execute(command: &'static Command, user: User, input: Map<String, Value>) -> laravel::Result<Value> {
+    execute_checked(command, user, input, None).await
+}
+
+/// A check a door adds just before the command runs, after every other one
+/// (the MCP door's clearance for a write, #369); an error stops the call.
+pub type BeforeRun = for<'a> fn(&'a Command, &'a Call) -> BeforeRunFuture<'a>;
+
+/// What a [`BeforeRun`] returns.
+pub type BeforeRunFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = laravel::Result<()>> + Send + 'a>>;
+
+/// [`execute`] with a door's own check before the command runs.
+///
+/// # Errors
+///
+/// As [`execute`], or the check's refusal.
+pub async fn execute_checked(
+    command: &'static Command,
+    user: User,
+    input: Map<String, Value>,
+    before: Option<BeforeRun>,
+) -> laravel::Result<Value> {
     if !may_run(&user, command) {
         return Err(read_only(command));
     }
@@ -508,6 +575,11 @@ pub async fn execute(command: &'static Command, user: User, input: Map<String, V
             return Err(space_switched_off(command.bundle, &off, call.user.id, space).await);
         }
     }
+    if let Some(before) = before {
+        before(command, &call).await?;
+    }
+    gate::check_input(command, &call)?;
+    lifecycle::enforce(command, call.user.id, &call.input).await?;
     (command.run)(call).await
 }
 

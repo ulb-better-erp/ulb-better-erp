@@ -28,6 +28,10 @@ GRANT CONNECT, CREATE ON DATABASE warehouse TO bi_pipeline;
 -- of this server, so it counts as this server's administrator, and
 -- nothing of the platform lives here.
 GRANT ducklake_superuser, pg_read_server_files, pg_write_server_files TO bi_pipeline;
+-- A node's query has limits too: no run holds the server for hours or
+-- fills its disk with temporary files (#376 review).
+ALTER ROLE bi_pipeline SET statement_timeout = '1h';
+ALTER ROLE bi_pipeline SET temp_file_limit = '20GB';
 -- Gold readers: read-only sessions, a time limit, a few connections. They
 -- get no file role and no DuckLake role (DuckLake ignores table grants,
 -- #376), so they read only the plain gold tables granted below.
@@ -60,3 +64,8 @@ SQL
 # grants only the tables (found 2026-12-13: commit failed with "permission
 # denied for schema ducklake").
 psql -v ON_ERROR_STOP=1 -U postgres -d warehouse -c 'GRANT CREATE ON SCHEMA ducklake TO ducklake_superuser;'
+# DuckLake keeps the snapshots of dropped and rebuilt tables for time
+# travel; the hourly sweep of the DAG factory expires the ones older than
+# this, so the rows of a V4-flagged artifact leave the disk too (B10, #376).
+# An hour, so a running task never loses the snapshot it reads.
+psql -v ON_ERROR_STOP=1 -U postgres -d warehouse -c "CALL ducklake.set_option('expire_older_than', '1 hour');"

@@ -36,8 +36,7 @@ test('the catalog lists the demo entities and filters by kind and words', async 
     await expect(list.getByRole('link', { name: '„OAI-Harvester“ öffnen' })).toBeVisible();
 });
 
-// req: CAT-05.1
-test('an entity shows its relations from both ends and its catalog-info.yaml', async ({ page }) => {
+test('an entity shows its relations from both ends and its catalog-info.yaml @CAT-05.1:4bde', async ({ page }) => {
     await page.goto('/catalog/component/default/opac');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('OPAC');
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -70,12 +69,11 @@ test('an entity whose file is gone stays as an orphan and says why', async ({ pa
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-// req: CAT-04.1
-test('the lead of the owning team edits the extra information of an entity', async ({ page }) => {
+test('the lead of the owning team edits the extra information of an entity @CAT-04.1:c47e', async ({ page }) => {
     await page.goto('/catalog/component/default/opac');
     const meta = page.getByRole('region', { name: 'Zusatzangaben' });
-    // One confidentiality class each for data, software code and documentation.
-    await expect(meta.getByRole('definition').filter({ hasText: 'V2' })).toHaveCount(1);
+    // One confidentiality class each for data, software code, KPIs (the data class unless set) and documentation.
+    await expect(meta.getByRole('definition').filter({ hasText: 'V2' })).toHaveCount(2);
     await expect(meta.getByRole('definition').filter({ hasText: 'V1' })).toHaveCount(2);
     await expect(meta.getByRole('definition').filter({ hasText: 'Team 1.1.1' })).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -83,6 +81,7 @@ test('the lead of the owning team edits the extra information of an entity', asy
     const form = meta.getByRole('form', { name: 'Zusatzangaben bearbeiten' });
     await expect(form.getByLabel('Vertraulichkeitsklasse der Daten')).toHaveValue('V2');
     await expect(form.getByLabel('Vertraulichkeitsklasse des Softwarecodes')).toHaveValue('V1');
+    await expect(form.getByLabel('Vertraulichkeitsklasse der Kennzahlen')).toHaveValue('V2');
     await expect(form.getByLabel('Vertraulichkeitsklasse der Dokumentation')).toHaveValue('V1');
     // One project edits: the form saves the whole list, so two parallel edits of the OPAC would overwrite each other.
     if (test.info().project.name !== 'desktop') return;
@@ -101,8 +100,7 @@ test('the lead of the owning team edits the extra information of an entity', asy
     await expect(meta.getByText(`Team 1.1.1: ${role}`)).toHaveCount(0);
 });
 
-// req: CAT-03.1
-test('the lead of the owning team proposes a change as a merge request', async ({ page }) => {
+test('the lead of the owning team proposes a change as a merge request @CAT-03.1:ac4b', async ({ page }) => {
     // Issue 339: the demo file stands for the project of Team 1.1.1; without a GitLab the change waits in the outbox.
     await page.goto('/catalog/api/default/katalog-rest');
     const form = page.getByRole('form', { name: 'Änderung über GitLab vorschlagen' });
@@ -117,8 +115,7 @@ test('the lead of the owning team proposes a change as a merge request', async (
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Katalog-API');
 });
 
-// req: CAT-01.1
-test('the docs of a service open from its page and follow their navigation', async ({ page }) => {
+test('the docs of a service open from its page and follow their navigation @CAT-01.1:8a8d', async ({ page }) => {
     // Issue 340: the demo set brings the OPAC's Markdown docs as if read from its GitLab project.
     await page.goto('/catalog/component/default/opac');
     await page.getByRole('link', { name: 'Dokumentation lesen' }).click();
@@ -145,8 +142,7 @@ test('the docs of a service open from its page and follow their navigation', asy
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('OPAC');
 });
 
-// req: CAT-01.2
-test('the docs of a service built elsewhere are linked out', async ({ page }) => {
+test('the docs of a service built elsewhere are linked out @CAT-01.2:3fb6', async ({ page }) => {
     await page.goto('/catalog/component/default/iiif-viewer/docs');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dokumentation: IIIF-Viewer');
     await expect(

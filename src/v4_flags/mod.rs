@@ -53,6 +53,13 @@ inventory::submit! {
 /// Transaction lock of every flag change (other keys: org 7, spaces 10).
 const V4_FLAGS_LOCK: i64 = 116;
 
+/// Artifact types that refuse flags, with the message. A flag hides an
+/// artifact only through the doors that call [`hidden`]; a type whose doors
+/// do not yet would stay readable while the review role believes it hidden.
+/// Remove a type here when its doors check flags
+/// (`tests/v4_flags_doors.rs` lists the types without doors).
+const NOT_FLAGGABLE: &[(&str, &str)] = &[("CE", "catalog entries cannot be flagged yet (#860)")];
+
 /// Why a flag step is refused; each maps to one HTTP status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
@@ -67,6 +74,9 @@ pub enum Refusal {
     Root,
     /// The class is not one the reviewer may lower to (422).
     Class(String),
+    /// The type has no door that checks flags yet, so a flag would hide
+    /// nothing; the text says why (422).
+    NotFlaggable(&'static str),
 }
 
 impl Refusal {
@@ -78,16 +88,49 @@ impl Refusal {
             Self::AlreadyFlagged => laravel::abort_with(409, "the artifact is flagged already"),
             Self::Root => laravel::abort_with(422, "the root unit of the organisation cannot be flagged"),
             Self::Class(class) => laravel::abort_with(422, format!("the artifact cannot be lowered to `{class}`")),
+            Self::NotFlaggable(why) => laravel::abort_with(422, why),
         }
     }
 }
 
-/// Whether `user_id` holds the review key on the root unit.
+tokio::task_local! {
+    /// Set while a command runs for a language model.
+    static THROUGH_MODEL: ();
+}
+
+/// Runs `work` for a language model (the agent's tool calls, #1073): an
+/// artifact flagged as possibly V4 is hidden in it for everyone, also for
+/// a reviewer, so it reaches neither a provider nor an answer.
+pub async fn through_model<F: std::future::Future>(work: F) -> F::Output {
+    THROUGH_MODEL.scope((), work).await
+}
+
+/// Whether the current command runs inside [`through_model`]. A read that
+/// shows text kept under an artifact without resolving it (a chat thread)
+/// asks this and resolves the artifact first.
+#[must_use]
+pub fn for_model() -> bool {
+    THROUGH_MODEL.try_with(|()| ()).is_ok()
+}
+
+/// Whether `user_id` holds the review key on the root unit. A technical
+/// account never reviews, even with the key: its token feeds other systems
+/// (Airflow's bronze layer, zone V3), and a flagged artifact must vanish
+/// from them on their next run (B10 of `okf/architecture/bi-platform.md`).
 ///
 /// # Errors
 ///
 /// A database error.
 pub async fn is_reviewer(user_id: u64) -> laravel::Result<bool> {
+    if for_model() {
+        return Ok(false);
+    }
+    let technical = crate::models::User::find(user_id)
+        .await?
+        .is_none_or(|user| user.account_kind() == crate::identity::account::AccountKind::Technical);
+    if technical {
+        return Ok(false);
+    }
     let tree = load_tree().await?;
     let Some(root) = tree.root() else { return Ok(false) };
     Ok(crate::roles::actor(user_id).await?.holds(&tree, REVIEW, root))
@@ -95,7 +138,9 @@ pub async fn is_reviewer(user_id: u64) -> laravel::Result<bool> {
 
 /// The numbers among `numbers` of type `prefix` that `user_id` may not see
 /// because of a flag: flagged ones for everyone but the review role,
-/// deleted ones for everyone. Without a flag among them it reads no rights.
+/// deleted ones for everyone; and those whose class is above the reader's
+/// clearance (CLS-02, `crate::references::classes::hidden`). Without a
+/// flag or a class above V2 among them it reads no rights.
 ///
 /// # Errors
 ///
@@ -104,22 +149,26 @@ pub async fn hidden(user_id: u64, prefix: &str, numbers: &[u64]) -> laravel::Res
     if numbers.is_empty() {
         return Ok(BTreeSet::new());
     }
+    // CLS-02.9: an artefact above the reader's clearance hides like a
+    // flagged one.
+    let mut hidden = crate::references::classes::hidden(user_id, prefix, numbers).await?;
     let rows = V4Flag::query()
         .filter(V4Flag::artifact_prefix.eq(prefix) & V4Flag::artifact_number.is_in(numbers))
         .get()
         .await?;
     if rows.is_empty() {
-        return Ok(BTreeSet::new());
+        return Ok(hidden);
     }
     let viewer = Viewer {
         id: user_id,
         is_reviewer: is_reviewer(user_id).await?,
     };
-    Ok(rows
-        .into_iter()
-        .filter(|row| !state_of(row).visible_to(viewer))
-        .map(|row| row.artifact_number)
-        .collect())
+    hidden.extend(
+        rows.into_iter()
+            .filter(|row| !state_of(row).visible_to(viewer))
+            .map(|row| row.artifact_number),
+    );
+    Ok(hidden)
 }
 
 /// `404` (the answer for an unknown number) when the artifact `prefix`-`number`
@@ -226,8 +275,37 @@ fn lower_choices(id: &RefId) -> Vec<InformationClass> {
         .unwrap_or_default()
 }
 
+/// Whether `user_id` may flag the unit `unit`: the chart shows every unit
+/// to every account, so sight alone would let anyone hide any department
+/// with all it owns (#992). A unit is flagged from inside it or from above.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn may_flag_unit(user_id: u64, tree: &ulb_core::org::OrgTree, unit: u64) -> laravel::Result<bool> {
+    Ok(tree.can_manage(&crate::org::units_of(user_id).await?, unit))
+}
+
+/// Whether the page of `reference` offers `user_id` the flag button: not
+/// for a unit they could not flag, and not for the root.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn offers_flag(user_id: u64, reference: &str) -> laravel::Result<bool> {
+    let Ok(id) = reference.parse::<RefId>() else {
+        return Ok(false);
+    };
+    if id.prefix() != "ORG" {
+        return Ok(true);
+    }
+    let tree = load_tree().await?;
+    Ok(tree.root() != Some(id.number()) && may_flag_unit(user_id, &tree, id.number()).await?)
+}
+
 /// `user_id` flags the artifact `reference` as possibly V4. They must see
-/// it; it is hidden at once, for them too.
+/// it, and a unit only from inside it or from above; it is hidden at
+/// once, for them too.
 ///
 /// # Errors
 ///
@@ -239,8 +317,19 @@ pub async fn flag(user_id: u64, reference: &str) -> laravel::Result<Result<Strin
     if references::resolve_one(user_id, &id).await?.is_none() {
         return Ok(Err(Refusal::NotFound));
     }
-    if id.prefix() == "ORG" && load_tree().await?.root() == Some(id.number()) {
-        return Ok(Err(Refusal::Root));
+    // After the resolve: an unknown or hidden ID stays a 404, so the refusal
+    // does not tell whether it exists.
+    if let Some((_, why)) = NOT_FLAGGABLE.iter().find(|(prefix, _)| *prefix == id.prefix()) {
+        return Ok(Err(Refusal::NotFlaggable(why)));
+    }
+    if id.prefix() == "ORG" {
+        let tree = load_tree().await?;
+        if tree.root() == Some(id.number()) {
+            return Ok(Err(Refusal::Root));
+        }
+        if !may_flag_unit(user_id, &tree, id.number()).await? {
+            return Ok(Err(Refusal::NotFound));
+        }
     }
     locked(async || {
         let row = row_of(&id).await?;

@@ -9,8 +9,8 @@ import {
     stateLabels,
     type Facets,
     type Filter,
+    type Listed,
     type SourceView,
-    type Summary,
 } from '../../catalog/types';
 import { t } from '../../i18n';
 import Page from '../../shell/Page';
@@ -20,7 +20,7 @@ import { ActionAnchor, ActionButton, ActionLink, Field } from '../../ui/controls
 import { primaryAction } from '../../ui/surfaces';
 
 interface Props {
-    listing: { entities: Summary[]; facets: Facets; total: number; sources: SourceView[] };
+    listing: { entities: Listed[]; facets: Facets; total: number; sources: SourceView[] };
     filter: Filter;
 }
 
@@ -104,7 +104,7 @@ function ActiveFilters({ filter }: { filter: Filter }) {
     );
 }
 
-function Entry({ entity, filter }: { entity: Summary; filter: Filter }) {
+function Entry({ entity, filter }: { entity: Listed; filter: Filter }) {
     return (
         <li className="flex flex-wrap items-center gap-3 rounded-md border border-zinc-300 p-3 dark:border-zinc-700">
             <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium dark:bg-zinc-700">
@@ -153,6 +153,20 @@ function Entry({ entity, filter }: { entity: Summary; filter: Filter }) {
                 </ActionLink>
             )}
             {entity.tags.length > 0 && <span className={muted}>{entity.tags.join(', ')}</span>}
+            {entity.classes.length > 0 && (
+                // Text, not a nested list: an entry stays one list item of the catalog's list.
+                <p className={`${muted} w-full`}>
+                    <span className="sr-only">{t('catalog.classes')}: </span>
+                    {entity.classes
+                        .map((group) => t('catalog.classValue', { label: group.label, class: group.class }))
+                        .join(' · ')}
+                </p>
+            )}
+            {entity.suspended_connections > 0 && (
+                <span className="rounded border border-red-700 px-2 py-0.5 text-sm text-red-800 dark:border-red-400 dark:text-red-300">
+                    {t('catalog.suspended', { count: String(entity.suspended_connections) })}
+                </span>
+            )}
         </li>
     );
 }

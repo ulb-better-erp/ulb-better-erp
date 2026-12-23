@@ -129,6 +129,7 @@ How the bundle meets the acceptance criteria every bundle shares
 | A9 | A team lead renames the parts of an instance-wide method, or a holder list leaks the team's persons | The method is set on the root only; holders are named only to who sees them, the rest counted | `raci_and_daci_name_the_parts_and_only_approvers_gate`, `the_panel_shows_the_state_per_role_and_person` |
 | A10 | A non-approving part (consulted, informed) is mistaken for an approval | Only `approve` gates, checked in the rules crate | `only_the_approving_part_gates_a_document` |
 | A8 | One door offers a command the other refuses | Every command runs through REST and MCP in one test | `every_command_answers_alike_through_rest_and_mcp`, `the_list_names_every_command_of_the_bundle` |
+| A11 | A unit lead gives themselves the role a rule names as approver and approves alone | The rules table declares its power over roles; see R13 on the [roles page](/architecture/roles.md) (#993) | `the_role_of_a_rule_of_every_space_is_given_and_taken_from_the_root`, `the_role_of_a_rule_of_a_space_is_given_by_that_team` |
 
 # Demo data
 

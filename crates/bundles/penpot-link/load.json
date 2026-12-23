@@ -1,4 +1,11 @@
 {
     "area": "penpot-link",
-    "reason": "Declared ahead of its first slice; the slice that adds the commands adds their load steps."
+    "steps": [
+        {
+            "name": "api.penpot_link.list.unknown",
+            "weight": 1,
+            "path": "/api/requirements/0/penpot-links",
+            "expect": [404]
+        }
+    ]
 }

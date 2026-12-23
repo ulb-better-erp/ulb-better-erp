@@ -41,9 +41,8 @@ fn script(pipeline: &str, fixtures: Option<&str>) -> std::process::Output {
     command.output().expect("python3 runs")
 }
 
-// req: PIPE-14.1
 #[laravel::test]
-async fn the_local_runner_fills_the_demo_gold_table_from_fixtures(_app: Application) {
+async fn the_local_runner_fills_the_demo_gold_table_from_fixtures_req_pipe_14_1_89af(_app: Application) {
     let out = script(
         "bi/pipelines/opac_tickets.py",
         Some("bi/pipelines/fixtures/opac_tickets"),
@@ -92,4 +91,15 @@ fn the_local_runner_refuses_a_file_without_a_pipeline() {
     std::fs::remove_file(&file).expect("cleanup");
     assert!(!out.status.success(), "a broken file must fail");
     assert!(out.stdout.is_empty(), "no SQL for a broken file");
+}
+
+/// The DAG factory's own tests (`bi/dags/test_ulb_dags.py`): names, order,
+/// cycles, records, one broken pipeline, redirects (#376 review).
+#[test]
+fn the_dag_factory_passes_its_own_tests() {
+    let out = std::process::Command::new("python3")
+        .args(["-I", "-B", &format!("{ROOT}/bi/dags/test_ulb_dags.py")])
+        .output()
+        .expect("python3 runs");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 }

@@ -207,7 +207,7 @@ fn needs_geklaert(issue: &Issue, stage: u8) -> bool {
 }
 
 fn label_reasons(issue: &Issue) -> impl Iterator<Item = String> + '_ {
-    [QUESTION, IN_PROGRESS, IN_REVIEW]
+    [QUESTION, IN_PROGRESS, IN_REVIEW, labels::WAITS_FOR_ACCEPTANCE]
         .into_iter()
         .filter(|label| labels::has(issue, label))
         .map(str::to_owned)
@@ -369,7 +369,7 @@ pub fn nightly_entries(snapshot: &Snapshot) -> Vec<Entry> {
     snapshot
         .nightly
         .iter()
-        .filter(|night| night.conclusion == super::model::Conclusion::Failure)
+        .filter(|night| super::owner_waits::counts_red(night, snapshot))
         .map(|night| Entry {
             kind: EntryKind::Nightly,
             number: None,

@@ -64,4 +64,68 @@ holders=$(sql postgres "SELECT string_agg(m.rolname, ',') FROM pg_roles m
       WHERE (g.rolname LIKE 'ducklake%' OR g.rolname IN ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program'))
         AND pg_has_role(m.oid, g.oid, 'MEMBER'))")
 [ -z "$holders" ] || fail "logins with a file or DuckLake role: $holders"
+echo "Airflow reads the platform's token that the app writes, and cannot change it (#376)"
+# As the app runs: user and group 65532; the directory hands group 0 on.
+$compose run --rm --no-deps -T --user 65532:65532 --entrypoint sh bi-secrets -c \
+    'umask 0227; printf %s smoke-token > /run/bi-secrets/airflow-api/ulb_api_token' || fail "the app's side cannot write the token"
+[ "$($compose exec -T airflow-api stat -c %g /run/ulb-api/ulb_api_token)" = 0 ] || fail "the token does not get Airflow's group 0"
+[ "$($compose exec -T airflow-api cat /run/ulb-api/ulb_api_token)" = smoke-token ] || fail "Airflow cannot read its token"
+$compose exec -T airflow-api sh -c 'echo x > /run/ulb-api/ulb_api_token' 2> /dev/null && fail "Airflow can change its token"
+$compose exec -T airflow-api sh -c 'ls /run/ulb-api' | grep -qvx ulb_api_token && fail "Airflow sees more than its token"
+$compose exec -T bi-db sh -c 'test -e /run/ulb-api || test -e /run/bi-secrets/airflow-api || test -e /run/bi-secrets/ulb_api_token' &&
+    fail "bi-db sees Airflow's token"
+$compose run --rm --no-deps -T --user 0:0 --entrypoint sh bi-secrets -c 'rm /run/bi-secrets/airflow-api/ulb_api_token'
+
+echo "The DAG factory loads without import errors"
+errors=$($compose exec -T airflow-dag-processor airflow dags list-import-errors -o plain 2>&1 || true)
+echo "$errors" | grep -q ulb_ && fail "the DAG factory does not load: $errors"
+[ "$($compose exec -T airflow-scheduler sh -c 'echo $ULB_API_URL')" = http://proxy:8080 ] || fail "Airflow does not know the platform's proxy"
+
+echo "The factory's plan of the demo pipeline runs on the warehouse: DuckLake bronze and silver, gold_v2 (#376)"
+script=$(python3 -I -B bi/dags/ulb_plan.py tests/bi/deployed-demo.json --fixtures bi/pipelines/fixtures/opac_tickets) \
+    || fail "the factory cannot plan the demo pipeline"
+rows=$(printf 'SET client_min_messages = warning;\nBEGIN;\n%s\nSELECT count(*) FROM gold_v2.opac_tickets_per_day;\nROLLBACK;\n' "$script" |
+    $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse) || fail "the demo pipeline fails on the warehouse"
+rows=$(printf "%s\n" "$rows" | tail -n 1) # the script prints the counts of the DuckLake cleanup first
+[ "$rows" = 3 ] || fail "the demo gold table holds $rows rows, expected 3"
+
+echo "Every reader tries every table of the filled warehouse: gold up to its class only (B4, #376)"
+printf 'SET client_min_messages = warning;\n%s\n' "$script" |
+    $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse > /dev/null || fail "the demo pipeline does not commit"
+tables=$(sql postgres "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND (n.nspname IN ('bronze', 'silver') OR n.nspname ~ '^gold_v[0-9]+$') ORDER BY 1")
+[ "$(echo "$tables" | wc -l)" = 3 ] || fail "the demo should leave 3 tables, found: $tables"
+for table in $tables; do
+    for level in 1 2; do
+        case "$table" in gold_v[1-$level].*) want=yes ;; *) want=no ;; esac
+        if allowed "bi_read_v$level" "$table"; then got=yes; else got=no; fi
+        [ "$got" = "$want" ] || fail "bi_read_v$level reading $table: expected $want, got $got"
+    done
+done
+lake=$(sql postgres "SELECT string_agg(n.nspname || '.' || c.relname, ',') FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_am a ON a.oid = c.relam
+    WHERE n.nspname ~ '^gold_v[0-9]+$' AND a.amname = 'ducklake'")
+[ -z "$lake" ] || fail "gold tables in DuckLake, which ignores grants: $lake"
+
+echo "The sweep drops every table no deployed pipeline writes, and DuckLake forgets their rows (B10, #376)"
+[ "$(sql postgres "SELECT value FROM ducklake.options() WHERE option_name = 'expire_older_than'")" = "1 hour" ] ||
+    fail "initdb.sh does not set DuckLake's snapshot retention"
+# Enough rows for a Parquet file, beyond DuckLake's inlining.
+sql bi_pipeline "CREATE TABLE bronze.smoke_big (n int, s text) USING ducklake;
+    INSERT INTO bronze.smoke_big SELECT g, 'FLAGGED-ROW' FROM generate_series(1, 200000) g;" > /dev/null || fail "no big DuckLake table"
+files=$($compose exec -T bi-db sh -c 'find /var/lib/postgresql -name "*.parquet"') || fail "cannot list the lake's files"
+[ -n "$files" ] || fail "the big table wrote no Parquet file, so the check below proves nothing"
+sql bi_pipeline "CALL ducklake.set_option('expire_older_than', '0 seconds')" || fail "cannot shorten the retention"
+echo '[]' > "${TMPDIR:-/tmp}/ulb-none.json"
+{ echo 'SET client_min_messages = warning;'; python3 -I -B bi/dags/ulb_plan.py "${TMPDIR:-/tmp}/ulb-none.json" --retention '0 seconds'; } |
+    $compose exec -T bi-db psql -v ON_ERROR_STOP=1 -qtA -U bi_pipeline -d warehouse > /dev/null || fail "the sweep fails"
+left=$(sql postgres "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND (n.nspname IN ('bronze', 'silver') OR n.nspname ~ '^gold_v[0-9]+$')")
+[ "$left" = 0 ] || fail "$left tables stay after the sweep of an empty plan"
+kept=$(sql postgres "SELECT (SELECT count(*) FROM ducklake.ducklake_data_file) + (SELECT count(*) FROM ducklake.ducklake_inlined_data_tables)")
+[ "$kept" = 0 ] || fail "DuckLake keeps $kept data files or inlined tables of dropped tables"
+files=$($compose exec -T bi-db sh -c 'find /var/lib/postgresql -name "*.parquet"') || fail "cannot list the lake's files"
+[ -z "$files" ] || fail "Parquet files of dropped tables stay on disk: $files"
+sql bi_pipeline "CALL ducklake.set_option('expire_older_than', '1 hour')" || fail "cannot restore the retention"
+
 echo "BI smoke passed"

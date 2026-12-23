@@ -16,7 +16,6 @@ refreshed_database    # marker of the test harness (refresh_database), tests onl
 sessions              # run-time sign-in
 
 # Not filled yet (2026-12-10); each goes with its demo set.
-artifact_events       # event log: filled once demo sets act through commands
 bundle_switches       # every bundle on by default; a demo switch comes with a second bundle
 external_identities   # accounts of the identity provider; the demo signs in locally
 org_unit_shares       # shared services between units

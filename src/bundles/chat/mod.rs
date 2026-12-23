@@ -9,13 +9,16 @@
 //! (`spaces::require_visible`, else `404`); read-only accounts only read
 //! (registry). A thread needs an artifact the writer sees (references).
 
+mod app;
 mod classes;
 mod commands;
 mod demo;
-mod live;
+pub(crate) mod live;
 mod mentions;
 mod models;
 mod page;
+
+use std::future::Future;
 
 use laravel::db;
 use ulb_bundle_chat::rules::{self, Entry, Message, Timeline};
@@ -35,6 +38,43 @@ use crate::spaces::Space;
 /// A database error.
 pub async fn sees_authors(viewer_id: u64, space: &Space) -> laravel::Result<bool> {
     crate::org::sees_persons_in(viewer_id, Some(space.team_id)).await
+}
+
+/// Whether the thread of `artifact` is kept from the current command's
+/// answer: only for a language model (`v4_flags::through_model`, #1073),
+/// which gets no text kept under an artifact that is flagged as possibly
+/// V4 or classed above its door. People read a thread with its space, so
+/// outside a model's call nothing is kept back. The answer depends on the
+/// flag and the door, not on what else `user_id` may see.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn kept_from_model(user_id: u64, artifact: &str) -> laravel::Result<bool> {
+    if !crate::v4_flags::for_model() {
+        return Ok(false);
+    }
+    let Ok(id) = rules::check_thread(artifact) else {
+        return Ok(true);
+    };
+    let hidden = crate::v4_flags::hidden(user_id, id.prefix(), &[id.number()]).await?;
+    Ok(hidden.contains(&id.number()))
+}
+
+/// What runs after a person's message is stored (the agent answers a
+/// mention, CHT-09.1): the message, written by the person `author_id`.
+pub struct AfterMessage {
+    /// Called with the stored message.
+    pub run: for<'a> fn(&'a ChatMessage) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>>,
+}
+
+inventory::collect!(AfterMessage);
+
+/// Runs every [`AfterMessage`] hook; a hook never fails the message.
+pub(crate) async fn after_message(message: &ChatMessage) {
+    for hook in inventory::iter::<AfterMessage> {
+        (hook.run)(message).await;
+    }
 }
 
 /// The bundle's key.
@@ -71,17 +111,26 @@ async fn authors(ids: &[u64]) -> laravel::Result<Vec<(u64, String)>> {
 }
 
 /// The rows as the rules see them, with their authors' names.
-async fn messages(rows: Vec<ChatMessage>) -> laravel::Result<Vec<Message>> {
-    let mut ids: Vec<u64> = rows.iter().map(|row| row.author_id).collect();
+pub(crate) async fn messages(rows: Vec<ChatMessage>) -> laravel::Result<Vec<Message>> {
+    let mut ids: Vec<u64> = rows.iter().filter_map(|row| row.author_id).collect();
     ids.sort_unstable();
     ids.dedup();
     let names = authors(&ids).await?;
+    // The agent's name is its configured one (it has no account).
+    let agent_name = if rows.iter().any(|row| row.agent) {
+        crate::bundles::ai_agent::settings::load().await?.name
+    } else {
+        String::new()
+    };
     Ok(rows
         .into_iter()
         .map(|row| {
+            if row.agent {
+                return message_of(row, agent_name.clone());
+            }
             let author = names
                 .iter()
-                .find(|(id, _)| *id == row.author_id)
+                .find(|(id, _)| Some(*id) == row.author_id)
                 .map(|(_, name)| name.clone())
                 .unwrap_or_default();
             message_of(row, author)
@@ -89,14 +138,15 @@ async fn messages(rows: Vec<ChatMessage>) -> laravel::Result<Vec<Message>> {
         .collect())
 }
 
-fn message_of(row: ChatMessage, author: String) -> Message {
+pub(crate) fn message_of(row: ChatMessage, author: String) -> Message {
     Message {
         id: row.id,
-        author_id: Some(row.author_id),
+        author_id: row.author_id,
         author: Some(author),
         body: row.body,
         thread: row.thread,
         at: row.created_at.to_string(),
+        agent: row.agent,
     }
 }
 

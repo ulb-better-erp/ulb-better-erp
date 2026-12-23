@@ -85,15 +85,28 @@ fn squash_merges_name_the_issue_they_build() {
 }
 
 #[test]
-fn gaps_of_a_built_issue_are_warned_per_issue() {
-    let built = BTreeSet::from([98, 99, 7, 1]);
+fn gap_criteria_of_a_built_issue_are_warned_per_issue() {
+    let built = BTreeSet::from([98, 99, 7, 12, 1]);
     assert_eq!(
         built_gaps(&rows(), &built),
         vec![
-            "#98 has merged code, but no test names STR-01.2: mark its tests with `// req:` and flip the rows",
-            "#99 has merged code, but no test names STR-03: mark its tests with `// req:` and flip the rows",
+            "#12 has merged code, but no test names WI-03.1: tag its tests and flip the rows",
+            "#98 has merged code, but no test names STR-01.2: tag its tests and flip the rows",
         ]
     );
+}
+
+#[test]
+fn a_built_requirement_must_be_split_into_criteria() {
+    let built = BTreeSet::from([98, 99, 7, 12, 1]);
+    assert_eq!(
+        unsplit_built(&rows(), &built),
+        vec![
+            "okf/requirements/acceptance.md: STR-03 is one gap row, but #99 has merged code: split it into its criteria \
+             (STR-03.1, STR-03.2, ...), each aspect its own row"
+        ]
+    );
+    assert_eq!(unsplit_built(&rows(), &BTreeSet::from([98, 12])), Vec::<String>::new());
 }
 
 #[test]
@@ -105,6 +118,7 @@ fn coverage_counts_criteria_and_ids_per_group() {
         ids: 3,
         ids_tested: 1,
         ids_partly: 1,
+        ids_unsplit: 1,
     };
     let wi_counts = Counts {
         criteria: 1,
@@ -112,6 +126,7 @@ fn coverage_counts_criteria_and_ids_per_group() {
         ids: 1,
         ids_tested: 0,
         ids_partly: 0,
+        ids_unsplit: 0,
     };
     assert_eq!(groups.get("STR"), Some(&str_counts));
     assert_eq!(groups.get("WI"), Some(&wi_counts));
@@ -123,7 +138,8 @@ fn coverage_counts_criteria_and_ids_per_group() {
             tested: 2,
             ids: 4,
             ids_tested: 1,
-            ids_partly: 1
+            ids_partly: 1,
+            ids_unsplit: 1
         }
     );
     assert_eq!(total.per_mille(), 400);
@@ -145,9 +161,9 @@ fn the_report_lists_groups_total_and_on_request_the_gaps() {
     assert_eq!(
         short,
         "requirement coverage of the release\n\
-         STR         2/4    criteria tested ( 50.0 %)  IDs: 1 tested, 1 partly, 1 untested of 3\n\
-         WI          0/1    criteria tested (  0.0 %)  IDs: 0 tested, 0 partly, 1 untested of 1\n\
-         total       2/5    criteria tested ( 40.0 %)  IDs: 1 tested, 1 partly, 2 untested of 4\n"
+         STR         2/4    criteria tested ( 50.0 %)  IDs: 1 tested, 1 partly, 1 untested (1 not split) of 3\n\
+         WI          0/1    criteria tested (  0.0 %)  IDs: 0 tested, 0 partly, 1 untested (0 not split) of 1\n\
+         total       2/5    criteria tested ( 40.0 %)  IDs: 1 tested, 1 partly, 2 untested (1 not split) of 4\n"
     );
     assert_eq!(
         report(&rows(), true),
@@ -166,4 +182,22 @@ fn an_id_is_partly_tested_only_between_none_and_all_of_its_rows() {
     ]));
     let (_, total) = coverage(&rows);
     assert_eq!((total.ids, total.ids_tested, total.ids_partly), (3, 2, 1));
+}
+
+#[test]
+fn a_release_needs_every_row_of_its_scope_on_test() {
+    assert_eq!(
+        release_gaps(&rows()),
+        [
+            "release scope: #12 has gaps: WI-03.1".to_owned(),
+            "release scope: #98 has gaps: STR-01.2".to_owned(),
+            "release scope: #99 has gaps: STR-03".to_owned(),
+        ]
+    );
+    let tested = ledger(&page(&[
+        "| STR-01.1 | a | test |",
+        "| WI-01 | e | later #7 |",
+        "| WI-02 | f | replaced |",
+    ]));
+    assert_eq!(release_gaps(&tested), Vec::<String>::new());
 }

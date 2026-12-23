@@ -19,6 +19,7 @@ use ulb_core::{Classified, InformationClass, Zone};
 
 use crate::identity::account::{AccountKind, normalize_email};
 use crate::models::User;
+use crate::outbox::connections::ai_clients;
 use crate::zones::ZONE;
 
 /// The hash of a technical account's token; one per account.
@@ -60,11 +61,20 @@ impl RequestGuard for ReaderTokens {
 }
 
 /// The caller of commands and MCP: a request with `Authorization: Bearer`
-/// authenticates by token only (zone N), every other by the session.
+/// authenticates by token only (zone N), every other by the session. A
+/// client token (CLS-03.4) counts at the MCP door only; any other bearer
+/// token is the zone reader's or nobody's (`401`).
 #[middleware]
 pub async fn api_caller(request: Request, next: Next) -> laravel::Result<Response> {
     if ZONE == Zone::N && request.bearer_token().is_some() {
-        Authenticate::via::<ReaderTokens>().handle(request, next).await
+        if request.bearer_token().is_some_and(ai_clients::is_client_token) && request.path() == "/mcp" {
+            // Boxed: every API request runs through this future, so the
+            // client's branch must not make it deeper (tests run on 2 MiB).
+            Box::pin(Authenticate::via::<ai_clients::ClientTokens>().handle(request, next)).await
+        } else {
+            // A client token elsewhere is no reader token either: `401`.
+            Authenticate::via::<ReaderTokens>().handle(request, next).await
+        }
     } else {
         Authenticate.handle(request, next).await
     }

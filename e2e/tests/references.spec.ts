@@ -39,8 +39,9 @@ async function expectAccessible(page: Page) {
     expect(results.violations).toEqual([]);
 }
 
-// req: WI-03.2
-test('an ID in a text is a badge with short info, and "Groß öffnen" changes the page', async ({ page }) => {
+test('an ID in a text is a badge with short info, and "Groß öffnen" changes the page @WI-03.2:e907', async ({
+    page,
+}) => {
     const team = await unit(page, 'Team A.1');
     const institute = await unit(page, 'Institut A');
     await page.goto(`/references/${ref(team)}`);
@@ -68,8 +69,7 @@ test('an unknown ID has no page, like a hidden one', async ({ page }) => {
     expect(response?.status()).toBe(404);
 });
 
-// req: UX-05.1
-test('a link shows on both sides and can be removed', async ({ page }, testInfo) => {
+test('a link shows on both sides and can be removed @UX-05.1:59b2', async ({ page }, testInfo) => {
     // Each project links its own pair, so desktop and phone can run at once.
     const [one, other] =
         testInfo.project.name === 'phone'

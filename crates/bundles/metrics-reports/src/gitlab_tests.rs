@@ -40,7 +40,6 @@ fn portal() -> (Recorded, ProjectRead) {
     (gitlab, read)
 }
 
-// req: KPI-01.1
 #[test]
 fn a_project_reads_its_production_deployments_and_what_they_shipped() {
     let (gitlab, read) = portal();
@@ -71,7 +70,6 @@ fn a_project_reads_its_production_deployments_and_what_they_shipped() {
     );
 }
 
-// req: KPI-01.1
 #[test]
 fn a_project_reads_its_incidents_with_readable_times() {
     let (_, read) = portal();

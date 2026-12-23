@@ -337,8 +337,6 @@ async fn raced<T: Send + 'static>(
     marker: &str,
     action: impl Future<Output = laravel::Result<T>> + Send + 'static,
 ) -> laravel::Result<T> {
-    use laravel::db::sqlx::Connection as _;
-
     let mut other = second_session().await;
     for (sql, open) in [(setup, false), (held, true)] {
         if open {
@@ -366,8 +364,64 @@ async fn raced<T: Send + 'static>(
         .await
         .expect("the write goes on once the other is committed")
         .expect("task");
-    other.close().await.expect("close");
+    remove_committed(other, marker).await;
     answer
+}
+
+/// What [`raced`]'s other session committed for `$1`: the account, its
+/// workflow with every version and binding. One statement, so the foreign
+/// keys are checked once at its end.
+const REMOVE_COMMITTED: &str = "WITH workflow AS (SELECT id FROM workflows WHERE key = replace($1, '-', '_')),
+    bindings AS (DELETE FROM workflow_bindings WHERE workflow_id IN (SELECT id FROM workflow)),
+    versions AS (DELETE FROM workflow_versions WHERE workflow_id IN (SELECT id FROM workflow)),
+    workflows AS (DELETE FROM workflows WHERE id IN (SELECT id FROM workflow))
+    DELETE FROM users WHERE email = $1 || '@example.test'";
+
+/// Deletes the rows `other` committed for `marker`. Left behind, they reached
+/// the next test of any program that borrowed the same database copy (a
+/// second `users` row in tests/user_create.rs once the test programs ran
+/// side by side, #667). The test's own transaction may still hold one of
+/// them (the binding it replaced): the delete then waits on the server for
+/// the rollback that ends the test, and the server finishes it even if this
+/// process has ended. So this returns once the delete is done or waits for
+/// a lock.
+async fn remove_committed(mut other: laravel::db::sqlx::PgConnection, marker: &str) {
+    use laravel::db::sqlx::Connection as _;
+
+    let pid: i32 = laravel::db::sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut other)
+        .await
+        .expect("the other session's process");
+    let marker = marker.to_owned();
+    let delete = laravel::task::spawn(async move {
+        laravel::db::sqlx::query(REMOVE_COMMITTED)
+            .bind(marker)
+            .execute(&mut other)
+            .await
+            .expect("the committed rows are deleted");
+        other.close().await.expect("close");
+    });
+    let mut watcher = second_session().await;
+    for _ in 0..1000 {
+        if delete.is_finished() {
+            break;
+        }
+        let waits: bool = laravel::db::sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock')",
+        )
+        .bind(pid)
+        .fetch_one(&mut watcher)
+        .await
+        .expect("the other session's state");
+        if waits {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    watcher.close().await.expect("close");
+    if delete.is_finished() {
+        delete.await.expect("task");
+    }
 }
 
 /// An account and a workflow `$1` (with `_` for `-`) whose version 1 is
@@ -713,9 +767,10 @@ async fn a_document_stays_on_the_version_it_started_on(app: Application) -> lara
     Ok(())
 }
 
-// req: GRD-07.2
 #[laravel::test]
-async fn hooks_run_in_the_transaction_and_only_while_their_bundle_is_on(app: Application) -> laravel::Result<()> {
+async fn hooks_run_in_the_transaction_and_only_while_their_bundle_is_on_req_grd_07_2_b20f(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     // Only this test records calls: the static is shared by the tests that
     // run in parallel, each with its own database and ids.

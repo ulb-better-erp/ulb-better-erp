@@ -11,7 +11,7 @@
 //!   Grafana's last values). Later reads change nothing.
 //! * **Who reads:** by the nearest grant of [`REPORTS`] (the role
 //!   "Leitung" holds it) on the unit or above it; and per service only who
-//!   is cleared for its data class (`data_access::may_view`). Everyone
+//!   is cleared for its KPI class (`data_access::may_view`). Everyone
 //!   else gets `404`.
 
 use std::collections::BTreeMap;
@@ -54,7 +54,7 @@ inventory::submit! {
     }
 }
 
-/// Metrics of services frozen at the release; their data class is kept
+/// Metrics of services frozen at the release; their KPI class is kept
 /// per service and checked at every read [D].
 impl Classified for MetricsReport {
     const CLASS: InformationClass = InformationClass::V2;
@@ -82,7 +82,7 @@ inventory::submit! {
         bundle: KEY, name: "metrics_reports.reports.show", method: Method::Get,
         path: "/api/service-metrics/reports/{report_id}", status: 200,
         description: "Shows a released metrics report: the unit, the period, the release day and its services \
-            with the metrics as of that day (only services whose data class you are cleared for). 404 if it does \
+            with the metrics as of that day (only services whose KPI class you are cleared for). 404 if it does \
             not exist or your level does not see it.",
         input_schema: || json!({
             "type": "object",
@@ -187,10 +187,13 @@ const fn level_name(level: Level) -> &'static str {
 pub async fn index(user_id: u64) -> laravel::Result<Vec<UnitReports>> {
     let actor = crate::roles::actor(user_id).await?;
     let tree = crate::org::load_tree().await?;
+    // A unit flagged "möglicherweise V4" (or below one) is not listed (#600).
+    let hidden = crate::org::hidden_by_flag(user_id).await?;
     let mut units: Vec<UnitId> = services()
         .await?
         .iter()
         .map(|service| report_unit(&tree, service.owner))
+        .filter(|unit| !hidden.contains(unit))
         .collect();
     units.sort_unstable();
     units.dedup();
@@ -258,6 +261,7 @@ pub struct ReportView {
 async fn readable(user_id: u64, id: u64) -> laravel::Result<(MetricsReport, Period)> {
     let report = MetricsReport::find(id).await?.ok_or_else(|| laravel::abort(404))?;
     let period = Period::parse(&report.period).map_err(|_| laravel::abort(404))?;
+    laravel::abort_if(unit_hidden(user_id, report.org_unit_id).await?, 404)?;
     let actor = crate::roles::actor(user_id).await?;
     let tree = crate::org::load_tree().await?;
     let level = Level::of(&tree, &actor, REPORTS, report.org_unit_id).ok_or_else(|| laravel::abort(404))?;
@@ -274,8 +278,12 @@ pub async fn show(user_id: u64, id: u64) -> laravel::Result<ReportView> {
     let (report, period) = readable(user_id, id).await?;
     let actor = crate::roles::actor(user_id).await?;
     let tree = crate::org::load_tree().await?;
+    let hidden = crate::org::hidden_by_flag(user_id).await?;
     let cleared = |service: &Value| {
         let owner = service["owner"].as_u64().unwrap_or_default();
+        if hidden.contains(&owner) {
+            return false;
+        }
         let class = service["class"]
             .as_str()
             .and_then(|class| class.parse::<InformationClass>().ok())
@@ -306,6 +314,7 @@ pub async fn release(user_id: u64, unit: UnitId, period: &str) -> laravel::Resul
     let period = Period::parse(period).map_err(|error| refused(&error))?;
     let actor = crate::roles::actor(user_id).await?;
     let tree = crate::org::load_tree().await?;
+    laravel::abort_if(unit_hidden(user_id, unit).await?, 404)?;
     laravel::abort_unless(Level::of(&tree, &actor, REPORTS, unit).is_some(), 404)?;
     rules::check_release(&tree, &actor, RELEASE, unit, period, today()).map_err(|error| refused(&error))?;
     let frozen = freeze(&tree, unit, |service| visible(&actor, &tree, service)).await?;
@@ -389,8 +398,15 @@ pub(super) fn report_space(call: &Call) -> SpaceFuture<'_> {
     })
 }
 
+/// Whether `unit` is hidden from `user_id` by a flag (#600): it then
+/// answers `404` like a unit without a level.
+async fn unit_hidden(user_id: u64, unit: UnitId) -> laravel::Result<bool> {
+    Ok(crate::org::hidden_by_flag(user_id).await?.contains(&unit))
+}
+
 fn unit_space(call: &Call) -> SpaceFuture<'_> {
     Box::pin(async move {
+        laravel::abort_if(unit_hidden(call.user.id, id_of(call, "unit_id")?).await?, 404)?;
         let actor = crate::roles::actor(call.user.id).await?;
         let tree = crate::org::load_tree().await?;
         laravel::abort_unless(

@@ -5,6 +5,9 @@ import { t } from '../../i18n';
 import { command } from '../../http/command';
 import type { BadgeInfo } from '../../references/badges';
 import Linked from '../../references/Linked';
+import ClassBadge, { type ClassView } from '../../references/ClassBadge';
+import AiHelp from '../../references/AiHelp';
+import ClassProposal from '../../references/ClassProposal';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { entryPath, send } from '../../tickets/api';
@@ -38,6 +41,8 @@ interface Props {
         requester: { name: string | null; email: string | null };
         deadline?: Deadline | null;
         overdue?: boolean;
+        /** Its confidentiality class (CLS-02.13). */
+        class: ClassView;
         /** The team's only (issue 47). */
         category?: TicketCategory | null;
         entries: Entry[];
@@ -94,6 +99,7 @@ export default function Show({ ticket, limits, text_blocks, statuses, checklist,
     return (
         <Page title={`${ticket.ref} ${ticket.subject}`}>
             <p className="mb-4 flex flex-wrap gap-3 text-sm text-zinc-600 dark:text-zinc-400">
+                <ClassBadge value={ticket.class.class} />
                 {ticket.desk !== null && <span>{ticket.desk}</span>}
                 <span>
                     {t('tickets.requester')}:{' '}
@@ -103,6 +109,8 @@ export default function Show({ ticket, limits, text_blocks, statuses, checklist,
                     {t('tickets.status')}: {statusLabel(ticket.status)}
                 </span>
             </p>
+            <ClassProposal view={ticket.class} canDecide={team} />
+            <AiHelp view={ticket.class} />
             {team && <RoutingPanel ticketId={ticket.id} />}
             {team && <CategoryPanel ticketId={ticket.id} category={ticket.category ?? null} />}
             {team && <Linked artifact={ticket.ref} linked={linked} />}

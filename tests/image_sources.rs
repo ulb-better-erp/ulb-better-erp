@@ -1,12 +1,12 @@
-//! Every container image comes from ghcr.io (`okf/ops/docker.md`, "Image
-//! sources"; owner rule of 2026-12-16 "Images nur von GHCR"). On
-//! 2026-12-16 from about 20:15 UTC every CI pull from Docker Hub failed
-//! (`429 Too Many Requests`), which failed every pull request at once.
-//! Images published elsewhere are copied, digest for digest, to
-//! `ghcr.io/ulb-better-erp/mirror/` from the list `.github/mirror-images.txt`
-//! by the first CI job. This test reads every place that pulls an image (the
-//! workflows, the Dockerfile, the Compose files), fails on a reference outside
-//! ghcr.io, and keeps the mirror list and the references in step.
+//! No container image comes from Docker Hub (`okf/ops/docker.md`, "Image
+//! sources"). On 2026-12-16 from about 20:15 UTC every CI pull from
+//! Docker Hub failed (`auth.docker.io/token: 429 Too Many Requests`,
+//! `authentication required`), which failed every pull request at once.
+//! So each image names its registry: `mirror.gcr.io` (Google's mirror of
+//! Docker Hub, same digests, no account) or the publisher's own registry
+//! (`ghcr.io`, ...). This test reads every place that pulls an image (the
+//! workflows, the Dockerfile, the Compose files) and fails on a reference
+//! without a registry host or with `docker.io`.
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR")))
@@ -105,57 +105,34 @@ fn references(text: &str) -> Vec<String> {
     found
 }
 
-/// Where the mirror keeps its copies: `<MIRROR><path of the source without
-/// its host>:<tag>`, with the source's digest (`crane copy` keeps the
-/// manifest bytes; the CI step checks the digest after the copy).
-const MIRROR: &str = "ghcr.io/ulb-better-erp/mirror/";
-
-/// The list of upstream images the mirror copies (one reference with tag and
-/// digest per line, `#` starts a comment). CI copies them before any job
-/// pulls (`changes` job of `ci.yml`).
-const MIRROR_LIST: &str = ".github/mirror-images.txt";
-
-fn mirror_list() -> Vec<String> {
-    read(MIRROR_LIST)
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim().to_owned())
-        .filter(|line| !line.is_empty())
-        .collect()
+/// Docker Hub is the registry of a reference whose first part is no host
+/// (no `.` or `:` in it, not `localhost`), or names `docker.io` itself.
+fn from_docker_hub(reference: &str) -> bool {
+    let first = reference.split('/').next().unwrap_or_default();
+    let has_host = reference.contains('/') && (first.contains('.') || first.contains(':') || first == "localhost");
+    !has_host || first == "docker.io" || first.ends_with(".docker.io")
 }
 
-/// The mirror reference of an upstream reference: its host replaced by
-/// [`MIRROR`], tag and digest kept.
-fn mirror_target(source: &str) -> String {
-    let path = source.split_once('/').map_or(source, |(_, rest)| rest);
-    format!("{MIRROR}{path}")
-}
-
-/// Is `digest` `sha256:` and 64 lower-case hex digits?
-fn is_digest(digest: &str) -> bool {
-    digest
-        .strip_prefix("sha256:")
-        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
-}
-
-/// Does an upstream reference name a host, a tag and a digest?
-fn is_mirror_source(source: &str) -> bool {
-    let Some((name, digest)) = source.split_once('@') else {
-        return false;
-    };
-    let host = name.split('/').next().unwrap_or_default();
-    let tag = name.rsplit_once('/').map_or(name, |(_, last)| last);
-    name.contains('/') && host.contains('.') && tag.contains(':') && is_digest(digest) && !source.starts_with(MIRROR)
-}
+/// Images that only Docker Hub has: `mirror.gcr.io` serves only images it
+/// caches already and answers `429` for the rest. Each needs its reason;
+/// the reference must say `docker.io/` so it reads as the exception it is.
+const ONLY_ON_DOCKER_HUB: [(&str, &str); 1] = [(
+    "docker.io/pgducklake/pgducklake:",
+    "the BI warehouse (compose.bi.yaml); not on mirror.gcr.io (429 on 2026-12-16) nor on ghcr.io",
+)];
 
 #[test]
-fn every_image_comes_from_ghcr() {
-    let mut elsewhere = Vec::new();
+fn no_image_is_pulled_from_docker_hub() {
+    let mut hub = Vec::new();
     let mut seen = 0;
     for file in sources() {
         for reference in references(&read(&file)) {
             seen += 1;
-            if !reference.starts_with("ghcr.io/") {
-                elsewhere.push(format!("{file}: {reference}"));
+            let excepted = ONLY_ON_DOCKER_HUB
+                .iter()
+                .any(|(prefix, reason)| !reason.is_empty() && reference.starts_with(prefix));
+            if from_docker_hub(&reference) && !excepted {
+                hub.push(format!("{file}: {reference}"));
             }
         }
     }
@@ -164,188 +141,9 @@ fn every_image_comes_from_ghcr() {
         "the scan found only {seen} image references; the parser lost them"
     );
     assert!(
-        elsewhere.is_empty(),
-        "images only from ghcr.io (okf/ops/docker.md): add the upstream reference to \
-         {MIRROR_LIST} and use {MIRROR}<path>:<tag>@<digest>: {elsewhere:#?}"
-    );
-}
-
-#[test]
-fn the_mirror_list_and_the_references_agree() {
-    let list = mirror_list();
-    let bad: Vec<&String> = list.iter().filter(|source| !is_mirror_source(source)).collect();
-    assert!(
-        bad.is_empty(),
-        "{MIRROR_LIST}: each line is <host>/<path>:<tag>@sha256:<64 hex>, not the mirror itself: {bad:#?}"
-    );
-    let targets: Vec<String> = list.iter().map(|source| mirror_target(source)).collect();
-    let mut used = vec![false; targets.len()];
-    let mut missing = Vec::new();
-    for file in sources() {
-        for reference in references(&read(&file)) {
-            if !reference.starts_with(MIRROR) {
-                continue;
-            }
-            match targets.iter().position(|target| *target == reference) {
-                Some(at) => used[at] = true,
-                None => missing.push(format!("{file}: {reference}")),
-            }
-        }
-    }
-    assert!(
-        missing.is_empty(),
-        "mirror references without their upstream line in {MIRROR_LIST} (same path, tag and digest): {missing:#?}"
-    );
-    let unused: Vec<&String> = list
-        .iter()
-        .zip(&used)
-        .filter(|(_, used)| !**used)
-        .map(|(source, _)| source)
-        .collect();
-    assert!(
-        unused.is_empty(),
-        "{MIRROR_LIST}: lines no file uses any more: {unused:#?}"
-    );
-}
-
-/// The workflows, without the Compose files and the Dockerfile.
-fn workflows() -> Vec<String> {
-    sources()
-        .into_iter()
-        .filter(|file| file.starts_with(".github/workflows/"))
-        .collect()
-}
-
-fn indent(line: &str) -> usize {
-    line.len() - line.trim_start().len()
-}
-
-/// A service container is pulled before the first step, so `docker login`
-/// cannot help: the service itself names its `credentials`.
-#[test]
-fn service_containers_from_the_mirror_carry_credentials() {
-    for file in workflows() {
-        let text = read(&file);
-        let lines: Vec<&str> = text.lines().collect();
-        for (at, line) in lines.iter().enumerate() {
-            let Some(value) = line.trim().strip_prefix("image:") else {
-                continue;
-            };
-            if !value.trim().starts_with(MIRROR) {
-                continue;
-            }
-            let own = indent(line);
-            let credentials = lines
-                .iter()
-                .skip(at + 1)
-                .take_while(|next| next.trim().is_empty() || indent(next) >= own)
-                .any(|next| indent(next) == own && next.trim() == "credentials:");
-            assert!(
-                credentials,
-                "{file}:{}: service image from the mirror without `credentials:`",
-                at + 1
-            );
-        }
-    }
-}
-
-/// The top-level `permissions:` of a workflow, one entry per line.
-fn top_permissions(text: &str) -> Vec<String> {
-    text.lines()
-        .skip_while(|line| *line != "permissions:")
-        .skip(1)
-        .take_while(|line| line.starts_with(' '))
-        .map(|line| line.split('#').next().unwrap_or_default().trim().to_owned())
-        .collect()
-}
-
-/// The mirror packages may be private: a workflow that pulls from the
-/// mirror lets every job read packages.
-#[test]
-fn workflows_that_pull_from_the_mirror_may_read_packages() {
-    for file in workflows() {
-        let text = read(&file);
-        if !text.contains(MIRROR) {
-            continue;
-        }
-        let permissions = top_permissions(&text);
-        assert!(
-            permissions
-                .iter()
-                .any(|entry| entry == "packages: read" || entry == "packages: write"),
-            "{file}: pulls from {MIRROR} but its top-level permissions lack `packages: read`: {permissions:?}"
-        );
-    }
-}
-
-/// Does a workflow line pull images: BuildKit (`setup-buildx-action`), a
-/// `docker build` (the Dockerfile's images), `docker compose ... up|pull`
-/// (the Compose files' images) or a `docker run` of a mirror image?
-fn pulls(line: &str) -> bool {
-    let compose = line.contains("docker compose ")
-        && [" up", " pull", " run ", " create"]
-            .iter()
-            .any(|verb| line.contains(verb));
-    line.contains("uses: docker/setup-buildx-action@")
-        || line.contains("docker build ")
-        || line.contains("docker buildx build ")
-        || line.contains("docker pull ")
-        || compose
-        || ((line.contains("docker run ") || line.contains("docker create ")) && line.contains(MIRROR))
-}
-
-/// The mirror packages may be private: a job logs in to ghcr.io before its
-/// first step that pulls.
-#[test]
-fn steps_that_pull_log_in_first() {
-    for file in workflows() {
-        let text = read(&file);
-        let lines: Vec<&str> = text.lines().collect();
-        for (at, line) in lines.iter().enumerate() {
-            if line.trim_start().starts_with('#') || !pulls(line) {
-                continue;
-            }
-            let job_start = lines[..at]
-                .iter()
-                .rposition(|earlier| {
-                    indent(earlier) == 4 && earlier.trim_end().ends_with(':') && !earlier.trim().starts_with('#')
-                })
-                .unwrap_or(0);
-            let logged_in = lines[job_start..at]
-                .iter()
-                .any(|earlier| !earlier.trim_start().starts_with('#') && earlier.contains("docker login ghcr.io"));
-            assert!(
-                logged_in,
-                "{file}:{}: pulls images before `docker login ghcr.io` in its job: {}",
-                at + 1,
-                line.trim()
-            );
-        }
-    }
-}
-
-/// The copy step in CI reads the same list and writes under the same prefix
-/// this test checks against.
-#[test]
-fn ci_copies_the_mirror_list_before_the_jobs() {
-    let ci = read(".github/workflows/ci.yml");
-    let changes = ci
-        .split("\n    changes:\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\n    docs:\n").next())
-        .expect("ci.yml has the job `changes` followed by `docs`");
-    assert!(changes.contains(MIRROR_LIST), "the job `changes` copies {MIRROR_LIST}");
-    assert!(
-        changes.contains(MIRROR.trim_end_matches('/')),
-        "the job `changes` copies to {MIRROR}"
-    );
-    assert!(
-        changes.contains("\"$crane\" digest") && changes.contains("not the upstream"),
-        "the copy checks that the mirror kept the upstream digest"
-    );
-    assert!(
-        changes.contains("packages: write"),
-        "the job `changes` may write the mirror packages"
+        hub.is_empty(),
+        "images from Docker Hub; pull them through mirror.gcr.io/library/<name> \
+         (mirror.gcr.io/<owner>/<name>) or the publisher's registry: {hub:#?}"
     );
 }
 
@@ -390,46 +188,127 @@ fn the_scan_finds_every_kind_of_reference() {
             "hadolint/hadolint:v2"
         ]
     );
-    let digest = format!("sha256:{}", "0123456789abcdef".repeat(4));
-    let source = format!("mirror.gcr.io/library/postgres:18-alpine@{digest}");
-    assert!(is_mirror_source(&source));
-    assert_eq!(
-        mirror_target(&source),
-        format!("{MIRROR}library/postgres:18-alpine@{digest}")
+    for hub in [
+        "postgres:18",
+        "library/postgres",
+        "docker.io/library/postgres:18",
+        "zricethezav/gitleaks:v8",
+    ] {
+        assert!(from_docker_hub(hub), "{hub}");
+    }
+    for other in [
+        "mirror.gcr.io/library/postgres:18",
+        "ghcr.io/gitleaks/gitleaks:v8",
+        "localhost:5000/x",
+        "localhost/x",
+    ] {
+        assert!(!from_docker_hub(other), "{other}");
+    }
+}
+
+/// Only the project's own images are published to its ghcr.io namespace.
+/// Third-party images stay at their publisher (or `mirror.gcr.io`): copying
+/// them into `ghcr.io/ulb-better-erp/` makes the project the distributor of
+/// code it did not build (owner decision 2026-12-18 after PR 718, which
+/// mirrored eleven foreign images there and was reverted).
+const OWN_IMAGES: [&str; 1] = ["ulb-better-erp"];
+
+/// Tools that copy an image between registries.
+const COPY_TOOLS: [&str; 5] = [
+    "crane copy",
+    "crane cp ",
+    "skopeo copy",
+    "regctl image copy",
+    "imagetools create",
+];
+
+/// Does a line copy an image between registries with a source or target
+/// other than the project's own image (`$IMAGE`, `ghcr.io/ulb-better-erp/ulb-better-erp`)?
+/// Retagging the own image (`imagetools create -t "$IMAGE:main" "$IMAGE:sha-..."`) is fine.
+fn copies_foreign_image(line: &str) -> bool {
+    let Some(tool) = COPY_TOOLS.iter().find(|tool| line.contains(*tool)) else {
+        return false;
+    };
+    let after = line.split_once(tool).map_or("", |(_, rest)| rest);
+    after
+        .split_whitespace()
+        .map(|word| word.trim_matches(['"', '\'']))
+        .filter(|word| !word.starts_with('-') && !word.is_empty())
+        .any(|word| {
+            !(word.starts_with("$IMAGE")
+                || word.starts_with("${IMAGE")
+                || word.starts_with("ghcr.io/ulb-better-erp/ulb-better-erp"))
+        })
+}
+
+#[test]
+fn copying_finds_foreign_images_only() {
+    for foreign in [
+        "crane copy \"$name@$digest\" \"$target\"",
+        "skopeo copy --all docker://mirror.gcr.io/library/postgres:18 docker://ghcr.io/x/y:18",
+        "docker buildx imagetools create -t ghcr.io/ulb-better-erp/ulb-better-erp:pg postgres:18",
+    ] {
+        assert!(copies_foreign_image(foreign), "{foreign}");
+    }
+    for own in [
+        "docker buildx imagetools create -t \"$IMAGE:main\" \"$IMAGE:sha-$SHA\"",
+        "docker run --rm ghcr.io/hadolint/hadolint:v2 hadolint",
+    ] {
+        assert!(!copies_foreign_image(own), "{own}");
+    }
+}
+
+#[test]
+fn only_own_images_live_under_the_projects_ghcr_namespace() {
+    let mut files = sources();
+    let root = env!("CARGO_MANIFEST_DIR");
+    for dir in ["deploy", ".github/scripts"] {
+        let Ok(entries) = std::fs::read_dir(format!("{root}/{dir}")) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                for inner in std::fs::read_dir(&path).unwrap().flatten() {
+                    files.push(format!(
+                        "{dir}/{}/{}",
+                        entry.file_name().to_string_lossy(),
+                        inner.file_name().to_string_lossy()
+                    ));
+                }
+            } else {
+                files.push(format!("{dir}/{}", entry.file_name().to_string_lossy()));
+            }
+        }
+    }
+    let mut foreign = Vec::new();
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(format!("{root}/{file}")) else {
+            continue;
+        };
+        for (at, line) in text.lines().enumerate() {
+            for (start, _) in line.match_indices("ghcr.io/ulb-better-erp/") {
+                let rest = &line[start + "ghcr.io/ulb-better-erp/".len()..];
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+                    .collect();
+                if !OWN_IMAGES.contains(&name.as_str()) {
+                    foreign.push(format!("{file}:{}: ghcr.io/ulb-better-erp/{name}", at + 1));
+                }
+            }
+            if file.starts_with(".github/") && copies_foreign_image(line) {
+                foreign.push(format!(
+                    "{file}:{}: copies an image between registries: {}",
+                    at + 1,
+                    line.trim()
+                ));
+            }
+        }
+    }
+    assert!(
+        foreign.is_empty(),
+        "only the project's own images ({OWN_IMAGES:?}) belong under ghcr.io/ulb-better-erp; \
+         third-party images stay at their publisher: {foreign:#?}"
     );
-    assert_eq!(
-        mirror_target(&format!("docker.io/pgducklake/pgducklake:18@{digest}")),
-        format!("{MIRROR}pgducklake/pgducklake:18@{digest}")
-    );
-    for bad in [
-        "mirror.gcr.io/library/postgres:18-alpine".to_owned(),
-        format!("postgres:18@{digest}"),
-        format!("mirror.gcr.io/library/postgres@{digest}"),
-        format!("mirror.gcr.io/library/postgres:18@sha256:{}", "0".repeat(63)),
-        format!("{MIRROR}library/postgres:18@{digest}"),
-    ] {
-        assert!(!is_mirror_source(&bad), "{bad}");
-    }
-    let permissions =
-        top_permissions("on: push\npermissions:\n    contents: read\n    packages: read # mirror\njobs:\n");
-    assert_eq!(permissions, ["contents: read", "packages: read"]);
-    for pulling in [
-        "      - uses: docker/setup-buildx-action@abc # v4",
-        "run: docker build --pull -t x .",
-        "docker compose $args up -d --no-build",
-        "docker compose pull",
-        "docker compose $args run --rm app list",
-        "docker pull ghcr.io/x/y:1",
-        "docker create ghcr.io/ulb-better-erp/mirror/library/redis:8",
-        "x=$(docker run --rm ghcr.io/ulb-better-erp/mirror/library/postgres:18 sh)",
-    ] {
-        assert!(pulls(pulling), "{pulling}");
-    }
-    for quiet in [
-        "docker compose $args down",
-        "docker compose config",
-        "docker run --rm \"$image\" list",
-    ] {
-        assert!(!pulls(quiet), "{quiet}");
-    }
 }

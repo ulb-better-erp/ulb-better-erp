@@ -215,9 +215,10 @@ fn titles(pages: &Value) -> Vec<String> {
 
 // Criterion 1: a two-way link between a work item and a wiki page. ---------
 
-// req: CHT-06.1
 #[laravel::test]
-async fn a_link_shows_on_the_page_and_on_the_work_item_on_both_doors(app: Application) -> laravel::Result<()> {
+async fn a_link_shows_on_the_page_and_on_the_work_item_on_both_doors_req_cht_06_1_817c(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let (status, linked) = both(&app, &org.lead, "wiki.links.store", &link_input(&org.page, &org.item)).await;
     // REST linked, MCP linked the same pair again: no error, one link.
@@ -364,9 +365,10 @@ async fn a_page_links_at_most_fifty_work_items_and_a_work_item_at_most_fifty_pag
 // Criterion 2: files attached to a linked page appear on the work item and
 // vice versa, one level deep. ----------------------------------------------
 
-// req: CHT-06.2
 #[laravel::test]
-async fn files_of_each_side_show_on_the_other_one_level_deep(app: Application) -> laravel::Result<()> {
+async fn files_of_each_side_show_on_the_other_one_level_deep_req_cht_06_2_96ad(
+    app: Application,
+) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
     let (status, file) = both(&app, &org.lead, "wiki.files.store", &page_file(&org.page, "ablauf.txt")).await;
@@ -639,5 +641,28 @@ async fn every_page_command_refuses_a_page_of_another_space(app: Application) ->
     }
     assert_eq!(WikiPageLink::query().count().await?, 0);
     assert_eq!(WikiPageFile::query().count().await?, 0);
+    Ok(())
+}
+
+/// A work item's wiki pages carry each page's class (CLS-02.14): stored, or
+/// V2 without a row.
+#[laravel::test]
+async fn a_work_items_wiki_pages_carry_their_class(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    for page in [&org.page, &org.second] {
+        both(&app, &org.lead, "wiki.links.store", &link_input(page, &org.item)).await;
+    }
+    let (page, space) = (org.second.id, org.space.id);
+    laravel::db::query!(
+        "INSERT INTO artifact_classes (artifact_prefix, artifact_number, space_id, class, default_class, created_at, updated_at) \
+         VALUES ('WIKI', {page}, {space}, 'V1', 'V1', now(), now())"
+    )
+    .statement()
+    .await?;
+    let (status, pages) = both(&app, &org.member, "wiki.item_pages", &item_input(&org.item)).await;
+    assert_eq!(status, 200, "{pages}");
+    assert_eq!(titles(&pages), ["Ablauf", "Betrieb"]);
+    assert_eq!(pages["pages"][0]["class"], "V2");
+    assert_eq!(pages["pages"][1]["class"], "V1");
     Ok(())
 }

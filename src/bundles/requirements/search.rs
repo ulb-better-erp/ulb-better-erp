@@ -18,9 +18,15 @@ fn find<'a>(user: &'a User, term: &'a str, seen: &'a [Space]) -> HitsFuture<'a> 
             .get()
             .await?;
         let candidates = crate::v4_flags::retain_visible(user.id, super::PREFIX, candidates, |row| row.id).await?;
+        let classes = crate::references::classes::classes_of(
+            super::PREFIX,
+            &candidates.iter().map(|row| row.id).collect::<Vec<_>>(),
+        )
+        .await?;
         Ok(candidates
             .into_iter()
             .map(|requirement| Hit {
+                class: classes.get(&requirement.id).map(|class| class.label()),
                 href: format!("/requirements/{}", requirement.id),
                 title: requirement.title,
                 space: Some(requirement.space_id),

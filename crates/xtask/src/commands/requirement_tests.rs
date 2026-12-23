@@ -1,19 +1,22 @@
 //! `cargo xtask requirement-tests`: every acceptance criterion of the
-//! release has a test that names it with `// req: ID.n`
-//! (`crate::requirement_tests`). Reads the list of tracked files; the OKF
+//! release has a test tagged with it and the fingerprint of its wording
+//! (`@WI-07.1:3f9a`, `fn name_req_wi_07_1_3f9a`; `crate::requirement_tests`). Reads the list of tracked files; the OKF
 //! pages and the Rust, Playwright and Vitest sources come from it. Prints the
 //! coverage per requirement group (`crate::requirement_coverage`).
 //!
 //! `--closed <numbers.txt>` (one closed issue number per line) fails a gap
 //! that names a closed issue; `--log <subjects.txt>` (`git log --format=%s`
-//! of main) warns about gaps of issues with merged code; `--gaps` lists the
-//! open gaps per issue.
+//! of main) fails a whole-requirement gap of an issue with merged code
+//! (split it into criteria) and warns about its gap criteria; `--gaps` lists the
+//! open gaps per issue; `--tags` prints the current tag of every criterion.
 
 use std::collections::BTreeSet;
 
 use crate::{print, read_file, requirement_coverage, requirement_tests};
+// The review of each requirement's split into aspects (`x-ulb-aspects`).
+use crate::requirement_aspects;
 
-pub const USAGE: &str = "<files.txt> [--closed <numbers.txt>] [--log <subjects.txt>] [--gaps]";
+pub const USAGE: &str = "<files.txt> [--closed <numbers.txt>] [--log <subjects.txt>] [--gaps] [--tags]";
 
 #[expect(
     clippy::case_sensitive_file_extension_comparisons,
@@ -40,17 +43,23 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
             || (path.starts_with("e2e/") && path.ends_with(".ts"))
             || (path.starts_with("resources/js/") && (path.ends_with(".test.ts") || path.ends_with(".test.tsx")))
     });
-    let (mut problems, summary) = requirement_tests::check(&okf, &tests);
     let rows = requirement_tests::ledger(&okf);
+    if args.iter().any(|arg| arg == "--tags") {
+        return print(&requirement_tests::tags(&rows));
+    }
+    let (mut problems, summary) = requirement_tests::check(&okf, &tests);
+    problems.extend(requirement_aspects::check(&okf));
     if let Some(text) = value("--closed")? {
         let closed: BTreeSet<u64> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
         problems.extend(requirement_coverage::closed_gaps(&rows, &closed));
     }
+    let built = value("--log")?.map(|text| requirement_coverage::built_issues(&text));
+    if let Some(built) = &built {
+        problems.extend(requirement_coverage::unsplit_built(&rows, built));
+    }
     problems.is_empty().then_some(()).ok_or(problems)?;
-    if let Some(text) = value("--log")? {
-        for warning in requirement_coverage::built_gaps(&rows, &requirement_coverage::built_issues(&text)) {
-            print(&format!("warning: {warning}\n"))?;
-        }
+    for warning in built.iter().flat_map(|built| requirement_coverage::built_gaps(&rows, built)) {
+        print(&format!("warning: {warning}\n"))?;
     }
     print(&requirement_coverage::report(&rows, args.iter().any(|arg| arg == "--gaps")))?;
     print(&format!(

@@ -11,8 +11,10 @@ import { expect, test } from './fixtures';
 
 const lastHalf = `2. Halbjahr ${new Date().getFullYear() - 1}`;
 
-// req: KPI-04.1, KPI-05.1
-test('the division reads the released report, the directorate only years', async ({ browser, baseURL }) => {
+test('the division reads the released report, the directorate only years @KPI-04.2:f509', async ({
+    browser,
+    baseURL,
+}) => {
     cli(['demo:seed', '--only', 'metrics-reports']);
     const divisionHead = newAccount('BerichtDezernat');
     cli(['org:join', divisionHead.email, 'Dezernat 1', '--manages']);

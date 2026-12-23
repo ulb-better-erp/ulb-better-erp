@@ -112,14 +112,20 @@ async fn board(app: &Application, user: &User, space: &Space) -> Value {
     shown
 }
 
-/// Column name, then the card ids of each part.
+/// Column name, then the card ids of each part in the first lane.
 fn layout(board: &Value) -> Vec<(String, Vec<Vec<u64>>)> {
+    assert_eq!(
+        board["lanes"][0]["fields"].as_array().map(Vec::len),
+        board["columns"].as_array().map(Vec::len),
+        "one field per column"
+    );
     board["columns"]
         .as_array()
         .expect("columns")
         .iter()
-        .map(|column| {
-            let parts = column["parts"]
+        .zip(board["lanes"][0]["fields"].as_array().expect("fields"))
+        .map(|(column, field)| {
+            let parts = field["parts"]
                 .as_array()
                 .expect("parts")
                 .iter()
@@ -157,9 +163,10 @@ async fn move_card(app: &Application, user: &User, item: &WorkItem, column: u64,
     .await
 }
 
-// req: BRD-05.3, BRD-03.1
 #[laravel::test]
-async fn a_card_shows_where_gitlab_puts_it_and_counts_only_its_own_checklist(app: Application) -> laravel::Result<()> {
+async fn a_card_shows_where_gitlab_puts_it_and_counts_only_its_own_checklist_req_brd_05_3_79e2(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let shown = board(&app, &org.lead, &org.space).await;
     let start = shown["version"].as_i64().expect("version");
@@ -199,6 +206,9 @@ async fn a_card_shows_where_gitlab_puts_it_and_counts_only_its_own_checklist(app
         .await?;
     }
     let shown = board(&app, &org.lead, &org.space).await;
-    assert_eq!(shown["columns"][1]["parts"][1]["cards"][0]["checklist"], json!([1, 1]));
+    assert_eq!(
+        shown["lanes"][0]["fields"][1]["parts"][1]["cards"][0]["checklist"],
+        json!([1, 1])
+    );
     Ok(())
 }

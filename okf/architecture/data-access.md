@@ -86,10 +86,12 @@ property test over all classes and generated trees.
   connection list, an event in the history. It resumes when the classes
   fit again.
 * Every outgoing outbox kind and every inbound sync declares which
-  connection kind it uses (`DataFlow { kind, connection }`, declared next
-  to the handler with `inventory::submit!`). A kind without a declaration
-  fails the test `every_data_flow_declares_its_connection`, so a new
-  integration cannot bypass the rule.
+  connection kind it uses. As built, the declaration is the required field
+  `connection` of `OutboxHandler` and `Webhook` and a `ScheduledFlow` next
+  to every job (see "Built" below), not a separate `DataFlow`; the tests
+  `every_handler_declares_its_connection_and_the_known_kinds_are_listed`
+  and `every_job_declares_its_flow_and_external_ones_ask_first` keep a new
+  integration from bypassing the rule.
 * AI clients over MCP are connections too: an MCP answer carrying service
   data obeys the same rule as a webhook.
 
@@ -112,17 +114,94 @@ property test over all classes and generated trees.
   and `data_access.connections.clear` (`PUT /api/data-connections/{kind}`),
   key `data_access.connections.clear` at the root. Raising: the first call
   is a request, the same class by another key holder applies it; lowering
-  applies at once. Who asked is never listed (RCH-02).
+  applies at once. Who asked is never listed (RCH-02). [V] As built, the
+  table has one row per kind and no address column (one configured
+  system per kind), and the second person is this request and confirm
+  pair, not the approvals bundle.
 * **Incoming data (second part):** every queued job declares a
   `ScheduledFlow { job, connection }` next to itself; an external job
   calls `connections::admit("<its name>")` first and reads nothing while
   held (logged). Every webhook declares its `connection` (required field
   of `Webhook`); a call while held answers `404`, like a switched-off
-  bundle. The test `every_job_declares_its_flow_and_external_ones_ask_first`
+  bundle; GitLab does not send it again, so a push to the pipelines
+  repository during a hold is not imported: push again once cleared. A
+  pipeline import already queued fails and runs again (backoff, for 24
+  hours, a day inside the push-event window) instead of dropping
+  the push (#424). The test `every_job_declares_its_flow_and_external_ones_ask_first`
   scans `src/` for `#[job(name = ...)]`, so a new job cannot skip it.
-* Still open in #369: links per service with the service's own data class
-  (needs #368), suspension shown on the service page, MCP answers, the
-  page in the UI.
+* **Configured kinds (#415, planned):** kinds that come from configuration, not
+  from a handler (one `llm-<name>` per LLM provider of the BI platform,
+  and `bi-warehouse` for what Airflow loads into the warehouse, #376),
+  are registered with `connections::KindSource`; `every_kind()` lists them
+  with the handlers' kinds, and the two commands above treat them alike
+  (start V1, raise by two persons).
+
+### Built: links per service, MCP answers, the page (#369, second part) [V]
+
+* Every connection kind declared anywhere (outbox handler, job, webhook,
+  MCP door) is listed and clearable. Before, a kind declared only by a job
+  (`grafana`) answered `404` on `clear` and could never be cleared
+  (`every_declared_connection_kind_is_listed_and_clearable`).
+* Table `data_connection_links` (kind, catalog service, suspended since,
+  reason; no person). Commands `data_access.links.index`, `.store`,
+  `.destroy` (key `data_access.connections.clear` at the root, REST and
+  MCP). A link is made only while `may_transfer(zone, data class of the
+  service, clearance)` holds, so never V3 in zone N.
+* A raised data class (a `DataClassListener` in the storing transaction)
+  or a lowered clearance (the `clear` command) suspends every link above
+  it, never deletes it, and stores why and since when; it resumes when the
+  classes fit. Every transfer decides live
+  (`connections::links::held_for`: kind clearance, then link, then the
+  service's current class), never from the stored state.
+* Grafana reads only the services linked to it whose class fits; a held
+  service's last values carry the hold reason as their problem.
+* The MCP door is the connection `mcp-client`. It starts at V2 like gitlab
+  and mail, since the door was open before the rule. A command that answers
+  data of one catalog service declares a `ServiceAnswer` and is held at
+  that service's class (test: every command with `{namespace}/{name}` in
+  its path declares one). Every other command counts as V2. A read runs
+  first, so a hidden service still answers `404` on both doors; a write is
+  refused before it runs. REST is the platform's own interface, not a
+  connection.
+* Page `/data-connections` for the key holders (its navigation entry is
+  gated, `NavGate`); the catalog page shows a suspended link as a problem
+  and the catalog list counts them. Demo set `core-connection-links`
+  (OPAC linked to gitlab and, suspended, to grafana). Scenario
+  `connections-clearance` with the persona `org-admin`, which the scenario
+  runner can now play.
+
+### Built: MCP lists, catalog merge request, history (#369, third part) [V]
+
+* **MCP lists (#835):** catalog metadata of a service counts as its data
+  class. Over MCP no answer names a service above the clearance of
+  `mcp-client`: a list declares a `ServiceList` (an entry naming any held
+  service, or none readable, is left out), a single answer a
+  `ServiceCorrection` (also after a write: an edit answers the page). The
+  catalog list is made again without the held services, so its total,
+  facets and source conflicts do not name them, and a kept entry loses a
+  `part_of` or owner that names one; the page drops such relations and its
+  file (`yaml`) is `null`. Covered: catalog list, page and metadata edit,
+  search, `data_access.links.index`, `metrics_reports.index`. One snapshot
+  of the held services per call. REST stays unfiltered. Open: BI datasets,
+  models, pipelines, query and released reports, which hold V3 only in
+  zone V3, where CI does not yet run these tests (#848).
+* **Catalog merge request (#834):** `gitlab.catalog.merge-request` asks
+  `held_for(gitlab, service)` before any contact and waits while the
+  service is not linked or its class is above the gitlab clearance; the
+  change shows the reason. The catalog read links an entity of a GitLab
+  project (also the demo's `gitlab:9101`) to `gitlab` once, when it first
+  stores it, and only while `may_transfer` holds; a link a person removed
+  is not made again for a known entity (an entity removed from GitLab and
+  read again counts as new). A held change retries by the outbox's policy
+  (about an hour), then needs `outbox:retry` after linking.
+* **History (#833):** catalog entities are the artifact type `CE` of the
+  event log; the entity page names its `CE-<id>`. Suspending or resuming a
+  link appends `connection.suspended` (after: kind, reason) or
+  `connection.resumed` (before: kind, reason; after: kind), actor system,
+  in the same transaction as the link's new state. The ID stays while the
+  catalog holds the entity; removed and read again, it gets a new ID and
+  the old history is no longer readable. Flagging `CE` V4 is refused with
+  `422` until the catalog's doors check flags (#860).
 
 ## 4. BI display (DAC-02): who sees a dataset
 
@@ -171,7 +250,7 @@ plus a per-service narrowing.
 |---|---|---|
 | DAC-S1 | Core rules `ulb_core::zone::data_access` (dataset class, may_transfer, clearance, suspension state), permission keys, property tests | - |
 | DAC-S2 | Catalog: `governs: data` on the confidentiality field type; `software_catalog::data_class::data_class(service)`, change listeners (built, #368) | PR 363 |
-| DAC-S3 | Connections: table, commands, four-eyes clearance, link and suspension, `DataFlow` declaration for every outbox kind and sync, check at transfer | S1, S2 |
+| DAC-S3 | Connections: table, commands, four-eyes clearance, link and suspension, connection declared by every outbox handler, webhook and job, check at transfer | S1, S2 |
 | DAC-S4 | BI datasets: registration with source services, display gate, classification test of BI read commands | S1, S2, metrics-reports bundle |
 | DAC-S5 | Per-service narrowing of clearance (Q-DAC-1) | S1, S2 |
 
@@ -179,12 +258,12 @@ plus a per-service narrowing.
 
 | # | Risk | Answer | Test |
 |---|---|---|---|
-| D1 | A new integration sends data without a check | every outbox handler declares its connection (required field); check at every delivery; a new kind starts at V1 | `every_handler_declares_its_connection_and_the_known_kinds_are_listed`, `a_new_connection_kind_is_closed_until_cleared`, `an_entry_above_the_clearance_is_held_and_sent_once_cleared`, `every_job_declares_its_flow_and_external_ones_ask_first`, `a_job_reads_only_while_its_connection_is_cleared`, `a_webhook_is_not_taken_while_its_connection_is_not_cleared`; MCP: #369 |
-| D2 | Class raised after linking, data still flows | check at every transfer; link suspended | `a_raised_class_or_a_lowered_clearance_never_widens_a_transfer` (core); storage: #369 |
-| D3 | Someone clears a connection for V3 alone | key at root and four eyes; V3 only in zone V3 | `raising_a_clearance_needs_a_second_person_and_an_admitted_class`, `v4_never_moves_and_v3_never_moves_in_zone_n` (core), `clearing_a_connection_needs_a_second_person`, `only_key_holders_at_the_root_see_and_clear_connections` |
+| D1 | A new integration sends data without a check | every outbox handler declares its connection (required field); check at every delivery; a new kind starts at V1 | `every_handler_declares_its_connection_and_the_known_kinds_are_listed`, `a_new_connection_kind_is_closed_until_cleared`, `an_entry_above_the_clearance_is_held_and_sent_once_cleared`, `every_job_declares_its_flow_and_external_ones_ask_first`, `a_job_reads_only_while_its_connection_is_cleared`, `a_webhook_is_not_taken_while_its_connection_is_not_cleared`, `every_declared_connection_kind_is_listed_and_clearable`, `the_mcp_door_answers_only_up_to_its_clearance`, `every_command_about_one_service_names_the_service_for_the_mcp_door` |
+| D2 | Class raised after linking, data still flows | check at every transfer; link suspended | `a_raised_class_or_a_lowered_clearance_never_widens_a_transfer` (core), `a_raised_class_suspends_every_link_above_it_on_every_door`, `a_lowered_clearance_suspends_and_an_applied_raise_resumes`, `held_for_is_decided_live_never_from_the_stored_state` |
+| D3 | Someone clears a connection for V3 alone | key at root and four eyes; V3 only in zone V3 | `raising_a_clearance_needs_a_second_person_and_an_admitted_class`, `v4_never_moves_and_v3_never_moves_in_zone_n` (core), `clearing_a_connection_needs_a_second_person`, `only_key_holders_at_the_root_see_and_clear_connections`, `v3_is_never_linked_in_zone_n_whatever_a_row_says` |
 | D4 | A dataset with a hidden source shows its numbers | dataset class is the maximum over all sources; clearance on every source's unit | `a_dataset_is_never_shown_below_a_source_class` (core, property) |
 | D5 | A dataset without sources escapes the rule | registration refuses it | `a_dataset_has_the_class_of_its_highest_source_and_needs_one` (core) |
 | D6 | Panel existence leaks data | hidden datasets are left out without a count, `404` alone | Open, #370 |
 | D7 | Someone grants themselves a clearance | rule 1 of the role model | `a_clearance_never_exceeds_the_zone_and_more_grants_never_lower_it` (core), `nobody_assigns_more_than_they_hold` (roles) |
-| D8 | REST, MCP and the UI differ | one command, every test runs both doors | `tests/data_connections.rs`; UI: #369 |
+| D8 | REST, MCP and the UI differ | one command, every test runs both doors | `tests/data_connections.rs`, `tests/data_connection_links.rs`, `e2e/tests/connections.spec.ts` |
 | D9 | The division sees a team's metrics before the release | KPI-05 gate after the clearance gate | Open, #370 |

@@ -49,3 +49,66 @@ pub struct ServiceHealth {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A person of a draft (SLC-09.1, SLC-09.2): beside the record, never in
+/// its fields.
+#[model(table = "service_parties")]
+pub struct ServiceParty {
+    pub id: u64,
+    pub service_id: u64,
+    pub user_id: u64,
+    /// `ulb_bundle_service_catalog::parties::Role::key`.
+    pub role: String,
+    /// The decision point of an expert; 0 for the others.
+    pub point: i32,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// The idea intake of a unit (SLC-09.3): open, it takes service ideas.
+#[model(table = "service_idea_intakes")]
+pub struct ServiceIdeaIntake {
+    pub id: u64,
+    pub owner_unit_id: u64,
+    pub name: String,
+    /// Becomes product owner of each idea.
+    pub opened_by: u64,
+    pub open: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// The project of a draft (SLC-09.5): one space, whose board follows it.
+#[model(table = "service_projects")]
+pub struct ServiceProject {
+    pub id: u64,
+    pub service_id: u64,
+    pub space_id: u64,
+    pub linked_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A question the product owner asks about a draft (SLC-09.10).
+#[model(table = "service_feedback_requests")]
+pub struct ServiceFeedbackRequest {
+    pub id: u64,
+    pub service_id: u64,
+    pub question: String,
+    /// `YYYY-MM-DD`, the last day an answer is taken.
+    pub due_on: String,
+    pub asked_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// One person asked, with their answer once given (SLC-09.11).
+#[model(table = "service_feedback")]
+pub struct ServiceFeedback {
+    pub id: u64,
+    pub request_id: u64,
+    pub user_id: u64,
+    pub answer: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

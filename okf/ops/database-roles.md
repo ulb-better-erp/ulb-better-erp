@@ -31,7 +31,10 @@ runs the server and the worker must own nothing.
 * Migration `grant_runtime_role` grants the rights and sets default
   privileges of the migrating account, so every later table and sequence
   gets them; a later append-only table revokes `UPDATE` and `DELETE` in
-  its own migration. `ulb_runtime` and `ulb_maintenance` are created by
+  its own migration. A table counts as append-only when a trigger function
+  named `*_append_only` guards it; `tests/runtime_role.rs` then expects
+  only `SELECT` and `INSERT` (it found `v4_flag_audits` still holding
+  both, revoked 2026-12-16). `ulb_runtime` and `ulb_maintenance` are created by
   `add_artifact_events_redaction` when the migrating account may create
   roles, else by the deployment before migrating; without them the
   migrations fail.

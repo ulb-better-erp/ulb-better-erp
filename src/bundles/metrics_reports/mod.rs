@@ -15,7 +15,7 @@
 //!   queries through Grafana's API (KPI-03).
 //! * **Who sees a service's metrics:** whoever holds [`VIEW`] on its owning
 //!   team (the role "Leitung" of the department holds it, so the department
-//!   head sees them by default, KPI-02) and is cleared for the data class
+//!   head sees them by default, KPI-02) and is cleared for the KPI class (CLS-01.3)
 //!   of the service (DAC-02, `ulb_core::zone::data_access::may_view`). Everyone
 //!   else gets `404`, and the list leaves the service out without a count.
 //! * **Reports (#108, KPI-04, KPI-05):** the head of a unit releases the
@@ -116,7 +116,7 @@ pub struct Service {
     pub title: String,
     /// The owning team.
     pub owner: u64,
-    /// The data class of the service (default V2).
+    /// The KPI class of the service (CLS-01.3; without one its data class, default V2).
     pub class: InformationClass,
     /// The GitLab project paths of the system and its components.
     pub projects: BTreeSet<String>,
@@ -173,7 +173,10 @@ pub async fn services() -> laravel::Result<Vec<Service>> {
             name: reference.name.clone(),
             title: entity.text("metadata.title").unwrap_or(&reference.name).to_owned(),
             owner,
-            class: ulb_bundle_software_catalog::meta::class_of(stored, DATA_CLASS_FIELD),
+            class: crate::bundles::software_catalog::meta::class_for(
+                stored,
+                ulb_bundle_software_catalog::meta::Governs::Kpi,
+            ),
             projects: projects.remove(reference).unwrap_or_default(),
             dashboard: entity.document["metadata"]["annotations"][DASHBOARD]
                 .as_str()
@@ -186,7 +189,7 @@ pub async fn services() -> laravel::Result<Vec<Service>> {
 }
 
 /// Whether `actor` sees the metrics of `service`: [`VIEW`] on its owning
-/// team and clearance for its data class. The one place this is decided.
+/// team and clearance for its KPI class. The one place this is decided.
 #[must_use]
 pub fn visible(actor: &Actor, tree: &OrgTree, service: &Service) -> bool {
     actor.holds(tree, VIEW, service.owner)
@@ -209,10 +212,12 @@ pub fn visible(actor: &Actor, tree: &OrgTree, service: &Service) -> bool {
 pub async fn visible_services(viewer_id: u64) -> laravel::Result<Vec<Service>> {
     let actor = crate::roles::actor(viewer_id).await?;
     let tree = crate::org::load_tree().await?;
+    // A service of a hidden team is hidden with it (#600).
+    let hidden = crate::org::hidden_by_flag(viewer_id).await?;
     Ok(services()
         .await?
         .into_iter()
-        .filter(|service| visible(&actor, &tree, service))
+        .filter(|service| !hidden.contains(&service.owner) && visible(&actor, &tree, service))
         .collect())
 }
 

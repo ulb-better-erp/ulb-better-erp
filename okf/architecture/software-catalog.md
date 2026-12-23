@@ -141,7 +141,9 @@ sanitiser; framework-free) and glue `src/bundles/software_catalog/`
   (data, software code, documentation). A class field may say what it
   `governs`: exactly one governs the catalog `entry`, at most one the
   `docs` (without one the docs follow the entry's class), at most one the
-  `data` (#368); other classes are recorded and shown. Values stored with
+  `data` (#368), at most one the `kpi` (CLS-01, #706: the metrics of a
+  service and the aggregates of its BI datasets; without a value the KPI
+  class is the data class); other classes are recorded and shown. Values stored with
   the earlier single `information_class` were copied to the three bundled
   classes by a migration.
 * Table `catalog_entity_meta` (one row per lowercase entity reference,

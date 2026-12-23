@@ -33,13 +33,16 @@ fn config() -> Value {
     json!({
         "services": {
             "db": { "image": "postgres:18-alpine", "labels": { "ulb.zone": "n" }, "networks": { "default": null } },
-            "app": { "image": "ulb:local", "labels": { "ulb.zone": "n" }, "networks": { "default": null } },
+            "app": { "image": "ulb:local", "labels": { "ulb.zone": "n" }, "networks": { "default": null, "bi-gold": null } },
             "proxy": { "image": "caddy", "labels": { "ulb.zone": "n", "ulb.role": "proxy" }, "networks": { "default": null, "bi": null } },
             "bi-secrets": writer,
-            "bi-db": service(&["bi"]),
+            "bi-db": service(&["bi", "bi-gold"]),
             "airflow": service(&["bi"]),
             "tool": tool,
             "tool-db": tool_db
+        },
+        "networks": {
+            "bi-gold": { "internal": true, "labels": { "ulb.bi.readers": "app" } }
         }
     })
 }
@@ -56,7 +59,6 @@ fn with(change: impl FnOnce(&mut Value)) -> Vec<String> {
     check(&config, BUDGET, &dockerfiles())
 }
 
-// req: BI-02.1, BI-04.1
 #[test]
 fn the_bi_stack_as_designed_passes() {
     assert_eq!(check(&config(), BUDGET, &dockerfiles()), Vec::<String>::new());
@@ -156,6 +158,51 @@ fn the_bi_stack_never_shares_a_network_with_the_platform() {
 }
 
 #[test]
+fn a_reader_network_is_internal_with_one_bi_service_and_its_readers() {
+    assert_eq!(
+        with(|c| c["networks"]["bi-gold"]["internal"] = json!(false)),
+        vec!["reader network `bi-gold` is not `internal: true`"]
+    );
+    assert_eq!(
+        with(|c| c["services"]["airflow"]["networks"]["bi-gold"] = Value::Null),
+        vec!["reader network `bi-gold` joins 2 BI services, not one"]
+    );
+    assert_eq!(
+        with(|c| c["services"]["bi-db"]["networks"] = json!({ "bi": null })),
+        vec!["reader network `bi-gold` joins 0 BI services, not one"]
+    );
+    assert_eq!(
+        with(|c| c["services"]["db"]["networks"]["bi-gold"] = Value::Null),
+        vec![
+            "service `db` joins reader network `bi-gold`, which names only [\"app\"]",
+            "service `bi-db` shares network `bi-gold` with `db`, which is not part of the BI stack",
+        ]
+    );
+    for named in ["app,db", "app,airflow", "app,"] {
+        let reader = named.split(',').nth(1).unwrap();
+        assert_eq!(
+            with(|c| c["networks"]["bi-gold"]["labels"]["ulb.bi.readers"] = json!(named)),
+            vec![format!(
+                "reader network `bi-gold` names `{reader}`; only [\"app\"] may read gold"
+            )]
+        );
+    }
+    let mut both = with(|c| {
+        c["networks"]["bi-gold"]["labels"]["ulb.bi.readers"] = json!("app,db");
+        c["services"]["db"]["networks"]["bi-gold"] = Value::Null;
+    });
+    both.sort();
+    assert_eq!(
+        both,
+        vec!["reader network `bi-gold` names `db`; only [\"app\"] may read gold"]
+    );
+    assert_eq!(
+        with(|c| c["networks"]["bi-gold"]["labels"] = json!({})),
+        vec!["service `bi-db` shares network `bi-gold` with `app`, which is not part of the BI stack"]
+    );
+}
+
+#[test]
 fn a_restricted_service_meets_only_whom_it_names() {
     assert_eq!(
         with(|c| c["services"]["airflow"]["networks"]["tool-meta"] = Value::Null),
@@ -213,7 +260,6 @@ fn repository_services() -> Vec<&'static str> {
         .collect()
 }
 
-// req: BI-02.1, BI-04.1, BI-07.1
 #[test]
 fn the_repository_stack_runs_a_ducklake_warehouse_and_airflow_and_no_superset() {
     let text = include_str!("../../../compose.bi.yaml");
@@ -239,7 +285,6 @@ fn the_repository_stack_runs_a_ducklake_warehouse_and_airflow_and_no_superset() 
     }
 }
 
-// req: BI-07.1
 #[test]
 fn a_replaced_component_cannot_come_back() {
     for (name, image) in [

@@ -40,7 +40,8 @@ inventory::submit! {
         status: 201,
         description: "Flags an artifact the caller sees as possibly V4 (data the university must not process). \
             It is hidden at once for every account without the review role, the caller included. \
-            404 for an unknown or hidden artifact, 409 if it is flagged already.",
+            An organisation unit is flagged only by its members or from a unit above it. \
+            404 for an unknown or hidden artifact and for a unit of others, 409 if it is flagged already.",
         input_schema: reference_schema,
         run: store,
     }

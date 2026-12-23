@@ -13,6 +13,7 @@ import {
     submitPath,
     type Summary,
 } from '../../requirements/types';
+import ClassBadge from '../../references/ClassBadge';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionButton, ActionLink, Alert, Field, FieldError, Select, TextArea } from '../../ui/controls';
@@ -22,7 +23,7 @@ import { primaryAction } from '../../ui/surfaces';
 interface Props {
     requirements: Summary[];
     /** The spaces the viewer may write requirements in. */
-    spaces: SpaceRef[];
+    writableSpaces: SpaceRef[];
     /** The open intakes anyone may submit to (issue 74). */
     intakes: Intake[];
     /** The spaces the viewer manages, with their intakes. */
@@ -214,7 +215,7 @@ function IntakeForm({ space, limits }: { space: ManagedSpace; limits: Limits }) 
 // The requirements of every space the viewer sees (issue 72, ANF-01): title, space, newest and released
 // version; a form for a new one in the spaces where the viewer may write; a form to submit one through an open
 // intake (issue 74, ANF-11); the intake settings of the spaces the viewer manages.
-export default function Index({ requirements, spaces, intakes, managed, limits }: Props) {
+export default function Index({ requirements, writableSpaces: spaces, intakes, managed, limits }: Props) {
     return (
         <Page title={t('requirements.title')}>
             <p className="mb-4 max-w-2xl">{t('requirements.intro')}</p>
@@ -251,6 +252,7 @@ export default function Index({ requirements, spaces, intakes, managed, limits }
                             <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium dark:bg-zinc-700">
                                 {requirement.ref}
                             </span>
+                            <ClassBadge value={requirement.class} />
                             <ActionLink
                                 uiId={`requirements.open:${uiKey(requirement.ref)}`}
                                 label={t('requirements.open', { ref: requirement.ref, title: requirement.title })}

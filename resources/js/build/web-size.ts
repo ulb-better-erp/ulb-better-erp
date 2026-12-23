@@ -22,6 +22,10 @@ export type Manifest = Record<string, ManifestChunk>;
 export const ENTRY = 'resources/js/app.tsx';
 export const KEYS = { js: 'web_entry_js_gzip_bytes', css: 'web_css_gzip_bytes' } as const;
 
+/** The chat app (CHT-11.5) is its own entry with its own JavaScript budget; its CSS is held to the same one. */
+export const CHAT_APP_ENTRY = 'resources/js/chat-app.tsx';
+export const CHAT_APP_KEYS = { js: 'chat_app_entry_js_gzip_bytes', css: KEYS.css } as const;
+
 /** The files loaded with the entry: its chunk, its static imports (transitively), and their CSS. */
 export function entryFiles(manifest: Manifest, entry = ENTRY): { js: string[]; css: string[] } {
     if (!manifest[entry]) throw new Error(`manifest has no entry ${entry}`);
@@ -46,15 +50,19 @@ export function gzipBytes(content: Buffer | string): number {
 }
 
 /** Problems of measured sizes against the budgets; each names both numbers. */
-export function budgetProblems(sizes: { js: number; css: number }, budgets: Record<string, unknown>): string[] {
+export function budgetProblems(
+    sizes: { js: number; css: number },
+    budgets: Record<string, unknown>,
+    keys: { js: string; css: string } = KEYS,
+): string[] {
     const problems: string[] = [];
     for (const kind of ['js', 'css'] as const) {
-        const budget = budgets[KEYS[kind]];
+        const budget = budgets[keys[kind]];
         if (typeof budget !== 'number' || !Number.isInteger(budget) || budget <= 0) {
-            problems.push(`budgets.json: \`${KEYS[kind]}\` must be a positive whole number`);
+            problems.push(`budgets.json: \`${keys[kind]}\` must be a positive whole number`);
         } else if (sizes[kind] > budget) {
             problems.push(
-                `DS-PERF-01: ${kind === 'js' ? 'entry JavaScript' : 'CSS'} is ${sizes[kind]} bytes gzip, budget ${budget} (${KEYS[kind]})`,
+                `DS-PERF-01: ${kind === 'js' ? 'entry JavaScript' : 'CSS'} is ${sizes[kind]} bytes gzip, budget ${budget} (${keys[kind]})`,
             );
         }
     }
@@ -63,7 +71,7 @@ export function budgetProblems(sizes: { js: number; css: number }, budgets: Reco
 
 /** Ratchet: a budget may only fall against the base branch; a key missing on the base is new. */
 export function ratchetProblems(head: Record<string, unknown>, base: Record<string, unknown>): string[] {
-    return Object.values(KEYS).flatMap((key) =>
+    return [...Object.values(KEYS), CHAT_APP_KEYS.js].flatMap((key) =>
         typeof base[key] === 'number' && typeof head[key] === 'number' && head[key] > base[key]
             ? [
                   `DS-PERF-01: ${key} raised from ${base[key]} to ${head[key]}; budgets only fall, loosening needs the owner`,
@@ -87,6 +95,12 @@ function main(argv: string[]): number {
         `entry JavaScript ${sizes.js} bytes gzip (budget ${String(budgets[KEYS.js])}), CSS ${sizes.css} bytes gzip (budget ${String(budgets[KEYS.css])})`,
     );
     const problems = budgetProblems(sizes, budgets);
+    const chatFiles = entryFiles(manifest, CHAT_APP_ENTRY);
+    const chatSizes = { js: size(chatFiles.js), css: size(chatFiles.css) };
+    console.log(
+        `chat app JavaScript ${chatSizes.js} bytes gzip (budget ${String(budgets[CHAT_APP_KEYS.js])}), CSS ${chatSizes.css} bytes gzip`,
+    );
+    problems.push(...budgetProblems(chatSizes, budgets, CHAT_APP_KEYS).map((problem) => `chat app: ${problem}`));
     const base = option('base');
     if (base)
         problems.push(...ratchetProblems(budgets, JSON.parse(readFileSync(base, 'utf8')) as Record<string, unknown>));

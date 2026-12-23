@@ -3,6 +3,9 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { CommandError, command } from '../../http/command';
 import { t, type TextKey } from '../../i18n';
+import ClassBadge, { type ClassView } from '../../references/ClassBadge';
+import AiHelp from '../../references/AiHelp';
+import ClassProposal from '../../references/ClassProposal';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { AttachForm, type AttachedFile, FileList } from '../../files/Attached';
@@ -18,6 +21,8 @@ interface Summary {
     slug: string | null;
     sync_state: SyncState;
     version: number;
+    /** Its confidentiality class (CLS-02.14). */
+    class: string;
 }
 
 interface Current {
@@ -28,6 +33,8 @@ interface Current {
     version: number;
     sync_state: SyncState;
     web_url: string | null;
+    /** Its confidentiality class (CLS-02.13). */
+    class: ClassView;
 }
 
 interface Props {
@@ -316,7 +323,8 @@ export default function Index({ space, wiki, current, limits, links, candidates,
                                     href={wikiPath(space.id, summary.id)}
                                     aria-current={summary.id === current?.id ? 'page' : undefined}
                                     className={`inline-block rounded-md border px-2 py-1 ${summary.id === current?.id ? 'border-sky-700 font-semibold' : 'border-zinc-300 dark:border-zinc-600'}`}
-                                />
+                                />{' '}
+                                <ClassBadge value={summary.class} />
                             </li>
                         ))}
                     </ul>
@@ -329,6 +337,7 @@ export default function Index({ space, wiki, current, limits, links, candidates,
                         {current.title}
                     </h2>
                     <p className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                        <ClassBadge value={current.class.class} />
                         <span
                             data-sync={current.sync_state}
                             className="rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium dark:bg-zinc-700"
@@ -346,6 +355,8 @@ export default function Index({ space, wiki, current, limits, links, candidates,
                             </ActionAnchor>
                         )}
                     </p>
+                    <ClassProposal view={current.class} canDecide={wiki.can_edit} />
+                    <AiHelp view={current.class} />
                     <div className="mb-2 rounded-md border border-zinc-300 p-3 whitespace-pre-wrap dark:border-zinc-700">
                         {current.content}
                     </div>

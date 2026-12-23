@@ -31,19 +31,19 @@ pub struct Plan {
     pub seconds_per_mutant: u32,
 }
 
-/// The selected nights (test selection per mutant). Measured 2026-12-18
-/// (run 50207293292, 416 mutants per shard): 10.4 to 21.3 seconds per
-/// mutant without the timeouts; 22 is the slowest, rounded up.
+/// The selected nights (test selection per mutant). Measured 2026-12-21
+/// (run 50711049264, 50 shards of 247 mutants): up to 32.4 seconds per
+/// mutant without the timeouts, three days after 21.3; three shards came
+/// above the gate's share (#663). 33 is the slowest, rounded up.
 pub const SELECTED: Plan = Plan {
     name: "selected",
-    per_shard: 250,
-    seconds_per_mutant: 22,
+    per_shard: 165,
+    seconds_per_mutant: 33,
 };
 
 /// Saturday and `full`: every test program of the package for every mutant.
-/// Last measured 2026-12-14 at more than 48 seconds per mutant with a test
-/// baseline of about 130 seconds; the baseline is 244 seconds now, so 90 is
-/// an estimate [U] until the first Saturday with this plan is measured.
+/// Measured 2026-12-20 (run 50567041558, 190 shards of 60): the slowest
+/// shard took 98 minutes with its baseline, about 80 seconds per mutant.
 pub const FULL: Plan = Plan {
     name: "full",
     per_shard: 60,
@@ -116,12 +116,13 @@ mod tests {
     use std::path::Path;
 
     /// Minutes a shard spends before its first mutant: checkout, cache, the
-    /// build and the unmutated baseline (7 to 11 measured 2026-12-18).
+    /// build and the unmutated baseline (7 to 11 measured 2026-12-18,
+    /// without the baseline since 2026-12-20 fewer).
     pub const SETUP_MINUTES: u32 = 12;
 
     /// Mutants per shard that hang until the per-mutant timeout (an endless
-    /// loop from `+=` -> `-=`). 2026-12-18: 0 to 3 per shard of 416, 22 in all.
-    pub const HANGS_PER_SHARD: u32 = 2;
+    /// loop from `+=` -> `-=`). 2026-12-21: 0 to 3 per shard of 247.
+    pub const HANGS_PER_SHARD: u32 = 3;
 
     /// Worst-case minutes of one full shard of `plan` when a hanging mutant
     /// costs `timeout_seconds`.
@@ -135,9 +136,9 @@ mod tests {
     #[test]
     fn one_shard_per_plan_size_at_least_one() {
         assert_eq!(count(1, SELECTED), Ok(1));
-        assert_eq!(count(250, SELECTED), Ok(1));
-        assert_eq!(count(251, SELECTED), Ok(2));
-        assert_eq!(count(10_180, SELECTED), Ok(41));
+        assert_eq!(count(165, SELECTED), Ok(1));
+        assert_eq!(count(166, SELECTED), Ok(2));
+        assert_eq!(count(10_180, SELECTED), Ok(62));
         assert_eq!(count(0, SELECTED), Ok(1));
         assert_eq!(count(10_180, FULL), Ok(170));
         assert_eq!(count(256 * 60, FULL), Ok(256));
@@ -172,8 +173,8 @@ mod tests {
             per_shard: 60,
             seconds_per_mutant: 30,
         };
-        // 12 + (60 * 30 + 2 * 450) / 60 = 12 + 45 = 57.
-        assert!((worst_case_minutes(plan, 450) - 57.0).abs() < f64::EPSILON);
+        // 12 + (60 * 30 + 3 * 450) / 60 = 12 + 52.5 = 64.5.
+        assert!((worst_case_minutes(plan, 450) - 64.5).abs() < f64::EPSILON);
     }
 
     fn workflow() -> String {

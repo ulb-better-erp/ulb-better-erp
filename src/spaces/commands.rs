@@ -13,9 +13,8 @@ use ulb_core::space as rules;
 
 use super::{
     Space, SpaceSection, class_of, create_space, detail, locked, rejected, require_manager, require_visible, summary,
-    teams_shown_to, visible_spaces,
+    teams_of, visible_spaces,
 };
-use crate::org::OrgUnit;
 use crate::registry::{Call, Command, CommandFuture, Method};
 
 const CLASSES: [&str; 4] = ["V1", "V2", "V3", "V4"];
@@ -209,7 +208,7 @@ fn parse_class(text: &str) -> laravel::Result<InformationClass> {
 fn index(call: Call) -> CommandFuture {
     Box::pin(async move {
         let spaces = visible_spaces(call.user.id).await?;
-        let teams = teams_shown_to(call.user.id, spaces.iter().map(|space| space.team_id).collect()).await?;
+        let teams = teams_of(spaces.iter().map(|space| space.team_id).collect()).await?;
         Ok(json!(
             spaces.iter().map(|space| summary(space, &teams)).collect::<Vec<_>>()
         ))
@@ -220,7 +219,7 @@ fn show(call: Call) -> CommandFuture {
     Box::pin(async move {
         let SpaceRef { space_id } = call.input()?;
         let space = require_visible(call.user.id, space_id).await?;
-        detail(call.user.id, &space).await
+        detail(&space).await
     })
 }
 
@@ -228,11 +227,11 @@ fn store(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: NewSpace = call.input()?;
         let class = parse_class(input.class.as_deref().unwrap_or("V2"))?;
-        // Unknown team: 404 for everyone, managers or not.
-        OrgUnit::find(input.team_id).await?.or_abort(404)?;
+        // Unknown or hidden team: 404 for everyone, managers or not.
+        crate::org::require_unit(call.user.id, input.team_id).await?;
         require_manager(call.user.id, input.team_id).await?;
         let space = create_space(input.team_id, &input.name, class).await?;
-        detail(call.user.id, &space).await
+        detail(&space).await
     })
 }
 
@@ -250,15 +249,34 @@ fn update_space(call: Call) -> CommandFuture {
             };
             let class = class.unwrap_or_else(|| class_of(&space));
             rules::check_class(Some(class_of(&space)), class, crate::zones::ZONE).map_err(|error| rejected(&error))?;
+            // A V3 space has no wiki pages: they live in GitLab, cleared up
+            // to V2 (CLS-02.3).
+            if crate::references::classes::needs_clearance(class) {
+                let id = space.id;
+                let pages: Option<bool> =
+                    laravel::db::query!("SELECT EXISTS (SELECT 1 FROM wiki_pages WHERE space_id = {id})")
+                        .scalar()
+                        .await?;
+                if pages.unwrap_or(false) {
+                    return Err(laravel::abort_with(
+                        422,
+                        "class: a V3 space has no wiki pages (they live in GitLab, cleared up to V2); move them first",
+                    ));
+                }
+            }
+            let raised = class > class_of(&space);
             update!(space {
                 name: name,
                 class: class.label()
             })
             .await?;
+            if raised {
+                crate::references::classes::raise_space(space.id, class).await?;
+            }
             Ok(space)
         })
         .await?;
-        detail(call.user.id, &space).await
+        detail(&space).await
     })
 }
 

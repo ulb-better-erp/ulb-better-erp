@@ -18,7 +18,7 @@ x-bi: &bi
 
 x-airflow: &airflow
     <<: *bi
-    image: ghcr.io/ulb-better-erp/mirror/apache/airflow:3.4.1@sha256:027275fd9c9e4a646b4a91e1b2a0cf4cf3bf04b3c6a7f22e7894f1d04ede55f7
+    image: mirror.gcr.io/apache/airflow:3.4.1@sha256:027275fd9c9e4a646b4a91e1b2a0cf4cf3bf04b3c6a7f22e7894f1d04ede55f7
     environment: &airflow-env
         AIRFLOW__CORE__EXECUTOR: LocalExecutor
         AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
@@ -35,12 +35,22 @@ x-airflow: &airflow
         AIRFLOW__CORE__FERNET_KEY_CMD: cat /run/bi-secrets/fernet_key
         AIRFLOW__API_AUTH__JWT_SECRET_CMD: cat /run/bi-secrets/jwt_secret
         AIRFLOW__API__SECRET_KEY_CMD: cat /run/bi-secrets/api_secret_key
+        # The DAG factory reads the deployed pipelines from the platform's
+        # proxy (#376), named as the platform knows itself (its APP_URL).
+        ULB_API_URL: http://proxy:8080
+        ULB_APP_URL: ${APP_URL:-http://localhost:8000}
+        ULB_API_TOKEN_FILE: /run/ulb-api/ulb_api_token
     volumes:
         - type: volume
           source: bi-secrets
           target: /run/bi-secrets
           read_only: true
           volume: { subpath: airflow }
+        - type: volume
+          source: bi-secrets
+          target: /run/ulb-api
+          read_only: true
+          volume: { subpath: airflow-api }
         - ./bi/dags:/opt/airflow/dags:ro
     depends_on:
         airflow-init: { condition: service_completed_successfully }
@@ -49,7 +59,7 @@ services:
     # Writes the secrets once (docker/bi/secrets.sh); root only to hand each
     # directory to its consumer's user, without a network.
     bi-secrets:
-        image: &bi-db-image ghcr.io/ulb-better-erp/mirror/pgducklake/pgducklake:18-v1.0.2@sha256:4326b48e4fde4257eabee7694777087ccf408522aee3af0e3710eb9f4852d3cb
+        image: &bi-db-image docker.io/pgducklake/pgducklake:18-v1.0.2@sha256:4326b48e4fde4257eabee7694777087ccf408522aee3af0e3710eb9f4852d3cb
         labels: { ulb.zone: n, ulb.stack: bi, ulb.bi.role: secrets }
         entrypoint: [sh, /bi/secrets.sh, /run/bi-secrets]
         user: '0:0'
@@ -68,6 +78,7 @@ services:
     bi-db:
         <<: *bi
         image: *bi-db-image
+        networks: [bi, bi-gold]
         environment:
             # The image creates pg_ducklake in this database at the first start.
             POSTGRES_DB: warehouse
@@ -136,7 +147,7 @@ services:
 
     # The only way in to Airflow, at a fixed address.
     proxy-bi:
-        image: ghcr.io/ulb-better-erp/mirror/library/caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+        image: mirror.gcr.io/library/caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
         labels: { ulb.zone: n, ulb.stack: bi, ulb.role: proxy }
         read_only: true
         user: '65532:65532'
@@ -167,6 +178,29 @@ services:
             airflow-api: { condition: service_healthy }
         deploy: { resources: { limits: { memory: 64m } } }
 
+    # The app writes Airflow's token there (`bi:airflow-token --file
+    # /run/bi-airflow/ulb_api_token`, #376) and reads gold with the readers
+    # of `platform/` (#412) over `bi-gold`, which only it and `bi-db` join.
+    app:
+        environment:
+            ULB_BI_READ_V1_URL_FILE: /run/bi-platform/bi_read_v1_url
+            ULB_BI_READ_V2_URL_FILE: /run/bi-platform/bi_read_v2_url
+        volumes:
+            - type: volume
+              source: bi-secrets
+              target: /run/bi-airflow
+              volume: { subpath: airflow-api }
+            - type: volume
+              source: bi-secrets
+              target: /run/bi-platform
+              read_only: true
+              volume: { subpath: platform }
+        networks:
+            default: {}
+            bi-gold: {}
+        depends_on:
+            bi-db: { condition: service_healthy }
+
     # Airflow's pipelines reach the platform's API through its proxy (#376),
     # never its database: the proxy joins the BI network, nothing else does.
     proxy:
@@ -190,3 +224,9 @@ networks:
                 - subnet: ${ULB_BI_SUBNET:-172.30.232.0/24}
                   gateway: ${ULB_BI_GATEWAY:-172.30.232.1}
                   ip_range: ${ULB_BI_IP_RANGE:-172.30.232.128/25}
+    # The platform's reads of gold (#412): internal, only `app` and `bi-db`
+    # (`cargo xtask bi-compose` holds that).
+    bi-gold:
+        name: ulb-bi-gold
+        internal: true
+        labels: { ulb.zone: n, ulb.bi.readers: app }

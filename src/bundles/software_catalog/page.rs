@@ -65,13 +65,13 @@ fn input_of(query: ListQuery) -> Map<String, Value> {
 }
 
 /// `GET /catalog`: the filtered list.
-async fn index(Authenticated(_user): Authenticated<User>, Query(query): Query<ListQuery>) -> laravel::Result<Page> {
+async fn index(Authenticated(user): Authenticated<User>, Query(query): Query<ListQuery>) -> laravel::Result<Page> {
     let input = input_of(query);
     let filter = filter_of(&input);
     Ok(inertia::render(
         "catalog/Index",
         props! {
-            listing => listing(&filter).await?,
+            listing => listing(user.id, &filter).await?,
             filter => input,
         },
     ))

@@ -362,6 +362,14 @@ function ChatColumn({ open, onToggle }: { open: boolean; onToggle: () => void })
                 className={`flex items-center border-b border-zinc-200 p-2 dark:border-zinc-700 ${open ? 'justify-between' : 'justify-center'}`}
             >
                 {open && <h2 className="px-1 font-semibold">{t('chat.title')}</h2>}
+                {open && (
+                    <ActionAnchor
+                        uiId="chat.app"
+                        label={t('chatApp.openAsApp')}
+                        href="/chat-app/start"
+                        className="inline-flex px-1 py-1 text-sm underline"
+                    />
+                )}
                 <ActionButton
                     uiId="chat.toggle"
                     label={open ? t('chat.collapse') : t('chat.expand')}
@@ -376,7 +384,7 @@ function ChatColumn({ open, onToggle }: { open: boolean; onToggle: () => void })
             </div>
             <div id="chat-inhalt" hidden={!open} className="flex-1 overflow-y-auto p-3 text-sm">
                 {/* Stays mounted while collapsed, so a draft and an expanded thread survive. */}
-                <ChatPanel target={target} />
+                <ChatPanel target={target} shown={open} />
             </div>
         </aside>
     );

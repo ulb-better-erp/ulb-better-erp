@@ -46,3 +46,9 @@ of [BI platform](bi-platform.md).
 | PIPE-12 | The editor works by keyboard and screen reader: every action of the canvas exists in a list view | [V] | - |
 | PIPE-13 | A pipeline can live in a GitLab repository: a push imports it, a deploy from the editor opens a merge request | [V] | Later slice |
 | PIPE-14 | A developer runs a pipeline file locally against plain Postgres with the same Python package the IDE uses | [V] | #425 |
+| PIPE-15 | [Neuer Import: Rohdaten per Wizard nach Bronze](pipe/PIPE-15.md) (owner 2026-12-18) | [E] | #766 |
+| PIPE-16 | [Secrets für Importe sicher per UI verwalten](pipe/PIPE-16.md) (owner 2026-12-18) | [E] | #767 |
+| PIPE-17 | [Zielstrukturen für Silver vorab im UI festlegen](pipe/PIPE-17.md) (owner 2026-12-18) | [E] | #768 |
+| PIPE-18 | [Klick-Mapping: Wert anklicken, Pfad wird gefunden](pipe/PIPE-18.md) (owner 2026-12-18) | [E] | #769 |
+| PIPE-19 | [„Geht nicht“ und „Ist super“: Pfad wird verbessert bis er passt](pipe/PIPE-19.md) (owner 2026-12-18) | [E] | #770 |
+| PIPE-20 | [Wizards Neue Verarbeitung und Neue Analyse mit Semantic Layer](pipe/PIPE-20.md) (owner 2026-12-18) | [E] | #771 |

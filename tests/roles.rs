@@ -255,9 +255,8 @@ async fn an_institute_does_not_see_the_roles_of_another(app: Application) -> lar
 
 // Defining roles at run time -------------------------------------------------
 
-// req: RCH-01.1
 #[laravel::test]
-async fn roles_are_created_renamed_and_deleted_at_run_time(app: Application) -> laravel::Result<()> {
+async fn roles_are_created_renamed_and_deleted_at_run_time_req_rch_01_1_2401(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     for (index, door) in DOORS.into_iter().enumerate() {
         let name = format!("Moderation {index}");
@@ -492,9 +491,8 @@ async fn nobody_assigns_more_than_they_hold(app: Application) -> laravel::Result
     Ok(())
 }
 
-// req: RCH-01.2
 #[laravel::test]
-async fn assigning_stays_inside_the_own_scope(app: Application) -> laravel::Result<()> {
+async fn assigning_stays_inside_the_own_scope_req_rch_01_2_5a22(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     let peer = member(&org.division).await?;
     for door in DOORS {
@@ -912,6 +910,14 @@ const WITHOUT_PERSONS: &[(&str, &str)] = &[
 /// unit template above does not fit; each with the test that proves RCH-02.
 const PERSONS_TESTED_ELSEWHERE: &[(&str, &str)] = &[
     (
+        "bi_platform.dashboards.history",
+        "tests/bi_platform.rs authors_are_named_only_to_who_sees_them",
+    ),
+    (
+        "bi_platform.dashboards.show",
+        "tests/bi_platform.rs authors_are_named_only_to_who_sees_them",
+    ),
+    (
         "approvals.show",
         "tests/approvals.rs approvers_are_named_only_to_who_sees_them",
     ),
@@ -920,6 +926,18 @@ const PERSONS_TESTED_ELSEWHERE: &[(&str, &str)] = &[
         "tests/files.rs uploaders_are_named_only_to_who_sees_them",
     ),
     ("files.show", "tests/files.rs uploaders_are_named_only_to_who_sees_them"),
+    (
+        "stakeholder_portal.parties",
+        "tests/stakeholder_portal.rs parties_are_named_only_to_who_sees_them",
+    ),
+    (
+        "service_catalog.parties",
+        "tests/service_parties.rs a_party_is_named_only_to_who_sees_them",
+    ),
+    (
+        "service_catalog.feedback",
+        "tests/service_feedback.rs asked_persons_are_named_only_to_the_drafts_editors",
+    ),
     (
         "software_catalog.show",
         "tests/software_catalog_meta.rs stakeholders_are_named_only_to_who_sees_them",
@@ -1012,9 +1030,8 @@ fn change(unit: &OrgUnit, actor: Actor, before: Option<Value>) -> NewEvent {
     }
 }
 
-// req: RCH-02.1
 #[laravel::test]
-async fn the_division_sees_no_persons_of_the_teams_below(app: Application) -> laravel::Result<()> {
+async fn the_division_sees_no_persons_of_the_teams_below_req_rch_02_1_f42e(app: Application) -> laravel::Result<()> {
     let org = org().await?;
     let division = division_head(&org).await?;
     let viewer_role = role(&org.root, "Viewer", &[]).await?;

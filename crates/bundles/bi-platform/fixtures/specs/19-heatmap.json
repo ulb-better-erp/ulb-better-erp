@@ -1,0 +1,27 @@
+{
+    "expect": [],
+    "spec": {
+        "spec": "ulb-dashboard/1",
+        "title": "Tickets",
+        "tiles": [
+            {
+                "id": "t1",
+                "title": "Kachel",
+                "query": {
+                    "model": "opac_tickets_per_day",
+                    "measures": ["tickets"],
+                    "dimensions": ["state"],
+                    "time": {
+                        "grain": "month"
+                    }
+                },
+                "chart": {
+                    "kind": "heatmap",
+                    "x": "time",
+                    "y": "state",
+                    "color": "tickets"
+                }
+            }
+        ]
+    }
+}

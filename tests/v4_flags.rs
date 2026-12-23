@@ -133,6 +133,18 @@ async fn user() -> User {
     User::factory().create().await.unwrap()
 }
 
+/// An account that belongs to `unit`, without any role.
+async fn member_of(unit: &OrgUnit) -> User {
+    let user = user().await;
+    create!(OrgUnitMember {
+        org_unit_id: unit.id,
+        user_id: user.id
+    })
+    .await
+    .unwrap();
+    user
+}
+
 async fn get(app: &Application, user: &User, path: &str) -> (u16, Value) {
     let response = app.get(path).acting_as(user).header("accept", "application/json").await;
     (response.status().as_u16(), response.json())
@@ -223,6 +235,57 @@ async fn a_flag_hides_the_artifact_for_everyone_but_the_reviewer(app: Applicatio
         ),
         ("VF", 1, "flagged", flagger.id)
     );
+}
+
+/// A technical account never sees a flagged artifact, even with the review
+/// key: its token feeds Airflow's bronze layer and zone V3, and the next
+/// run must drop the artifact from every layer (B10, #376).
+#[laravel::test]
+async fn a_technical_account_never_reviews_even_with_the_key(app: Application) {
+    let org = org().await;
+    let token = app::registry::reader::issue("airflow@bi.example.test", "Airflow (BI)")
+        .await
+        .unwrap()
+        .unwrap();
+    let bot = User::first_where(User::email.eq("airflow@bi.example.test"))
+        .await
+        .unwrap()
+        .unwrap();
+    let role = Role::first_where(Role::name.eq("Prüfung")).await.unwrap().unwrap();
+    let key = RolePermission::first_where(RolePermission::role_id.eq(role.id) & RolePermission::permission.eq(REVIEW))
+        .await
+        .unwrap();
+    assert!(key.is_some(), "the role carries the review key");
+    create!(RoleAssignment {
+        role_id: role.id,
+        user_id: bot.id,
+        org_unit_id: org.root.id
+    })
+    .await
+    .unwrap();
+    let seen = async |reference: &str| {
+        app.get(format!("/api/references/{reference}"))
+            .header("authorization", format!("Bearer {token}"))
+            .header("accept", "application/json")
+            .await
+            .status()
+            .as_u16()
+    };
+    assert!(app::v4_flags::is_reviewer(org.reviewer.id).await.unwrap());
+    assert!(
+        !app::v4_flags::is_reviewer(bot.id).await.unwrap(),
+        "holds the key, but is technical"
+    );
+    assert_eq!(seen("VF-1").await, 200, "nothing flagged yet");
+    let flagger = user().await;
+    assert_eq!(
+        post(&app, &flagger, "/api/v4-flags", json!({ "reference": "VF-1" }))
+            .await
+            .0,
+        201
+    );
+    assert_eq!((seen("VF-1").await, seen("VF-2").await), (404, 200));
+    assert_eq!(get(&app, &org.reviewer, "/api/references/VF-1").await.0, 200);
 }
 
 #[laravel::test]
@@ -447,8 +510,47 @@ async fn the_same_commands_work_over_mcp(app: Application) {
 #[laravel::test]
 async fn a_flagged_unit_leaves_the_chart_and_the_root_cannot_be_flagged(app: Application) {
     let org = org().await;
-    let flagger = user().await;
+    let flagger = member_of(&org.child).await;
     let child = format!("ORG-{}", org.child.id);
+    // The chart shows every unit to every account, so a unit is flagged
+    // only from inside it or from above (#992): not without a unit, and
+    // not from below. The refusal is that of an unknown reference.
+    let unknown = post(&app, &flagger, "/api/v4-flags", json!({ "reference": "ORG-999999999" })).await;
+    assert_eq!(unknown.0, 404);
+    for outsider in [user().await, member_of(&org.grandchild).await] {
+        let refused = post(&app, &outsider, "/api/v4-flags", json!({ "reference": child })).await;
+        assert_eq!(refused, unknown, "an outsider flags the unit");
+        assert_eq!(
+            get(&app, &outsider, &format!("/api/org/units/{}", org.child.id))
+                .await
+                .0,
+            200
+        );
+    }
+    // The page offers the button to whoever may flag: not to an outsider,
+    // not for the root, and for other types as before.
+    let offered = [
+        (&flagger, child.clone(), true),
+        (&org.reviewer, child.clone(), true),
+        (&flagger, format!("ORG-{}", org.root.id), false),
+        (&flagger, "VF-1".to_owned(), true),
+        (&flagger, "VF-x".to_owned(), false),
+    ];
+    for (account, reference, offer) in offered {
+        let offers = app::v4_flags::offers_flag(account.id, &reference).await.unwrap();
+        assert_eq!(offers, offer, "{reference}");
+    }
+    let outsider = user().await;
+    assert!(!app::v4_flags::offers_flag(outsider.id, &child).await.unwrap());
+    for (account, offer) in [(&outsider, false), (&flagger, true)] {
+        app.get(format!("/references/{child}"))
+            .acting_as(account)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .component("references/Show")
+            .equals("flaggable", offer);
+    }
     let (status, _) = post(
         &app,
         &flagger,
@@ -483,7 +585,7 @@ async fn a_flagged_unit_leaves_the_chart_and_the_root_cannot_be_flagged(app: App
 #[laravel::test]
 async fn a_unit_below_a_flagged_one_is_hidden_with_it_and_cannot_be_a_parent(app: Application) {
     let org = org().await;
-    let flagger = user().await;
+    let flagger = member_of(&org.child).await;
     let grandchild = format!("ORG-{}", org.grandchild.id);
     assert_eq!(
         badges(&app, &flagger, &grandchild).await,
@@ -508,16 +610,17 @@ async fn a_unit_below_a_flagged_one_is_hidden_with_it_and_cannot_be_a_parent(app
         std::slice::from_ref(&grandchild)
     );
 
-    // A hidden unit is refused as a new parent, before any rights check.
+    // A hidden unit is refused as a new parent, before any rights check,
+    // exactly like an unknown parent: the `exists` rule answers 422 (#600).
     let body = json!({ "parent_id": org.child.id, "kind_id": org.child.kind_id, "name": "Neu" });
-    assert_eq!(post(&app, &flagger, "/api/org/units", body).await.0, 404);
+    assert_eq!(post(&app, &flagger, "/api/org/units", body).await.0, 422);
     let response = app
         .patch(format!("/api/org/units/{}", org.root.id))
         .acting_as(&flagger)
         .header("accept", "application/json")
         .json(json!({ "parent_id": org.child.id }))
         .await;
-    assert_eq!(response.status().as_u16(), 404);
+    assert_eq!(response.status().as_u16(), 422);
 }
 
 #[laravel::test]
@@ -569,8 +672,12 @@ async fn the_forms_flag_and_review_like_the_commands(app: Application) {
     assert_eq!(V4Flag::all().await.unwrap()[0].state, "deleted");
 }
 
+/// Hidden means hidden (#600): the space of a flagged team (or of a team
+/// below a flagged unit) is hidden with it, at `spaces.show` like a space
+/// that does not exist and in `spaces.index`; the reviewer still sees it
+/// with its team's name.
 #[laravel::test]
-async fn a_space_does_not_name_its_flagged_team(app: Application) {
+async fn the_space_of_a_flagged_team_is_hidden_with_it(app: Application) {
     let org = org().await;
     let kind = create!(OrgUnitKind {
         key: "team",
@@ -607,15 +714,23 @@ async fn a_space_does_not_name_its_flagged_team(app: Application) {
         json!({ "reference": format!("ORG-{}", team.id) }),
     )
     .await;
-    assert_eq!(get(&app, &member, &path).await.1["team"]["name"], Value::Null);
-    assert_eq!(
-        get(&app, &member, "/api/spaces").await.1[0]["team"]["name"],
-        Value::Null
+    let absent = get(&app, &member, "/api/spaces/999999999").await.0;
+    assert_eq!(absent, 404);
+    assert_eq!(get(&app, &member, &path).await.0, absent, "the space of a flagged team");
+    let listed = get(&app, &member, "/api/spaces").await.1;
+    assert!(
+        listed
+            .as_array()
+            .is_some_and(|spaces| spaces.iter().all(|s| s["id"] != space.id)),
+        "spaces.index lists the space of a flagged team: {listed}"
     );
-    assert_eq!(
-        get(&app, &org.reviewer, "/api/spaces").await.1[0]["team"]["name"],
-        "Geheimes Team"
-    );
+    let reviewed = get(&app, &org.reviewer, "/api/spaces").await.1;
+    let seen = reviewed
+        .as_array()
+        .and_then(|spaces| spaces.iter().find(|s| s["id"] == space.id))
+        .unwrap_or_else(|| panic!("the reviewer lost the space: {reviewed}"));
+    assert_eq!(seen["team"]["name"], "Geheimes Team");
+    assert_eq!(get(&app, &org.reviewer, &path).await.0, 200);
 }
 
 #[laravel::test]
@@ -680,4 +795,212 @@ async fn a_type_with_scopes_logs_the_flag_in_the_current_scope(app: Application)
         .0,
         200
     );
+}
+
+/// Nothing flagged as possibly V4 goes to a language model (#1073): the
+/// agent's tool call hides it also for the reviewer, who reads it over REST.
+#[laravel::test]
+async fn the_agent_never_reads_a_flagged_artifact_even_for_the_reviewer(app: Application) {
+    use app::bundles::ai_agent::tools::{self, Outcome};
+    let org = org().await;
+    let mut settings = app::bundles::ai_agent::settings::load().await.unwrap();
+    settings.enabled = true;
+    settings.allow_list = vec!["references.show".to_owned()];
+    app::bundles::ai_agent::settings::persist(org.reviewer.id, &settings)
+        .await
+        .unwrap();
+    let show = |reference: &'static str| {
+        tools::call(
+            org.reviewer.clone(),
+            "references.show",
+            json!({ "reference": reference }),
+        )
+    };
+    assert!(
+        matches!(show("VF-1").await.unwrap(), Outcome::Result(_)),
+        "not flagged yet"
+    );
+    let flagger = user().await;
+    assert_eq!(
+        post(&app, &flagger, "/api/v4-flags", json!({ "reference": "VF-1" }))
+            .await
+            .0,
+        201
+    );
+
+    assert_eq!(
+        get(&app, &org.reviewer, "/api/references/VF-1").await.0,
+        200,
+        "the reviewer"
+    );
+    match show("VF-1").await.unwrap() {
+        Outcome::Error { status, .. } => assert_eq!(status, 404, "like an unknown artifact"),
+        other => panic!("the flagged artifact reached the agent: {other:?}"),
+    }
+    assert!(
+        matches!(show("VF-2").await.unwrap(), Outcome::Result(_)),
+        "the rest stays"
+    );
+    // The rule itself: inside a model's call nobody reviews.
+    let reviewer = org.reviewer.id;
+    assert!(app::v4_flags::is_reviewer(reviewer).await.unwrap());
+    assert!(
+        !app::v4_flags::through_model(app::v4_flags::is_reviewer(reviewer))
+            .await
+            .unwrap()
+    );
+    assert!(app::v4_flags::is_reviewer(reviewer).await.unwrap(), "only inside");
+}
+
+/// The place of a mention goes to a model only when it is not flagged: the
+/// reviewer reads a flagged space and a flagged thread, the agent answers
+/// in neither (#1073).
+#[laravel::test]
+async fn the_agent_answers_in_no_flagged_place_even_for_the_reviewer(app: Application) {
+    use app::bundles::ai_agent::answer::readable_for_a_model;
+    use app::bundles::ai_agent::tools::{self, Outcome};
+    use ulb_bundle_ai_agent::audience::Tools;
+    let org = org().await;
+    let reviewer = org.reviewer.clone();
+    let kind = create!(OrgUnitKind {
+        key: "team",
+        label: "Team",
+        isolated: false,
+        owns_services: true
+    })
+    .await
+    .unwrap();
+    let team = create!(OrgUnit {
+        parent_id: Some(org.root.id),
+        kind_id: kind.id,
+        name: "Geheimes Team"
+    })
+    .await
+    .unwrap();
+    let space = app::spaces::create_space(team.id, "Raum", InformationClass::V2)
+        .await
+        .unwrap();
+    let mut settings = app::bundles::ai_agent::settings::load().await.unwrap();
+    settings.enabled = true;
+    settings.allow_list = ["chat.timeline", "chat.threads.show", "chat.mentions.index"]
+        .map(str::to_owned)
+        .to_vec();
+    app::bundles::ai_agent::settings::persist(reviewer.id, &settings)
+        .await
+        .unwrap();
+    let timeline = || {
+        tools::call_in(
+            reviewer.clone(),
+            "chat.timeline",
+            json!({ "space_id": space.id }),
+            Tools::OfSpace(space.id),
+        )
+    };
+    assert!(readable_for_a_model(reviewer.id, space.id, None).await.unwrap());
+    assert!(readable_for_a_model(reviewer.id, space.id, Some("VF-1")).await.unwrap());
+    assert!(
+        !readable_for_a_model(reviewer.id, space.id, Some("VF-999"))
+            .await
+            .unwrap(),
+        "unknown"
+    );
+    assert!(
+        !readable_for_a_model(reviewer.id, space.id, Some("kein artefakt"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !readable_for_a_model(reviewer.id, 999_999_999, None).await.unwrap(),
+        "no space"
+    );
+    assert!(
+        matches!(timeline().await.unwrap(), Outcome::Result(_)),
+        "not flagged yet"
+    );
+    // A thread under VF-1 and one under VF-2, written before any flag.
+    let chat = format!("/api/spaces/{}/chat/messages", space.id);
+    for thread in ["VF-1", "VF-2"] {
+        let body = json!({ "body": format!("streng geheim {thread}"), "thread": thread });
+        assert_eq!(post(&app, &reviewer, &chat, body).await.0, 201);
+    }
+    let thread = |artifact: &'static str| {
+        tools::call(
+            reviewer.clone(),
+            "chat.threads.show",
+            json!({ "space_id": space.id, "artifact": artifact }),
+        )
+    };
+    let shown = format!("{:?}", timeline().await.unwrap());
+    assert!(
+        shown.contains("geheim VF-1") && shown.contains("geheim VF-2"),
+        "{shown}"
+    );
+    assert!(matches!(thread("VF-1").await.unwrap(), Outcome::Result(_)));
+    // A mention in each thread, from one member of the team to another.
+    let (writer, mentioned) = (member_of(&team).await, member_of(&team).await);
+    for thread in ["VF-1", "VF-2"] {
+        let body = json!({
+            "body": format!("@{} erwähnt in {thread}", mentioned.name),
+            "thread": thread,
+            "mentions": [mentioned.id],
+        });
+        assert_eq!(post(&app, &writer, &chat, body).await.0, 201);
+    }
+    let mentions = || tools::call(mentioned.clone(), "chat.mentions.index", json!({}));
+    let listed = format!("{:?}", mentions().await.unwrap());
+    assert!(listed.contains("in VF-1") && listed.contains("in VF-2"), "{listed}");
+    assert!(readable_for_a_model(writer.id, space.id, None).await.unwrap());
+
+    let flagger = user().await;
+    assert_eq!(
+        post(&app, &flagger, "/api/v4-flags", json!({ "reference": "VF-1" }))
+            .await
+            .0,
+        201
+    );
+    assert!(
+        !readable_for_a_model(reviewer.id, space.id, Some("VF-1")).await.unwrap(),
+        "flagged thread"
+    );
+    assert!(readable_for_a_model(reviewer.id, space.id, Some("VF-2")).await.unwrap());
+    assert!(
+        readable_for_a_model(reviewer.id, space.id, None).await.unwrap(),
+        "the chat itself"
+    );
+    // The chat's own reads leave the flagged thread out for a model.
+    let shown = format!("{:?}", timeline().await.unwrap());
+    assert!(!shown.contains("VF-1"), "{shown}");
+    assert!(shown.contains("in VF-2"), "{shown}");
+    match thread("VF-1").await.unwrap() {
+        Outcome::Error { status, .. } => assert_eq!(status, 404),
+        other => panic!("the flagged thread reached the agent: {other:?}"),
+    }
+    assert!(format!("{:?}", thread("VF-2").await.unwrap()).contains("geheim VF-2"));
+    let listed = format!("{:?}", mentions().await.unwrap());
+    assert!(!listed.contains("VF-1"), "{listed}");
+    assert!(listed.contains("in VF-2"), "{listed}");
+    // A person still reads the thread with its space, the mention too.
+    let by_rest = get(&app, &mentioned, "/api/chat/mentions").await.1.to_string();
+    assert!(by_rest.contains("in VF-1"), "{by_rest}");
+
+    let unit = format!("ORG-{}", team.id);
+    assert_eq!(
+        post(&app, &writer, "/api/v4-flags", json!({ "reference": unit }))
+            .await
+            .0,
+        201
+    );
+    assert_eq!(
+        get(&app, &reviewer, &format!("/api/spaces/{}", space.id)).await.0,
+        200,
+        "the reviewer"
+    );
+    assert!(
+        !readable_for_a_model(reviewer.id, space.id, None).await.unwrap(),
+        "flagged space"
+    );
+    match timeline().await.unwrap() {
+        Outcome::Error { status, .. } => assert_eq!(status, 404),
+        other => panic!("the flagged space reached the agent: {other:?}"),
+    }
 }

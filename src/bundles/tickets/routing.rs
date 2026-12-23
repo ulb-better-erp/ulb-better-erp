@@ -363,6 +363,8 @@ fn pull(call: Call) -> CommandFuture {
         }
         let (space_id, user) = (to_i64(space.id)?, to_i64(user_id)?);
         let now = laravel::now().timestamp();
+        // A V3 ticket only for a puller cleared for V3 on the team (CLS-02.9).
+        let cleared = crate::references::classes::cleared_for_v3(user_id, space.team_id).await?;
         // The oldest free new ticket that the caller did not ask for
         // themselves (they stay its requester, #49); a row another puller
         // locks is skipped, so two pulls at once take two tickets.
@@ -373,6 +375,8 @@ fn pull(call: Call) -> CommandFuture {
                AND t.requester_id IS DISTINCT FROM {user}
                AND NOT EXISTS (SELECT 1 FROM ticket_assignments a WHERE a.ticket_id = t.id)
                AND NOT EXISTS (SELECT 1 FROM v4_flags f WHERE f.artifact_prefix = 'TK' AND f.artifact_number = t.id)
+               AND ({cleared} OR NOT EXISTS (SELECT 1 FROM artifact_classes c
+                   WHERE c.artifact_prefix = 'TK' AND c.artifact_number = t.id AND c.class NOT IN ('V1', 'V2')))
              ORDER BY t.id LIMIT 1 FOR UPDATE SKIP LOCKED
              ON CONFLICT (ticket_id) DO NOTHING RETURNING id"
         )
@@ -445,6 +449,10 @@ fn route(call: Call) -> CommandFuture {
         }
         let (id, from_id, to_id) = (to_i64(ticket.id)?, to_i64(from.id)?, to_i64(to.id)?);
         let now = laravel::now().timestamp();
+        let floor = crate::spaces::class_of(&from)
+            .max(crate::spaces::class_of(&to))
+            .max(crate::references::classes::UNCLASSED)
+            .to_string();
         let moved = db::transaction(async |tx| {
             let moved = db::query!(
                 tx,
@@ -457,6 +465,25 @@ fn route(call: Call) -> CommandFuture {
                 db::query!(tx, "DELETE FROM ticket_assignments WHERE ticket_id = {id}")
                     .statement()
                     .await?;
+                // A lowering asked by the old team does not wait in the new
+                // one; the request row first, in the same order as an approval.
+                crate::references::lowering::supersede(ulb_bundle_tickets::rules::PREFIX, ticket.id).await?;
+                // The class goes with the ticket: the new team's clearance
+                // decides. It never sinks on the way: at least the class of
+                // the space it leaves and of the one it enters (CLS-02.5).
+                db::query!(
+                    tx,
+                    "INSERT INTO artifact_classes \
+                        (artifact_prefix, artifact_number, space_id, class, default_class, created_at, updated_at) \
+                     VALUES ('TK', {id}, {to_id}, {floor}, {floor}, {now}, {now}) \
+                     ON CONFLICT (artifact_prefix, artifact_number) DO UPDATE SET \
+                        space_id = EXCLUDED.space_id, \
+                        class = GREATEST(artifact_classes.class, EXCLUDED.class), \
+                        default_class = GREATEST(artifact_classes.default_class, EXCLUDED.default_class), \
+                        updated_at = EXCLUDED.updated_at"
+                )
+                .statement()
+                .await?;
             }
             Ok(moved == 1)
         })

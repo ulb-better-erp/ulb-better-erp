@@ -21,8 +21,7 @@ test.beforeAll(() => {
     cli(['org:join', account().email, 'Team 1.1.1', '--manages']);
 });
 
-// req: ANF-01.1, ANF-07.1
-test('a lead writes a requirement and marks an image in its next version', async ({ page }) => {
+test('a lead writes a requirement and marks an image in its next version @ANF-01.1:61da', async ({ page }) => {
     // Unique per run and project: the projects share one database.
     const title = `Merkliste ${test.info().project.name} ${Date.now().toString(36)}`;
     await page.goto('/requirements');
@@ -89,5 +88,28 @@ test('a requirement is submitted through the open intake of a space', async ({ p
     await expect(page).toHaveURL(/\/requirements\/\d+$/);
     await expect(page.getByText(`Von Ihnen eingereicht über ${intake}`)).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toContainText(title);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+// Issue #79: a lead links a Penpot design to a requirement; the link opens Penpot, nothing of it is copied.
+test('a lead links a Penpot design to a requirement @ANF-10.1:e246', async ({ page }) => {
+    const title = `Design ${test.info().project.name} ${Date.now().toString(36)}`;
+    await page.goto('/requirements');
+    const form = page.locator('form', { has: page.getByRole('heading', { name: 'Neue Anforderung' }) });
+    await form.getByRole('combobox', { name: 'Raum', exact: true }).selectOption({ label: own });
+    await form.getByRole('textbox', { name: 'Titel', exact: true }).fill(title);
+    await form.getByLabel('Ziel (Abschnitt 1)').fill('Die Trefferliste folgt dem Design.');
+    await form.getByRole('button', { name: 'Anlegen' }).click();
+    await expect(page).toHaveURL(/\/requirements\/\d+$/);
+
+    const designs = page.getByRole('region', { name: 'Designs in Penpot' });
+    await expect(designs).toContainText('Noch kein Design verknüpft.');
+    await designs
+        .getByRole('textbox', { name: 'Adresse des Designs (design.penpot.app)' })
+        .fill('https://design.penpot.app/#/view?file-id=502b4555-3f5f-807a-8008-846dcb0f4417');
+    await designs.getByRole('textbox', { name: 'Titel des Designs' }).fill('Trefferliste');
+    await designs.getByRole('button', { name: 'Design verknüpfen' }).click();
+    const link = designs.getByRole('link', { name: 'Design „Trefferliste“ in Penpot öffnen' });
+    await expect(link).toHaveAttribute('href', /file-id=502b4555/);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

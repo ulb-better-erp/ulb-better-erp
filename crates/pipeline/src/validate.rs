@@ -143,6 +143,12 @@ fn node_problems(node: &Node) -> Vec<String> {
             layer.name()
         ));
     }
+    if identifier(&node.name) && !identifier(node.table()) {
+        problems.push(format!(
+            "the table after `{}_` starts with a-z (Airflow names it by that part)",
+            layer.name()
+        ));
+    }
     let mut seen = BTreeSet::new();
     for input in &node.inputs {
         if !seen.insert(input) {
@@ -220,6 +226,12 @@ fn sql_problems(node: &Node, sql: &str) -> Vec<String> {
     if !dedented || blank_kept || sql != sql.trim_matches('\n') {
         problems.push("the query is dedented, without blank lines around it or lines of only spaces".to_owned());
     }
+    if template_mark(sql) {
+        problems.push(
+            "the query holds no `{{`, `{%` or `{#`, also not inside strings and comments: Airflow would render them as a template"
+                .to_owned(),
+        );
+    }
     let used = placeholders(sql);
     let inputs: BTreeSet<&str> = node.inputs.iter().map(String::as_str).collect();
     for name in used.difference(&inputs) {
@@ -233,7 +245,20 @@ fn sql_problems(node: &Node, sql: &str) -> Vec<String> {
             "the query names schema `{schema}`; read tables only through inputs `{{input}}`"
         ));
     }
+    problems.extend(super::calls::forbidden(sql));
     problems
+}
+
+/// What opens a Jinja expression, statement or comment.
+const TEMPLATE_MARKS: [&str; 3] = ["{{", "{%", "{#"];
+
+/// Whether `sql` opens a template, wherever it stands. The factory's SQL
+/// reaches Airflow, which can render `{{ … }}`, `{% … %}` and `{# … #}`
+/// as a Jinja template after this check has read the text: a template
+/// builds any name or `;` out of pieces, and it does so inside SQL strings
+/// and comments too. A single brace, as in `'{}'::jsonb`, opens nothing.
+fn template_mark(sql: &str) -> bool {
+    TEMPLATE_MARKS.iter().any(|mark| sql.contains(mark))
 }
 
 /// The names written as `{name}` in `sql`.
@@ -247,9 +272,9 @@ fn placeholders(sql: &str) -> BTreeSet<&str> {
 
 /// A warehouse schema named before a dot, outside placeholders, strings
 /// and comments, also quoted or with spaces, line breaks or comments
-/// before the dot (#420 review). A guard against mistakes; the boundary is
-/// the pipeline's own database role (#376), since SQL can name a table in
-/// a string, for example through `query_to_xml`.
+/// before the dot (#420 review). A guard against mistakes; functions that
+/// take a table's name as a string, such as `query_to_xml`, are off the
+/// allowlist of calls (`calls.rs`, #376 review).
 fn schema_named(sql: &str) -> Option<String> {
     let chars: Vec<char> = sql.chars().collect();
     let mut at = 0;
@@ -261,10 +286,12 @@ fn schema_named(sql: &str) -> Option<String> {
         } else if rest.starts_with(&['-', '-']) {
             at += rest.iter().position(|&c| c == '\n').unwrap_or(rest.len());
         } else if rest.starts_with(&['/', '*']) {
+            // The closing `*/` starts after the opening `/*`: `/*/` opens only.
             at += rest
                 .windows(2)
+                .skip(2)
                 .position(|pair| pair == ['*', '/'])
-                .map_or(rest.len(), |end| end + 2);
+                .map_or(rest.len(), |end| end + 4);
         } else if ch == '\'' || ch == '{' {
             let close = if ch == '{' { '}' } else { '\'' };
             at += 1 + rest[1..]
@@ -276,7 +303,7 @@ fn schema_named(sql: &str) -> Option<String> {
             let end = rest[1..]
                 .iter()
                 .position(|&c| c == '"')
-                .map_or(rest.len() - 1, |end| end + 1);
+                .map_or(rest.len(), |end| end + 1);
             last = Some(rest[1..end].iter().collect::<String>().to_lowercase());
             at += end + 1;
         } else if ch.is_alphanumeric() || ch == '_' {

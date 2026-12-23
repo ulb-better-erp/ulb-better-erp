@@ -9,6 +9,18 @@ const texts = {
     linkTo: 'Mit Eintrag verknüpfen (Nummer wie WI-405)',
     link: 'Verknüpfen',
     unlink: 'Verknüpfung mit {ref} entfernen',
+    proposal: 'Vorschlag {class}: Der Text enthält personenbezogene Daten ({kinds}).',
+    proposalNotHere: 'Hier ist {class} nicht zulässig: Bitte die Daten aus dem Text entfernen.',
+    proposalAccept: 'Als {class} einstufen',
+    proposalDismiss: 'Vorschlag verwerfen',
+    kindName: 'Name',
+    kindMatriculation: 'Matrikelnummer',
+    kindMail: 'E-Mail-Adresse',
+    kindBirthDate: 'Geburtsdatum',
+    kindIban: 'IBAN',
+    aiHelps: 'KI darf hier helfen: {models}',
+    aiNone: 'keine KI freigegeben: {reference} ist {class}, die höchste Freigabe eines Modells ist {highest}',
+    aiNoModel: 'keine KI freigegeben: {reference} ist {class}, kein Modell angebunden',
 } as const;
 
 export default texts;

@@ -35,7 +35,6 @@ on:
 
 permissions:
     contents: read
-    packages: read
 
 # One scheduled night at a time: the Saturday run without selection lasts
 # about a day at 9 shards at once (crates/xtask/src/mutation/shards.rs), and
@@ -62,7 +61,7 @@ jobs:
     # the unmutated tree: the input of the test selection. It also sets the
     # number of shards, the only place it lives (cargo-mutants numbers them
     # from 0, `--shard k/n`), from the number of mutants: the full run tests
-    # every program for every mutant and gets a shard per 60 instead of 250.
+    # every program for every mutant and gets a shard per 60 instead of 165.
     test-map:
         name: Mutation tests (test map)
         runs-on: ubuntu-latest
@@ -70,12 +69,10 @@ jobs:
         outputs:
             select: ${{ steps.mode.outputs.select }}
             shards: ${{ steps.shards.outputs.shards }}
+            coverage-seconds: ${{ steps.coverage.outputs.seconds }}
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -107,7 +104,7 @@ jobs:
             - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
               with:
                   tool: cargo-mutants,cargo-llvm-cov
-            # One shard per 250 mutants with selection, per 60 without
+            # One shard per 165 mutants with selection, per 60 without
             # (crates/xtask/src/mutation/shards.rs): the count follows the
             # workspace, a fixed one ran into the job timeout (#758).
             - name: The shards
@@ -124,12 +121,16 @@ jobs:
             # integration tests, without doc tests. A failing program still
             # counts: the map marks it to run for every mutant of its package.
             - name: Coverage of every test program
+              id: coverage
               if: steps.mode.outputs.select == 'true'
-              run: bash .github/scripts/mutation-coverage.sh
+              run: |
+                  start=$SECONDS
+                  bash .github/scripts/mutation-coverage.sh
+                  echo "seconds=$((SECONDS - start))" >> "$GITHUB_OUTPUT"
             - name: The test map
               if: steps.mode.outputs.select == 'true'
               run: |
-                  cargo xtask test-map messages.json profiles "$PWD" test-map.tsv
+                  cargo xtask test-map messages.json profiles "$PWD" test-map.tsv mutants.json
                   grep -c '^target' test-map.tsv
                   grep '^target.*always$' test-map.tsv || true
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -160,10 +161,7 @@ jobs:
                 shard: ${{ fromJSON(needs.test-map.outputs.shards) }}
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -204,10 +202,12 @@ jobs:
               # mutants into the first shards, which hit their timeout (#304).
               # --timeout 600 seconds per mutant: the slowest test of a missed
               # mutant took 294 s (2026-12-18); the automatic 5 x baseline
-              # (1,221 s) let 22 endless loops cost 20 minutes each (#758).
+              # (1,221 s) let 22 endless loops cost 20 minutes each (#758). --baseline
+              # skip: the unmutated baseline runs every test program within that limit
+              # and outgrew it (2026-12-20); main passed them in the merge queue.
               run: >-
                   cargo-mutants mutants --workspace --exclude 'src/zones/*.rs' --shard "$SHARD/$TOTAL"
-                  --sharding round-robin --no-shuffle --timeout 600 || cargo xtask mutants-exit $?
+                  --sharding round-robin --no-shuffle --timeout 600 --baseline skip || cargo xtask mutants-exit $?
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: mutation-shard-${{ matrix.shard }}
@@ -227,10 +227,7 @@ jobs:
         timeout-minutes: 180
         services:
             postgres:
-                image: ghcr.io/ulb-better-erp/mirror/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
-                credentials:
-                    username: ${{ github.actor }}
-                    password: ${{ github.token }}
+                image: mirror.gcr.io/library/postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d
                 env:
                     POSTGRES_PASSWORD: password
                     POSTGRES_DB: laravel
@@ -250,9 +247,11 @@ jobs:
             - name: Mutate src/zones/ in the V3 build
               env:
                   CARGO_INCREMENTAL: 1
+              # The programs as --cargo-arg: after `--` they reach only the test
+              # run, and each mutant linked every test program (#1101).
               run: >-
                   cargo mutants --package ulb-better-erp --features zone-v3 --file 'src/zones/*.rs' --no-shuffle --timeout 600
-                  -- --lib --test zones_v3 --test proxies_v3 || cargo xtask mutants-exit $?
+                  --cargo-arg=--lib --cargo-arg=--test=zones_v3 --cargo-arg=--test=proxies_v3 || cargo xtask mutants-exit $?
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: mutation-shard-v3
@@ -316,6 +315,32 @@ jobs:
                     gh issue edit "$number" --body-file body.md
                   fi
 
+    # The merge queue runs the same coverage script (ci.yml, job
+    # mutation-map). On 2026-12-20 it had grown past that job's timeout
+    # unnoticed and every queue entry was cancelled (#667). The night
+    # measures it first: above three quarters of the queue job's timeout (as
+    # the gate's rule for shards) the night is red and opens its issue,
+    # before the queue cuts the job off. Test in
+    # crates/xtask/tests/queue_map_budget.rs.
+    queue-budget:
+        name: Coverage run within the merge queue's budget
+        needs: test-map
+        if: needs.test-map.outputs.select == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - name: The coverage run takes at most three quarters of the queue job's timeout
+              env:
+                  TOOK: ${{ needs.test-map.outputs.coverage-seconds }}
+                  # 3/4 of timeout-minutes of ci.yml's job mutation-map, in seconds (both runs start cold).
+                  BUDGET_SECONDS: 900
+              run: |
+                  echo "The coverage run took ${TOOK:-?} s, the budget is $BUDGET_SECONDS s."
+                  if [ -z "$TOOK" ] || [ "$TOOK" -gt "$BUDGET_SECONDS" ]; then
+                    echo "::error::The coverage run of the test map is above three quarters of the merge queue job's timeout: make it faster (.github/scripts/mutation-coverage.sh) before the queue cancels its entries."
+                    exit 1
+                  fi
+
     # CodeQL belongs to the daily full run (okf/ops/way-of-working.md); a
     # red analysis fails the night like a red shard.
     codeql:
@@ -330,13 +355,14 @@ jobs:
     # issue, so floors are never hidden behind a broken run (reference #844).
     failure-issue:
         name: Issue for a night that failed before the gate
-        needs: [test-map, mutation-shard, mutation-v3, mutation, codeql]
+        needs: [test-map, queue-budget, mutation-shard, mutation-v3, mutation, codeql]
         # A job cut off by its timeout-minutes ends as cancelled, not failed:
         # that night opened no issue (#758, #615; test in
         # crates/xtask/tests/failed_or_cancelled.rs).
         if: >-
             always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
             (contains(fromJSON('["failure","cancelled"]'), needs.test-map.result) ||
+            contains(fromJSON('["failure","cancelled"]'), needs.queue-budget.result) ||
             contains(fromJSON('["failure","cancelled"]'), needs.mutation-shard.result) ||
             contains(fromJSON('["failure","cancelled"]'), needs.mutation-v3.result) ||
             contains(fromJSON('["failure","cancelled"]'), needs.codeql.result) ||
@@ -354,6 +380,7 @@ jobs:
                   RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
                   TITLE: Nightly mutation run failed before the gate
                   MAP: ${{ needs.test-map.result }}
+                  BUDGET: ${{ needs.queue-budget.result }}
                   SHARDS: ${{ needs.mutation-shard.result }}
                   V3: ${{ needs.mutation-v3.result }}
                   MERGE: ${{ needs.mutation.result }}
@@ -361,7 +388,7 @@ jobs:
               run: |
                   {
                     printf 'The nightly complete mutation run of main (%s) failed before the gate, so no file was checked against its floor:\n\n' "$RUN"
-                    printf -- '- Test map: %s\n' "$MAP"
+                    printf -- '- Test map: %s\n- Coverage run within the merge queue budget: %s\n' "$MAP" "$BUDGET"
                     printf -- '- Mutation shards: %s\n- Zone V3 build: %s\n- Merge and gate job: %s\n- CodeQL: %s\n' "$SHARDS" "$V3" "$MERGE" "$CODEQL"
                     printf '\nA cancelled shard ran into its timeout-minutes: lower per_shard of its plan in crates/xtask/src/mutation/shards.rs (okf/ops/ci.md). Find the failing step in the log of the run. Updated every night until the run is green; close this issue when it is.\n'
                   } > body.md

@@ -1,0 +1,34 @@
+{
+    "name": "okr-check-in-round",
+    "goal": "A member looks at the objectives, the check-ins and the roadmap of the department.",
+    "requirements": ["STR-01", "STR-08", "STR-10"],
+    "persona": "staff",
+    "optimalSteps": 3,
+    "pagesNeeded": 4,
+    "steps": [
+        {
+            "press": "shell.nav:okr"
+        },
+        {
+            "expect": {
+                "page": "okr/Index"
+            }
+        },
+        {
+            "press": "shell.nav:okr_2f_check-ins"
+        },
+        {
+            "expect": {
+                "page": "okr/CheckIns"
+            }
+        },
+        {
+            "press": "shell.nav:okr_2f_roadmap"
+        },
+        {
+            "expect": {
+                "page": "okr/Roadmap"
+            }
+        }
+    ]
+}

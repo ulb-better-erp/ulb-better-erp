@@ -1,9 +1,12 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices, type ReporterDescription } from '@playwright/test';
 
 // The app is started by the CI job (or by hand: `cargo run` at the root)
 // before the tests run; BASE_URL points at it.
 const executablePath = process.env.PW_CHROMIUM_PATH;
 export const signedIn = '.auth/signed-in.json';
+
+const base: ReporterDescription[] = process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']];
+const json: ReporterDescription[] = [['json']];
 
 export default defineConfig({
     testDir: './tests',
@@ -11,9 +14,13 @@ export default defineConfig({
     retries: 0,
     timeout: 30_000,
     // The whole run: 5 minutes was reached at 345 tests (PR 384, 2026-12-14), and every new page
-    // adds 8 walk tests. A hanging test still fails after `timeout` alone.
-    globalTimeout: 10 * 60_000,
-    reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+    // adds 8 walk tests. 10 minutes was reached at 529 tests (2026-12-19: main's run ended at "10.0m" and
+    // the next page's tests ran into it); the job's own limit is 30. A hanging test still fails after
+    // `timeout` alone.
+    globalTimeout: 15 * 60_000,
+    // PLAYWRIGHT_JSON_OUTPUT_FILE (set by the CI runs) adds the JSON report that
+    // `cargo xtask requirement-results` reads: only a green test proves its criterion.
+    reporter: [...base, ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? json : [])],
     use: {
         baseURL: process.env.BASE_URL ?? 'http://127.0.0.1:8000',
         trace: 'off',

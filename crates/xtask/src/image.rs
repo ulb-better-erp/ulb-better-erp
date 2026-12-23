@@ -21,6 +21,22 @@ pub fn budget(budgets: &Value) -> Result<u64, String> {
         .ok_or_else(|| "budgets.json: `image_bytes` must be a positive whole number".to_owned())
 }
 
+/// Room below the budget at which the check warns. A larger feature adds up
+/// to about 100 kB (2026-12-22), so the budget is looked at before a pull
+/// request fails on it after half an hour of build.
+pub const ROOM_WARNING_BYTES: u64 = 300_000;
+
+/// A warning when the image fits the budget with less than
+/// [`ROOM_WARNING_BYTES`] of room.
+#[must_use]
+pub fn little_room(inspect: &Value, budget_bytes: u64) -> Option<String> {
+    let image = inspect.get(0).unwrap_or(inspect);
+    let room = budget_bytes.checked_sub(image.get("Size").and_then(Value::as_u64)?)?;
+    (room < ROOM_WARNING_BYTES).then(|| {
+        format!("the image has {room} bytes of room below `image_bytes` in budgets.json: find what grew, or raise it in a pull request of its own")
+    })
+}
+
 fn strings(value: Option<&Value>) -> Vec<&str> {
     value
         .and_then(Value::as_array)
@@ -136,5 +152,16 @@ mod tests {
         for bad in [json!({}), json!({ "image_bytes": 0 }), json!({ "image_bytes": "7" })] {
             assert!(budget(&bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn little_room_warns_only_inside_the_budget() {
+        let budget = 1_000_000;
+        let room = |size: u64| little_room(&json!([{ "Size": size }]), budget);
+        assert_eq!(room(budget - ROOM_WARNING_BYTES), None);
+        assert!(room(budget - ROOM_WARNING_BYTES + 1).is_some_and(|text| text.contains("299999 bytes")));
+        assert!(room(budget).is_some_and(|text| text.contains(" 0 bytes")));
+        assert_eq!(room(budget + 1), None, "over the budget is a failure of `check`");
+        assert_eq!(little_room(&json!([{}]), budget), None);
     }
 }

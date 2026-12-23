@@ -70,9 +70,10 @@ async fn password_sign_in_is_off_unless_local_accounts_are_on(app: Application) 
     Ok(())
 }
 
-// req: RCH-03.1
 #[laravel::test(app = local_accounts)]
-async fn staff_and_stakeholders_sign_in_with_a_local_account(app: Application) -> laravel::Result<()> {
+async fn staff_and_stakeholders_sign_in_with_a_local_account_req_rch_03_1_5048(
+    app: Application,
+) -> laravel::Result<()> {
     for kind in [AccountKind::Staff, AccountKind::Stakeholder] {
         let user = account(kind).await?;
 
@@ -193,6 +194,8 @@ async fn an_account_disabled_while_signed_in_is_signed_out(app: Application) -> 
 
 #[laravel::test(app = local_accounts)]
 async fn five_failures_a_minute_lock_the_address_on_this_client(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = account(AccountKind::Staff).await?;
 
     for _ in 0..5 {
@@ -219,8 +222,84 @@ async fn five_failures_a_minute_lock_the_address_on_this_client(app: Application
     Ok(())
 }
 
+/// Parallel wrong passwords for one address get no more tries than five
+/// in a row would (#599): the limit is counted before the password is
+/// looked at, not read first and counted after the failure.
+#[laravel::test(app = local_accounts)]
+async fn parallel_failures_get_no_more_tries_than_the_limit(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
+    let user = account(AccountKind::Staff).await?;
+
+    let requests = (0..20).map(|_| {
+        app.post("/login")
+            .from("/login")
+            .form(credentials(&user, wrong()))
+            .into_future()
+    });
+    let answered = app::testing::at_once(requests)
+        .await
+        .iter()
+        .filter(|response| response.status() != 429)
+        .count();
+    assert!(
+        answered <= 5,
+        "{answered} of 20 parallel wrong passwords were tried, at most 5 may be"
+    );
+
+    app.post("/login")
+        .form(credentials(&user, password()))
+        .await
+        .assert_status(429)
+        .assert_guest();
+
+    Ok(())
+}
+
+/// Counting before the check must not turn sign-ins that succeed into
+/// failures: more successes than any limit allows failures all pass.
+#[laravel::test(app = local_accounts)]
+async fn successes_do_not_use_up_the_limits(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
+    let user = account(AccountKind::Staff).await?;
+
+    for _ in 0..55 {
+        app.post("/login")
+            .form(credentials(&user, password()))
+            .await
+            .assert_authenticated_as(&user);
+    }
+
+    Ok(())
+}
+
+/// The `429` says when the window ends: 37 seconds into a minute, 23 are
+/// left (#599, `app::http::limits`).
+#[laravel::test(app = local_accounts)]
+async fn the_refusal_names_the_seconds_left_in_the_window(app: Application) -> laravel::Result<()> {
+    let user = account(AccountKind::Staff).await?;
+    app.travel_to(laravel::time::Timestamp::from_second(1_700_000_017).expect("a valid time"));
+
+    for _ in 0..5 {
+        app.post("/login")
+            .from("/login")
+            .form(credentials(&user, wrong()))
+            .await;
+    }
+    app.post("/login")
+        .form(credentials(&user, password()))
+        .await
+        .assert_status(429)
+        .assert_header("retry-after", "23");
+
+    Ok(())
+}
+
 #[laravel::test(app = local_accounts)]
 async fn a_success_clears_only_the_counter_of_its_own_address(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let victim = account(AccountKind::Staff).await?;
     let attacker = account(AccountKind::Staff).await?;
 

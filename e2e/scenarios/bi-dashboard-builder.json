@@ -1,0 +1,47 @@
+{
+    "name": "bi-dashboard-builder",
+    "goal": "An administrator opens the dashboards, builds one from a description without any LLM and sees it drawn.",
+    "goals": ["Open the dashboards", "Build a dashboard", "See the saved dashboard"],
+    "requirements": ["BI-07", "BI-12"],
+    "persona": "org-admin",
+    "optimalSteps": 6,
+    "pagesNeeded": 3,
+    "steps": [
+        {
+            "press": "shell.nav:bi"
+        },
+        {
+            "expect": {
+                "page": "bi/Index"
+            }
+        },
+        {
+            "navigate": "/bi/builder"
+        },
+        {
+            "expect": {
+                "page": "bi/Builder"
+            }
+        },
+        {
+            "press": "bi.builder.showJson"
+        },
+        {
+            "fill": {
+                "field": "bi.builder.json",
+                "value": "{\"spec\":\"ulb-dashboard/1\",\"title\":\"Tickets im Szenario\",\"tiles\":[{\"id\":\"t1\",\"title\":\"Tickets\",\"query\":{\"model\":\"opac_tickets_per_day\",\"measures\":[\"tickets\"]},\"chart\":{\"kind\":\"kpi\",\"y\":\"tickets\"}}]}"
+            }
+        },
+        {
+            "press": "bi.builder.applyJson"
+        },
+        {
+            "press": "bi.builder.save"
+        },
+        {
+            "expect": {
+                "page": "bi/Show"
+            }
+        }
+    ]
+}

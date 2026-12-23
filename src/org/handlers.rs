@@ -12,7 +12,7 @@ use laravel::validation::Sometimes;
 use serde::Serialize;
 
 use super::permissions::{KINDS_MANAGE, MEMBERS_MANAGE, SHARES_MANAGE, UNITS_ISOLATE, UNITS_MANAGE};
-use super::{OrgUnit, OrgUnitKind, OrgUnitMember, OrgUnitShare, load_tree, locked, rejected, require_key, units_of};
+use super::{OrgUnit, OrgUnitKind, OrgUnitMember, OrgUnitShare, load_tree, locked, rejected, require_key};
 use crate::models::User;
 
 #[laravel::input(fills = OrgUnitKind)]
@@ -159,9 +159,7 @@ pub struct NewMember {
 /// it; hidden (`404`) for everyone else. So another institute does not learn who works there, and the
 /// level above (a division) sees no persons of the teams below (RCH-02).
 pub async fn members_index(user: User, org_unit: OrgUnit) -> laravel::Result<Vec<MemberView>> {
-    let tree = load_tree().await?;
-    let actor = crate::roles::actor(user.id).await?;
-    laravel::abort_unless(actor.sees_persons_of(&tree, org_unit.id), 404)?;
+    laravel::abort_unless(super::sees_persons_in(user.id, Some(org_unit.id)).await?, 404)?;
     let memberships = OrgUnitMember::query()
         .filter(OrgUnitMember::org_unit_id.eq(org_unit.id))
         .get()
@@ -228,12 +226,11 @@ pub struct NewShare {
 /// Every release whose released data the user can see: the ones their
 /// units gave, the ones given to them, and those of units below them.
 pub async fn shares_index(user: User) -> laravel::Result<Vec<OrgUnitShare>> {
-    let tree = load_tree().await?;
-    let viewer = units_of(user.id).await?;
+    let sight = super::sight(user.id).await?;
     let shares = OrgUnitShare::query().order_by(OrgUnitShare::id).get().await?;
     Ok(shares
         .into_iter()
-        .filter(|share| tree.can_see(&viewer, share.from_unit_id))
+        .filter(|share| sight.can_see(share.from_unit_id) && !sight.is_hidden(share.to_unit_id))
         .collect())
 }
 

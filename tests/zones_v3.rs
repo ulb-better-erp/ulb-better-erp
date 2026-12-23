@@ -5,6 +5,7 @@
 #![cfg(feature = "zone-v3")]
 
 mod admission;
+mod artifact_classes_v3;
 mod pages;
 
 use app::models::User;
@@ -214,6 +215,61 @@ async fn a_code_works_only_once(app: Application) {
         .assert_invalid(&["code"]);
 }
 
+/// The same code sent twice at once opens the zone once (#599): the step
+/// is consumed by one conditional write, not read and then written.
+#[laravel::test]
+async fn a_code_sent_twice_at_once_works_only_once(app: Application) {
+    app.freeze_second();
+    let user = staff().await;
+    let secret = enrol(user.id).await.expect("enrol");
+    let code = code(&secret);
+    let requests = (0..2).map(|_| {
+        app.post("/zone/second-factor")
+            .acting_as(&user)
+            .form([("code", code.as_str())])
+            .into_future()
+    });
+    let passed = app::testing::at_once(requests)
+        .await
+        .iter()
+        .filter(|response| {
+            response.status() == 302
+                && response
+                    .headers()
+                    .get("location")
+                    .is_some_and(|to| !to.as_bytes().ends_with(b"/zone/second-factor"))
+        })
+        .count();
+    assert_eq!(passed, 1, "a code sent twice at once passed {passed} times");
+}
+
+/// Parallel wrong codes get no more tries than five in a row would (#599).
+#[laravel::test]
+async fn parallel_guesses_get_no_more_tries_than_the_limit(app: Application) {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
+    let user = staff().await;
+    let secret = enrol(user.id).await.expect("enrol");
+    let wrong = wrong(&secret);
+    let requests = (0..20).map(|_| {
+        app.post("/zone/second-factor")
+            .acting_as(&user)
+            .form([("code", wrong.as_str())])
+            .into_future()
+    });
+    let tried = app::testing::at_once(requests)
+        .await
+        .iter()
+        .filter(|response| response.status() != 429)
+        .count();
+    assert!(tried <= 5, "{tried} of 20 parallel codes were tried, at most 5 may be");
+    app.post("/zone/second-factor")
+        .acting_as(&user)
+        .form([("code", code(&secret).as_str())])
+        .await
+        .assert_too_many_requests();
+}
+
 #[laravel::test]
 async fn the_pass_of_one_person_does_not_count_for_another(app: Application) {
     let (first, second) = (staff().await, staff().await);
@@ -231,6 +287,8 @@ async fn the_pass_of_one_person_does_not_count_for_another(app: Application) {
 
 #[laravel::test]
 async fn guessing_is_limited_to_five_codes_a_minute(app: Application) {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = staff().await;
     let secret = enrol(user.id).await.expect("enrol");
     for _ in 0..5 {

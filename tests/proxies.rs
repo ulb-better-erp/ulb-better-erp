@@ -63,6 +63,8 @@ async fn sign_in(app: &Application, user: &User, peer: [u8; 4], forwarded: &str)
 
 #[laravel::test(app = behind_the_proxy)]
 async fn a_forged_header_from_a_client_does_not_escape_the_limit(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = account().await?;
     five_failures(&app, &user, CLIENT, |n| format!("198.51.100.{n}")).await;
     sign_in(&app, &user, CLIENT, "198.51.100.99")
@@ -74,6 +76,8 @@ async fn a_forged_header_from_a_client_does_not_escape_the_limit(app: Applicatio
 
 #[laravel::test(app = behind_the_proxy)]
 async fn behind_the_proxy_each_client_has_its_own_counter(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = account().await?;
     five_failures(&app, &user, PROXY, |_| "198.51.100.1".into()).await;
     sign_in(&app, &user, PROXY, "198.51.100.1").await.assert_status(429);
@@ -85,6 +89,8 @@ async fn behind_the_proxy_each_client_has_its_own_counter(app: Application) -> l
 
 #[laravel::test(app = behind_the_proxy)]
 async fn an_entry_the_client_puts_before_the_proxys_counts_for_nothing(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     // The proxy appends the address it saw; the client controls only the
     // entries before it, so the nearest untrusted entry is the client.
     let user = account().await?;
@@ -97,6 +103,8 @@ async fn an_entry_the_client_puts_before_the_proxys_counts_for_nothing(app: Appl
 
 #[laravel::test(app = without_proxies)]
 async fn without_trusted_proxies_the_header_is_ignored(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = account().await?;
     five_failures(&app, &user, PROXY, |n| format!("198.51.100.{n}")).await;
     sign_in(&app, &user, PROXY, "198.51.100.99").await.assert_status(429);
@@ -128,6 +136,8 @@ fn on_laravel_cloud() -> Application {
 
 #[laravel::test(app = on_laravel_cloud)]
 async fn on_laravel_cloud_without_trusted_proxies_the_header_is_ignored(app: Application) -> laravel::Result<()> {
+    // One clock for the whole test: the limits count in fixed windows.
+    app.freeze_time();
     let user = account().await?;
     five_failures(&app, &user, PROXY, |n| format!("198.51.100.{n}")).await;
     sign_in(&app, &user, PROXY, "198.51.100.99").await.assert_status(429);

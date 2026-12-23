@@ -6,6 +6,7 @@
  * only these functions: it never sends selectors or JavaScript, and never parses HTML.
  */
 import type { UiRegistry } from './registry';
+import { commands } from '../http/command';
 
 export const SCHEMA = 1;
 
@@ -270,6 +271,8 @@ export function installBridge(win: Window & { __ulbUi?: UiBridgeApi }, router: R
     router.on('navigate', (event) => bridge.navigated(event.detail.page));
     router.on('start', () => bridge.started());
     router.on('finish', () => bridge.finished());
+    commands.addEventListener('start', () => bridge.started());
+    commands.addEventListener('finish', () => bridge.finished());
     win.__ulbUi = {
         schema: SCHEMA,
         state: () => bridge.state(),

@@ -196,9 +196,10 @@ async fn a_work_item_belongs_to_exactly_one_team(app: Application) -> laravel::R
 
 // Measures (WI-09) -------------------------------------------------------------
 
-// req: WI-09.1
 #[laravel::test]
-async fn a_measure_has_one_work_item_per_team_and_follows_the_slowest_part(app: Application) -> laravel::Result<()> {
+async fn a_measure_has_one_work_item_per_team_and_follows_the_slowest_part_req_wi_09_1_0d4c(
+    app: Application,
+) -> laravel::Result<()> {
     let org = org().await?;
     let (status, started) = start(&app, &org.head, &org.web, "  Neuer Suchindex  ").await;
     assert_eq!(status, 201, "{started}");

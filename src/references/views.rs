@@ -51,7 +51,7 @@ async fn show(
         .map(|space_id| serde_json::json!({ "space_id": space_id, "thread": badge.id }));
     Ok(inertia::render(
         "references/Show",
-        props! { badge => badge, links => links, chat => chat },
+        props! { badge => badge, links => links, chat => chat, flaggable => crate::v4_flags::offers_flag(user.id, &reference).await? },
     ))
 }
 

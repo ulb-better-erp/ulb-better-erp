@@ -40,12 +40,16 @@ pub async fn deliver(call: &FeedbackCall) -> laravel::Result<()> {
         return Ok(());
     };
     let body = rules::check_body(&call.text).map_err(|error| laravel::abort_with(422, error.to_string()))?;
-    let entry = create!(TicketEntry {
-        ticket_id: ticket.id,
-        side: Side::Team.as_str(),
-        author_id: Some(call.actor_id),
-        body: body.clone(),
-        internal: false
+    let entry = laravel::db::transaction(async |_| {
+        crate::references::personal_data::propose_added(PREFIX, ticket.id, ticket.space_id, &body).await?;
+        create!(TicketEntry {
+            ticket_id: ticket.id,
+            side: Side::Team.as_str(),
+            author_id: Some(call.actor_id),
+            body: body.clone(),
+            internal: false
+        })
+        .await
     })
     .await?;
     let address = match (ticket.requester_id, &ticket.requester_email) {
@@ -53,7 +57,11 @@ pub async fn deliver(call: &FeedbackCall) -> laravel::Result<()> {
         (Some(id), None) => User::find(id).await?.map(|user| user.email),
         (None, None) => None,
     };
-    if let Some(address) = address {
+    // Mail is cleared up to V2: a V3 ticket (or one in a V3 space) is
+    // answered in the platform only (CLS-02).
+    let secret =
+        crate::references::classes::mail_hides(ticket.requester_id.unwrap_or(0), rules::PREFIX, ticket.id).await?;
+    if let Some(address) = address.filter(|_| !secret) {
         let subject = rules::tagged_subject(ticket.id, &ticket.subject);
         crate::bundles::mail_gateway::notify(&format!("ticket-feedback-{}", entry.id), &address, &subject, &body)
             .await?;

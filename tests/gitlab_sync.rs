@@ -139,9 +139,8 @@ async fn half_the_settings_are_misconfigured(app: Application) {
     app.command("gitlab:health").await.assert_exit_code(1);
 }
 
-// req: GRD-03.1
 #[laravel::test(app = with_healthy_gitlab)]
-async fn a_healthy_gitlab_shows_version_and_edition_never_the_token(app: Application) {
+async fn a_healthy_gitlab_shows_version_and_edition_never_the_token_req_grd_03_1_eb9f(app: Application) {
     let operator = operator().await;
     let server = healthy();
     let (status, health) = both(&app, &operator, "gitlab_sync.health", &json!({})).await;
@@ -171,9 +170,8 @@ async fn a_healthy_gitlab_shows_version_and_edition_never_the_token(app: Applica
         .assert_error_output_contains("(version 18.6.1-ee): Ok");
 }
 
-// req: GRD-03.1
 #[laravel::test(app = with_community_gitlab)]
-async fn a_community_edition_is_degraded(app: Application) {
+async fn a_community_edition_is_degraded_req_grd_03_1_eb9f(app: Application) {
     let operator = operator().await;
     let (_, health) = both(&app, &operator, "gitlab_sync.health", &json!({})).await;
     assert_eq!(health["state"], "degraded");
@@ -243,9 +241,8 @@ fn teams(structure: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
-// req: GRD-10.1
 #[laravel::test(app = with_healthy_gitlab)]
-async fn groups_map_to_department_teams_and_projects(app: Application) {
+async fn groups_map_to_department_teams_and_projects_req_grd_10_1_199f(app: Application) {
     let operator = operator().await;
     let root = admission::root().await;
     let department = unit(&root, "IT").await;

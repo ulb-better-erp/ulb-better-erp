@@ -160,7 +160,7 @@ async fn periods(app: &Application, user: &User, unit: &OrgUnit) -> Vec<(String,
 
 // req: KPI-05.1
 #[laravel::test]
-async fn only_the_department_head_releases_and_nobody_above_can_force_it(app: Application) {
+async fn only_the_department_head_releases_and_nobody_above_can_force_it_req_kpi_05_1_5c28(app: Application) {
     let org = org().await;
     let input = json!({ "unit_id": org.department.id, "period": year() });
     // Neither the division nor the directorate, though their role covers the department.
@@ -196,7 +196,7 @@ async fn only_the_department_head_releases_and_nobody_above_can_force_it(app: Ap
 
 // req: KPI-04.1
 #[laravel::test]
-async fn each_level_reads_released_reports_at_its_rhythm(app: Application) {
+async fn each_level_reads_released_reports_at_its_rhythm_req_kpi_04_2_f509(app: Application) {
     let org = org().await;
     let (year, half) = (year(), format!("{}-H1", year()));
     // Before the release: the division sees "noch nicht freigegeben" for halves and the year, the
@@ -309,4 +309,99 @@ async fn the_reports_are_pages(app: Application) {
         .acting_as(&org.member)
         .await
         .assert_status(404);
+}
+
+/// CLS-01.3 in a released report: the service goes in and is read by its
+/// KPI class (V2 here), though its data class is V3; with a V3 KPI class
+/// it stays out (zone N shows no V3).
+#[laravel::test]
+async fn a_released_report_takes_a_service_by_its_kpi_class_req_cls_01_3_ef16(app: Application) {
+    let org = org().await;
+    let mut values = meta::values_of("system:default/portal").await.expect("meta");
+    values.insert("confidentiality_data".to_owned(), json!("V3"));
+    values.insert("confidentiality_kpi".to_owned(), json!("V2"));
+    meta::store("system:default/portal", &values).await.expect("meta");
+    let input = json!({ "unit_id": org.department.id, "period": year() });
+    let (status, body) = write(&app, &org.head, input, false).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["services"][0]["name"], "portal", "{body}");
+
+    values.insert("confidentiality_kpi".to_owned(), json!("V3"));
+    meta::store("system:default/portal", &values).await.expect("meta");
+    let half = json!({ "unit_id": org.department.id, "period": format!("{}-H1", year()) });
+    let (status, body) = write(&app, &org.head, half, false).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["services"].as_array().map(Vec::len), Some(0), "{body}");
+}
+
+/// Flags "möglicherweise V4" through the public door, as `user`.
+async fn flag(app: &Application, user: &User, unit: &OrgUnit) {
+    let response = app
+        .post("/api/v4-flags")
+        .acting_as(user)
+        .header("accept", "application/json")
+        .json(json!({ "reference": format!("ORG-{}", unit.id) }))
+        .await;
+    assert_eq!(response.status().as_u16(), 201, "{}", response.text());
+}
+
+/// A unit flagged "möglicherweise V4" (#600): a released report leaves out
+/// the services of a hidden team, and the report of a hidden unit answers
+/// like one that does not exist, in the list, when read and when released.
+#[laravel::test]
+async fn a_flagged_unit_is_hidden_in_the_reports(app: Application) {
+    let org = org().await;
+    let (half, year) = (format!("{}-H1", year()), year());
+    let (status, body) = write(
+        &app,
+        &org.head,
+        json!({ "unit_id": org.department.id, "period": half }),
+        false,
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let report = json!({ "report_id": body["id"] });
+    let web = OrgUnit::find(org.department.id).await.expect("db").expect("department");
+    let team = OrgUnit::query()
+        .filter(OrgUnit::parent_id.eq(web.id))
+        .first()
+        .await
+        .expect("db")
+        .expect("team Web");
+    flag(&app, &org.head, &team).await;
+    let (status, body) = both(&app, &org.head, "metrics_reports.reports.show", &report).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["services"],
+        json!([]),
+        "the hidden team's service is left out: {body}"
+    );
+
+    flag(&app, &org.head, &org.department).await;
+    assert!(periods(&app, &org.head, &org.department).await.is_empty(), "not listed");
+    let absent = json!({ "report_id": 999_999_999 });
+    let (hidden, absent) = (
+        both(&app, &org.head, "metrics_reports.reports.show", &report).await,
+        both(&app, &org.head, "metrics_reports.reports.show", &absent).await,
+    );
+    assert_eq!(
+        (hidden.0, &hidden.1),
+        (absent.0, &absent.1),
+        "read like an absent report"
+    );
+    let release = |unit: u64| json!({ "unit_id": unit, "period": year.clone() });
+    let (hidden, absent) = (
+        write(&app, &org.head, release(org.department.id), false).await,
+        write(&app, &org.head, release(999_999_999), false).await,
+    );
+    assert_eq!(
+        (hidden.0, &hidden.1),
+        (absent.0, &absent.1),
+        "released like an absent unit"
+    );
+    let (hidden, absent) = (
+        write(&app, &org.head, release(org.department.id), true).await,
+        write(&app, &org.head, release(999_999_999), true).await,
+    );
+    assert_eq!(hidden.0, absent.0, "MCP alike: {hidden:?} {absent:?}");
 }

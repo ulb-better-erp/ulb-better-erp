@@ -48,10 +48,21 @@ export function requestInit(method: Method, body: object | undefined, cookie: st
     return init;
 }
 
+/**
+ * Announces every call as `start` and, answered or failed, `finish`: the test bridge (ui/bridge.ts) counts them
+ * like page visits, so a driver waits for a save that then opens the next page (#414: a press returned before it).
+ */
+export const commands = new EventTarget();
+
 /** Calls a command; resolves with the answer, rejects with a `CommandError`. */
 export async function command(method: Method, path: string, body?: object): Promise<unknown> {
-    const response = await fetch(path, requestInit(method, body, document.cookie));
-    const answer: unknown = await response.json().catch(() => null);
-    if (!response.ok) throw new CommandError(response.status, messageOf(response.status, answer));
-    return answer;
+    commands.dispatchEvent(new Event('start'));
+    try {
+        const response = await fetch(path, requestInit(method, body, document.cookie));
+        const answer: unknown = await response.json().catch(() => null);
+        if (!response.ok) throw new CommandError(response.status, messageOf(response.status, answer));
+        return answer;
+    } finally {
+        commands.dispatchEvent(new Event('finish'));
+    }
 }

@@ -4,6 +4,9 @@
 //! (`okf/architecture/board.md`). This crate holds the rules free of the
 //! web framework, the glue is `app::bundles::board`.
 
+pub mod cells;
+pub mod queue;
+
 /// The bundle's key.
 pub const KEY: &str = "board";
 
@@ -150,6 +153,14 @@ pub enum BoardError {
         /// Its limit.
         limit: u32,
     },
+    /// The drop would exceed the WIP limit of a merged cell (BRD-01).
+    #[error("{label} ist voll: WIP-Grenze {limit}.")]
+    CellFull {
+        /// "Die verbundene Zelle", with its name if it has one.
+        label: String,
+        /// Its limit.
+        limit: u32,
+    },
 }
 
 impl BoardError {
@@ -158,7 +169,7 @@ impl BoardError {
     #[must_use]
     pub const fn status(&self) -> u16 {
         match self {
-            Self::WipFull { .. } => 409,
+            Self::WipFull { .. } | Self::CellFull { .. } => 409,
             _ => 422,
         }
     }

@@ -20,7 +20,7 @@ impl inertia::Middleware for HandleInertiaRequests {
         };
         // The bundles' entries of the left navigation, only for who is signed in.
         let navigation = match &user {
-            Some(_) => crate::registry::navigation::shown().await?,
+            Some(user) => crate::registry::navigation::shown(user.id).await?,
             None => Vec::new(),
         };
         // Zone band and the link to the other zone (#16, #158).
@@ -59,6 +59,16 @@ impl inertia::Middleware for HandleInertiaRequests {
 
     fn configure(&self, config: inertia::Config) -> inertia::Config {
         config.encrypt_history(true)
+    }
+
+    /// The chat app (CHT-11) has its own entry and root view; every other page uses `app`.
+    fn root_view(&self, page: &inertia::RootPage<'_>) -> laravel::Result<laravel::view::Html> {
+        let view = if page.page().component.starts_with("chat-app/") {
+            "chat-app"
+        } else {
+            "app"
+        };
+        page.view(view).render()
     }
 
     fn error_page(&self) -> Option<&str> {

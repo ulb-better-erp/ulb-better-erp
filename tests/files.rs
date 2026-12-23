@@ -322,9 +322,8 @@ async fn uploaders_are_named_only_to_who_sees_them(app: Application) -> laravel:
 
 // List order and origin -------------------------------------------------------
 
-// req: CHT-07.1
 #[laravel::test]
-async fn the_list_sorts_by_name_newest_or_largest(app: Application) -> laravel::Result<()> {
+async fn the_list_sorts_by_name_newest_or_largest_req_cht_07_1_4c5b(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
     put(&app, &org.lead, &org.space, "b.txt", b"bb").await.assert_created();
@@ -343,7 +342,12 @@ async fn the_list_sorts_by_name_newest_or_largest(app: Application) -> laravel::
     };
     assert_eq!(names("name").await, [json!("A.txt"), json!("b.txt"), json!("c.txt")]);
     assert_eq!(names("largest").await, [json!("A.txt"), json!("b.txt"), json!("c.txt")]);
-    assert_eq!(names("unknown").await, [json!("A.txt"), json!("b.txt"), json!("c.txt")]);
+    // The schema names the orders (#882); another one is refused.
+    app.get(format!("/api/spaces/{}/files?sort=unknown", org.space.id))
+        .acting_as(&org.member)
+        .header("accept", "application/json")
+        .await
+        .assert_unprocessable();
     // Same second: ties go by id, so newest is the upload order reversed
     // only where the clock moved; the oldest id comes first on a tie.
     let newest = names("newest").await;
@@ -351,9 +355,8 @@ async fn the_list_sorts_by_name_newest_or_largest(app: Application) -> laravel::
     Ok(())
 }
 
-// req: CHT-07.2
 #[laravel::test]
-async fn files_of_other_bundles_carry_their_origin(_app: Application) -> laravel::Result<()> {
+async fn files_of_other_bundles_carry_their_origin_req_cht_07_2_2c87(_app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
     let org = org().await?;
     let file = app::bundles::files::upload(

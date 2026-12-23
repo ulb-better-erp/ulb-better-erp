@@ -217,6 +217,7 @@ Invisible units, roles and assignments answer `404`, missing keys `403`.
 | R10 | Isolated sub-unit hides data from peers | own key `org.units.isolate` | `an_isolated_sub_unit_needs_its_own_key` |
 | R11 | Division gives itself sight of persons | rule 1 | `the_division_cannot_give_itself_sight_of_persons` |
 | R12 | History repeats an assignee the artifact's view hides | person fields (#208) | `the_division_sees_the_change_but_not_the_assignee`, `an_undeclared_person_or_a_malformed_person_field_is_not_stored` |
+| R13 | A role gains power through a table of a bundle (a rule names the role as approver) and a unit lead hands it to themselves (#993) | A table that names a role declares where that power is anchored (`roles::PowerByRole`); giving or taking the role needs `core.roles.assign` at every anchor in the scope, at the root for a power that holds everywhere. Whoever stores a rule for a role already given decides for its holders [V] | `every_table_that_names_a_role_declares_its_power`, `the_role_of_a_rule_of_every_space_is_given_and_taken_from_the_root`, `the_role_of_a_rule_of_a_space_is_given_by_that_team`, `the_role_of_a_rule_in_an_institute_is_not_given_from_beside_it` |
 
 * Deleting an account that holds a role is refused by the database
   (`restrict`), so rule 4 cannot be bypassed that way; accounts are

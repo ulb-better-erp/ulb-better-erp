@@ -1,10 +1,16 @@
 import { type ReactNode, useState } from 'react';
 
 import Panel from '../../approvals/Panel';
+import Chain from '../../requirements/Chain';
+import Parties from '../../requirements/Parties';
+import PenpotLinks from '../../requirements/PenpotLinks';
 import { t } from '../../i18n';
 import Editor from '../../requirements/Editor';
 import Marked from '../../requirements/Marked';
 import { changedKeys, type Detail, type Limits, type VersionEntry } from '../../requirements/types';
+import ClassBadge from '../../references/ClassBadge';
+import AiHelp from '../../references/AiHelp';
+import ClassProposal from '../../references/ClassProposal';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionButton, ActionLink } from '../../ui/controls';
@@ -38,9 +44,12 @@ export default function Show({ requirement, limits }: Props) {
             <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
                 <div className="min-w-0">
                     <p className={`mb-2 ${muted}`}>
-                        {requirement.ref} · {t('requirements.inSpace', { space: requirement.space.name })} ·{' '}
+                        <ClassBadge value={requirement.class.class} /> {requirement.ref} ·{' '}
+                        {t('requirements.inSpace', { space: requirement.space.name })} ·{' '}
                         {t('requirements.version', { version: String(shown.number) })}
                     </p>
+                    <ClassProposal view={requirement.class} canDecide={requirement.may_write} />
+                    <AiHelp view={requirement.class} />
                     {requirement.submitted !== null && (
                         <p className={`mb-2 ${muted}`}>
                             {requirement.submitted.mine
@@ -140,7 +149,12 @@ export default function Show({ requirement, limits }: Props) {
                         ))}
                     </ol>
                 </div>
-                {requirement.sees_space && <Panel artifact={requirement.ref} />}
+                <div className="self-start">
+                    {requirement.sees_space && <Panel artifact={requirement.ref} />}
+                    <Chain requirementId={requirement.id} />
+                    {requirement.sees_space && <Parties requirementId={requirement.id} />}
+                    <PenpotLinks requirementId={requirement.id} sections={shown.sections} />
+                </div>
             </div>
         </Page>
     );

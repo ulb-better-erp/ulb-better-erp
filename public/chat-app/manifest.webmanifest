@@ -1,0 +1,19 @@
+{
+    "id": "/chat-app/",
+    "name": "ULB Chat",
+    "short_name": "Chat",
+    "description": "Der Chat der Plattform als eigene App: Räume, Threads und der Agent.",
+    "lang": "de",
+    "dir": "ltr",
+    "start_url": "/chat-app/start",
+    "scope": "/chat-app/",
+    "display": "standalone",
+    "background_color": "#f4f4f5",
+    "theme_color": "#0369a1",
+    "icons": [
+        { "src": "/chat-app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "/chat-app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "/chat-app/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+        { "src": "/chat-app/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    ]
+}

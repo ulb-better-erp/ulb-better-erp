@@ -213,19 +213,23 @@ pub async fn deliver_due(limit: i64) -> laravel::Result<Report> {
 }
 
 /// Marks due entries as running for one lease and counts the attempt, in
-/// one statement, so two workers never claim the same entry.
+/// one statement, so two workers never claim the same entry. The entries
+/// are picked in a materialized CTE: as `WHERE id IN (SELECT … LIMIT …)`
+/// a nested-loop plan ran the locking subquery once per row and claimed
+/// past the limit (tests/claim_limits.rs).
 async fn claim(limit: i64) -> laravel::Result<Vec<OutboxEntry>> {
     let now = laravel::now().timestamp();
     let lease_end = Timestamp::from_second(now.as_second() + rules::LEASE_SECONDS)?;
     let (pending, running) = (Status::Pending.as_str(), Status::Running.as_str());
     let mut entries = db::query!(
-        "UPDATE outbox_entries SET status = {running}, attempts = attempts + 1,
-             available_at = {lease_end}, updated_at = {now}
-         WHERE id IN (
+        "WITH picked AS MATERIALIZED (
              SELECT id FROM outbox_entries
              WHERE status IN ({pending}, {running}) AND available_at <= {now}
              ORDER BY id LIMIT {limit} FOR UPDATE SKIP LOCKED)
-         RETURNING *"
+         UPDATE outbox_entries SET status = {running}, attempts = attempts + 1,
+             available_at = {lease_end}, updated_at = {now}
+         FROM picked WHERE outbox_entries.id = picked.id
+         RETURNING outbox_entries.*"
     )
     .update_returning_all_as::<OutboxEntry>()
     .await?;
@@ -241,6 +245,14 @@ async fn attempt(entry: &OutboxEntry) -> Next {
         (Some(_), Err(error)) => Outcome::Reject(format!("payload is not JSON: {error}")),
         (Some(handler), Ok(payload)) => {
             if let Some(held) = connections::held(handler.connection).await {
+                return rules::after_attempt(
+                    &RetryPolicy::DEFAULT,
+                    attempt,
+                    Outcome::Retry(held),
+                    laravel::now().timestamp().as_second(),
+                );
+            }
+            if let Some(held) = connections::carried::held(handler, &payload).await {
                 return rules::after_attempt(
                     &RetryPolicy::DEFAULT,
                     attempt,

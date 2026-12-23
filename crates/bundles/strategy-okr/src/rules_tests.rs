@@ -153,7 +153,6 @@ fn descriptions_keep_lines_and_are_bounded() {
     assert_eq!(description("a\u{1b}b"), Err(OkrError::Description));
 }
 
-// req: STR-01.1
 #[test]
 fn a_key_result_measures_from_its_baseline_to_its_target() {
     assert_eq!(values(0.0, 10.0), Ok(()));
@@ -214,7 +213,6 @@ fn limits_leave_room_until_they_are_reached() {
     assert_eq!(OkrError::TooMany(8).to_string(), "Höchstens 8 Einträge.");
 }
 
-// req: STR-03.1, STR-05.1
 #[test]
 fn an_objective_contributes_only_to_one_above_in_a_containing_period() {
     let tree = tree();
@@ -245,7 +243,6 @@ fn an_objective_contributes_only_to_one_above_in_a_containing_period() {
     }
 }
 
-// req: STR-06.1
 #[test]
 fn the_unit_directly_above_releases_and_never_its_writer() {
     let tree = tree();
@@ -255,7 +252,6 @@ fn the_unit_directly_above_releases_and_never_its_writer() {
     assert_eq!(approver_unit(&tree, 99), None);
 }
 
-// req: STR-06.1
 #[test]
 fn only_a_key_holder_above_who_wrote_nothing_releases() {
     let tree = tree();

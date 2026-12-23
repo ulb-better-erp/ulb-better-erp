@@ -3,16 +3,19 @@
 //! approvals (role Leitung approves, RACI), one requirement released in
 //! version 1 by the department's lead and changed since (version 2 waits),
 //! and one with a screenshot and markers (ANF-07); an open intake of
-//! Katalogdienste with one submission from outside the team (ANF-11).
+//! Katalogdienste with one submission from outside the team (ANF-11); the
+//! released one's sections lead to two work items of the catalogue
+//! (ANF-02), and their stages sent feedback (ANF-03).
 //! Everything goes through the same functions as the commands.
 
 use serde_json::{Value, json};
 use ulb_bundle_approvals::{Method, Part};
 use ulb_bundle_files::Origin;
 
-use super::{KEY, PREFIX, Requirement, artifact, create, submit, update, update_intake};
+use super::{KEY, PREFIX, Requirement, RequirementSectionItem, artifact, chain, create, submit, update, update_intake};
 use crate::bundles::approvals::{self, ApprovalRule};
 use crate::bundles::files::{SpaceFile, upload};
+use crate::bundles::gitlab_sync::models::WorkItem;
 use crate::bundles::workflows::{self, Workflow};
 use crate::identity::demo::{ADMIN, account};
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
@@ -21,7 +24,16 @@ use crate::roles::{LEAD, Role};
 inventory::submit! {
     DemoSet {
         key: KEY,
-        depends_on: &["core-identity", "core-org", "core-roles", "core-spaces", "files", "approvals", "workflows"],
+        depends_on: &[
+            "core-identity",
+            "core-org",
+            "core-roles",
+            "core-spaces",
+            "files",
+            "approvals",
+            "workflows",
+            "gitlab-sync",
+        ],
         description: "Two requirements in Katalogdienste: one released in version 1 with version 2 waiting for \
             approval, one with a screenshot and markers; an open intake with one submission from another \
             institute; a requirement workflow gated by approvals",
@@ -151,6 +163,32 @@ async fn released_one(space: u64) -> laravel::Result<()> {
     Ok(())
 }
 
+/// The chain of "Merkliste exportieren": section 1 leads to a closed work
+/// item, section 2.1 to one with a running merge request. The stages are
+/// read once before the links and once after, so the change sends its
+/// feedback as the stage job would.
+async fn chain_of_released() -> laravel::Result<()> {
+    let Some(requirement) = existing("Merkliste exportieren").await? else {
+        return Ok(());
+    };
+    let linked = RequirementSectionItem::query()
+        .filter(RequirementSectionItem::requirement_id.eq(requirement.id))
+        .first()
+        .await?;
+    if linked.is_some() {
+        return Ok(());
+    }
+    let writer = account(WRITER).await?;
+    chain::refresh_stages(&requirement).await?;
+    for (key, title) in [("1", "Normdaten nachladen"), ("2.1", "Katalogexport beschleunigen")] {
+        if let Some(item) = WorkItem::first_where(WorkItem::title.eq(title)).await? {
+            chain::link(&writer, requirement.id, key, item.id).await?;
+        }
+    }
+    chain::refresh_stages(&requirement).await?;
+    Ok(())
+}
+
 /// "Barrierefreie Trefferliste": a screenshot with markers, a draft.
 async fn marked_one(space: u64) -> laravel::Result<()> {
     const TITLE: &str = "Barrierefreie Trefferliste";
@@ -171,6 +209,49 @@ async fn marked_one(space: u64) -> laravel::Result<()> {
         }
     };
     create(writer.id, space, TITLE, &marked_sections(file)).await?;
+    Ok(())
+}
+
+/// CLS-02.7: lowering "Barrierefreie Trefferliste" below its default V2
+/// waits for a second person, with its reason.
+async fn lowering_one() -> laravel::Result<()> {
+    let Some(requirement) = existing("Barrierefreie Trefferliste").await? else {
+        return Ok(());
+    };
+    let number = requirement.id;
+    let asked: Option<i64> = laravel::db::query!(
+        "SELECT count(*) FROM artifact_class_requests WHERE artifact_prefix = 'REQ' AND artifact_number = {number}"
+    )
+    .scalar()
+    .await?;
+    if asked.unwrap_or(0) > 0 {
+        return Ok(());
+    }
+    let writer = account(WRITER).await?;
+    crate::references::lowering::request(
+        writer.id,
+        &artifact(number),
+        "V1",
+        Some("Zeigt nur Bildschirmfotos der öffentlichen Oberfläche."),
+    )
+    .await?;
+    Ok(())
+}
+
+/// CLS-02.8: "Rückruf bei Fernleihfragen" names a mail address, so the
+/// personal data check proposes V3; the class stays V2 until a person
+/// decides.
+async fn proposed_one(space: u64) -> laravel::Result<()> {
+    const TITLE: &str = "Rückruf bei Fernleihfragen";
+    if existing(TITLE).await?.is_some() {
+        return Ok(());
+    }
+    let writer = account(WRITER).await?;
+    let sections = json!([
+        { "key": "1", "heading": "Ziel", "text": "Leserinnen bitten um Rückruf statt Mail." },
+        { "key": "2", "heading": "Beispiel", "text": "Rückfragen kamen von leserin.beispiel@example.org." }
+    ]);
+    create(writer.id, space, TITLE, &sections).await?;
     Ok(())
 }
 
@@ -199,7 +280,10 @@ fn seed_requirements(_: &DemoContext) -> DemoFuture<'_> {
         approval_rule(admin.id).await?;
         let space = crate::spaces::demo_space(SPACE).await?.id;
         released_one(space).await?;
+        chain_of_released().await?;
         marked_one(space).await?;
+        lowering_one().await?;
+        proposed_one(space).await?;
         submitted_one(space).await?;
         Ok(())
     })

@@ -13,6 +13,8 @@
 use std::collections::BTreeSet;
 
 use thiserror::Error;
+pub use ulb_pipeline as pipeline;
+use ulb_pipeline::{Kind, Spec};
 
 /// The bundle's key.
 pub const KEY: &str = "bi-platform";
@@ -138,6 +140,37 @@ pub fn check(input: &DatasetInput) -> Result<Dataset, DatasetError> {
         description: description.to_owned(),
         sources: sources.into_iter().collect(),
     })
+}
+
+pub mod git;
+pub mod llm;
+pub mod query;
+pub mod semantic;
+pub mod spec;
+
+/// Most pipelines of one installation [V].
+pub const MAX_PIPELINES: usize = 500;
+
+/// Most versions of one pipeline [V]; versions are never deleted, so this
+/// bounds the table.
+pub const MAX_VERSIONS: usize = 1000;
+
+/// The catalog services every source node of `spec` reads, lowercased,
+/// sorted, unique: their data classes decide who may author and see the
+/// pipeline (PIPE-09). Inputs from other pipelines add the services of
+/// those pipelines' sources when they are deployed (#376).
+#[must_use]
+pub fn pipeline_sources(spec: &Spec) -> Vec<String> {
+    spec.nodes
+        .iter()
+        .filter_map(|node| match &node.kind {
+            Kind::Source { services, .. } => Some(services.iter().map(|service| service.to_lowercase())),
+            _ => None,
+        })
+        .flatten()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 #[cfg(test)]

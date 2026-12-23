@@ -4,6 +4,7 @@ import { AttachForm, FileList } from '../../files/Attached';
 import { t, type TextKey } from '../../i18n';
 import type { BadgeInfo } from '../../references/badges';
 import Linked from '../../references/Linked';
+import ClassBadge from '../../references/ClassBadge';
 import RefText from '../../references/RefText';
 import ChatPanel from '../../shell/ChatPanel';
 import Page from '../../shell/Page';
@@ -63,11 +64,13 @@ interface Props {
     wiki: LinkedPage[] | null;
 }
 
-interface LinkedPage {
+export interface LinkedPage {
     id: number;
     title: string;
     url: string;
     files: FileRow[];
+    /** Its confidentiality class (CLS-02.14). */
+    class: string;
 }
 
 const panelTitle: Record<Panel, TextKey> = {
@@ -237,7 +240,7 @@ function Files({ item, files, files_refused, may_attach, max_upload }: Props) {
 }
 
 // The wiki pages linked with the work item (issue 36), each with its own files: one level deep.
-function WikiPages({ pages }: { pages: LinkedPage[] }) {
+export function WikiPages({ pages }: { pages: LinkedPage[] }) {
     if (pages.length === 0) return <p className="text-zinc-700 dark:text-zinc-300">{t('workItems.noWikiPages')}</p>;
     return (
         <ul aria-label={t('workItems.wikiPages')} className="flex flex-col gap-2 text-sm">
@@ -248,7 +251,8 @@ function WikiPages({ pages }: { pages: LinkedPage[] }) {
                         label={page.title}
                         href={page.url}
                         className="inline-flex py-1 underline"
-                    />
+                    />{' '}
+                    <ClassBadge value={page.class} />
                     {page.files.length > 0 && (
                         <FileList
                             files={page.files}

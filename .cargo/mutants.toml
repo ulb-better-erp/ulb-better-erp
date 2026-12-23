@@ -22,10 +22,39 @@ exclude_globs = [
     "crates/pipeline/src/sample.rs",
 ]
 exclude_re = [
+    # Equivalent: the answer job re-checks every condition of this hook in
+    # `answer::run` (switch, mention, agent on), so a wrongly queued job ends
+    # quietly and only a needless queue entry differs; the pure rule
+    # `answers` and the switch have their own tests.
+    "replace \\|\\| with && in queue_if_mentioned",
+    # Equivalent: the navigation gate's pre-check only spares the full rule's
+    # queries; answering yes falls through to that rule, which decides alone
+    # (tests/navigation_gates.rs). Only the time of a page differs.
+    "replace holds_key_somewhere -> laravel::Result<bool> with Ok\\(true\\)",
     # Equivalent: an empty leaked Vec is the same empty slice as the default.
     "replace Bundle::depends_on -> &\\[BundleKey\\] with Vec::leak",
     # Equivalent: the shifted bytes never share a bit, so | and ^ agree.
     "replace \\| with \\^ in base64",
     # Equivalent: two Instants of a run are never equal to the nanosecond.
     "replace < with <= in User<'_>::live",
+    # Equivalent under the bundled definition: a blank or null class given to a
+    # write classes as the default V2 whether it is kept or dropped (every
+    # class field defaults to V2, the KPI class to the data class, which the
+    # maximum already holds); the filter keeps a definition with another
+    # default honest (CLS-01, data_class::highest_class).
+    "replace && with \\|\\| in highest_class",
+    # Equivalent in zone N, where mutants run: it admits no V3, so no one is
+    # cleared for it, V3 artefacts and spaces are hidden before these checks
+    # and a V3 proposal is never acceptable; tests/artifact_classes_v3 (zone
+    # V3) pins each (CLS-02.7, .8, .9, mention mail).
+    "replace cleared_for_v3 -> laravel::Result<bool> with Ok\\(false\\)",
+    "replace require_readable -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
+    "delete ! in require_readable",
+    "delete match arm \\(Some\\(\\(tree, actor\\)\\), Some\\(owner\\)\\) in hidden",
+    "replace \\|\\| with && in mail$",
+    "replace > with < in mail$",
+    "replace refuse_in_secret_space -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
+    "replace >= with < in view$",
+    # Concurrency only: the write after this row lock takes it too (CLS-02.8).
+    "replace lock -> laravel::Result<\\(\\)> with Ok\\(\\(\\)\\)",
 ]

@@ -4,12 +4,12 @@
 
 use super::{KEY, entities};
 use crate::models::User;
-use crate::registry::search::{Access, Hit, HitsFuture, SearchSource, matches};
+use crate::registry::search::{Access, CATALOG_GROUP, Hit, HitsFuture, SearchSource, matches};
 use crate::spaces::Space;
 
 /// One part of a catalog path, encoded as `encodeURIComponent` does
 /// (`entityPath` in `resources/js/catalog/types.ts`).
-fn encode(part: &str) -> String {
+pub(super) fn encode(part: &str) -> String {
     let mut encoded = String::new();
     for byte in part.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
@@ -41,13 +41,14 @@ fn find<'a>(_user: &'a User, term: &'a str, _seen: &'a [Space]) -> HitsFuture<'a
                     title,
                     space: None,
                     access: Access::Space,
+                    class: None,
                 })
             })
             .collect())
     })
 }
 
-inventory::submit! { SearchSource { bundle: KEY, group: "Software-Katalog", find } }
+inventory::submit! { SearchSource { bundle: KEY, group: CATALOG_GROUP, find } }
 
 #[cfg(test)]
 mod tests {

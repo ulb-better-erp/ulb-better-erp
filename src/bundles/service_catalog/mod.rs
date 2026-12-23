@@ -24,21 +24,30 @@ mod approvals;
 mod artifact;
 mod commands;
 mod demo;
+pub mod feedback;
 pub mod health;
+pub mod ideas;
+pub mod lifecycle;
 mod models;
 mod page;
+pub mod parties;
+pub mod project;
 mod search;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 use ulb_bundle_service_catalog::api::{self, Reader, Visibility};
 use ulb_bundle_service_catalog::data_set::{self, Definition, Refusal};
+use ulb_bundle_service_catalog::parties::Segment;
 use ulb_bundle_service_catalog::phase::{self as phases, Phase, Retirement, Step, status};
 use ulb_core::org::OrgTree;
 use ulb_core::{Classified, InformationClass};
 
 pub use health::{HEALTH, HealthView, IndicatorView};
-pub use models::{Service, ServiceHealth, ServiceWriter};
+pub use models::{
+    Service, ServiceFeedback, ServiceFeedbackRequest, ServiceHealth, ServiceIdeaIntake, ServiceParty, ServiceProject,
+    ServiceWriter,
+};
 
 use crate::org::{OrgUnit, load_tree, units_of};
 use crate::registry::BundleEntry;
@@ -146,6 +155,9 @@ pub struct Summary {
     pub short_description: String,
     pub phase: Phase,
     pub phase_label: &'static str,
+    /// The handbook's group of the phase (SLC-09.13).
+    pub segment: Segment,
+    pub segment_label: &'static str,
     /// The sub-column in the phase (SVC-03).
     pub step: Step,
     pub step_label: &'static str,
@@ -176,6 +188,8 @@ async fn summary(row: &Service) -> laravel::Result<Summary> {
         short_description: text(values, "shortDescription"),
         phase,
         phase_label: phase.label(),
+        segment: Segment::of(phase),
+        segment_label: Segment::of(phase).label(),
         step,
         step_label: step.label(),
         status: status(phase, retirement_of(row)).map_err(|problem| laravel::abort_with(500, problem))?,
@@ -189,12 +203,14 @@ async fn summary(row: &Service) -> laravel::Result<Summary> {
 async fn readable_rows(viewer_id: u64) -> laravel::Result<Vec<Service>> {
     let tree = load_tree().await?;
     let units = units_of(viewer_id).await?;
+    // A service of a hidden unit is hidden with it (#600).
+    let hidden = crate::org::hidden_by_flag(viewer_id).await?;
     let rows: Vec<Service> = Service::query()
         .order_by(Service::id)
         .get()
         .await?
         .into_iter()
-        .filter(|row| readable(&tree, &units, row))
+        .filter(|row| readable(&tree, &units, row) && !hidden.contains(&row.owner_unit_id))
         .collect();
     let mut rows = crate::v4_flags::retain_visible(viewer_id, PREFIX, rows, |row| row.id).await?;
     rows.sort_by_key(|row| (text(&row.field_values.0, "name").to_lowercase(), row.id));
@@ -224,7 +240,11 @@ pub async fn find(viewer_id: u64, id: u64) -> laravel::Result<Service> {
     let row = Service::find(id).await?.ok_or_else(|| laravel::abort(404))?;
     let tree = load_tree().await?;
     let units = units_of(viewer_id).await?;
-    if readable(&tree, &units, &row) {
+    if readable(&tree, &units, &row)
+        && !crate::org::hidden_by_flag(viewer_id)
+            .await?
+            .contains(&row.owner_unit_id)
+    {
         crate::v4_flags::ensure_visible(viewer_id, PREFIX, row.id).await?;
         Ok(row)
     } else {
@@ -324,23 +344,43 @@ fn needs(missing: &[Gap], when: &str) -> laravel::Error {
 }
 
 /// Creates a draft looked after by `owner_unit_id` with `input` over the
-/// defaults.
+/// defaults; its product owner is `product_owner`, or the creator.
 ///
 /// # Errors
 ///
 /// `404` for an unknown unit; `403` without [`MANAGE`] on it; `422` for a
 /// unit that cannot own services, refused values, a missing name or short
-/// description, or a full catalog; a database error.
-pub async fn create(creator_id: u64, owner_unit_id: u64, input: &Map<String, Value>) -> laravel::Result<Detail> {
+/// description, a product owner the creator may not name, or a full
+/// catalog; a database error.
+pub async fn create(
+    creator_id: u64,
+    owner_unit_id: u64,
+    input: &Map<String, Value>,
+    product_owner: Option<u64>,
+) -> laravel::Result<Detail> {
+    // Unknown, or hidden by a flag (#600): the same 404.
+    crate::org::require_unit(creator_id, owner_unit_id).await?;
     let tree = load_tree().await?;
-    if !tree.contains(owner_unit_id) {
-        return Err(laravel::abort(404));
-    }
     if !manages(creator_id, owner_unit_id).await? {
         return Err(laravel::abort_with(403, format!("needs {MANAGE} on the unit")));
     }
     tree.check_service_owner(owner_unit_id)
         .map_err(|error| laravel::abort_with(422, error.to_string()))?;
+    let product_owner = product_owner.unwrap_or(creator_id);
+    parties::check_owner(creator_id, product_owner).await?;
+    let id = insert_draft(creator_id, owner_unit_id, input).await?;
+    parties::start(id, product_owner).await?;
+    detail(creator_id, id).await
+}
+
+/// Stores a new draft of `owner_unit_id` with `input` over the defaults,
+/// written by `creator_id`; answers its number.
+///
+/// # Errors
+///
+/// `422` for refused values, a missing name or short description, or a
+/// full catalog; a database error.
+async fn insert_draft(creator_id: u64, owner_unit_id: u64, input: &Map<String, Value>) -> laravel::Result<u64> {
     let definition = definition()?;
     let values = data_set::check(&definition, input).map_err(|refusals| refused(&refusals))?;
     let values = data_set::with_defaults(&definition, &values);
@@ -368,7 +408,7 @@ pub async fn create(creator_id: u64, owner_unit_id: u64, input: &Map<String, Val
     let id =
         id.ok_or_else(|| laravel::abort_with(422, format!("the catalog holds at most {MAX_SERVICES} services")))?;
     record_writer(id.cast_unsigned(), creator_id).await?;
-    detail(creator_id, id.cast_unsigned()).await
+    Ok(id.cast_unsigned())
 }
 
 /// Changes the fields `input` names of service `id`; `null` or an empty
@@ -530,11 +570,16 @@ pub async fn advance(number: u64) -> laravel::Result<()> {
 pub async fn owner_choices(user_id: u64) -> laravel::Result<Vec<(u64, String)>> {
     let tree = load_tree().await?;
     let actor = crate::roles::actor(user_id).await?;
+    let hidden = crate::org::hidden_by_flag(user_id).await?;
     let mut out: Vec<(u64, String)> = OrgUnit::query()
         .get()
         .await?
         .into_iter()
-        .filter(|unit| tree.check_service_owner(unit.id).is_ok() && actor.holds(&tree, MANAGE, unit.id))
+        .filter(|unit| {
+            !hidden.contains(&unit.id)
+                && tree.check_service_owner(unit.id).is_ok()
+                && actor.holds(&tree, MANAGE, unit.id)
+        })
         .map(|unit| (unit.id, unit.name))
         .collect();
     out.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));

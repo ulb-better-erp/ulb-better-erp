@@ -66,9 +66,11 @@ fn seed_chat(_: &DemoContext) -> DemoFuture<'_> {
                 };
                 let message = create!(ChatMessage {
                     space_id: space.id,
-                    author_id: author.id,
+                    author_id: Some(author.id),
                     thread: None::<String>,
-                    body: body
+                    body: body,
+                    agent: false,
+                    on_behalf_of: None::<u64>
                 })
                 .await?;
                 if let Some(user_id) = mentioned {

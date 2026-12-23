@@ -33,8 +33,8 @@ export const Step = z.union([
 ]);
 export type Step = z.infer<typeof Step>;
 
-/** Personas the runner can create now; the others need seeded roles and are only allowed while pending. */
-export const RUNNABLE_PERSONAS = ['guest', 'staff'] as const;
+/** Personas the runner can create now (org-admin: `roles:bootstrap`); the others need seeded roles and are only allowed while pending. */
+export const RUNNABLE_PERSONAS = ['guest', 'staff', 'org-admin'] as const;
 
 export const Scenario = z
     .object({
@@ -48,14 +48,7 @@ export const Scenario = z
         /** `pending` until the features exist: validated, not run; `pendingOn` names the issues. */
         status: z.enum(['active', 'pending']).default('active'),
         pendingOn: z.array(z.number().int().positive()).default([]),
-        persona: z.enum([
-            ...RUNNABLE_PERSONAS,
-            'service-agent',
-            'department-head',
-            'hr-officer',
-            'flow-admin',
-            'org-admin',
-        ]),
+        persona: z.enum([...RUNNABLE_PERSONAS, 'service-agent', 'department-head', 'hr-officer', 'flow-admin']),
         zone: z.enum(['n', 'v3']).default('n'),
         device: z.enum(['desktop', 'phone']).default('desktop'),
         /** Steps a person needs at least (press, fill, navigate); the basis of step efficiency. */

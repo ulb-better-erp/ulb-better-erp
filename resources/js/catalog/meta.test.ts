@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formOf, metaPath, shownValue, valuesOf, type MetaDefinition, type MetaView } from './types';
+import { formOf, metaPath, requestPath, shownValue, valuesOf, type MetaDefinition, type MetaView } from './types';
 
 // Issue 338: the extra-information form round-trips what is stored, and never drops what the editor cannot see.
 
@@ -35,6 +35,7 @@ const meta: MetaView = {
     ],
     problems: [],
     may_edit: true,
+    pending: null,
 };
 
 describe('catalog extra information', () => {
@@ -71,5 +72,12 @@ describe('catalog extra information', () => {
 
     it('addresses the update of the entity', () => {
         expect(metaPath('component:default/opac')).toBe('/api/catalog/component/default/opac/meta');
+    });
+});
+
+describe('a waiting class change (CLS-01.7)', () => {
+    it('is approved and withdrawn beside the extra information', () => {
+        expect(requestPath('component:default/opac', true)).toBe('/api/catalog/component/default/opac/meta/approve');
+        expect(requestPath('component:default/opac', false)).toBe('/api/catalog/component/default/opac/meta/request');
     });
 });

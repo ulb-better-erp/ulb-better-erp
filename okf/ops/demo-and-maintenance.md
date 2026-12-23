@@ -129,6 +129,12 @@ sources:
     `... backup:verify /app/storage/backups/ulb-backup-...`
   * copy off the host: `docker compose cp` or the volume `ulb_backups`
     (3-2-1 below); keep `/run/ulb-secrets` in a separate backup.
+  * restore the secrets volume with owner `65532:65532` (the app user
+    that runs `secrets:init`), e.g. `tar --numeric-owner` or a `chown -R
+    65532:65532` after the copy: `secrets:init` resets mode and group of
+    every secret file at each start (#598) and stops the whole stack when
+    a file belongs to another user, root included; its message names the
+    file and its owner.
   * restore: stop `app` and `worker`, start an empty database (new volume
     `db`), `docker compose up migrate` with the image of the backup's
     version, then `docker compose run --rm migrate backup:restore PATH`,

@@ -11,13 +11,19 @@
 //!   between each two; the status of the data set follows from the phase.
 //! * [`api`]: the record as the API sends it, keyed by the data set's API
 //!   labels, and who may read it by its visibility (SVC-10).
+//! * [`lifecycle`]: the eight operating practices of a service, their
+//!   `FitSM` processes and which a phase offers (SLC-01).
 //! * [`health`]: health metrics of a service and how each stands against
 //!   its target (SVC-11).
 
 pub mod api;
 pub mod data_set;
+pub mod feedback;
 pub mod health;
+pub mod lifecycle;
+pub mod parties;
 pub mod phase;
+pub mod project;
 
 #[cfg(test)]
 mod api_tests;
@@ -25,6 +31,8 @@ mod api_tests;
 mod data_set_tests;
 #[cfg(test)]
 mod health_tests;
+#[cfg(test)]
+mod lifecycle_tests;
 #[cfg(test)]
 mod phase_tests;
 

@@ -61,6 +61,7 @@ fn hit(title: &str, href: &str) -> Hit {
         href: href.to_owned(),
         space: None,
         access: Access::Space,
+        class: None,
     }
 }
 

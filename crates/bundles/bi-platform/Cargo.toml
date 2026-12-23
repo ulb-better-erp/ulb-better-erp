@@ -1,15 +1,26 @@
 [package]
 name = "ulb-bundle-bi-platform"
 version = "0.0.0"
-description = "Bundle bi-platform: dataset registry rules, free of the web framework (okf/architecture/bi-platform.md)."
+description = "Bundle bi-platform: dataset registry rules and the semantic layer, free of the web framework (okf/architecture/bi-platform.md)."
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
 thiserror.workspace = true
 ulb-core = { path = "../../core" }
+# YAML with limits for the semantic layer's files (#411); the bundle depends
+# on software-catalog anyway (`BundleEntry::depends_on`).
+ulb-bundle-software-catalog = { path = "../software-catalog" }
+ulb-pipeline = { path = "../../pipeline" }
+# Pipelines in a GitLab repository (#424): the requests and transport of
+# the bundle gitlab-sync, as the software catalog uses them.
+ulb-bundle-gitlab-sync = { path = "../gitlab-sync" }
+# GitLab sends a file's content as base64.
+base64 = "0.22"
 
 [lints]
 workspace = true

@@ -9,9 +9,12 @@
 //! (ID syntax, text scan, type checks, link order) are in
 //! `ulb_core::reference`.
 
+pub mod classes;
 mod commands;
 pub(crate) mod links;
+pub mod lowering;
 mod org_units;
+pub mod personal_data;
 mod views;
 
 use std::collections::BTreeMap;

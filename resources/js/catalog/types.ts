@@ -17,6 +17,27 @@ export interface Summary {
     tags: string[];
 }
 
+/** A row of the list: the entity and how many of its connections are suspended (issue 369). */
+export interface Listed extends Summary {
+    suspended_connections: number;
+    /** Its confidentiality classes, one per group of the definition (CLS-01.6). */
+    classes: ClassView[];
+}
+
+/** One class group of an entity: data, code, KPIs, docs or a further one of the definition. */
+export interface ClassView {
+    key: string;
+    label: string;
+    class: string;
+}
+
+/** A link of a service to a connection kind, as its page shows it (issue 369). */
+export interface ConnectionView {
+    kind: string;
+    state: 'linked' | 'suspended';
+    reason: string | null;
+}
+
 export interface Facets {
     kinds: string[];
     owners: string[];
@@ -78,6 +99,7 @@ export interface Shown extends Detail {
     may_change: boolean;
     /** Whether the entity names docs (`backstage.io/techdocs-ref`, issue 340). */
     has_docs: boolean;
+    connections: ConnectionView[];
 }
 
 export const stateLabels: Record<SourceState, TextKey> = {
@@ -165,7 +187,8 @@ export type MetaField =
           default: unknown;
           type: 'confidentiality';
           options: string[];
-          governs?: 'entry' | 'docs';
+          governs?: 'entry' | 'docs' | 'data' | 'kpi';
+          default_from?: string;
       }
     | { key: string; label: string; required: boolean; default: unknown; type: 'org_unit' }
     | { key: string; label: string; required: boolean; default: unknown; type: 'stakeholders' };
@@ -197,6 +220,15 @@ export interface MetaView {
     stakeholders: StakeholderView[];
     problems: string[];
     may_edit: boolean;
+    /** A class change from or to V3 that waits for a second person (CLS-01.7); only for who may edit. */
+    pending: PendingView | null;
+}
+
+export interface PendingView {
+    requested_by: string | null;
+    own: boolean;
+    may_approve: boolean;
+    changes: { key: string; label: string; before: string; after: string }[];
 }
 
 export interface Choice {
@@ -275,4 +307,9 @@ export function valuesOf(definition: MetaDefinition, form: MetaForm): Record<str
 /** The address of `software_catalog.meta.update` for a full reference `kind:namespace/name`. */
 export function metaPath(reference: string): string {
     return `/api${entityPath(reference)}/meta`;
+}
+
+/** Where a waiting class change is approved (POST) or withdrawn (DELETE). */
+export function requestPath(reference: string, approve: boolean): string {
+    return `${metaPath(reference)}/${approve ? 'approve' : 'request'}`;
 }

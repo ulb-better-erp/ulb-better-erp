@@ -171,9 +171,8 @@ fn new_page(space: &Space, title: &str, content: &str) -> Value {
 
 // Criterion 1: each team space has a wiki backed by the team's GitLab wiki.
 
-// req: GRD-01.2, GRD-04.1, CHT-08.1
 #[laravel::test(app = with_gitlab)]
-async fn a_page_written_in_the_platform_is_stored_in_the_team_s_gitlab_wiki(app: Application) {
+async fn a_page_written_in_the_platform_is_stored_in_the_team_s_gitlab_wiki_req_grd_01_2_10fb(app: Application) {
     let gitlab = fake_gitlab::current();
     let org = org().await;
     let (status, created) = doors::rest(
@@ -405,9 +404,8 @@ async fn an_older_delivery_sends_the_newest_text_and_never_brings_back_an_older_
     );
 }
 
-// req: GRD-07.1
 #[laravel::test(app = with_gitlab)]
-async fn pages_made_changed_and_deleted_in_gitlab_appear_in_the_platform(app: Application) {
+async fn pages_made_changed_and_deleted_in_gitlab_appear_in_the_platform_req_grd_07_1_6156(app: Application) {
     let gitlab = fake_gitlab::current();
     let org = org().await;
     let kept = synced_page(&app, &org, "Bleibt", "Bleibt", "a").await;
@@ -538,8 +536,9 @@ async fn only_holders_of_the_key_edit_and_hidden_spaces_stay_hidden(app: Applica
     }
     let created = doors::rest(&app, &org.lead, command("wiki.store"), &input).await.1;
     let show = json!({ "space_id": org.space.id, "page_id": id(&created) });
-    for name in ["wiki.index", "wiki.show"] {
-        assert_eq!(both(&app, &org.stranger, name, &show).await.0, 404, "{name}");
+    let index = json!({ "space_id": org.space.id });
+    for (name, input) in [("wiki.index", &index), ("wiki.show", &show)] {
+        assert_eq!(both(&app, &org.stranger, name, input).await.0, 404, "{name}");
     }
     assert_eq!(
         doors::rest(&app, &org.stranger, command("wiki.store"), &input).await.0,

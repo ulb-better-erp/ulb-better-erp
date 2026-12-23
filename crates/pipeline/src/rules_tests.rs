@@ -39,7 +39,6 @@ fn with_sql(sql: &str) -> Spec {
     spec
 }
 
-// req: PIPE-07.1
 #[test]
 fn every_way_to_name_a_schema_in_sql_is_refused() {
     let forms = [
@@ -64,16 +63,12 @@ fn every_way_to_name_a_schema_in_sql_is_refused() {
             "{hidden} passed"
         );
     }
-    for fine in [
-        "'bronze.x'",
-        "gold_medal.x",
-        "{bronze_a}.doc",
-        "\"Gold count\"",
-        "doc -- bronze.x",
-    ] {
+    for fine in ["'bronze.x'", "{bronze_a}.doc", "\"Gold count\"", "doc -- bronze.x"] {
         let spec = with_sql(&format!("SELECT {fine}\nFROM {{bronze_a}}"));
         assert_eq!(validate(&spec), Ok(()), "{fine}");
     }
+    let alias = with_sql("SELECT gold_medal.x\nFROM {bronze_a} AS gold_medal");
+    assert_eq!(validate(&alias), Ok(()));
 }
 
 #[test]
@@ -154,5 +149,111 @@ fn a_title_holds_only_characters_of_one_column() {
         let mut spec = base();
         spec.title = title.to_owned();
         assert_eq!(validate(&spec), Ok(()), "{title}");
+    }
+}
+
+/// Airflow renders a task's SQL as a Jinja template after the platform
+/// has checked it: a template builds a forbidden name or a `;` out of
+/// pieces and reads Airflow's own connections. So nothing opens a
+/// template, wherever it stands; SQL strings and comments mean nothing to
+/// the template engine.
+#[test]
+fn nothing_opens_a_template_wherever_it_stands() {
+    let braces = [
+        "{{ 1 }}",
+        "{{ ('a', 0 + --1)[0] }}",
+        "{{bronze_a}}",
+        "{{",
+        "{% set a = 1 %}",
+        "{%",
+        "{# a #}",
+        "{#",
+        "{{{bronze_a}",
+    ];
+    let places = [
+        "SELECT doc, @\nFROM {bronze_a}",
+        "SELECT doc, '@'\nFROM {bronze_a}",
+        "SELECT doc -- @\nFROM {bronze_a}",
+        "SELECT doc /* @ */\nFROM {bronze_a}",
+        "SELECT doc AS \"@\"\nFROM {bronze_a}",
+        "SELECT doc\nFROM {bronze_a} @",
+        "@ SELECT doc\nFROM {bronze_a}",
+    ];
+    assert_eq!(validate(&base()), Ok(()));
+    for place in places {
+        for brace in braces {
+            let sql = place.replace('@', brace);
+            let problems = validate(&with_sql(&sql)).expect_err(&sql);
+            assert!(
+                problems.iter().any(|problem| problem.reason.contains("Airflow")),
+                "{sql}: {problems:?}"
+            );
+        }
+    }
+}
+
+/// No text of braces, quotes and comment marks panics the check, and
+/// what it accepts opens no template, also once the inputs are replaced.
+#[test]
+fn no_mix_of_braces_quotes_and_comments_slips_through_or_panics() {
+    let pieces = [
+        "{",
+        "}",
+        "{bronze_a}",
+        "'",
+        "\"",
+        "--",
+        "/*",
+        "*/",
+        "\n ",
+        " ",
+        "a",
+        "(",
+        ")",
+        "%",
+        "#",
+        "~",
+        "'{}'",
+    ];
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    for _ in 0..20_000 {
+        let mut sql = "SELECT doc\nFROM {bronze_a} ".to_owned();
+        for _ in 0..8 {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let pick = usize::try_from(seed >> 33).unwrap_or(0) % pieces.len();
+            sql.push_str(pieces[pick]);
+        }
+        if validate(&with_sql(&sql)).is_ok() {
+            for text in [sql.clone(), sql.replace("{bronze_a}", "silver.a")] {
+                assert!(!["{{", "{%", "{#"].iter().any(|mark| text.contains(mark)), "{sql}");
+            }
+        }
+    }
+}
+
+/// Airflow names a node's table by the part after the layer: a part that
+/// is no plain name (`1x`, `_x`) is refused before saving, so the factory
+/// never meets a table it cannot name (#376 review).
+#[test]
+fn the_table_of_a_node_is_a_plain_name() {
+    for (name, ok) in [
+        ("bronze_a", true),
+        ("bronze_a1_b", true),
+        ("bronze_1x", false),
+        ("bronze__x", false),
+        ("bronze_", false),
+    ] {
+        let mut spec = base();
+        spec.nodes[1].inputs = vec![name.to_owned()];
+        spec.nodes[1].kind = Kind::Sql {
+            layer: Layer::Silver,
+            sql: format!("SELECT doc\nFROM {{{name}}}"),
+        };
+        spec.nodes[0].name = name.to_owned();
+        let problems = validate::check(&spec);
+        let named = problems.iter().any(|(_, reason)| reason.contains("the table after"));
+        assert_eq!(named, !ok, "{name}: {problems:?}");
     }
 }

@@ -21,6 +21,10 @@ const SHELL_LINKS: &[(&str, &str)] = &[
     ("/barrierefreiheit", "AccessibilityLink.tsx"),
     ("/datenschutz", "LegalLinks.tsx"),
     ("/impressum", "LegalLinks.tsx"),
+    (
+        "/chat-app/start",
+        "the chat column of Shell.tsx offers the chat as an app",
+    ),
 ];
 
 /// Pages without parameters that need no navigation entry, with the reason.
@@ -31,6 +35,10 @@ const NO_ENTRY: &[(&str, &str)] = &[
     (
         "/v4-flags",
         "review page of the V4 flags, no navigation entry yet (okf/architecture/zones.md)",
+    ),
+    (
+        "/bi/builder",
+        "linked from /bi and each dashboard page with `?space=` or `?dashboard=` (#414)",
     ),
 ];
 
@@ -105,9 +113,8 @@ fn page_routes(app: &Application) -> Vec<(&'static str, String)> {
     pages
 }
 
-// req: UX-01.1
 #[laravel::test]
-async fn every_page_is_reachable_by_a_click(app: Application) {
+async fn every_page_is_reachable_by_a_click_req_ux_01_1_f299(app: Application) {
     let entries: BTreeSet<&str> = navigation::entries().iter().map(|entry| entry.path).collect();
     let slots: BTreeSet<String> = app::spaces::slot_claims().into_iter().map(|claim| claim.path).collect();
     let listed = |list: &[(&str, &str)], uri: &str| list.iter().any(|(path, _)| *path == uri);

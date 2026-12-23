@@ -28,6 +28,52 @@ pub async fn data_class(reference: &str) -> laravel::Result<InformationClass> {
     Ok(class_in(&meta::values_of(reference).await?))
 }
 
+/// The class of group `group` of the service `reference` (CLS-01: data or
+/// KPIs; the KPI class is the data class unless set); V2 without an entry
+/// or a value.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn class_of_group(reference: &str, group: Governs) -> laravel::Result<InformationClass> {
+    Ok(meta::class_for(&meta::values_of(reference).await?, group))
+}
+
+/// The highest class of every class group of the service `reference`, and
+/// of `given` values about to be stored (a write through a connection must
+/// be cleared for all of them, CLS-01).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn highest_class(reference: &str, given: Option<&Map<String, Value>>) -> laravel::Result<InformationClass> {
+    let stored = meta::values_of(reference).await?;
+    let mut classes: Vec<&str> = meta::classes_of(&stored).into_iter().map(|view| view.class).collect();
+    // A waiting class change (CLS-01.7) applies on approval: a write is
+    // cleared for it too, so an approval over a door cannot carry a class
+    // past the door's clearance.
+    if let Some(waiting) = meta::waiting_classes(reference).await? {
+        classes.extend(meta::classes_of(&waiting).into_iter().map(|view| view.class));
+    }
+    if let Some(given) = given {
+        // An empty value removes the field, which then takes its default:
+        // class it as the store will, not as text.
+        let given: Map<String, Value> = given
+            .iter()
+            .filter(|(_, value)| {
+                !matches!(value, Value::Null) && value.as_str().is_none_or(|text| !text.trim().is_empty())
+            })
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        classes.extend(meta::classes_of(&given).into_iter().map(|view| view.class));
+    }
+    Ok(classes
+        .into_iter()
+        .filter_map(|label| label.parse().ok())
+        .max()
+        .unwrap_or_default())
+}
+
 /// The service `reference` as a source of a dataset (#370): its data class
 /// and the unit whose clearance decides, its owning team; without one the
 /// root, so only a clearance on the whole organisation reads it.
@@ -45,6 +91,18 @@ pub async fn source(reference: &str, tree: &ulb_core::org::OrgTree) -> laravel::
         class: class_in(&values),
         owner,
     })
+}
+
+/// The service `reference` as a source of a dataset read only as
+/// aggregates (CLS-01.4): as [`source`], with its KPI class.
+///
+/// # Errors
+///
+/// A database error; `500` without an organisation.
+pub async fn kpi_source(reference: &str, tree: &ulb_core::org::OrgTree) -> laravel::Result<Source> {
+    let mut found = source(reference, tree).await?;
+    found.class = class_of_group(reference, Governs::Kpi).await?;
+    Ok(found)
 }
 
 /// The data class in stored or checked `values`.
@@ -123,7 +181,6 @@ mod tests {
         value.as_object().cloned().unwrap_or_default()
     }
 
-    // req: CAT-04.2
     #[test]
     fn no_value_counts_as_v2_and_the_data_field_decides() {
         assert_eq!(class_in(&Map::new()), InformationClass::V2);

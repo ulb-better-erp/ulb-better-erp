@@ -21,11 +21,13 @@
 //!   are stored in the version and drawn by the client.
 
 mod artifact;
+pub mod chain;
 mod commands;
 mod demo;
 mod intake;
 mod models;
 mod page;
+pub mod parties;
 mod search;
 
 use std::collections::BTreeSet;
@@ -37,10 +39,14 @@ use ulb_bundle_requirements::{self as rules, Changes, Section};
 use ulb_core::{Classified, InformationClass};
 
 pub use intake::{IntakeView, intake_of, open_intakes, submit, update_intake};
-pub use models::{Requirement, RequirementIntake, RequirementSubmission, RequirementVersion};
+pub use models::{
+    Requirement, RequirementFeedback, RequirementIntake, RequirementParty, RequirementSectionItem,
+    RequirementSectionStage, RequirementSubmission, RequirementVersion,
+};
 
 use crate::bundles::approvals::Approval;
 use crate::bundles::files::SpaceFile;
+use crate::references::{classes, personal_data};
 use crate::registry::BundleEntry;
 use crate::roles::PermissionEntry;
 use crate::spaces::Space;
@@ -117,36 +123,47 @@ pub async fn visible(user_id: u64, id: u64) -> laravel::Result<(Requirement, Spa
 }
 
 /// How a reader sees a requirement: as one who sees its space, or only as
-/// its submitter (#74), who sees the intake's name instead of the space's.
-enum Reader {
+/// its submitter (#74) or a named party (#76), who sees the intake's name
+/// (a party: the space's) and never the team's work items.
+pub(crate) enum Reader {
     Space(Space),
     Submitter { space_id: u64, intake: String },
 }
 
 /// Requirement `id` for whoever sees its space or submitted it, else
 /// `404`.
-async fn readable(user_id: u64, id: u64) -> laravel::Result<(Requirement, Reader)> {
+pub(crate) async fn readable(user_id: u64, id: u64) -> laravel::Result<(Requirement, Reader)> {
     let requirement = Requirement::find(id).await?.ok_or_else(not_found)?;
     crate::v4_flags::ensure_visible(user_id, PREFIX, requirement.id).await?;
     if let Some(space) = crate::spaces::find_visible(user_id, requirement.space_id).await? {
         return Ok((requirement, Reader::Space(space)));
     }
+    let space_id = requirement.space_id;
     let submission = RequirementSubmission::query()
         .filter(RequirementSubmission::requirement_id.eq(id) & RequirementSubmission::submitted_by.eq(user_id))
         .first()
-        .await?
-        .ok_or_else(not_found)?;
-    let intake = RequirementIntake::find(submission.intake_id)
-        .await?
-        .ok_or_else(not_found)?;
-    let space_id = requirement.space_id;
-    Ok((
-        requirement,
-        Reader::Submitter {
-            space_id,
-            intake: intake.name,
-        },
-    ))
+        .await?;
+    let name = match submission {
+        Some(submission) => {
+            RequirementIntake::find(submission.intake_id)
+                .await?
+                .ok_or_else(not_found)?
+                .name
+        }
+        // A named party (#76) reads it like a submitter, under the name of
+        // the space the team chose to involve them from.
+        None if parties::is_party(user_id, id).await? => {
+            let space = crate::spaces::Space::find(space_id).await?.ok_or_else(not_found)?;
+            // The space of a team hidden by a flag "möglicherweise V4" hides
+            // its requirements from parties too (#600).
+            if crate::org::hidden_by_flag(user_id).await?.contains(&space.team_id) {
+                return Err(not_found());
+            }
+            space.name
+        }
+        None => return Err(not_found()),
+    };
+    Ok((requirement, Reader::Submitter { space_id, intake: name }))
 }
 
 /// The space of requirement `id` for whoever sees the space or submitted
@@ -173,7 +190,7 @@ pub async fn may_write(user_id: u64, space: &Space) -> laravel::Result<bool> {
         .is_ok())
 }
 
-async fn require_write(user_id: u64, space: &Space) -> laravel::Result<()> {
+pub(crate) async fn require_write(user_id: u64, space: &Space) -> laravel::Result<()> {
     let tree = crate::org::load_tree().await?;
     crate::roles::require(user_id, &tree, WRITE, space.team_id).await?;
     Ok(())
@@ -210,6 +227,18 @@ async fn checked(space: &Space, title: &str, sections: &Value) -> laravel::Resul
     }
 }
 
+/// The words of a version, for the personal data check (CLS-02.8).
+fn plain_text(title: &str, sections: &[Section]) -> String {
+    let mut text = title.to_owned();
+    for section in sections {
+        for part in [&section.heading, &section.text] {
+            text.push('\n');
+            text.push_str(part);
+        }
+    }
+    text
+}
+
 fn json_of(sections: &[Section]) -> laravel::Result<String> {
     serde_json::to_string(sections).map_err(|error| laravel::abort_with(500, error.to_string()))
 }
@@ -221,10 +250,30 @@ fn json_of(sections: &[Section]) -> laravel::Result<String> {
 /// `404` for a hidden space, `403` without [`WRITE`], `422` with every
 /// problem of title and sections; a database error.
 pub async fn create(user_id: u64, space_id: u64, title: &str, sections: &Value) -> laravel::Result<Detail> {
+    create_classed(user_id, space_id, title, sections, &classes::Asked::default()).await
+}
+
+/// As [`create`], with the class asked for and the catalog service the
+/// requirement names (CLS-02.1): none asked, the service's docs class or
+/// V2.
+///
+/// # Errors
+///
+/// As [`create`]; `422` for a class below the default or not admitted
+/// here, or a service the catalog does not hold.
+pub async fn create_classed(
+    user_id: u64,
+    space_id: u64,
+    title: &str,
+    sections: &Value,
+    asked: &classes::Asked<'_>,
+) -> laravel::Result<Detail> {
     let space = crate::spaces::require_visible(user_id, space_id).await?;
     require_write(user_id, &space).await?;
     let (title, sections) = checked(&space, title, sections).await?;
-    let id = insert(space.id, &title, &sections, user_id, None).await?;
+    let class = classes::check(asked, crate::spaces::class_of(&space), InformationClass::V3).await?;
+    classes::require_readable(user_id, space.team_id, class.class).await?;
+    let id = insert(space.id, &title, &sections, user_id, None, &class).await?;
     show(user_id, id, None).await
 }
 
@@ -236,6 +285,7 @@ async fn insert(
     sections: &[Section],
     user_id: u64,
     intake: Option<u64>,
+    class: &classes::Checked,
 ) -> laravel::Result<u64> {
     let json = json_of(sections)?;
     let id = db::transaction(async |_tx| {
@@ -253,6 +303,8 @@ async fn insert(
         )
         .statement()
         .await?;
+        classes::store(PREFIX, id.cast_unsigned(), space_id, class).await?;
+        personal_data::propose(PREFIX, id.cast_unsigned(), space_id, &plain_text(title, sections)).await?;
         if let Some(intake) = intake {
             db::query!(
                 "INSERT INTO requirement_submissions (requirement_id, intake_id, submitted_by, created_at, updated_at)
@@ -322,6 +374,7 @@ pub async fn update(user_id: u64, id: u64, base: i32, title: &str, sections: &Va
             .filter(Approval::artifact.eq(artifact.as_str()))
             .delete()
             .await?;
+        personal_data::propose(PREFIX, id, space.id, &plain_text(&title, &sections)).await?;
         Ok(())
     })
     .await?;
@@ -352,11 +405,11 @@ async fn version(id: u64, number: i32) -> laravel::Result<RequirementVersion> {
 
 /// The sections of a stored version; a row the rules refuse now (stored
 /// under older rules) shows no section rather than half of one.
-fn read_sections(version: &RequirementVersion) -> Vec<Section> {
+pub(crate) fn read_sections(version: &RequirementVersion) -> Vec<Section> {
     rules::check_content(&version.sections.0).unwrap_or_default()
 }
 
-fn rfc3339(at: laravel::time::Timestamp) -> String {
+pub(crate) fn rfc3339(at: laravel::time::Timestamp) -> String {
     at.to_string()
 }
 
@@ -373,6 +426,8 @@ pub struct Summary {
     /// RFC 3339.
     pub updated_at: String,
     pub url: String,
+    /// Its confidentiality class (CLS-02.14).
+    pub class: &'static str,
 }
 
 /// A space as the views name it.
@@ -418,6 +473,8 @@ pub struct Detail {
     pub sees_space: bool,
     /// Whether the viewer may save the next version.
     pub may_write: bool,
+    /// Its confidentiality class, default and service (CLS-02.13).
+    pub class: classes::ClassView,
 }
 
 /// A requirement submitted through an intake (#74).
@@ -530,6 +587,7 @@ pub async fn show(user_id: u64, id: u64, number: Option<i32>) -> laravel::Result
         state,
         sees_space,
         may_write,
+        class: classes::view(PREFIX, id).await?,
     })
 }
 
@@ -586,11 +644,37 @@ pub async fn index(user_id: u64, space_id: Option<u64>) -> laravel::Result<Vec<S
             }
         }
         rows.extend(extra);
+        // The requirements the caller is a named party of (#76), named by
+        // their space.
+        let named = parties::named(user_id).await?;
+        let known: BTreeSet<u64> = rows.iter().map(|row| row.id).collect();
+        let mut more: Vec<Requirement> = Requirement::query()
+            .filter(Requirement::id.is_in(named.into_iter().filter(|id| !known.contains(id)).collect::<Vec<_>>()))
+            .get()
+            .await?;
+        // Not those of a space whose team is hidden by a flag (#600).
+        let hidden = crate::org::hidden_by_flag(user_id).await?;
+        let mut hidden_spaces = BTreeSet::new();
+        for row in &more {
+            if hidden_spaces.contains(&row.space_id) {
+                continue;
+            }
+            if let Some(space) = Space::find(row.space_id).await? {
+                if hidden.contains(&space.team_id) {
+                    hidden_spaces.insert(space.id);
+                } else if !names.iter().any(|(known, _)| *known == space.id) {
+                    names.push((space.id, space.name));
+                }
+            }
+        }
+        more.retain(|row| !hidden_spaces.contains(&row.space_id));
+        rows.extend(more);
         rows.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(b.id.cmp(&a.id)));
         rows.truncate(usize::try_from(LIST_LIMIT).unwrap_or(usize::MAX));
     }
     // A flagged or deleted requirement is no row for this viewer (#591).
     let rows = crate::v4_flags::retain_visible(user_id, PREFIX, rows, |row| row.id).await?;
+    let classes = classes::classes_of(PREFIX, &rows.iter().map(|row| row.id).collect::<Vec<_>>()).await?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -607,6 +691,7 @@ pub async fn index(user_id: u64, space_id: Option<u64>) -> laravel::Result<Vec<S
                 current_version: row.current_version,
                 released_version: row.released_version,
                 updated_at: rfc3339(row.updated_at),
+                class: classes.get(&row.id).copied().unwrap_or(classes::UNCLASSED).label(),
             })
         })
         .collect())

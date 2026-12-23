@@ -1,0 +1,26 @@
+{
+    "name": "catalog-and-requests",
+    "goal": "A member opens the software catalog and then the requests they wrote.",
+    "requirements": ["DOC-03", "TKT-11"],
+    "persona": "staff",
+    "optimalSteps": 2,
+    "pagesNeeded": 3,
+    "steps": [
+        {
+            "press": "shell.nav:catalog"
+        },
+        {
+            "expect": {
+                "page": "catalog/Index"
+            }
+        },
+        {
+            "press": "shell.nav:tickets"
+        },
+        {
+            "expect": {
+                "page": "tickets/Index"
+            }
+        }
+    ]
+}

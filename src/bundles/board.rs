@@ -20,7 +20,7 @@ mod view;
 
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{Board, BoardCard, BoardColumn};
+pub use models::{Board, BoardCard, BoardCell, BoardColumn, BoardLane};
 pub use view::{BoardView, CardView, ColumnView};
 
 use crate::registry::BundleEntry;
@@ -56,5 +56,15 @@ impl Classified for BoardColumn {
 
 /// Where a work item stands: intranet like the work item [D].
 impl Classified for BoardCard {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Lane names of a team's board: intranet [D].
+impl Classified for BoardLane {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Merged cells of a team's board: intranet [D].
+impl Classified for BoardCell {
     const CLASS: InformationClass = InformationClass::V2;
 }

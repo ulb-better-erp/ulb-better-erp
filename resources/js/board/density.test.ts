@@ -10,7 +10,6 @@ describe('density of the board (#284)', () => {
         expect(densityOf(undefined)).toBe('normal');
     });
 
-    // req: BRD-04.3
     it('remembers both densities', () => {
         for (const density of ['compact', 'normal'] as const) {
             const store = memoryStore();
