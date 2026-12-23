@@ -39,7 +39,7 @@ export default function Lifecycle({ services }: { services: OverviewRow[] }) {
                                         uiId={`services.lifecycle-open:${uiKey(String(service.id))}`}
                                         label={`${service.service_id} ${service.name}`}
                                         href={`/services/${service.id}`}
-                                        className="underline"
+                                        className="inline-block py-1 underline"
                                     />
                                 </th>
                                 <td className={cell}>
