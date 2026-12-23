@@ -328,7 +328,8 @@ restricted that the graph is exactly its structure and nothing else.
 * **[V]** The editor is our own SVG canvas (no library: the CSS budget has
   a few bytes left, and the canvas is small), plus a list view with every
   action of the canvas (PIPE-12), plus the code view with the text of the
-  file. All three edit one draft; saving makes a version.
+  file. All three edit one draft; saving makes a version. Design:
+  [node editor](bi-pipeline-editor.md).
 
 # Format
 
