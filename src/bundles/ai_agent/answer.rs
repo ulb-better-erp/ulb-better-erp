@@ -88,7 +88,7 @@ async fn switched_on(space_id: u64) -> bool {
 }
 
 /// Why a request ends without an answer.
-enum Failure {
+pub(super) enum Failure {
     NotReachable,
     BudgetUsedUp,
     Failed(&'static str),
@@ -124,12 +124,11 @@ pub async fn run(message_id: u64) -> laravel::Result<()> {
     if !claim(asker.id, message_id).await? {
         return Ok(());
     }
-    let (text, outcome) = match turn(&asker, &row, &settings).await {
-        Ok(text) => (text, Ok(())),
-        Err(Failure::NotReachable) => (NOT_REACHABLE.to_owned(), Err("not_reachable")),
-        Err(Failure::BudgetUsedUp) => (BUDGET_USED_UP.to_owned(), Err("budget")),
-        Err(Failure::Failed(reason)) => (FAILED.to_owned(), Err(reason)),
+    let result = match context(&row).await {
+        Ok(turns) => turn(&asker, turns, &settings).await,
+        Err(_) => Err(Failure::Failed("database")),
     };
+    let (text, outcome) = said(result);
     let kind = if outcome.is_ok() {
         "turn.answered"
     } else {
@@ -138,6 +137,16 @@ pub async fn run(message_id: u64) -> laravel::Result<()> {
     let reason = outcome.err().unwrap_or("answered");
     audit::record(asker.id, kind, json!({ "message": message_id, "outcome": reason })).await?;
     post(&row, &asker, &settings.name, &text).await
+}
+
+/// What the agent says for the result of a turn, and the outcome to log.
+pub(super) fn said(result: Result<String, Failure>) -> (String, Result<(), &'static str>) {
+    match result {
+        Ok(text) => (text, Ok(())),
+        Err(Failure::NotReachable) => (NOT_REACHABLE.to_owned(), Err("not_reachable")),
+        Err(Failure::BudgetUsedUp) => (BUDGET_USED_UP.to_owned(), Err("budget")),
+        Err(Failure::Failed(reason)) => (FAILED.to_owned(), Err(reason)),
+    }
 }
 
 /// Claims the message for this run: exactly one run gets `true`, however
@@ -222,9 +231,12 @@ async fn configured(
     )))
 }
 
-async fn turn(
+/// The model's answer for `asker` to the conversation `turns`: the loop
+/// with tools, clearance gate and budget (shared by a mention and the
+/// private conversation).
+pub(super) async fn turn(
     asker: &User,
-    row: &ChatMessage,
+    turns: Vec<Turn>,
     settings: &ulb_bundle_ai_agent::settings::Settings,
 ) -> Result<String, Failure> {
     let failed = |_: laravel::Error| Failure::Failed("database");
@@ -237,7 +249,7 @@ async fn turn(
         return Err(Failure::BudgetUsedUp);
     }
     let tools = tools::tools_for(asker).await.map_err(failed)?;
-    let mut turns = context(row).await.map_err(failed)?;
+    let mut turns = turns;
     let cleared_for = cleared(&format!("llm-{}", settings.provider))
         .await
         .unwrap_or(InformationClass::V1);

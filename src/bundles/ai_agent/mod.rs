@@ -5,6 +5,7 @@
 //! configuration (CHT-09.5), the append-only log and the daily token limit
 //! (CHT-09.7); tools and the chat connection follow.
 
+use laravel::model::create;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use ulb_bundle_ai_agent::settings::{Settings, SettingsInput};
@@ -20,15 +21,20 @@ pub mod answer;
 pub mod audit;
 pub mod llm;
 mod models;
+pub mod private;
 pub mod provider;
 pub mod settings;
 pub mod tools;
 pub mod usage;
 
-pub use models::AgentSettings;
+pub use models::{AgentMessage, AgentSettings};
 
 /// The agent's instructions and allow-list are internal, never public.
 impl ulb_core::Classified for AgentSettings {
+    const CLASS: ulb_core::InformationClass = ulb_core::InformationClass::V2;
+}
+
+impl ulb_core::Classified for AgentMessage {
     const CLASS: ulb_core::InformationClass = ulb_core::InformationClass::V2;
 }
 
@@ -183,7 +189,7 @@ inventory::submit! {
     DemoSet {
         key: KEY,
         depends_on: &["core-identity", "core-org"],
-        description: "The agent configured but switched off (no provider yet), with its settings logged and 1,200 tokens charged to the admin",
+        description: "The agent configured but switched off (no provider yet), with its settings logged, 1,200 tokens charged to the admin and a short private conversation of the admin",
         seed: seed_agent,
     }
 }
@@ -207,6 +213,20 @@ fn seed_agent(_: &DemoContext) -> DemoFuture<'_> {
         laravel::db::transaction(async |_| {
             settings::persist(admin.id, &demo).await?;
             usage::charge(admin.id, 1_200).await?;
+            for (from_agent, body) in [
+                (false, "Welche Tools darfst du benutzen?"),
+                (
+                    true,
+                    "Noch keine: Ich bin ausgeschaltet, bis ein Provider eingerichtet ist.",
+                ),
+            ] {
+                create!(AgentMessage {
+                    user_id: admin.id,
+                    from_agent: from_agent,
+                    body: body
+                })
+                .await?;
+            }
             Ok::<_, laravel::Error>(())
         })
         .await
