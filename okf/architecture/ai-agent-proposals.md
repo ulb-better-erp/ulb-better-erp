@@ -33,10 +33,12 @@ person confirms.
   it". The same rules as before hold: in a space only in the first round and
   only for a command of that space (#994). At most 20 pending proposals per
   asker; the 21st call is answered as an error and stores nothing.
-* **[D]** The card shows the command's description, the arguments and the
-  asker; it sits in a list "Vorschläge des Agenten" at the end of the space
-  chat or of the private conversation, not inside a message. The arguments
-  are shown as the model sent them; the card is data and never markup.
+* **[D]** The card shows the command's name and description, the arguments
+  and the state (no person's name: only whether it is the viewer's own); it
+  sits in a list "Vorschläge des Agenten" above the timeline of the space
+  chat and above the input of the private conversation, not inside a message,
+  and the list is not there while no card exists. The arguments are shown as
+  the model sent them; the card is data and never markup.
 * **[D]** Who sees a card: in the private conversation only the asker; in a
   space everyone who sees the space (`spaces::require_visible`), as the
   agent's answer there. Who may confirm: a person who sees the card and may
@@ -62,11 +64,14 @@ person confirms.
 * **[D]** The event log gets `proposal.created`, `proposal.confirmed`,
   `proposal.failed` and `proposal.rejected` (CHT-09.7) with command and
   status, never the arguments' values.
-* **[D]** Live: the card list reloads after a press and on the timer the
-  conversation already has; a card created in the private conversation also
-  comes over `users.{id}.agent` as `agent.proposal` so the list updates
-  without waiting. A space needs no new event: the answer's message on
-  `spaces.{id}.chat` makes the list reload.
+* **[D]** The card list reloads after a press, every 10 seconds, and, in the
+  private conversation, when a new message arrived. There is no event of its
+  own: the agent's answer comes right after its proposals, and the 10 seconds
+  cover the room.
+* **[D]** A confirmation that the command refuses with `403`, `404` or
+  `429` ran nothing and says nothing against the proposal: the card is
+  given back (pending) and the log gets `proposal.refused`. Any other refusal
+  or error ends it as `failed` (`422`, `5xx`).
 
 # Abuse potential [V]
 
