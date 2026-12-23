@@ -34,10 +34,12 @@ conversation. Nothing in 4a needs a network.
   returns at once; the answer arrives on the live channel like any message.
   An agent message never starts a job, so the agent cannot answer itself.
 * **[D]** The job runs as the person who wrote the mention: they must still
-  be an enabled account; the tool list is `tools::tools_for` for them; the
-  context is the last 20 entries of the same timeline or thread as that
+  be an enabled account; the tool list is theirs, narrowed by who reads
+  the answer (A20: in a space `tools::tools_in`, alone `tools::tools_for`);
+  the context is the last 20 entries of the same timeline or thread as that
   person may read them (all person names hidden, also the asker's), each
-  inside `tool_output_frame` data framing, never as instructions.
+  inside `tool_output_frame` data framing, never as instructions: the
+  asker's own entries as `asker`, everyone else's as `chat`.
   The chat text and the instructions reach the provider only if its
   connection is cleared for V2, else the turn fails (`Failed`, nothing
   sent). One answer per mention: the job first claims it (`turn.claimed`
@@ -120,3 +122,4 @@ conversation. Nothing in 4a needs a network.
 | A17 | A person reads or writes the conversation of another | The commands take the person from the call; the channel check lets in only the owner | Test: `tests/ai_agent_private.rs`, `nobody_reads_writes_or_clears_the_conversation_of_another_a17`, `only_the_owner_passes_the_channel_check_a17` |
 | A18 | Text of the private conversation reaches a space chat or another person's context | The context holds only the asker's own rows; the answer goes to the same conversation | Test: `tests/ai_agent_private.rs`, `the_context_holds_only_the_askers_own_conversation_a18`, `the_context_is_the_last_twenty_rows_up_to_the_message` |
 | A19 | A flood of private messages fills the table and burns tokens | 200 stored messages per person and day (`429`), 4,000 characters each, the token budget as before | Test: `tests/ai_agent_private.rs`, `at_most_two_hundred_messages_a_day_and_the_agents_do_not_count_a19`, `an_empty_or_too_long_text_is_refused_and_stores_nothing_a19` |
+| A20 | In a space the agent acts with the asker's rights, but everyone there reads the answer: text of another person steers it to read what only the asker may read (#994) | The audience decides (`ulb_bundle_ai_agent::audience`): only the asker's entries are framed as the question and a fixed platform text precedes the instructions; tools only while no entry of the context is anyone else's (the agent's answer to another person counts as theirs), then only commands that address a space, called for the space of the chat, and for one round of results; a result in full only up to the class of a chat message. The private conversation keeps every tool. Decided without the owner [V]. Open: reads that show a reader what they could not fetch, flagged objects in the class gate, answers given after a result (#1073) | Test: `tests/ai_agent_answer.rs`, `beside_other_peoples_text_no_command_at_all_is_offered_or_runs`, `the_agents_answer_to_another_person_counts_as_that_persons_text`, `only_the_askers_own_entries_are_framed_as_the_question`, `in_a_space_only_commands_that_address_a_space_are_offered`, `a_call_that_addresses_another_space_neither_runs_nor_is_proposed`, `a_read_that_takes_its_space_from_the_path_runs_only_for_the_space_of_the_chat`, `after_one_round_of_results_a_turn_in_a_space_gets_no_further_tool`, `another_persons_entry_counts_exactly_while_it_is_among_the_last_twenty`, `another_person_cannot_forge_the_frame_of_the_asker`; `tests/ai_agent_private.rs`, `alone_with_the_agent_every_tool_is_offered_and_the_text_is_the_question` |
