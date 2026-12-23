@@ -12,6 +12,7 @@ export interface Card {
     status: number | null;
     mine: boolean;
     canDecide: boolean;
+    canReject: boolean;
     /** Unix seconds after which a waiting card is expired. */
     expiresAt: number;
 }
@@ -43,6 +44,7 @@ export function parseCard(value: unknown): Card | null {
         Array.isArray(input) ||
         typeof raw.mine !== 'boolean' ||
         typeof raw.can_decide !== 'boolean' ||
+        typeof raw.can_reject !== 'boolean' ||
         !Number.isSafeInteger(raw.expires_at)
     )
         return null;
@@ -55,6 +57,7 @@ export function parseCard(value: unknown): Card | null {
         status: Number.isSafeInteger(raw.status) ? (raw.status as number) : null,
         mine: raw.mine,
         canDecide: raw.can_decide,
+        canReject: raw.can_reject,
         expiresAt: raw.expires_at as number,
     };
 }

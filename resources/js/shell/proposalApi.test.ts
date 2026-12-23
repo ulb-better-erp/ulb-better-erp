@@ -12,6 +12,7 @@ const raw = {
     space_id: 3,
     mine: true,
     can_decide: true,
+    can_reject: false,
     at: '2026-12-23 07:00:00',
     expires_at: 1_800_000_000,
 };
@@ -34,6 +35,7 @@ describe('proposal cards api', () => {
             status: null,
             mine: true,
             canDecide: true,
+            canReject: false,
             expiresAt: 1_800_000_000,
         });
         expect(parseCard({ ...raw, state: 'failed', status: 422 })?.status).toBe(422);
@@ -52,6 +54,7 @@ describe('proposal cards api', () => {
             { ...raw, input: 'text' },
             { ...raw, mine: 'yes' },
             { ...raw, can_decide: 1 },
+            { ...raw, can_reject: 'no' },
             { ...raw, expires_at: 'soon' },
         ])
             expect(parseCard(broken)).toBeNull();

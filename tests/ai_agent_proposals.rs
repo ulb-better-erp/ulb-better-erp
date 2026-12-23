@@ -154,6 +154,7 @@ fn fixture_write(call: Call) -> CommandFuture {
         match call.input.get("mode").and_then(Value::as_str).unwrap_or_default() {
             "forbidden" if call.user.id != ALLOWED.load(Ordering::SeqCst) => laravel::abort!(403, "no right"),
             "invalid" => laravel::abort!(422, "bad input"),
+            "missing" => laravel::abort!(404, "gone"),
             "broken" => laravel::abort!(500, "broken"),
             _ => {}
         }
@@ -599,19 +600,56 @@ async fn a_broken_command_ends_the_card_as_failed_too(app: Application) {
 // --- Rejecting, expiry (A22) ----------------------------------------------
 
 #[laravel::test]
-async fn a_rejected_card_runs_nothing_and_stays_rejected(app: Application) {
+async fn only_the_asker_rejects_a_card_and_then_nothing_runs_and_it_stays_rejected(app: Application) {
     let _provider = exclusive().await;
     let f = fixture().await;
     let id = proposed_in_room(&app, &f, json!({})).await;
     let before = WRITES.load(Ordering::SeqCst);
-    let (status, body) = decide(&app, &f.other, REJECT, id).await;
+    assert_eq!(
+        decide(&app, &f.other, REJECT, id).await.0,
+        403,
+        "who sees a card cannot burn it"
+    );
+    assert_eq!(state_of(id).await.0, "pending");
+    let (_, shown) = cards(&app, &f.other, Some(&f.space)).await;
+    assert_eq!(shown["cards"][0]["can_reject"], false);
+    assert_eq!(shown["cards"][0]["can_decide"], true);
+    let (_, own) = cards(&app, &f.asker, Some(&f.space)).await;
+    assert_eq!(own["cards"][0]["can_reject"], true);
+    let (status, body) = decide(&app, &f.asker, REJECT, id).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(state_of(id).await.0, "rejected");
+    assert_eq!(decide(&app, &f.other, CONFIRM, id).await.0, 409);
     assert_eq!(decide(&app, &f.asker, CONFIRM, id).await.0, 409);
     assert_eq!(decide(&app, &f.asker, REJECT, id).await.0, 409);
     assert_eq!(WRITES.load(Ordering::SeqCst), before);
     assert_eq!(logged("proposal.rejected").await, 1);
     assert_eq!(decide(&app, &f.outsider, REJECT, id).await.0, 404);
+}
+
+#[laravel::test]
+async fn a_card_whose_command_no_longer_addresses_its_room_is_not_confirmed(app: Application) {
+    let _provider = exclusive().await;
+    let f = fixture().await;
+    let id = proposed_in_room(&app, &f, json!({})).await;
+    let before = WRITES.load(Ordering::SeqCst);
+    // The object the command addresses has moved to another space since.
+    FIXTURE_SPACE.store(f.space.id + 1000, Ordering::SeqCst);
+    assert_eq!(decide(&app, &f.other, CONFIRM, id).await.0, 409);
+    assert_eq!(state_of(id).await.0, "pending");
+    assert_eq!(WRITES.load(Ordering::SeqCst), before);
+    FIXTURE_SPACE.store(f.space.id, Ordering::SeqCst);
+    assert_eq!(decide(&app, &f.other, CONFIRM, id).await.0, 200);
+}
+
+#[laravel::test]
+async fn a_command_that_answers_not_found_may_have_written_so_the_card_ends_as_failed(app: Application) {
+    let _provider = exclusive().await;
+    let f = fixture().await;
+    let id = proposed_in_room(&app, &f, json!({ "mode": "missing" })).await;
+    assert_eq!(decide(&app, &f.other, CONFIRM, id).await.0, 404);
+    assert_eq!(state_of(id).await, ("failed".to_owned(), Some(404)));
+    assert_eq!(decide(&app, &f.other, CONFIRM, id).await.0, 409, "never retried");
 }
 
 #[laravel::test]
@@ -677,6 +715,21 @@ async fn at_most_twenty_proposals_wait_per_person_and_the_next_call_is_an_error(
         .await
         .unwrap();
     assert_eq!(count, Some(i64::from(u32::try_from(MAX_PENDING).unwrap())));
+}
+
+#[laravel::test]
+async fn parallel_calls_of_one_asker_never_store_more_than_twenty(app: Application) {
+    let _provider = exclusive().await;
+    let f = fixture().await;
+    let input = serde_json::Map::new();
+    let calls = (0..MAX_PENDING + 10).map(|_| proposals::store(f.asker.id, WRITE, &input, None));
+    let stored = futures_util::future::join_all(calls)
+        .await
+        .into_iter()
+        .filter(|result| result.as_ref().unwrap().is_some())
+        .count();
+    assert_eq!(i64::try_from(stored).unwrap(), MAX_PENDING);
+    let _ = &app;
 }
 
 #[laravel::test]

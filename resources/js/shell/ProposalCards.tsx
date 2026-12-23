@@ -67,20 +67,24 @@ export default function ProposalCards({ space, version = 0 }: { space: number | 
                         <p role="status" className="text-sm text-zinc-700 dark:text-zinc-300">
                             {t(`agent.${card.state}`, { status: String(card.status ?? '') })}
                         </p>
-                        {card.canDecide && (
+                        {(card.canDecide || card.canReject) && (
                             <div className="mt-1 flex flex-wrap gap-2">
-                                <ActionButton
-                                    uiId={`agent.confirm:${card.id}`}
-                                    label={t('agent.confirm')}
-                                    onPress={() => press('confirm', card.id)}
-                                    className={`${primaryAction} px-3 py-1`}
-                                />
-                                <ActionButton
-                                    uiId={`agent.reject:${card.id}`}
-                                    label={t('agent.reject')}
-                                    onPress={() => press('reject', card.id)}
-                                    className="inline-flex items-center rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600"
-                                />
+                                {card.canDecide && (
+                                    <ActionButton
+                                        uiId={`agent.confirm:${card.id}`}
+                                        label={t('agent.confirm')}
+                                        onPress={() => press('confirm', card.id)}
+                                        className={`${primaryAction} px-3 py-1`}
+                                    />
+                                )}
+                                {card.canReject && (
+                                    <ActionButton
+                                        uiId={`agent.reject:${card.id}`}
+                                        label={t('agent.reject')}
+                                        onPress={() => press('reject', card.id)}
+                                        className="inline-flex items-center rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600"
+                                    />
+                                )}
                             </div>
                         )}
                     </li>

@@ -49,15 +49,22 @@ pub async fn store(
     let now = laravel::now().timestamp();
     let oldest = cards::oldest_decidable(now.as_second());
     let max = MAX_PENDING;
-    let id: Option<i64> = laravel::db::query!(
-        "INSERT INTO ai_agent_proposals (user_id, space_id, command, input, state, created_at, updated_at)
-         SELECT {user_id}, {space_id}, {command}, CAST({input_text} AS jsonb), 'pending', {now}, {now}
-         WHERE (SELECT COUNT(*) FROM ai_agent_proposals
-                WHERE user_id = {user_id} AND state = 'pending'
-                  AND EXTRACT(EPOCH FROM created_at)::bigint >= {oldest}) < {max}
-         RETURNING id"
-    )
-    .scalar()
+    // One transaction per asker: the lock makes a parallel call count after this one inserted.
+    let id: Option<i64> = laravel::db::transaction(async |_| {
+        laravel::db::query!("SELECT pg_advisory_xact_lock({user_id})")
+            .statement()
+            .await?;
+        laravel::db::query!(
+            "INSERT INTO ai_agent_proposals (user_id, space_id, command, input, state, created_at, updated_at)
+             SELECT {user_id}, {space_id}, {command}, CAST({input_text} AS jsonb), 'pending', {now}, {now}
+             WHERE (SELECT COUNT(*) FROM ai_agent_proposals
+                    WHERE user_id = {user_id} AND state = 'pending'
+                      AND EXTRACT(EPOCH FROM created_at)::bigint >= {oldest}) < {max}
+             RETURNING id"
+        )
+        .scalar()
+        .await
+    })
     .await?;
     let Some(id) = id else {
         return Ok(None);
@@ -99,15 +106,11 @@ async fn visible_row(user: &User, id: u64) -> laravel::Result<AgentProposal> {
     Ok(row)
 }
 
-async fn card(user: &User, row: &AgentProposal, now: i64) -> laravel::Result<Value> {
+fn card(user: &User, row: &AgentProposal, now: i64, offered: &[&'static Command]) -> Value {
     let shown = cards::shown(state_of(row), made_at(row), now);
     let known = command_named(&row.command);
-    let may_run = if shown == Shown::Pending {
-        decidable_by(user, &row.command).await?.is_some()
-    } else {
-        false
-    };
-    Ok(json!({
+    let may_run = offered.iter().any(|command| command.name == row.command);
+    json!({
         "id": row.id,
         "command": row.command,
         "description": known.map_or("", |command| command.description),
@@ -117,9 +120,10 @@ async fn card(user: &User, row: &AgentProposal, now: i64) -> laravel::Result<Val
         "space_id": row.space_id,
         "mine": row.user_id == user.id,
         "can_decide": cards::offers_decision(shown, may_run),
+        "can_reject": cards::offers_decision(shown, row.user_id == user.id),
         "at": row.created_at.to_string(),
         "expires_at": made_at(row).saturating_add(ulb_bundle_ai_agent::rules::PROPOSAL_TTL_SECS),
-    }))
+    })
 }
 
 /// The cards of the private conversation of `user`, or, with `space`, of
@@ -140,10 +144,12 @@ pub async fn show(user: &User, space: Option<u64>) -> laravel::Result<Value> {
     let mut rows = query.order_by(AgentProposal::id.desc()).limit(LIST_LIMIT).get().await?;
     rows.reverse();
     let now = unix_now();
-    let mut listed = Vec::new();
-    for row in rows.iter().filter(|row| cards::listed(made_at(row), now)) {
-        listed.push(card(user, row, now).await?);
-    }
+    let offered = tools::offered_to(user).await?;
+    let listed: Vec<Value> = rows
+        .iter()
+        .filter(|row| cards::listed(made_at(row), now))
+        .map(|row| card(user, row, now, &offered))
+        .collect();
     Ok(json!({ "cards": listed }))
 }
 
@@ -175,10 +181,11 @@ async fn claim(id: u64, to: Stored, by: u64, now: i64) -> laravel::Result<bool> 
 }
 
 /// Whether the refusal `status` of a confirmed command leaves the proposal
-/// pending: nothing ran and the proposal is not at fault.
+/// pending: no right, or the write limit; commands check both before they
+/// write, so nothing ran and the proposal is not at fault.
 #[must_use]
 pub const fn is_release(status: u16) -> bool {
-    matches!(status, 403 | 404 | 429)
+    matches!(status, 403 | 429)
 }
 
 /// Gives a claimed proposal back: nothing ran.
@@ -226,6 +233,15 @@ pub async fn confirm(user: User, id: u64) -> laravel::Result<Value> {
             "Sie dürfen diesen Befehl nicht ausführen, oder der Agent darf ihn nicht mehr vorschlagen.",
         ));
     };
+    let input = row.input.0.as_object().cloned().unwrap_or_default();
+    if let Some(space) = row.space_id
+        && !tools::in_space(command, &user, &input, space).await?
+    {
+        return Err(laravel::abort_with(
+            409,
+            "Der Vorschlag passt nicht mehr zu diesem Raum.",
+        ));
+    }
     if !claim(id, Stored::Confirmed, user.id, now).await? {
         return Err(laravel::abort_with(
             409,
@@ -239,7 +255,6 @@ pub async fn confirm(user: User, id: u64) -> laravel::Result<Value> {
         json!({ "proposal": id, "tool": tool, "asker": row.user_id, "space": row.space_id }),
     )
     .await?;
-    let input = row.input.0.as_object().cloned().unwrap_or_default();
     let user_id = user.id;
     match registry::execute(command, user, input).await {
         Ok(result) => {
@@ -249,7 +264,7 @@ pub async fn confirm(user: User, id: u64) -> laravel::Result<Value> {
         Err(error) => {
             let status = error.status().as_u16();
             // A refusal that ran nothing and says nothing against the proposal
-            // (no right, not found, limit reached) leaves it for someone else.
+            // (no right, limit reached) leaves it for someone else.
             if is_release(status) {
                 release(id).await?;
                 audit::record(
@@ -272,20 +287,20 @@ pub async fn confirm(user: User, id: u64) -> laravel::Result<Value> {
     }
 }
 
-/// Rejects the card `id` as `user`: the asker, or anyone who may confirm.
+/// Rejects the card `id` as `user`: only the asker (anyone else who sees the
+/// card could burn a proposal for those who may run it).
 ///
 /// # Errors
 ///
 /// `404` for a card `user` does not see; `410` expired; `409` decided
-/// already; `403` for a person who is neither the asker nor may run the
-/// command.
+/// already; `403` for anyone but the asker.
 pub async fn reject(user: &User, id: u64) -> laravel::Result<Value> {
     let row = visible_row(user, id).await?;
     let now = unix_now();
     if let Some(refusal) = undecidable(cards::shown(state_of(&row), made_at(&row), now)) {
         return Err(refusal);
     }
-    if row.user_id != user.id && decidable_by(user, &row.command).await?.is_none() {
+    if row.user_id != user.id {
         return Err(laravel::abort_with(403, "Sie dürfen diesen Vorschlag nicht ablehnen."));
     }
     if !claim(id, Stored::Rejected, user.id, now).await? {
