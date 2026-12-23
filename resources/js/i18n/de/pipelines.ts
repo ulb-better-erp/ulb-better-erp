@@ -1,0 +1,76 @@
+// German UI texts of `pipelines` (UX-06); `resources/js/i18n/de.ts` joins every file of this folder.
+const texts = {
+    title: 'Pipelines des Data Warehouse',
+    none: 'Noch keine Pipeline, die Sie sehen dürfen.',
+    new: 'Neue Pipeline',
+    open: 'Pipeline „{title}“ öffnen',
+    version: 'Version {number}',
+    back: 'Zurück zu den Auswertungen',
+    intro: 'Bauen Sie die Pipeline mit Knoten oder als Python-Datei. Alle Ansichten zeigen denselben Entwurf.',
+    readOnly: 'Sie dürfen diese Pipeline ansehen, aber nicht ändern.',
+    view: 'Ansicht',
+    views: { canvas: 'Zeichenfläche', list: 'Liste', code: 'Code' },
+    key: 'Schlüssel',
+    keyHint: 'Kleinbuchstaben, Ziffern und _, zum Beispiel opac_tickets. Er bleibt für immer gleich.',
+    name: 'Titel der Pipeline',
+    schedule: 'Zeitplan',
+    schedules: { none: 'nur von Hand', '@hourly': 'stündlich', '@daily': 'täglich', '@weekly': 'wöchentlich' },
+    doc: 'Beschreibung der Pipeline',
+    canvas: 'Knoten und Verbindungen',
+    canvasHint:
+        'Ziehen Sie vom Punkt eines Knotens auf einen anderen, um beide zu verbinden. Ziehen Sie einen Knoten nach oben oder unten, um ihn zu verschieben. Alles geht auch über die Felder und die Liste.',
+    layers: { bronze: 'Bronze', silver: 'Silber', gold: 'Gold' },
+    addNode: '{layer}: Knoten hinzufügen',
+    addPython: '{layer}: Python-Knoten hinzufügen',
+    emptyLayer: 'Noch kein Knoten.',
+    openNode: 'Knoten {name} bearbeiten',
+    moveUp: 'Knoten {name} nach oben',
+    moveDown: 'Knoten {name} nach unten',
+    first: 'Der Knoten steht schon ganz oben.',
+    last: 'Der Knoten steht schon ganz unten.',
+    removeNode: 'Knoten {name} löschen',
+    node: 'Knoten {name}',
+    nodeName: 'Name des Knotens',
+    rename: 'Knoten umbenennen',
+    nameTaken: 'Diesen Namen gibt es schon.',
+    nameWrong: 'Der Name beginnt mit {layer}_ und einem Buchstaben und enthält nur a-z, 0-9 und _.',
+    nodeDoc: 'Beschreibung des Knotens',
+    api: 'Pfad der Quelle',
+    services: 'Dienste im Katalog',
+    noServices: 'Kein Dienst im Katalog liegt innerhalb Ihrer Datenfreigabe.',
+    service: 'Daten von {service}',
+    filterServices: 'Dienste suchen',
+    moreServices: '{count} weitere Dienste: Bitte suchen Sie danach.',
+    inputs: 'Liest von',
+    reads: 'Liest {name}',
+    unread: 'Der Code nennt {names}, der Knoten liest es aber nicht. Fügen Sie den Eingang hinzu oder ändern Sie den Code.',
+    noInputs: 'Noch kein Knoten, der gelesen werden kann.',
+    external: 'Knoten einer anderen Pipeline',
+    addExternal: 'Eingang hinzufügen',
+    externalWrong:
+        'Ein Eingang heißt wie ein Knoten derselben oder einer niedrigeren Schicht, zum Beispiel silver_tickets.',
+    sql: 'Abfrage (SQL)',
+    python: 'Python-Code',
+    code: 'Pipeline als Python-Datei',
+    check: 'Entwurf prüfen',
+    valid: 'Der Entwurf ist gültig.',
+    problems: 'Der Entwurf hat noch Fehler:',
+    line: 'Zeile {line}: {reason}',
+    save: 'Pipeline speichern',
+    saved: 'Gespeichert als Version {number}.',
+    propose: 'Merge-Request vorschlagen',
+    proposed: 'Der Merge-Request wird angelegt, Branch {branch}.',
+    keyFixed: 'Der Schlüssel {key} dieser Pipeline lässt sich nicht ändern.',
+    typedOn: 'Sie haben weitergeschrieben, während der Entwurf geprüft wurde. Bitte noch einmal auslösen.',
+    failed: 'Das hat nicht geklappt: {message}',
+    conflict:
+        'Diese Pipeline wurde inzwischen gespeichert, oder der Schlüssel ist vergeben. Ihr Entwurf ist noch hier: Kopieren Sie den Code und laden Sie die Seite neu.',
+} as const;
+
+export default texts;
+
+declare module '../texts' {
+    interface Texts {
+        pipelines: typeof texts;
+    }
+}
