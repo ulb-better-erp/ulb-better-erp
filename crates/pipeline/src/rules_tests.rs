@@ -63,16 +63,12 @@ fn every_way_to_name_a_schema_in_sql_is_refused() {
             "{hidden} passed"
         );
     }
-    for fine in [
-        "'bronze.x'",
-        "gold_medal.x",
-        "{bronze_a}.doc",
-        "\"Gold count\"",
-        "doc -- bronze.x",
-    ] {
+    for fine in ["'bronze.x'", "{bronze_a}.doc", "\"Gold count\"", "doc -- bronze.x"] {
         let spec = with_sql(&format!("SELECT {fine}\nFROM {{bronze_a}}"));
         assert_eq!(validate(&spec), Ok(()), "{fine}");
     }
+    let alias = with_sql("SELECT gold_medal.x\nFROM {bronze_a} AS gold_medal");
+    assert_eq!(validate(&alias), Ok(()));
 }
 
 #[test]
