@@ -13,8 +13,17 @@ describe('Tailwind sources', () => {
     });
 
     it('scans only folders of the web client', () => {
-        const sources = [...css.matchAll(/@source\s+(not\s+)?'([^']+)'/g)].map((match) => match[2]);
+        const sources = [...css.matchAll(/@source\s+(not\s+)?'([^']+)'/g)]
+            .filter((match) => match[1] === undefined)
+            .map((match) => match[2]);
         expect(sources.length).toBeGreaterThan(0);
         expect(sources.filter((path) => !['../js', '../views'].includes(path))).toEqual([]);
+    });
+
+    // Found in #1109: the examples of a design rule test (`overflow-scroll`) became classes and pushed
+    // the CSS over its budget. Tests name classes only as examples, so they are never scanned.
+    it('leaves the tests of the web client out', () => {
+        const left = [...css.matchAll(/@source\s+not\s+'([^']+)'/g)].map((match) => match[1]);
+        expect(left).toEqual(['../js/**/*.test.{ts,tsx}']);
     });
 });
