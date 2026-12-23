@@ -3,7 +3,9 @@ import type { ReactNode } from 'react';
 import { t, type TextKey } from '../../i18n';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
+import { draftNote } from '../../services/project';
 import { ActionLink } from '../../ui/controls';
+import { uiKey } from '../../ui/registry';
 
 type SlotKey = 'board' | 'items' | 'desk' | 'wiki' | 'files' | 'chat';
 
@@ -26,13 +28,31 @@ const slotLabel: Record<SlotKey, TextKey> = {
 };
 
 // A team's space (issue 10): its services as sections and the slots that switched-on bundles fill.
-export default function Show({ space }: { space: Space }) {
+// Other bundles add notes (SLC-09.6: the service draft whose project the space is), for whoever may read them.
+export default function Show({ space, notes }: { space: Space; notes?: Record<string, unknown> }) {
+    const draft = draftNote(notes);
     return (
         <Page title={space.name}>
             <p className="text-zinc-700 dark:text-zinc-300">
                 {space.team.name && <span>{t('spaces.team', { team: space.team.name })} · </span>}
                 <span data-class={space.class}>{t('spaces.class', { class: space.class })}</span>
             </p>
+            {draft !== null && (
+                <p className="mt-2">
+                    {t('spaces.draft')}{' '}
+                    <ActionLink
+                        uiId={`spaces.draft:${uiKey(draft.service_id)}`}
+                        label={t('spaces.draftLink', {
+                            code: draft.service_id,
+                            name: draft.name,
+                            segment: draft.segment_label,
+                            phase: draft.phase_label,
+                        })}
+                        href={`/services/${draft.id}`}
+                        className="inline-block py-1 underline"
+                    />
+                </p>
+            )}
 
             <h2 className="mt-6 mb-2 text-lg font-semibold">{t('spaces.slots')}</h2>
             {space.slots.length === 0 ? (

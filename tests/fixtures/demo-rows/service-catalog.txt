@@ -1,5 +1,10 @@
 approval_methods 1
 approval_rules 1
+service_feedback 1
+service_feedback_requests 1
 service_health 1
+service_idea_intakes 1
+service_parties 4
+service_projects 1
 service_writers 3
 services 3

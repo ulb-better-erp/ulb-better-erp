@@ -165,7 +165,10 @@ pub async fn list(user: &User) -> laravel::Result<Vec<PortalEntry>> {
 async fn page(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     Ok(inertia::render(
         "portal/Index",
-        props! { requirements => list(&user).await? },
+        props! {
+            requirements => list(&user).await?,
+            sections => crate::registry::navigation::portal_sections(user.id).await?,
+        },
     ))
 }
 

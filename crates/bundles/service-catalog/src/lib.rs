@@ -16,8 +16,11 @@
 
 pub mod api;
 pub mod data_set;
+pub mod feedback;
 pub mod health;
+pub mod parties;
 pub mod phase;
+pub mod project;
 
 #[cfg(test)]
 mod api_tests;

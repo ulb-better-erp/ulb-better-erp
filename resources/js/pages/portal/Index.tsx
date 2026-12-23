@@ -2,6 +2,10 @@ import type { ReactNode } from 'react';
 
 import { t } from '../../i18n';
 import type { PortalEntry } from '../../portal/types';
+import { askedSection } from '../../services/feedback';
+import FeedbackQuestions from '../../services/FeedbackQuestions';
+import { ideaSection } from '../../services/ideas';
+import ServiceIdeas from '../../services/ServiceIdeas';
 import Page from '../../shell/Page';
 import Shell from '../../shell/Shell';
 import { ActionAnchor, ActionLink } from '../../ui/controls';
@@ -12,7 +16,17 @@ const mark = 'rounded bg-zinc-200 px-2 py-0.5 text-xs font-medium dark:bg-zinc-7
 
 // The slim page of stakeholders and product owners (issue 76, STK-02, STK-05): their own requirements with the
 // stage of each section in plain words and where to see it; no tickets, boards or work items, not even counts.
-export default function Index({ requirements }: { requirements: PortalEntry[] }) {
+// Other bundles add sections by key (SLC-09.3: service ideas; SLC-09.10: questions about service drafts); a section
+// is missing while its bundle is off.
+export default function Index({
+    requirements,
+    sections,
+}: {
+    requirements: PortalEntry[];
+    sections?: Record<string, unknown>;
+}) {
+    const ideas = ideaSection(sections);
+    const asked = askedSection(sections);
     return (
         <Page title={t('portal.title')}>
             <p className="mb-4 max-w-2xl">{t('portal.intro')}</p>
@@ -63,6 +77,8 @@ export default function Index({ requirements }: { requirements: PortalEntry[] })
                     ))}
                 </ul>
             )}
+            {asked !== null && asked.length > 0 && <FeedbackQuestions questions={asked} />}
+            {ideas !== null && <ServiceIdeas section={ideas} />}
         </Page>
     );
 }
