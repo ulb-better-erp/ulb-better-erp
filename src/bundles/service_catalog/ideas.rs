@@ -400,11 +400,10 @@ inventory::submit! {
     Command {
         bundle: KEY, name: "service_catalog.similar", method: Method::Get, path: "/api/service-similar", status: 200,
         description: "The services the caller may read whose name is similar to name (SLC-09.4): they share a word \
-            of four letters or more, or one name holds the other.",
+            of four letters or more, or one name holds the other. Without a name, none.",
         input_schema: || json!({
             "type": "object",
             "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 120 } },
-            "required": ["name"],
             "additionalProperties": false,
         }),
         run: |call| Box::pin(async move {

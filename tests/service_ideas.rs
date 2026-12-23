@@ -533,3 +533,14 @@ async fn the_portal_shows_the_ideas_while_the_catalog_is_on(app: Application) {
     let sections = portal_sections(&app, &org.colleague).await;
     assert!(sections.get("service_ideas").is_none(), "{sections}");
 }
+
+/// A read without input answers like every other read of the catalog: no
+/// name, no similar service.
+#[laravel::test]
+async fn without_a_name_nothing_is_similar(app: Application) {
+    let org = org().await;
+    store(&app, &org.lead, &org.lending, "Fernleihe", "lokal").await;
+    let (status, body) = doors::rest(&app, &org.colleague, command("service_catalog.similar"), &json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["services"], json!([]));
+}
