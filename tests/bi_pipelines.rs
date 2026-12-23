@@ -1758,3 +1758,86 @@ async fn a_source_risen_above_the_zone_leaves_every_layer_on_the_next_run(app: A
     }
     lake.close().await;
 }
+
+/// Every pipeline file of `bi/pipelines/`, as `(key, text)`.
+fn pipeline_files() -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = std::fs::read_dir("bi/pipelines")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "py"))
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let spec = ulb_bundle_bi_platform::pipeline::parse(&text).unwrap();
+            (spec.key, text)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Every pipeline file runs on both databases (#376, AC7): on plain
+/// PostgreSQL here, from its own fixtures, filling every gold table; and on
+/// pg_ducklake in the smoke test, whose pinned list names every file.
+#[laravel::test]
+async fn every_pipeline_file_runs_on_both_databases(app: Application) {
+    let org = org().await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let second = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    let files = pipeline_files();
+    assert!(!files.is_empty());
+    for (key, text) in &files {
+        let spec = ulb_bundle_bi_platform::pipeline::parse(text).unwrap();
+        for reference in ulb_bundle_bi_platform::pipeline_sources(&spec) {
+            service(&reference, "V2", &org.teams[0]).await;
+        }
+        for node in &spec.nodes {
+            if matches!(node.kind, ulb_bundle_bi_platform::pipeline::Kind::Source { .. }) {
+                let fixture = format!("bi/pipelines/fixtures/{key}/{}.json", node.name);
+                assert!(std::path::Path::new(&fixture).is_file(), "{key}: no fixture {fixture}");
+            }
+        }
+        assert_eq!(import(&app, &author, text).await.0, 201, "{key}");
+        assert_eq!(deploy(&app, &second, key).await.0, 201, "{key}");
+    }
+    let list = deployed(&app, &second).await;
+    let pinned: Value = serde_json::from_str(&std::fs::read_to_string("tests/bi/deployed-demo.json").unwrap()).unwrap();
+    let keys = |list: &Value| -> Vec<String> {
+        let mut keys: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pipeline| pipeline["key"].as_str().unwrap().to_owned())
+            .collect();
+        keys.sort();
+        keys
+    };
+    let files: Vec<String> = files.into_iter().map(|(key, _)| key).collect();
+    assert_eq!(keys(&list), files, "every file is deployed");
+    assert_eq!(keys(&pinned), files, "the smoke test on pg_ducklake runs every file");
+    let path = std::env::temp_dir().join(format!("ulb-every-{}.json", std::process::id()));
+    std::fs::write(&path, list.to_string()).unwrap();
+    let out = std::process::Command::new("python3")
+        .args(["-I", "-B", "bi/dags/ulb_plan.py", path.to_str().unwrap()])
+        .args(["--plain", "--fixtures", "bi/pipelines/fixtures"])
+        .output()
+        .expect("python3 runs");
+    std::fs::remove_file(&path).unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let mut lake = Lake::open().await;
+    lake.run(&String::from_utf8(out.stdout).unwrap()).await;
+    for pipeline in list.as_array().unwrap() {
+        for target in pipeline["targets"].as_array().unwrap() {
+            let schema = target["schema"].as_str().unwrap();
+            if !schema.starts_with("gold_") {
+                continue;
+            }
+            let table = format!("{schema}.{}", target["table"].as_str().unwrap());
+            let count: i64 = db::sqlx::query_scalar(db::sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+                .fetch_one(lake.session.as_mut().unwrap())
+                .await
+                .unwrap();
+            assert!(count > 0, "{table} is filled from its pipeline's fixtures");
+        }
+    }
+    lake.close().await;
+}

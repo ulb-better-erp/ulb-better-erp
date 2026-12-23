@@ -275,12 +275,27 @@ def script(deployed, ducklake, fixtures, retention=RETENTION):
     for dag in by_reads(plan(deployed, ducklake)):
         for task in dag["tasks"]:
             yield from task["statements"]
-            path = pathlib.Path(fixtures or ".") / f"{task['task_id']}.json"
-            if task["kind"] == "source" and fixtures and path.is_file():
+            path = fixture(fixtures, dag["dag_id"], task["task_id"])
+            if task["kind"] == "source" and path:
                 yield from insert_rows(task["table"], json.loads(path.read_text()))
     yield sweep(deployed)
     if ducklake:
         yield from lake_cleanup(retention)
+
+
+def fixture(fixtures, dag_id, task_id):
+    """The records of source ``task_id``: ``<fixtures>/<key>/<task>.json``
+    for the pipeline ``key`` of ``dag_id`` (the fixtures root of every
+    pipeline), else ``<fixtures>/<task>.json`` (one pipeline's directory);
+    ``None`` when there is none."""
+    if not fixtures:
+        return None
+    root = pathlib.Path(fixtures)
+    key = dag_id.removeprefix("ulb_")
+    for path in (root / key / f"{task_id}.json", root / f"{task_id}.json"):
+        if path.is_file():
+            return path
+    return None
 
 
 def main(argv):

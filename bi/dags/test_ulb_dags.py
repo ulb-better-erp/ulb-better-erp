@@ -504,5 +504,21 @@ class Factory(unittest.TestCase):
         self.assertEqual(log, ["DROP", "rollback", "close"])
 
 
+
+class Fixtures(unittest.TestCase):
+    def test_a_fixture_is_found_per_pipeline_or_in_one_pipelines_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = pathlib.Path(root)
+            (base / "first").mkdir()
+            (base / "first" / "src.json").write_text("[]")
+            (base / "src.json").write_text("[]")
+            self.assertEqual(
+                ulb_plan.fixture(root, "ulb_first", "src"), base / "first" / "src.json"
+            )
+            self.assertEqual(ulb_plan.fixture(root, "ulb_other", "src"), base / "src.json")
+            self.assertIsNone(ulb_plan.fixture(root, "ulb_first", "missing"))
+            self.assertIsNone(ulb_plan.fixture(None, "ulb_first", "src"))
+            self.assertIsNone(ulb_plan.fixture(root, "ulb_first", ""))
+
 if __name__ == "__main__":
     unittest.main()
