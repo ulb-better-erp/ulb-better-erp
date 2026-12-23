@@ -242,7 +242,9 @@ async fn a_file_is_imported_versioned_and_exported_on_both_doors_req_pipe_03_3_b
             shown["class"].as_str(),
             shown["schedule"].as_str()
         ),
-        (Some(2), Some("V1"), Some("@daily"))
+        // The demo loads the caller's tickets, V2 rows whatever the V1
+        // service says (#604).
+        (Some(2), Some("V2"), Some("@daily"))
     );
 }
 
