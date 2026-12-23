@@ -3,19 +3,23 @@
 //! it. This test program alone registers a practice `reviews` with one
 //! write command that would store anything; the gate must refuse it on a
 //! service nobody may read, in a phase that does not offer reviews, and
-//! out of service, on both doors.
+//! out of service, on both doors. A second practice `problems` of the
+//! bundle `work-items` proves that each write asks the switch of its own
+//! practice's bundle.
 
 mod doors;
 
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
-use app::registry::lifecycle::{Count, CountFuture, LifecyclePractice, Records};
+use app::registry::lifecycle::{self, Count, CountFuture, LifecyclePractice, Records};
 use app::registry::{Call, Command, CommandSpace, Method, SpaceFuture, SpaceOf};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
+use ulb_bundle_service_catalog::lifecycle::Practice;
 
 const WRITE: &str = "service_catalog.planted_review";
+const PROBLEM: &str = "work_items.planted_problem";
 
 fn nothing(_: u64, _: Vec<u64>) -> CountFuture {
     Box::pin(async { Ok(std::collections::BTreeMap::<u64, Count>::new()) })
@@ -40,6 +44,31 @@ fn no_space(_: &Call) -> SpaceFuture<'_> {
     Box::pin(async { Ok(None) })
 }
 inventory::submit! { CommandSpace { command: WRITE, space: SpaceOf::Object(no_space) } }
+
+inventory::submit! {
+    Command {
+        bundle: "work-items", name: PROBLEM, method: Method::Post, path: "/api/services/{service}/planted-problem",
+        status: 201,
+        description: "A planted write of the practice problems; stores nothing.",
+        input_schema: || json!({
+            "type": "object",
+            "properties": { "service": { "type": "integer", "minimum": 1 } },
+            "required": ["service"],
+            "additionalProperties": false,
+        }),
+        run: |_| Box::pin(async { Ok(json!({ "stored": true })) }),
+    }
+}
+inventory::submit! { CommandSpace { command: PROBLEM, space: SpaceOf::Object(no_space) } }
+
+inventory::submit! {
+    LifecyclePractice {
+        bundle: "work-items",
+        key: "problems",
+        records: Some(Records { table: "services", service_column: "id", prefix: None, writes: &[PROBLEM] }),
+        count: nothing,
+    }
+}
 
 inventory::submit! {
     LifecyclePractice {
@@ -88,7 +117,11 @@ async fn stand(id: u64, phase: &str, retirement: Option<&str>) {
 }
 
 async fn write(app: &Application, user: &User, id: u64) -> [(u16, Value); 2] {
-    let command = app::registry::command(WRITE).unwrap();
+    write_as(app, user, WRITE, id).await
+}
+
+async fn write_as(app: &Application, user: &User, name: &str, id: u64) -> [(u16, Value); 2] {
+    let command = app::registry::command(name).unwrap();
     let input = json!({ "service": id });
     [
         doors::rest(app, user, command, &input).await,
@@ -129,4 +162,25 @@ async fn the_registry_refuses_every_write_past_the_gate(app: Application) {
     assert!(refused[0].1.to_string().contains("außer Betrieb"), "{refused:?}");
     stand(id, "operate", None).await;
     assert_eq!(statuses(&write(&app, &lead, id).await), [201, 201], "in operation");
+    assert_eq!(
+        statuses(&write_as(&app, &lead, PROBLEM, id).await),
+        [201, 201],
+        "problems in operation"
+    );
+
+    // The gate asks the switch of the practice's own bundle: with work
+    // items off, problems are gone (the registry refuses their writes even
+    // before, 403) and reviews stay open.
+    app::registry::set_switch("work-items", 0, false).await.unwrap();
+    let gone = lifecycle::admit(lead.id, id, Practice::Problems).await.map(|_| ());
+    assert_eq!(
+        gone.map_err(|error| error.status().as_u16()),
+        Err(404),
+        "work items off"
+    );
+    assert!(
+        lifecycle::admit(lead.id, id, Practice::Reviews).await.is_ok(),
+        "reviews stay on"
+    );
+    assert_eq!(statuses(&write(&app, &lead, id).await), [201, 201], "reviews stay on");
 }
