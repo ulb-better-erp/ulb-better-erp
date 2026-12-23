@@ -4,6 +4,8 @@
 @import 'tailwindcss' source(none);
 
 @source '../js';
+/* Test files only name classes as examples (design rules): they never add CSS. */
+@source not '../js/**/*.test.{ts,tsx}';
 @source '../views';
 
 /* Dark only by the switch, never by the system mode (UX-02). */
