@@ -137,18 +137,15 @@ pub struct ImportPush {
 
 inventory::submit! { ScheduledFlow { job: JOB, connection: GITLAB } }
 
-#[job(
-    name = "bi_platform.git_import",
-    timeout = 4.minutes(),
-    retry_for = RETRY_FOR_HOURS.hours(),
-    backoff = [1.minutes(), 5.minutes(), 15.minutes(), 30.minutes()]
-)]
+// One line: `every_job_declares_its_flow_and_external_ones_ask_first` scans for it.
+#[rustfmt::skip]
+#[job(name = "bi_platform.git_import", timeout = 4.minutes(), retry_for = RETRY_FOR_HOURS.hours(), backoff = [1.minutes(), 5.minutes(), 15.minutes(), 30.minutes()])]
 impl ImportPush {
     async fn handle(self) -> laravel::Result<()> {
         // Held after the webhook queued it: the job fails and runs again
         // (for [`RETRY_FOR_HOURS`]) instead of dropping the push, since no
         // later poll would bring it.
-        if !connections::admit(JOB).await {
+        if !connections::admit("bi_platform.git_import").await {
             return Err(laravel::abort_with(
                 503,
                 "the connection `gitlab` is not cleared for the pipelines' class; the push waits",
