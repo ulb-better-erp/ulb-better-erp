@@ -192,8 +192,9 @@ inventory::submit! {
         status: 200,
         description: "Lists the deployed pipelines the caller may see, each with its deployed version, spec and \
             the table every node writes (gold in the schema of its computed class). The DAG factory of Airflow \
-            reads this with its technical account; `complete` says whether the caller sees every deployed \
-            pipeline, and only then does Airflow drop tables no pipeline writes.",
+            reads this with its technical account, which gets a pipeline only up to the clearance of the \
+            connection `bi-warehouse`; `complete` says whether the caller sees every deployed pipeline below \
+            that clearance, and only then does Airflow drop tables no listed pipeline writes.",
         input_schema: no_input, run: run_deployed,
     }
 }

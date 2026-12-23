@@ -41,6 +41,16 @@ use crate::org::load_tree;
 /// The key that lets an account deploy versions of pipelines (on the root).
 pub const DEPLOY: &str = "bi_platform.pipelines.deploy";
 
+/// The connection kind of the warehouse (#369, B6): a technical account,
+/// such as Airflow's, gets a deployed pipeline only when the pipeline's
+/// class is cleared for this kind. It starts at V1 like every new kind;
+/// clearing it for V2 needs four eyes (`data_access.connections.clear`).
+pub const WAREHOUSE_KIND: &str = "bi-warehouse";
+
+inventory::submit! {
+    crate::outbox::connections::KindSource { bundle: super::KEY, kinds: || Box::pin(async { Ok(vec![WAREHOUSE_KIND.to_owned()]) }) }
+}
+
 /// Lock of every deploy, so two deploys at once cannot both pass the graph
 /// check with tables that clash.
 const DEPLOY_LOCK: i64 = 376;
@@ -163,14 +173,22 @@ fn node_names(currents: &[Current], except: &str) -> BTreeSet<String> {
 }
 
 /// The data class of every catalog service the specs read; a service
-/// missing from the catalog counts as V2 of the root (#370).
+/// missing from the catalog counts as V2 of the root (#370). A class this
+/// zone does not admit counts as V4, which no pipeline processes (B5,
+/// #376): a source that rose above the zone after the deploy is dropped
+/// from the graph with everything reading it, so the list stays complete
+/// and the next sweep removes its tables from every layer.
 async fn classes_of(specs: &[Spec], tree: &OrgTree) -> laravel::Result<BTreeMap<String, InformationClass>> {
     let mut classes = BTreeMap::new();
     for spec in specs {
         for service in ulb_bundle_bi_platform::pipeline_sources(spec) {
             if let Entry::Vacant(entry) = classes.entry(service) {
                 let source = data_class::source(entry.key(), tree).await?;
-                entry.insert(access::dataset_class(&[source]).unwrap_or(InformationClass::V4));
+                let class = access::dataset_class(&[source])
+                    .ok()
+                    .filter(|class| crate::zones::ZONE.admits(*class))
+                    .unwrap_or(InformationClass::V4);
+                entry.insert(class);
             }
         }
     }
@@ -428,7 +446,9 @@ pub(crate) async fn record(pipeline_id: u64, version: &BiPipelineVersion, user_i
 /// sees every pipeline that is listed for anyone. Only a complete list may
 /// decide which tables leave the warehouse (B10): a lost role or clearance
 /// must not wipe the layers (#376 review). A deployed version that fails
-/// today's rules is left out and makes the list incomplete (#866).
+/// today's rules is left out and makes the list incomplete (#866). For a
+/// technical account a pipeline above the clearance of [`WAREHOUSE_KIND`]
+/// is left out too, and counts as seen: the sweep drops its tables (B6).
 ///
 /// # Errors
 ///
@@ -443,11 +463,20 @@ pub async fn deployed(user_id: u64) -> laravel::Result<(Vec<Deployed>, bool)> {
     let classes = classes_of(&specs, &tree).await?;
     let (specs, lineages) = healthy(specs, &classes);
     let seen = seen_keys(&actor, &tree, &all, &specs, &lineages).await?;
+    let ceiling = warehouse_ceiling(user_id).await?;
     let mut shown = Vec::new();
+    let mut above = 0;
     for current in all {
         let Some(spec) = specs.iter().find(|spec| spec.key == current.key) else {
             continue;
         };
+        if ceiling.is_some_and(|ceiling| !access::may_transfer(crate::zones::ZONE, class_of(spec, &lineages), ceiling))
+        {
+            // Above the warehouse's clearance: not loaded, and its tables
+            // leave every layer on the next sweep (B6).
+            above += 1;
+            continue;
+        }
         if seen.contains(&current.key) {
             shown.push(Deployed {
                 key: current.key,
@@ -461,8 +490,38 @@ pub async fn deployed(user_id: u64) -> laravel::Result<(Vec<Deployed>, bool)> {
     }
     // A version that fails today's rules keeps its tables until it is
     // replaced: the list is not complete, so no sweep drops them (#866).
-    let complete = every_valid && shown.len() == specs.len();
+    let complete = every_valid && shown.len() + above == specs.len();
     Ok((shown, complete))
+}
+
+/// The class a technical account may load into the warehouse: the
+/// clearance of [`WAREHOUSE_KIND`]; `None` for a person, whose own
+/// clearance already limits what they see.
+async fn warehouse_ceiling(user_id: u64) -> laravel::Result<Option<InformationClass>> {
+    use crate::identity::account::AccountKind;
+    // Only a person known as one goes without the ceiling: a missing user
+    // or an unknown kind is held to it (closed side).
+    let person = crate::models::User::find(user_id)
+        .await?
+        .and_then(|user| AccountKind::parse(&user.kind))
+        .is_some_and(|kind| kind != AccountKind::Technical);
+    if person {
+        return Ok(None);
+    }
+    Ok(Some(crate::outbox::connections::cleared(WAREHOUSE_KIND).await?))
+}
+
+/// The highest class of any node of `spec`; V4 for a node without lineage.
+fn class_of(spec: &Spec, lineages: &BTreeMap<String, pipeline::Lineage>) -> InformationClass {
+    spec.nodes
+        .iter()
+        .map(|node| {
+            lineages
+                .get(&node.name)
+                .map_or(InformationClass::V4, |lineage| lineage.class)
+        })
+        .max()
+        .unwrap_or(InformationClass::V4)
 }
 
 async fn sees_every_version(actor: &Actor, tree: &OrgTree, pipeline_id: u64) -> laravel::Result<bool> {
