@@ -9,6 +9,10 @@
 //!   two holders of `data_access.connections.clear` raise it; the chat
 //!   (#416) sends result rows only up to that class (B8). Zone V3 admits no
 //!   external provider at all.
+//!   The clearance holds for the provider's address and key file as the
+//!   two persons saw them: once either is changed, the connection is back
+//!   at V1 and a waiting request is void (#912). A key file serves one
+//!   provider.
 //! * A call is refused before it is sent when the person's tokens today or
 //!   the provider's tokens this month reach the budget (B16).
 //! * No redirect is followed (it would carry the key elsewhere); answers
@@ -20,6 +24,7 @@ use laravel::http::client::{self, reqwest};
 use laravel::time::ToSpan;
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use ulb_bundle_bi_platform::llm::{self as rules, ChatAnswer, ChatRequest, Message, Provider, ProviderInput, Role};
 use ulb_core::Zone;
 
@@ -198,6 +203,32 @@ pub async fn connection_kinds() -> laravel::Result<Vec<String>> {
         .collect())
 }
 
+/// What a clearance of connection `kind` stands for (#912): the address
+/// and the key file of its provider, as a hash, so the clearance of
+/// another address or key file is none. `None` when `kind` is no
+/// provider's.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn connection_target(kind: String) -> laravel::Result<Option<String>> {
+    let Some(name) = rules::name_of(&kind) else {
+        return Ok(None);
+    };
+    let row = BiLlmProvider::first_where(BiLlmProvider::name.eq(name)).await?;
+    Ok(row.map(|row| target_of(&row.base_url, &row.key_file)))
+}
+
+/// The hash a clearance for `base_url` and `key_file` is stored with. A
+/// key file holds no line break (`check`), so the last one separates.
+fn target_of(base_url: &str, key_file: &str) -> String {
+    let text = format!("{base_url}\n{key_file}");
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// Each provider's connection kind with its models, for the page "Welche
 /// KI darf was" (CLS-03.14).
 ///
@@ -238,12 +269,17 @@ pub async fn save(user_id: u64, input: &ProviderInput) -> laravel::Result<Provid
         return Err(laravel::abort_with(422, rules::ProviderError::KeyFile.to_string()));
     }
     store_provider(&provider).await?;
+    // The connection may be back at its start clearance: its links follow.
+    connections::links::refresh_kind(&rules::kind(&provider.name)).await?;
     let name = &provider.name;
     let row = BiLlmProvider::first_where(BiLlmProvider::name.eq(name.as_str()))
         .await?
         .ok_or_else(|| laravel::abort(404))?;
     view(&row).await
 }
+
+/// Lock of every save of a provider.
+const KEY_FILE_LOCK: i64 = 912;
 
 /// Stores a checked provider (create or replace); a default one takes the
 /// mark from the others.
@@ -265,6 +301,17 @@ pub(super) async fn store_provider(provider: &Provider) -> laravel::Result<()> {
     let monthly = i64::try_from(provider.monthly_tokens).unwrap_or(i64::MAX);
     let is_default = provider.is_default;
     laravel::db::transaction(async |_| {
+        // One save at a time, so two providers cannot take one key file.
+        laravel::db::query!("SELECT pg_advisory_xact_lock({KEY_FILE_LOCK})")
+            .statement()
+            .await?;
+        let taken: Option<String> =
+            laravel::db::query!("SELECT name FROM bi_llm_providers WHERE key_file = {key_file} AND name <> {name}")
+                .scalar()
+                .await?;
+        if taken.is_some() {
+            return Err(laravel::abort_with(422, rules::ProviderError::KeyOfAnother.to_string()));
+        }
         if is_default {
             laravel::db::query!("UPDATE bi_llm_providers SET is_default = false WHERE name <> {name}")
                 .statement()
@@ -423,13 +470,15 @@ async fn settle(provider: &str, user_id: u64, day: &str, delta: i64) -> laravel:
 }
 
 /// The class up to which result rows may go to `provider` (#369): its
-/// connection's clearance.
+/// connection's clearance for the address and key file of this value, the
+/// ones [`complete`] sends to, not for what the table holds by now (#912).
 ///
 /// # Errors
 ///
 /// A database error.
 pub async fn cleared(provider: &Provider) -> laravel::Result<ulb_core::InformationClass> {
-    connections::cleared(&rules::kind(&provider.name)).await
+    let target = target_of(&provider.base_url, &provider.key_file);
+    connections::cleared_for(&rules::kind(&provider.name), Some(&target)).await
 }
 
 /// Tokens `user_id` has left today at `provider`: the smaller of the
@@ -471,7 +520,7 @@ pub async fn complete(
         door,
         kind: &kind,
         model: &request.model,
-        cleared_up_to: connections::cleared(&kind).await?,
+        cleared_up_to: cleared(provider).await?,
         context,
     };
     let refused = async |error: laravel::Error| -> laravel::Result<ChatAnswer> {
@@ -485,7 +534,7 @@ pub async fn complete(
         let error = laravel::abort_with(422, format!("model: one of {}", provider.models.join(", ")));
         return refused(error).await;
     }
-    ai_calls::admit(user_id, door, &kind, &request.model, context).await?;
+    ai_calls::admit(user_id, &call).await?;
     let reserved = rules::reservation(request);
     let day = match reserve(provider, user_id, reserved).await {
         Ok(day) => day,
