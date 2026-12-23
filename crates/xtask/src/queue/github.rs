@@ -319,6 +319,21 @@ pub fn read_pulls(rest: &dyn Rest, repo: &str) -> Result<Vec<Pull>, String> {
 /// queue pointing at the red scheduled run of the day before).
 pub const NIGHT_EVENTS: [&str; 2] = ["schedule", "workflow_dispatch"];
 
+/// The last completed run of `workflow` on `main`, scheduled or started by
+/// hand, whichever is newer.
+#[must_use]
+pub fn last_run(rest: &dyn Rest, repo: &str, workflow: &str) -> Option<Value> {
+    NIGHT_EVENTS
+        .iter()
+        .filter_map(|event| {
+            let path = format!(
+                "repos/{repo}/actions/workflows/{workflow}/runs?event={event}&branch=main&status=completed&per_page=1"
+            );
+            rest.get(&path).ok()?.pointer("/workflow_runs/0").cloned()
+        })
+        .max_by(|a, b| text(a, "created_at").cmp(&text(b, "created_at")))
+}
+
 /// The last completed run of each nightly workflow on `main`, scheduled or
 /// started by hand, whichever is newer; a workflow that is not on `main`
 /// yet has no run and is left out.
@@ -327,15 +342,7 @@ pub fn read_nightly(rest: &dyn Rest, repo: &str) -> Vec<Nightly> {
     NIGHTLY
         .iter()
         .filter_map(|workflow| {
-            let run = NIGHT_EVENTS
-                .iter()
-                .filter_map(|event| {
-                    let path = format!(
-                        "repos/{repo}/actions/workflows/{workflow}/runs?event={event}&branch=main&status=completed&per_page=1"
-                    );
-                    rest.get(&path).ok()?.pointer("/workflow_runs/0").cloned()
-                })
-                .max_by(|a, b| text(a, "created_at").cmp(&text(b, "created_at")))?;
+            let run = last_run(rest, repo, workflow)?;
             let run = &run;
             let conclusion = match text(run, "conclusion").as_str() {
                 "success" => Conclusion::Success,
