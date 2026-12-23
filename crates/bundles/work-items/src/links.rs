@@ -116,7 +116,7 @@ impl LinkError {
 /// # Errors
 ///
 /// [`LinkError::SelfLink`] when both are the same item.
-pub const fn row(this: u64, other: u64, kind: LinkKind) -> Result<Row, LinkError> {
+pub fn row(this: u64, other: u64, kind: LinkKind) -> Result<Row, LinkError> {
     if this == other {
         return Err(LinkError::SelfLink);
     }
@@ -131,14 +131,11 @@ pub const fn row(this: u64, other: u64, kind: LinkKind) -> Result<Row, LinkError
             to: this,
             kind: Stored::Blocks,
         },
-        LinkKind::RelatesTo => {
-            let (from, to) = if this < other { (this, other) } else { (other, this) };
-            Row {
-                from,
-                to,
-                kind: Stored::Relates,
-            }
-        }
+        LinkKind::RelatesTo => Row {
+            from: this.min(other),
+            to: this.max(other),
+            kind: Stored::Relates,
+        },
     })
 }
 

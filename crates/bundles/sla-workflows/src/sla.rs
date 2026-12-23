@@ -133,11 +133,7 @@ pub fn due(opened: Timestamp, sla: &Sla) -> Result<Timestamp, String> {
         if serves(hours, date) {
             let start = at(date, hours.from, &zone)?;
             let end = at(date, hours.to, &zone)?;
-            let begin = if cursor.timestamp() > start.timestamp() {
-                cursor.clone()
-            } else {
-                start
-            };
+            let begin = start.max(cursor.clone());
             if begin.timestamp() < end.timestamp() {
                 let available = (end.timestamp().as_second() - begin.timestamp().as_second()) / 60;
                 if left <= available {

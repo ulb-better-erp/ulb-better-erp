@@ -221,6 +221,56 @@ fn the_queue_mutation_fits_the_check_timeout() {
     assert!(chains > 0, "no merge queue job mutates");
 }
 
+/// The listings of a script or workflow, as (command, output file).
+fn listings(text: &str) -> Vec<(String, String)> {
+    code(text)
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("cargo mutants --list "))
+        .filter_map(|line| line.split_once(" > "))
+        .map(|(scope, rest)| {
+            let file = rest.split_whitespace().next().unwrap_or_default();
+            (scope.to_owned(), file.to_owned())
+        })
+        .collect()
+}
+
+/// The test map is checked against the mutants that are run (#758): each job
+/// that makes a map hands it `mutants.json`, and the script that counts the
+/// job's mutants in `mutants.txt` lists the same scope into it.
+#[test]
+fn every_test_map_is_checked_against_the_mutants_of_its_run() {
+    let mut maps = 0;
+    for (file, text) in workflows() {
+        for (key, job) in jobs(&text) {
+            let job = code(&job);
+            let Some(call) = job.lines().find(|line| line.contains("cargo xtask test-map ")) else {
+                continue;
+            };
+            maps += 1;
+            assert!(
+                call.ends_with(" mutants.json"),
+                "{file}: job {key} makes an unchecked map"
+            );
+            let listed = job
+                .split_whitespace()
+                .filter(|word| word.starts_with(".github/scripts/"))
+                .map(|script| fs::read_to_string(folder().join("../..").join(script)).unwrap_or_default())
+                .flat_map(|script| listings(&script))
+                .collect::<Vec<_>>();
+            let scope = |output: &str| {
+                listed
+                    .iter()
+                    .find(|(_, file)| file == output)
+                    .map(|(scope, _)| scope.trim_start_matches("--json ").to_owned())
+            };
+            let counted = scope("mutants.txt");
+            assert!(counted.is_some(), "{file}: job {key} counts no mutants");
+            assert_eq!(scope("mutants.json"), counted, "{file}: job {key} checks other mutants");
+        }
+    }
+    assert_eq!(maps, 2, "the nightly and the merge queue make a test map");
+}
+
 #[test]
 fn helpers_read_needs_code_and_listing() {
     assert_eq!(needs("        needs: changes\n"), vec!["changes"]);

@@ -1,19 +1,21 @@
-//! `cargo xtask test-map <cargo messages> <profiles dir> <workspace root> <out>`:
+//! `cargo xtask test-map <cargo messages> <profiles dir> <workspace root> <out> <mutants.json>`:
 //! writes the test map of the mutation run (`crate::mutation::select`).
 //! The messages are those of `cargo test --no-run --message-format=json`;
 //! the profiles directory has one folder per executable (its file name),
 //! with `exit` (exit codes, one per run) and `functions.tsv` (functions as
 //! `file\tfirst\tlast\texecuted`), written by the job "Mutation tests (test map)".
+//! Fails when the selection leaves a mutant of the list (`cargo mutants --list
+//! --json`) without a test that could catch it (`crate::mutation::covered`).
 
 use std::path::Path;
 
-use crate::mutation::select;
-use crate::read_file;
+use crate::mutation::{covered, select};
+use crate::{print, read_file};
 
-pub const USAGE: &str = "<cargo-messages.json> <profiles dir> <workspace root> <test-map.tsv>";
+pub const USAGE: &str = "<cargo-messages.json> <profiles dir> <workspace root> <test-map.tsv> <mutants.json>";
 
 pub fn run(args: &[String]) -> Result<(), Vec<String>> {
-    let [messages, profiles, root, out] = args else {
+    let [messages, profiles, root, out, mutants] = args else {
         return Err(vec![format!("usage: cargo xtask test-map {USAGE}")]);
     };
     let mut programs = Vec::new();
@@ -30,5 +32,10 @@ pub fn run(args: &[String]) -> Result<(), Vec<String>> {
         programs.push((built, seen));
     }
     let map = select::build_map(&programs, root);
-    std::fs::write(out, select::write_map(&map)).map_err(|error| vec![format!("{out}: {error}")])
+    std::fs::write(out, select::write_map(&map)).map_err(|error| vec![format!("{out}: {error}")])?;
+    let mutants = covered::listed(&read_file(mutants)?).map_err(|error| vec![error])?;
+    let covered = covered::covered(&map, &mutants);
+    print(&covered::report(&covered))?;
+    let problems = covered::problems(&map, &covered);
+    if problems.is_empty() { Ok(()) } else { Err(problems) }
 }
