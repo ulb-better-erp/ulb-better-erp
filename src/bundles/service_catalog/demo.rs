@@ -15,16 +15,19 @@ use ulb_bundle_service_catalog::phase::Phase;
 
 use ulb_bundle_approvals::{Method, Part};
 
-use super::{KEY, PREFIX, Service, ServiceHealth, create, ready};
+use super::{KEY, PREFIX, Service, ServiceFeedbackRequest, ServiceHealth, create, ready};
 use crate::bundles::approvals::{ApprovalRule, create as add_rule, set_method};
 use crate::identity::demo::ADMIN;
 use crate::identity::demo::account;
 use crate::org::unit_by_ref;
 use crate::registry::demo::{DemoContext, DemoFuture, DemoSet};
 use crate::roles::{LEAD, Role};
+use laravel::time::ToSpan as _;
 
 /// The team that looks after the demo services, and its lead.
 const TEAM: (&str, &str) = ("Team 1.1.1", "ben.schulz@example.org");
+/// A member of the team, asked for feedback.
+const COLLEAGUE: &str = "clara.hoffmann@example.org";
 
 inventory::submit! {
     DemoSet {
@@ -188,6 +191,43 @@ fn seed_services(_: &DemoContext) -> DemoFuture<'_> {
             .find(|row| super::text(&row.field_values.0, "name") == "Discovery-Suche")
             .ok_or_else(|| laravel::abort_with(500, "the demo service Discovery-Suche is missing"))?;
         super::project::set(lead.id, discovery.id, Some(space.id)).await?;
+        ask_feedback(lead.id).await
+    })
+}
+
+/// The product owner of Digitalisierung auf Abruf, an idea, asks a
+/// colleague for feedback, who answers (SLC-09.10, SLC-09.11).
+fn ask_feedback(lead: u64) -> DemoFuture<'static> {
+    Box::pin(async move {
+        let idea = Service::query()
+            .get()
+            .await?
+            .into_iter()
+            .find(|row| super::text(&row.field_values.0, "name") == "Digitalisierung auf Abruf")
+            .ok_or_else(|| laravel::abort_with(500, "the demo idea is missing"))?;
+        if ServiceFeedbackRequest::first_where(ServiceFeedbackRequest::service_id.eq(idea.id))
+            .await?
+            .is_some()
+        {
+            return Ok(());
+        }
+        let colleague = account(COLLEAGUE).await?;
+        let due = laravel::now()
+            .checked_add(14.days())
+            .map_err(|error| laravel::abort_with(500, error.to_string()))?
+            .strftime("%Y-%m-%d")
+            .to_string();
+        super::feedback::ask(
+            lead,
+            idea.id,
+            "Würden Sie den Dienst in Ihrem Team nutzen?",
+            &due,
+            &[colleague.id],
+        )
+        .await?;
+        if let Some(question) = super::feedback::mine(colleague.id).await?.first() {
+            super::feedback::answer(colleague.id, question.feedback_id, "Ja, für die Fernleihe-Scans.").await?;
+        }
         Ok(())
     })
 }

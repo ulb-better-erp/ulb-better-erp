@@ -88,3 +88,27 @@ pub struct ServiceProject {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A question the product owner asks about a draft (SLC-09.10).
+#[model(table = "service_feedback_requests")]
+pub struct ServiceFeedbackRequest {
+    pub id: u64,
+    pub service_id: u64,
+    pub question: String,
+    /// `YYYY-MM-DD`, the last day an answer is taken.
+    pub due_on: String,
+    pub asked_by: u64,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// One person asked, with their answer once given (SLC-09.11).
+#[model(table = "service_feedback")]
+pub struct ServiceFeedback {
+    pub id: u64,
+    pub request_id: u64,
+    pub user_id: u64,
+    pub answer: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

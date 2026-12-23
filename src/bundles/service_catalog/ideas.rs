@@ -206,7 +206,8 @@ fn idea_view(row: &Service) -> laravel::Result<IdeaView> {
     })
 }
 
-/// The drafts `user_id` is stakeholder of, newest first.
+/// The ideas `user_id` submitted: drafts they created and are stakeholder
+/// of, newest first. Being asked for feedback (SLC-09.10) makes no idea.
 ///
 /// # Errors
 ///
@@ -218,7 +219,7 @@ pub async fn mine(user_id: u64) -> laravel::Result<Vec<IdeaView>> {
         .await?;
     let hidden = hidden_by_flag(user_id).await?;
     let rows: Vec<Service> = Service::query()
-        .filter(Service::id.is_in(ids))
+        .filter(Service::id.is_in(ids) & Service::created_by.eq(user_id))
         .get()
         .await?
         .into_iter()

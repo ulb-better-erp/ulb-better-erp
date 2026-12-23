@@ -24,6 +24,7 @@ mod approvals;
 mod artifact;
 mod commands;
 mod demo;
+pub mod feedback;
 pub mod health;
 pub mod ideas;
 mod models;
@@ -42,7 +43,10 @@ use ulb_core::org::OrgTree;
 use ulb_core::{Classified, InformationClass};
 
 pub use health::{HEALTH, HealthView, IndicatorView};
-pub use models::{Service, ServiceHealth, ServiceIdeaIntake, ServiceParty, ServiceProject, ServiceWriter};
+pub use models::{
+    Service, ServiceFeedback, ServiceFeedbackRequest, ServiceHealth, ServiceIdeaIntake, ServiceParty, ServiceProject,
+    ServiceWriter,
+};
 
 use crate::org::{OrgUnit, load_tree, units_of};
 use crate::registry::BundleEntry;

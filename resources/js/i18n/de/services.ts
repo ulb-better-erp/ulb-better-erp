@@ -99,6 +99,27 @@ const texts = {
         idea: '{code} {name}',
         stage: 'Stand: {segment}, Phase {phase}',
     },
+    feedback: {
+        title: 'Rückmeldungen',
+        none: 'Noch keine Frage gestellt.',
+        question: 'Frage',
+        due: 'Antwort bis (JJJJ-MM-TT)',
+        persons: 'Wen fragen Sie?',
+        no_persons: 'Es gibt gerade niemanden, den Sie fragen können.',
+        someone: 'Eine Person',
+        ask: 'Frage stellen',
+        asked: '{question} (Antwort bis {due})',
+        count: '{answered} von {total} haben geantwortet.',
+        closed: 'Frist abgelaufen',
+        answer_of: '{name}: {answer}',
+        waiting: '{name}: noch keine Antwort',
+        portal: 'Fragen zu Diensten an Sie',
+        about: 'Zu {code} {name}, Antwort bis {due}',
+        your_answer: 'Ihre Antwort',
+        send: 'Antwort senden',
+        sent: 'Danke, Ihre Antwort ist gespeichert.',
+        answered_with: 'Ihre Antwort: {answer}',
+    },
 } as const;
 
 export default texts;

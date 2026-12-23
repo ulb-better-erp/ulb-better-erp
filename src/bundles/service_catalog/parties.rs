@@ -60,7 +60,7 @@ pub struct Parties {
 }
 
 /// The persons `user_id` sees: the ones they may name (RCH-02).
-async fn nameable(user_id: u64) -> laravel::Result<BTreeSet<u64>> {
+pub(super) async fn nameable(user_id: u64) -> laravel::Result<BTreeSet<u64>> {
     let members: BTreeSet<u64> = OrgUnitMember::query()
         .pluck(OrgUnitMember::user_id)
         .await?

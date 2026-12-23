@@ -32,7 +32,7 @@ which many pull requests share.
 | SLC-09.7 | The draft page shows the space's done and open work items to whoever may read the space | test |
 | SLC-09.8 | The draft page lists missing fields, user stories and prototype for the next decision point with who delivers them | test |
 | SLC-09.9 | The missing list also names arc42, class fields and contracts | gap #672 |
-| SLC-09.10 | The product owner asks stakeholders for feedback; they see it with its deadline in the portal | gap #709 |
-| SLC-09.11 | A stakeholder's answer is stored on the draft and shown to its editors, 404 for anyone else | gap #709 |
+| SLC-09.10 | The product owner asks stakeholders for feedback; they see it with its deadline in the portal | test |
+| SLC-09.11 | A stakeholder's answer is stored on the draft and shown to its editors, 404 for anyone else | test |
 | SLC-09.12 | A decision point meeting is scheduled in the calendar and its result is the approval | gap #103 |
 | SLC-09.13 | Register and draft page group the phases as Service Creation, Engineering and Management | test |
