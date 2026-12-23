@@ -37,7 +37,6 @@ describe('metrics in words', () => {
 });
 
 describe('metrics reports', () => {
-    // req: KPI-05.1
     it('says whether a report is released', () => {
         const period = {
             period: '2027-H1',

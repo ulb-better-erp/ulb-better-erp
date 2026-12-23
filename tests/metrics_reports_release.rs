@@ -158,7 +158,6 @@ async fn periods(app: &Application, user: &User, unit: &OrgUnit) -> Vec<(String,
         .collect()
 }
 
-// req: KPI-05.1
 #[laravel::test]
 async fn only_the_department_head_releases_and_nobody_above_can_force_it_req_kpi_05_1_5c28(app: Application) {
     let org = org().await;
@@ -194,7 +193,6 @@ async fn only_the_department_head_releases_and_nobody_above_can_force_it_req_kpi
     assert!(!offered.contains(&org.head.email), "no person named");
 }
 
-// req: KPI-04.1
 #[laravel::test]
 async fn each_level_reads_released_reports_at_its_rhythm_req_kpi_04_2_f509(app: Application) {
     let org = org().await;
