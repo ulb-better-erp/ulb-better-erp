@@ -1919,3 +1919,22 @@ async fn every_read_declared_alike_answers_two_readers_of_a_space_alike(app: App
         .unwrap();
     assert!(format!("{own:?}").contains("Adalinde"), "{own:?}");
 }
+
+/// Whoever the agent answered: its entry is never the asker's own. It is
+/// framed as chat text, and it is out of the context while a space gets
+/// tools (the row A20 of `okf/architecture/ai-agent-answering.md`).
+#[test]
+fn the_agents_answer_to_another_person_counts_as_that_persons_text() {
+    use ulb_bundle_ai_agent::audience::{self, Audience, CHAT_FRAME};
+    let (asker, other) = (7, 8);
+    for author in [None, Some(asker), Some(other)] {
+        let entry = audience::speaker(asker, author, true);
+        assert_eq!(entry, audience::Speaker::Agent);
+        assert_eq!(audience::frame_of(entry), CHAT_FRAME);
+        let with_tools = Audience::Space {
+            id: 3,
+            only_asker: true,
+        };
+        assert!(!audience::keeps(with_tools, entry));
+    }
+}
