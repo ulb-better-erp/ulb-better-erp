@@ -97,7 +97,8 @@ spec:
 
 /// The fake with the recorded deliveries asked from the first start of
 /// today (system time; the start is midnight UTC, so it is the same for
-/// the whole day).
+/// the whole day) and from those of the next two days: midnight may pass
+/// between this call and the read, also for the test that travels a day.
 fn with_gitlab() -> Application {
     let now = i64::try_from(
         std::time::SystemTime::now()
@@ -110,14 +111,17 @@ fn with_gitlab() -> Application {
     let text = std::fs::read_to_string(CASSETTE).expect("cassette");
     let recorded: Value = serde_json::from_str(&text).expect("json");
     let after = recorded["after"].as_str().expect("after");
-    let moved = text.replace(&encode(after), &encode(&iso8601(first_start(now))));
-    // One file per call: tests run in parallel and may start in the same
+    // One file per call and day: tests run in parallel and may start in the same
     // millisecond, and a reader must never see another test's half-written file.
     static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("metrics-delivery-{}-{call}.json", std::process::id()));
-    std::fs::write(&path, moved).expect("write");
-    fake_gitlab::fresh(&["healthy", path.to_str().expect("path")])
+    let [today, tomorrow, after_it] = [now, now + DAY_MS, now + 2 * DAY_MS].map(|day| {
+        let start = first_start(day);
+        let path = std::env::temp_dir().join(format!("metrics-delivery-{}-{call}-{start}.json", std::process::id()));
+        std::fs::write(&path, text.replace(&encode(after), &encode(&iso8601(start)))).expect("write");
+        path.to_str().expect("path").to_owned()
+    });
+    fake_gitlab::fresh(&["healthy", &today, &tomorrow, &after_it])
 }
 
 fn command(name: &str) -> &'static Command {
@@ -781,6 +785,16 @@ async fn a_read_forgets_what_finished_before_the_kept_days_req_kpi_01_1_ab94(_ap
         .map(|row| row.incident_id)
         .collect();
     assert_eq!(incidents, [82, 83, 84]);
+}
+
+/// Midnight UTC between the start of the application and the read moves the
+/// first start by a day: the CI run of 2026-12-23 00:00 failed on it.
+#[laravel::test(app = with_gitlab)]
+async fn the_recorded_deliveries_answer_a_read_after_midnight_too_req_kpi_01_1_ab94(app: Application) {
+    org().await;
+    app.travel(24.hours());
+    let report = read().await.expect("read");
+    assert_eq!(report.deployments, 3, "{:?}", report.failed);
 }
 
 async fn clear_gitlab(up_to: &str) {
