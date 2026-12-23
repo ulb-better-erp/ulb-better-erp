@@ -7,7 +7,7 @@
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use ulb_bundle_bi_platform::query::{check, compile_with_minimum};
+use ulb_bundle_bi_platform::query::{QueryError, aggregates_only, check, compile, compile_guarded};
 
 /// The answer of a tile query.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -23,6 +23,12 @@ pub struct Answer {
     pub truncated: bool,
 }
 
+/// The answer to a person cleared for the KPI class only when a part of
+/// the dataset is below the minimum (CLS-01.4): the same whatever the
+/// query groups or filters by.
+pub const TOO_FINE: &str = "query: this dataset has groups, over all its dimensions and at this fineness of time, that \
+    hold fewer rows than your clearance allows";
+
 fn today() -> String {
     laravel::now().timestamp().strftime("%Y-%m-%d").to_string()
 }
@@ -37,10 +43,18 @@ pub async fn run(user_id: u64, input: &Map<String, Value>) -> laravel::Result<An
     let name = input.get("model").and_then(Value::as_str).unwrap_or_default();
     let (model, access) = super::semantic::model_with_access(user_id, name).await?;
     let query = check(model, input).map_err(|error| laravel::abort_with(422, error.to_string()))?;
-    // CLS-01.4: cleared only for the KPI classes, small groups are left out.
-    let least = (access == super::Access::Aggregates).then(super::warehouse::min_group_rows);
-    let compiled = compile_with_minimum(model, &query, &today(), least);
+    let unprocessable = |error: QueryError| laravel::abort_with(422, error.to_string());
+    let compiled = if access == super::Access::Aggregates {
+        // CLS-01.4: cleared only for the KPI classes.
+        aggregates_only(model, &query).map_err(unprocessable)?;
+        compile_guarded(model, &query, &today(), super::warehouse::min_group_rows())
+    } else {
+        compile(model, &query, &today())
+    };
     let rows = super::warehouse::run(&model.schema, &compiled).await?;
+    if access == super::Access::Aggregates && rows.is_null() {
+        return Err(laravel::abort_with(422, TOO_FINE));
+    }
     let row_count = rows.as_array().map_or(0, Vec::len);
     let mut columns = Vec::new();
     if query.grain.is_some() {

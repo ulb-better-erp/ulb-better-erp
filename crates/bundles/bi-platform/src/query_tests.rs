@@ -52,7 +52,7 @@ fn a_query_compiles_to_bound_sql_on_the_models_table() {
         "SELECT coalesce(json_agg(q), '[]'::json)::text FROM (SELECT date_trunc('week', \"day\")::date AS \"time\", \
          \"state\" AS \"state\", sum(\"ticket_count\") AS \"tickets\", count(*) AS \"days\", count(DISTINCT \"channel\") \
          AS \"channels\" FROM \"gold_v2\".\"opac_tickets_per_day\" WHERE \"day\" > CAST($1 AS date) - CAST($2 AS integer) \
-         AND CAST(\"channel\" AS text) IN ($3, $4) GROUP BY \"time\", \"state\" ORDER BY \"time\", \"state\" LIMIT 100) q"
+         AND CAST(\"channel\" AS text) IN ($3, $4) GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 100) q"
     );
     assert_eq!(compiled.params, ["2026-12-16", "90", "mail", "7"]);
 }
@@ -202,37 +202,184 @@ fn a_query_holds_up_to_the_filter_limit_and_no_more() {
     );
 }
 
-/// CLS-01.4: with a minimum, every group (or the whole result without a
-/// grouping) of fewer rows is left out, after the grouping and before the
-/// order; without one the SQL is that of `compile`.
+/// CLS-01.4, #951: for a person who gets aggregates only, the statement
+/// answers `null` when a group over all dimensions of the model (as text;
+/// whatever the query groups or filters by) is below the minimum;
+/// otherwise the rows of `compile`.
 #[test]
-fn a_minimum_leaves_out_groups_of_fewer_rows() {
-    let grouped = check(
+fn a_guarded_query_counts_the_groups_of_all_dimensions_of_the_model() {
+    let query = check(
         &model(),
-        &input(json!({ "model": "opac_tickets_per_day", "measures": ["tickets"], "dimensions": ["state"] })),
+        &input(json!({
+            "model": "opac_tickets_per_day",
+            "measures": ["tickets"],
+            "dimensions": ["state"],
+            "where": [{ "dimension": "state", "op": "not_in", "values": ["open"] }],
+        })),
     )
     .expect("valid");
-    let with = compile_with_minimum(&model(), &grouped, "2026-12-16", Some(5));
-    assert!(
-        with.sql
-            .contains("GROUP BY \"state\" HAVING COUNT(*) >= 5 ORDER BY \"state\""),
-        "{}",
-        with.sql
-    );
+    let plain = compile(&model(), &query, "2026-12-16");
+    let guarded = compile_guarded(&model(), &query, "2026-12-16", 5);
     assert_eq!(
-        compile_with_minimum(&model(), &grouped, "2026-12-16", None),
-        compile(&model(), &grouped, "2026-12-16")
+        guarded.sql,
+        format!(
+            "SELECT CASE WHEN (SELECT count(*) FROM (SELECT 1 FROM \"gold_v2\".\"opac_tickets_per_day\" \
+             GROUP BY CAST(\"channel\" AS text), CAST(\"state\" AS text) \
+             HAVING count(*) BETWEEN 1 AND 4) small) > 0 THEN 'null' ELSE ({}) END",
+            plain.sql
+        )
     );
+    // No time asked, so no day to count back from: the filters' values only.
+    assert_eq!(guarded.params, plain.params);
+    assert_eq!(guarded.params, ["open"]);
+    // The minimum is never below two, whatever is passed.
+    for least in [0, 1, 2] {
+        assert!(
+            compile_guarded(&model(), &query, "2026-12-16", least)
+                .sql
+                .contains("HAVING count(*) BETWEEN 1 AND 1) small"),
+            "{least}"
+        );
+    }
+    // Without grouping, grain or filter: the same groups.
     let whole = check(
         &model(),
         &input(json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] })),
     )
     .expect("valid");
-    let with = compile_with_minimum(&model(), &whole, "2026-12-16", Some(7));
-    assert!(
-        with.sql
-            .ends_with("FROM \"gold_v2\".\"opac_tickets_per_day\" HAVING COUNT(*) >= 7 LIMIT 5000) q"),
-        "{}",
-        with.sql
+    assert!(compile_guarded(&model(), &whole, "2026-12-16", 7).sql.contains(
+        "GROUP BY CAST(\"channel\" AS text), CAST(\"state\" AS text) HAVING count(*) BETWEEN 1 AND 6) small"
+    ));
+    // Two dimensions on one column are one group.
+    let twice = MODEL.replace(
+        "  channel:",
+        "  status: { column: state, description: Status }\n  channel:",
     );
+    let twice = parse("m.yaml", &twice).expect("model");
+    assert!(
+        compile_guarded(&twice, &whole, "2026-12-16", 5)
+            .sql
+            .contains("GROUP BY CAST(\"channel\" AS text), CAST(\"state\" AS text) HAVING")
+    );
+}
+
+/// The slices of time a guard counts, for the guard's day as `$n`.
+fn slices_of(n: usize) -> Vec<String> {
+    let within = |days: u16| format!("\"day\" > CAST(${n} AS date) - {days}");
+    vec![
+        format!("count(*) FILTER (WHERE {})", within(7)),
+        format!("count(*) FILTER (WHERE {} AND NOT {})", within(30), within(7)),
+        format!("count(*) FILTER (WHERE {} AND NOT {})", within(90), within(30)),
+        format!("count(*) FILTER (WHERE {} AND NOT {})", within(365), within(90)),
+        format!("count(*) FILTER (WHERE {} AND NOT {})", within(730), within(365)),
+        format!("count(*) FILTER (WHERE NOT {} OR \"day\" IS NULL)", within(730)),
+    ]
+}
+
+/// A query that names a range or a grain is counted per group and slice
+/// of time between the offered ranges, whichever range it names; a week
+/// is cut at the month as well.
+#[test]
+fn a_guarded_query_with_a_time_counts_every_slice_between_the_ranges() {
+    let asked = |time: Value| {
+        let query = check(
+            &model(),
+            &input(json!({
+                "model": "opac_tickets_per_day",
+                "measures": ["days"],
+                "time": time,
+                "where": [{ "dimension": "channel", "op": "in", "values": ["mail"] }],
+            })),
+        )
+        .expect("valid");
+        compile_guarded(&model(), &query, "2026-12-16", 5)
+    };
+    let having = |n: usize| {
+        let small: Vec<String> = slices_of(n)
+            .iter()
+            .map(|count| format!("{count} BETWEEN 1 AND 4"))
+            .collect();
+        format!("HAVING {}) small", small.join(" OR "))
+    };
+    // A range: the query's own day and days, the filter's value, the
+    // guard's day. Every range asks the same of the table.
+    let ranged = asked(json!({ "range": "last_30_days" }));
+    assert_eq!(ranged.params, ["2026-12-16", "30", "mail", "2026-12-16"]);
+    let guard = format!(
+        "GROUP BY CAST(\"channel\" AS text), CAST(\"state\" AS text) {}",
+        having(4)
+    );
+    assert!(ranged.sql.contains(&guard), "{}\n{guard}", ranged.sql);
+    assert!(asked(json!({ "range": "last_730_days" })).sql.contains(&guard));
+    // A grain without a range: the filter's value, the guard's day.
+    let monthly = asked(json!({ "grain": "month" }));
+    assert_eq!(monthly.params, ["mail", "2026-12-16"]);
+    let guard = format!(
+        "GROUP BY CAST(\"channel\" AS text), CAST(\"state\" AS text), date_trunc('month', \"day\") {}",
+        having(2)
+    );
+    assert!(monthly.sql.contains(&guard), "{}\n{guard}", monthly.sql);
+    let weekly = asked(json!({ "grain": "week" }));
+    let guard = format!(
+        "GROUP BY CAST(\"channel\" AS text), CAST(\"state\" AS text), date_trunc('week', \"day\"), \
+         date_trunc('month', \"day\") {}",
+        having(2)
+    );
+    assert!(weekly.sql.contains(&guard), "{}\n{guard}", weekly.sql);
+    // The slices are the offered ranges', whatever their order in the list.
+    assert_eq!(cuts(), [7, 30, 90, 365, 730]);
+}
+
+/// A model without a time column has nothing to cut.
+#[test]
+fn a_guarded_query_of_a_model_without_time_counts_whole_groups() {
+    let text = MODEL.replace("time: { column: day, grains: [day, week, month] }\n", "");
+    let model = parse("m.yaml", &text).expect("model");
+    let query = check(
+        &model,
+        &input(json!({ "model": "opac_tickets_per_day", "measures": ["days"], "dimensions": ["channel"] })),
+    )
+    .expect("valid");
+    let guarded = compile_guarded(&model, &query, "2026-12-16", 5);
+    assert_eq!(guarded.params, Vec::<String>::new());
+    assert!(guarded.sql.contains(
+        "GROUP BY CAST(\"channel\" AS text), CAST(\"state\" AS text) HAVING count(*) BETWEEN 1 AND 4) small"
+    ));
+}
+
+/// `min` and `max` are one record's value in a group of any size: refused
+/// for a person who gets aggregates only; every other aggregate passes.
+#[test]
+fn a_measure_that_is_one_records_value_is_no_aggregate() {
+    let text = MODEL.replace(
+        "  days:",
+        "  latest: { aggregate: max, column: ticket_count, description: Meiste }\n  \
+           least: { aggregate: min, column: ticket_count, description: Wenigste }\n  \
+           mean: { aggregate: avg, column: ticket_count, description: Mittel }\n  days:",
+    );
+    let model = parse("m.yaml", &text).expect("model");
+    let asked = |measures: Value| {
+        let query = check(
+            &model,
+            &input(json!({ "model": "opac_tickets_per_day", "measures": measures })),
+        )
+        .expect("valid");
+        aggregates_only(&model, &query).map_err(|error| error.to_string())
+    };
+    assert_eq!(asked(json!(["tickets", "days", "channels", "mean"])), Ok(()));
+    for (measures, path) in [
+        (json!(["latest"]), "measures[0]"),
+        (json!(["tickets", "least"]), "measures[1]"),
+    ] {
+        let refused = asked(measures).unwrap_err();
+        assert!(refused.starts_with(&format!("{path}: ")), "{refused}");
+        assert!(refused.contains("single record"), "{refused}");
+    }
+    // Every aggregate a model may name is decided.
+    let single: Vec<&str> = crate::semantic::Aggregate::ALL
+        .iter()
+        .filter(|(aggregate, _)| !hides_single_records(*aggregate))
+        .map(|(_, key)| *key)
+        .collect();
+    assert_eq!(single, ["min", "max"]);
 }
