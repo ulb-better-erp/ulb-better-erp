@@ -15,6 +15,7 @@ mod commands;
 mod console;
 pub mod demo;
 mod gate;
+pub mod lifecycle;
 pub mod limit;
 mod mcp;
 pub mod navigation;
