@@ -100,6 +100,12 @@ async fn called_space(command: &Command, call: &Call) -> laravel::Result<Option<
     }
 }
 
+/// The commands the agent may use for `user` anywhere (also what a person
+/// may confirm of its proposals).
+pub(super) async fn offered_to(user: &User) -> laravel::Result<Vec<&'static Command>> {
+    offered(user, Tools::All).await
+}
+
 async fn offered(user: &User, tools: Tools) -> laravel::Result<Vec<&'static Command>> {
     let settings = super::settings::load().await?;
     if !settings.enabled {
