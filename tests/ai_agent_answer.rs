@@ -1760,7 +1760,7 @@ async fn in_a_space_a_read_names_no_person_even_to_an_asker_who_sees_them(app: A
 }
 
 #[laravel::test]
-async fn for_readers_beside_the_caller_nobody_sees_a_person(_app: Application) {
+async fn for_readers_beside_the_caller_nobody_sees_a_person(app: Application) {
     let _provider = exclusive().await;
     let f = fixture().await;
     let (member, other, team) = (f.member.id, f.other.id, f.team.id);
@@ -1780,6 +1780,28 @@ async fn for_readers_beside_the_caller_nobody_sees_a_person(_app: Application) {
         app::org::sees_persons_in(member, Some(team)).await.unwrap(),
         "only inside"
     );
+    // A view keeps the viewer's own name: the viewer themself, and nobody
+    // where others read the answer too.
+    for viewer in [member, other, 1, 7] {
+        assert_eq!(app::org::own_person(viewer), viewer);
+        assert_eq!(
+            app::org::without_persons(async { app::org::own_person(viewer) }).await,
+            0
+        );
+    }
+    // Who does not see the team's persons still reads their own name on
+    // their own entry: the chat asks `own_person`.
+    assert!(!app::org::sees_persons_in(f.above.id, Some(team)).await.unwrap());
+    configure(false, &[]).await;
+    post(&app, &f.above, &f.space, "von oben", None).await;
+    let own = app
+        .get(format!("/api/spaces/{}/chat", f.space.id))
+        .acting_as(&f.above)
+        .await
+        .assert_ok()
+        .json()
+        .to_string();
+    assert!(own.contains("Oberhaupt"), "{own}");
 }
 
 /// Every person view asks `org::sees_persons_in` or `org::persons_seen_by`,
