@@ -2175,3 +2175,73 @@ async fn the_transport_sends_no_request_whose_path_is_not_plain(_app: Applicatio
         .await;
     assert_eq!(plain.map(|answer| answer.status), Ok(200), "a plain path is sent");
 }
+
+/// Stores the clearance of the connection `gitlab`.
+async fn clear_gitlab(class: &str) {
+    let now = laravel::now().timestamp();
+    db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) VALUES ('gitlab', {class}, {now}, {now})
+         ON CONFLICT (kind) DO UPDATE SET cleared_up_to = EXCLUDED.cleared_up_to"
+    )
+    .statement()
+    .await
+    .unwrap();
+}
+
+/// Git sync goes through the connection `gitlab` (#369, #424): while it is
+/// not cleared for the pipelines' class, a push imports nothing (the
+/// webhook does not exist, a job queued before fails and runs again
+/// instead of dropping the push) and a merge request waits in the outbox;
+/// cleared again, both go through.
+#[laravel::test(app = with_git)]
+async fn git_sync_waits_while_the_gitlab_connection_is_held(app: Application) {
+    let org = org().await;
+    pushed(&app, &push(A1, &JDOE, &[TICKETS])).await;
+    clear_gitlab("V1").await;
+    let changed = recorded(TICKETS, A1).replace("title=\"OPAC tickets per day\"", "title='Gehalten'");
+    let (status, body) = propose_both(&app, &org.author, "opac_tickets", &changed).await;
+    assert_eq!(status, 202, "{body}");
+    let branch = body["branch"].as_str().expect("branch").to_owned();
+    let search = format!(
+        "GET {API}/merge_requests?state=all&source_branch={}&per_page=100&page=1",
+        branch.replace('/', "%2F")
+    );
+    gitlab().answer(&search, 200, json!([]));
+    deliver().await;
+    let ours = || {
+        received(&format!("POST {API}/repository/commits"))
+            .into_iter()
+            .filter(|commit| commit["branch"] == branch.as_str())
+            .count()
+    };
+    assert_eq!(ours(), 0, "the merge request waits");
+    head_at(LATER);
+    let second = push(LATER, &JDOE, &[TICKETS]);
+    assert_eq!(
+        delivered(&app, &second).await,
+        404,
+        "the webhook does not exist while held"
+    );
+    let queued = ulb_bundle_bi_platform::git::read_push("Push Hook", &second).expect("a push");
+    let error = app::bundles::bi_platform::git::ImportPush { push: queued.clone() }
+        .dispatch_sync()
+        .await
+        .expect_err("a queued job fails, to run again");
+    assert_eq!(error.status().as_u16(), 503);
+    assert_eq!(versions(&app, &org.reader, "opac_tickets").await, [(1, org.author.id)]);
+    clear_gitlab("V2").await;
+    // The held entry's retry is due now (its backoff is the outbox's).
+    db::query!(
+        "UPDATE outbox_entries SET available_at = to_timestamp(0) WHERE kind = 'gitlab.bi-pipelines.merge-request'"
+    )
+    .statement()
+    .await
+    .unwrap();
+    deliver().await;
+    assert_eq!(ours(), 1, "the merge request goes out once cleared");
+    app::bundles::bi_platform::git::ImportPush { push: queued }
+        .dispatch_sync()
+        .await
+        .expect("the push imports once cleared");
+    assert_eq!(versions(&app, &org.reader, "opac_tickets").await.len(), 2);
+}

@@ -75,6 +75,18 @@ pub const PER_HOUR: i64 = 20;
 /// The job's name.
 const JOB: &str = "bi_platform.git_import";
 
+/// How many days back the job looks for a push's event in GitLab.
+const EVENTS_BACK_DAYS: i64 = 3;
+
+/// How long a failed import runs again (held connection, GitLab away): it
+/// must end at least a day before [`EVENTS_BACK_DAYS`], or a late run would
+/// find no event and drop the push.
+const RETRY_FOR_HOURS: i64 = 24;
+
+// Checked when building: retries end at least a day (GitLab's whole-day
+// `after`) before the window of push events the job asks for.
+const _: () = assert!(RETRY_FOR_HOURS > 0 && RETRY_FOR_HOURS + 24 <= EVENTS_BACK_DAYS * 24);
+
 /// The setting of the one repository.
 #[derive(Debug, Clone, Section)]
 pub struct Repository {
@@ -125,11 +137,19 @@ pub struct ImportPush {
 
 inventory::submit! { ScheduledFlow { job: JOB, connection: GITLAB } }
 
-#[job(name = "bi_platform.git_import", timeout = 4.minutes())]
+// One line: `every_job_declares_its_flow_and_external_ones_ask_first` scans for it.
+#[rustfmt::skip]
+#[job(name = "bi_platform.git_import", timeout = 4.minutes(), retry_for = RETRY_FOR_HOURS.hours(), backoff = [1.minutes(), 5.minutes(), 15.minutes(), 30.minutes()])]
 impl ImportPush {
     async fn handle(self) -> laravel::Result<()> {
+        // Held after the webhook queued it: the job fails and runs again
+        // (for [`RETRY_FOR_HOURS`]) instead of dropping the push, since no
+        // later poll would bring it.
         if !connections::admit("bi_platform.git_import").await {
-            return Ok(());
+            return Err(laravel::abort_with(
+                503,
+                "the connection `gitlab` is not cleared for the pipelines' class; the push waits",
+            ));
         }
         let Some(project) = configured().filter(|project| rules::imports(&self.push, project)) else {
             return Ok(());
@@ -232,7 +252,7 @@ fn plain(odd: Vec<String>, paths: Vec<String>) -> Result<Vec<String>, String> {
 /// safe, as the exact author, ref and commit match decides, not the day.
 async fn confirmed(http: &Http, project: &str, push: &Push) -> laravel::Result<Option<Confirmed>> {
     let day = laravel::now()
-        .checked_sub(3.days())
+        .checked_sub(EVENTS_BACK_DAYS.days())
         .map_err(|error| laravel::abort_with(500, error.to_string()))?
         .strftime("%Y-%m-%d")
         .to_string();
