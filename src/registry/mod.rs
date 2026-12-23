@@ -195,6 +195,28 @@ pub fn never_for_agent(name: &str) -> bool {
         .any(|entry| entry.command == name)
 }
 
+/// A read command of a space whose answer is the same for every reader of
+/// that space: it depends on nothing the caller alone holds (a right, a
+/// membership, an own record), once persons are hidden
+/// (`org::without_persons`). Only such a read is offered to the in-app
+/// agent in a space, where everyone reads the answer (#1073). Declared
+/// next to the command after reading what it answers.
+#[derive(Debug)]
+pub struct SameForReaders {
+    /// The command's name.
+    pub command: &'static str,
+    /// Why every reader of the space gets the same answer.
+    pub reason: &'static str,
+}
+
+inventory::collect!(SameForReaders);
+
+/// Every [`SameForReaders`] declaration.
+#[must_use]
+pub fn same_for_readers() -> Vec<&'static SameForReaders> {
+    inventory::iter::<SameForReaders>.into_iter().collect()
+}
+
 /// Every [`ShowsNoPersons`] declaration.
 #[must_use]
 pub fn shows_no_persons() -> Vec<&'static ShowsNoPersons> {

@@ -159,9 +159,7 @@ pub struct NewMember {
 /// it; hidden (`404`) for everyone else. So another institute does not learn who works there, and the
 /// level above (a division) sees no persons of the teams below (RCH-02).
 pub async fn members_index(user: User, org_unit: OrgUnit) -> laravel::Result<Vec<MemberView>> {
-    let tree = load_tree().await?;
-    let actor = crate::roles::actor(user.id).await?;
-    laravel::abort_unless(actor.sees_persons_of(&tree, org_unit.id), 404)?;
+    laravel::abort_unless(super::sees_persons_in(user.id, Some(org_unit.id)).await?, 404)?;
     let memberships = OrgUnitMember::query()
         .filter(OrgUnitMember::org_unit_id.eq(org_unit.id))
         .get()

@@ -93,6 +93,26 @@ impl Refusal {
     }
 }
 
+tokio::task_local! {
+    /// Set while a command runs for a language model.
+    static THROUGH_MODEL: ();
+}
+
+/// Runs `work` for a language model (the agent's tool calls, #1073): an
+/// artifact flagged as possibly V4 is hidden in it for everyone, also for
+/// a reviewer, so it reaches neither a provider nor an answer.
+pub async fn through_model<F: std::future::Future>(work: F) -> F::Output {
+    THROUGH_MODEL.scope((), work).await
+}
+
+/// Whether the current command runs inside [`through_model`]. A read that
+/// shows text kept under an artifact without resolving it (a chat thread)
+/// asks this and resolves the artifact first.
+#[must_use]
+pub fn for_model() -> bool {
+    THROUGH_MODEL.try_with(|()| ()).is_ok()
+}
+
 /// Whether `user_id` holds the review key on the root unit. A technical
 /// account never reviews, even with the key: its token feeds other systems
 /// (Airflow's bronze layer, zone V3), and a flagged artifact must vanish
@@ -102,6 +122,9 @@ impl Refusal {
 ///
 /// A database error.
 pub async fn is_reviewer(user_id: u64) -> laravel::Result<bool> {
+    if for_model() {
+        return Ok(false);
+    }
     let technical = crate::models::User::find(user_id)
         .await?
         .is_none_or(|user| user.account_kind() == crate::identity::account::AccountKind::Technical);
