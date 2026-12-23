@@ -36,6 +36,9 @@ use crate::org::load_tree;
 mod secret_commands;
 #[path = "secrets.rs"]
 pub mod secrets;
+// A source bound to the command its path names (#604), declared here too.
+#[path = "sources.rs"]
+pub mod sources;
 
 /// The key that lets an account see pipelines (on the root).
 pub const VIEW: &str = "bi_platform.pipelines.view";
@@ -280,6 +283,7 @@ pub async fn check(user_id: u64, text: &str) -> laravel::Result<Checked> {
             "a source service of this pipeline is above your clearance, or not in the catalog",
         ));
     }
+    bound(&spec)?;
     let mut git_path = None;
     if let Some(existing) = BiPipeline::first_where(BiPipeline::key.eq(spec.key.as_str())).await? {
         let versions = versions_of(&existing).await?;
@@ -393,7 +397,33 @@ pub(super) fn stored_spec(version: &BiPipelineVersion) -> laravel::Result<Spec> 
             format!("version {} fails today's rules: {}", version.number, reasons.join("; ")),
         )
     })?;
+    let problems = sources::path_problems(&spec);
+    if !problems.is_empty() {
+        return Err(laravel::abort_with(
+            422,
+            format!(
+                "version {} fails today's rules: {}",
+                version.number,
+                problems.join("; ")
+            ),
+        ));
+    }
     Ok(spec)
+}
+
+/// `422` when a source of `spec` is not bound to a declared source command
+/// (#604, [`sources`]).
+///
+/// # Errors
+///
+/// `422`.
+pub(super) fn bound(spec: &Spec) -> laravel::Result<()> {
+    let problems = sources::path_problems(spec);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(laravel::abort_with(422, problems.join("\n")))
+    }
 }
 
 /// What changed from version `from` to version `to` (the latest when
@@ -476,6 +506,7 @@ pub async fn save_linked(
     sources: &[String],
     link: Option<GitLink<'_>>,
 ) -> laravel::Result<PipelineFile> {
+    bound(spec)?;
     let file = pipeline::write(spec);
     let json = serde_json::to_string(spec).map_err(|error| laravel::abort_with(500, error.to_string()))?;
     let sources_json = serde_json::to_string(sources).map_err(|error| laravel::abort_with(500, error.to_string()))?;

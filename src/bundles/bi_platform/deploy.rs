@@ -33,7 +33,7 @@ use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access as access;
 use ulb_core::{Classified, InformationClass};
 
-use super::pipelines::{AUTHOR, VIEW, stored_spec};
+use super::pipelines::{AUTHOR, VIEW, sources, stored_spec};
 use super::{BiPipeline, BiPipelineVersion, visible};
 use crate::bundles::software_catalog::data_class;
 use crate::org::load_tree;
@@ -195,7 +195,7 @@ async fn classes_of(specs: &[Spec], tree: &OrgTree) -> laravel::Result<BTreeMap<
     Ok(classes)
 }
 
-/// The node a problem of `pipeline::classes` is about: its first name in
+/// The node a problem of `pipeline::classes_with` is about: its first name in
 /// backticks.
 fn node_of(problem: &str) -> Option<&str> {
     problem.split('`').nth(1)
@@ -210,7 +210,11 @@ fn healthy(
     classes: &BTreeMap<String, InformationClass>,
 ) -> (Vec<Spec>, BTreeMap<String, pipeline::Lineage>) {
     loop {
-        match pipeline::classes(&specs, |service| classes.get(&service.to_lowercase()).copied()) {
+        match pipeline::classes_with(
+            &specs,
+            |service| classes.get(&service.to_lowercase()).copied(),
+            sources::floor,
+        ) {
             Ok(lineages) => return (specs, lineages),
             Err(problems) => {
                 let refused: BTreeSet<&str> = problems.iter().filter_map(|problem| node_of(&problem.reason)).collect();
@@ -349,10 +353,12 @@ async fn fits(
     all.retain(|other| other.key != spec.key);
     let mut seen: Vec<Spec> = all.iter().filter(|other| shown.contains(&other.key)).cloned().collect();
     seen.push(spec.clone());
-    pipeline::classes(&seen, class_of)
+    pipeline::classes_with(&seen, class_of, sources::floor)
         .map_err(|problems| refused(spec, problems.iter().map(|problem| problem.reason.clone())))?;
     all.push(spec.clone());
-    if spec.nodes.iter().any(|node| taken.contains(&node.name)) || pipeline::classes(&all, class_of).is_err() {
+    if spec.nodes.iter().any(|node| taken.contains(&node.name))
+        || pipeline::classes_with(&all, class_of, sources::floor).is_err()
+    {
         return Err(refused(spec, std::iter::empty()));
     }
     Ok(())
@@ -524,6 +530,27 @@ fn class_of(spec: &Spec, lineages: &BTreeMap<String, pipeline::Lineage>) -> Info
         .unwrap_or(InformationClass::V4)
 }
 
+/// Whether `actor` may see data computed from the services `references`
+/// at `class`. Above the class of the services themselves (a source floor,
+/// #604) the actor needs that class on the unit owning each of them.
+async fn cleared_for(
+    actor: &Actor,
+    tree: &OrgTree,
+    references: &[String],
+    class: InformationClass,
+) -> laravel::Result<bool> {
+    let mut sources = Vec::with_capacity(references.len());
+    for reference in references {
+        sources.push(data_class::source(reference, tree).await?);
+    }
+    if access::dataset_class(&sources).is_ok_and(|own| own < class) {
+        for source in &mut sources {
+            source.class = source.class.max(class);
+        }
+    }
+    Ok(access::may_view(actor, tree, crate::zones::ZONE, &sources))
+}
+
 async fn sees_every_version(actor: &Actor, tree: &OrgTree, pipeline_id: u64) -> laravel::Result<bool> {
     let mut sources: Vec<String> = BiPipelineVersion::query()
         .filter(BiPipelineVersion::pipeline_id.eq(pipeline_id))
@@ -554,7 +581,7 @@ async fn seen_keys(
             continue;
         };
         if sees_every_version(actor, tree, current.pipeline_id).await?
-            && visible(actor, tree, &upstream(spec, lineages)).await?
+            && cleared_for(actor, tree, &upstream(spec, lineages), class_of(spec, lineages)).await?
         {
             seen.insert(spec.key.clone());
         }

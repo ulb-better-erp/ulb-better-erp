@@ -158,6 +158,31 @@ pub fn space_of(name: &str) -> Option<SpaceOf> {
         .map(|declared| declared.space)
 }
 
+/// A `GET` command whose answer a pipeline may load as a source (#604,
+/// P15): a source's `api` must name exactly one command declared so.
+/// Lives next to the command, registered with `inventory::submit!` like it.
+#[derive(Debug)]
+pub struct SourceOf {
+    /// The command's name.
+    pub command: &'static str,
+    /// What its answer carries, which decides the source's class.
+    pub carries: Carries,
+}
+
+inventory::collect!(SourceOf);
+
+/// What the answer of a [`SourceOf`] command carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Carries {
+    /// The data of the one catalog service its path names, by the
+    /// command's `ServiceAnswer`; that service must be among the source
+    /// node's services.
+    Service,
+    /// Rows of a fixed class not tied to one service: the source's class
+    /// is never below it.
+    Class(ulb_core::InformationClass),
+}
+
 /// A read command that names no persons, with the reason (RCH-02). Lives
 /// next to the command, registered with `inventory::submit!` like it, so a
 /// new read command declares it in its own file instead of a shared list in
