@@ -34,16 +34,16 @@ request that builds the practice.
 | SLC-01.8 | The section Reviews shows the reviews of the service | gap #685 |
 | SLC-01.9 | The section Stilllegung shows "Abgekündigt" or "Außer Betrieb", otherwise that nothing is due | gap #679 |
 | SLC-01.10 | The section Wissen shows the knowledge articles of the service | gap #687 |
-| SLC-01.11 | A practice without a mandatory service reference stops the start, naming the practice | gap #679 |
+| SLC-01.11 | A practice without a mandatory service reference stops the start, naming the practice | test |
 | SLC-01.12 | A record without a readable service is refused with `service` named, nothing stored, for every practice | gap #680 |
-| SLC-01.13 | In phases 1 to 4 only Releases, Changes and, from phase 2, Verträge are offered | gap #679 |
-| SLC-01.14 | In phase 5 every practice is offered | gap #679 |
-| SLC-01.15 | On a service "Außer Betrieb" every practice is read only | gap #679 |
+| SLC-01.13 | In phases 1 to 4 only Releases, Changes and, from phase 2, Verträge are offered | test |
+| SLC-01.14 | In phase 5 every practice is offered | test |
+| SLC-01.15 | On a service "Außer Betrieb" every practice is read only | test |
 | SLC-01.16 | A write the phase does not offer, or on a service "Außer Betrieb", is refused for every practice | gap #680 |
 | SLC-01.17 | The overview lists every readable service with phase and retirement status, never a hidden one | gap #679 |
 | SLC-01.18 | The overview shows the open changes of each service | gap #680 |
 | SLC-01.19 | The overview shows the open problems of each service | gap #681 |
 | SLC-01.20 | The overview shows the date of the next review of each service | gap #685 |
-| SLC-01.21 | The service page names the FitSM process beside each practice | gap #679 |
+| SLC-01.21 | The service page names the FitSM process beside each practice | test |
 | SLC-01.22 | A service in phase 5 still shows the persons and the feedback of SLC-09 | gap #679 |
-| SLC-01.23 | A practice with artefacts of its own registers them as classed, else the start stops | gap #679 |
+| SLC-01.23 | A practice with artefacts of its own registers them as classed, else the start stops | test |
