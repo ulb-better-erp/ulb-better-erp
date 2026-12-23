@@ -433,25 +433,22 @@ fn authors_in(
         .map(&content)
         .collect();
     let mut refused = BTreeSet::new();
-    let mut earlier: Option<Vec<(i64, u64, String)>> = None;
+    let mut earlier: Option<Vec<(u64, String)>> = None;
     for at in (0..rows.len()).filter(|&at| rows[at].number > base && rows[at].number <= number) {
         refused.insert(rows[at].by);
         let own = content(at);
         if reviewed.contains(&own) {
             continue;
         }
+        // Every version up to `number` with that content: those after this
+        // one are in the range, their authors refused already.
         let earlier = earlier.get_or_insert_with(|| {
             (0..rows.len())
                 .filter(|&other| rows[other].number <= number)
-                .map(|other| (rows[other].number, rows[other].by, content(other)))
+                .map(|other| (rows[other].by, content(other)))
                 .collect()
         });
-        refused.extend(
-            earlier
-                .iter()
-                .filter(|(saved_at, _, text)| *saved_at < rows[at].number && *text == own)
-                .map(|(_, by, _)| *by),
-        );
+        refused.extend(earlier.iter().filter(|(_, text)| *text == own).map(|(by, _)| *by));
     }
     refused
 }
