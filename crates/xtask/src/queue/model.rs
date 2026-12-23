@@ -121,6 +121,15 @@ pub struct Nightly {
     pub url: String,
 }
 
+/// A failed nightly run whose only failed jobs wait for the owner, and the
+/// issues that ask the owner (`owner_waits.rs`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnerWait {
+    pub workflow: String,
+    pub issues: Vec<u64>,
+}
+
 /// A task of `okf/ops/recurring.md` and the day it was done last.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -158,6 +167,8 @@ pub struct Snapshot {
     pub issues: Vec<Issue>,
     pub pulls: Vec<Pull>,
     pub nightly: Vec<Nightly>,
+    /// Failed nightly runs that only wait for the owner.
+    pub owner_waits: Vec<OwnerWait>,
     /// The names of the remote branches `claude/…`.
     pub branches: Vec<String>,
     /// The bundle graph by key; `core` included.

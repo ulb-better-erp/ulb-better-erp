@@ -59,7 +59,7 @@ fn today() -> String {
 }
 
 fn retired(row: &Service) -> bool {
-    row.retirement.as_deref().and_then(Retirement::parse) == Some(Retirement::Retired)
+    ulb_bundle_service_catalog::lifecycle::out_of_service(row.retirement.as_deref().and_then(Retirement::parse))
 }
 
 /// One answer as the draft's editors read it.

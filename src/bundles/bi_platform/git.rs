@@ -665,10 +665,31 @@ fn deliver_comment(delivery: Delivery) -> HandlerFuture {
 
 // --- The proposal ----------------------------------------------------------
 
+/// Where a proposal goes.
+const PROPOSALS: Connection = Connection::External {
+    kind: "gitlab",
+    carries: ulb_core::InformationClass::V2,
+};
+
 inventory::submit! { OutboxHandler {
     kind: MERGE_REQUEST,
     run: deliver_proposal,
-    connection: Connection::External { kind: "gitlab", carries: ulb_core::InformationClass::V2 },
+    connection: PROPOSALS,
+} }
+
+// The source services of the file a proposal carries (#914): the file
+// names them and what is read from them, so it leaves only while the data
+// class of each fits GitLab's clearance.
+inventory::submit! { crate::outbox::connections::carried::CarriedServices {
+    kind: MERGE_REQUEST,
+    services: |payload| Box::pin(async move {
+        let proposal: Proposal =
+            serde_json::from_value(payload).map_err(|error| laravel::abort_with(422, error.to_string()))?;
+        let spec = ulb_bundle_bi_platform::pipeline::parse(&proposal.file)
+            .map_err(|_| laravel::abort_with(422, "the proposal's file is no pipeline"))?;
+        Ok(ulb_bundle_bi_platform::pipeline_sources(&spec))
+    }),
+    asked_by_handler: false,
 } }
 
 fn deliver_proposal(delivery: Delivery) -> HandlerFuture {
@@ -760,6 +781,11 @@ pub async fn propose(user_id: u64, key: &str, text: &str) -> laravel::Result<Pro
             "Git sync is not configured (BI_PIPELINES_GITLAB_PROJECT)",
         ));
     };
+    // The author learns at once why the proposal would wait; the outbox
+    // asks again at every delivery.
+    if let Some(reason) = crate::outbox::connections::carried::held_by_class(PROPOSALS, &checked.sources).await {
+        return Err(laravel::abort_with(409, reason));
+    }
     if !within_limit(user_id).await? {
         return Err(laravel::abort_with(
             429,

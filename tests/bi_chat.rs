@@ -243,6 +243,12 @@ async fn rows_go_to_a_provider_only_up_to_its_clearance_req_bi_15_2_600a(app: Ap
                 .unprepared()
                 .await
                 .unwrap();
+            // The clearance holds for the provider's address and key file (#912).
+            let target = app::outbox::connections::target("llm-intern").await.unwrap();
+            laravel::db::query!("UPDATE data_connections SET target = {target} WHERE kind = 'llm-intern'")
+                .statement()
+                .await
+                .unwrap();
         }
         let http = client::fake().with(
             "llm.example.org/v1/*",

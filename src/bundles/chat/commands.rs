@@ -11,7 +11,7 @@ use ulb_core::reference::RefId;
 
 use super::{KEY, live, message_of, sees_authors, thread, timeline};
 use crate::bundles::chat::ChatMessage;
-use crate::registry::{Call, Command, CommandFuture, CommandSpace, Method, SpaceOf, to_json};
+use crate::registry::{Call, Command, CommandFuture, CommandSpace, Method, SameForReaders, SpaceOf, to_json};
 use crate::spaces::require_visible;
 
 fn id_property() -> Value {
@@ -79,6 +79,13 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "chat.timeline", space: SpaceOf::Path } }
+inventory::submit! {
+    SameForReaders {
+        command: "chat.timeline",
+        reason: "the entries of the space's chat, which every reader of the space reads; authors only through \
+            `org::persons_seen_by`",
+    }
+}
 
 inventory::submit! {
     Command {
@@ -148,9 +155,19 @@ fn show_timeline(call: Call) -> CommandFuture {
         let input: TimelineInput = call.input()?;
         let space = require_visible(call.user.id, input.space_id).await?;
         let mut page = timeline(space.id, rules::page_size(input.limit, MAX_PAGE), input.before).await?;
+        let mut kept = Vec::with_capacity(page.entries.len());
+        for entry in std::mem::take(&mut page.entries) {
+            if let rules::Entry::Thread { artifact, .. } = &entry
+                && super::kept_from_model(call.user.id, artifact).await?
+            {
+                continue;
+            }
+            kept.push(entry);
+        }
+        page.entries = kept;
         rules::hide_authors(
             page.messages_mut(),
-            call.user.id,
+            crate::org::own_person(call.user.id),
             sees_authors(call.user.id, &space).await?,
         );
         to_json(page)
@@ -166,11 +183,14 @@ fn show_thread(call: Call) -> CommandFuture {
         let artifact = rules::check_thread(&input.artifact)
             .map_err(|_| crate::references::not_found())?
             .to_string();
+        if super::kept_from_model(call.user.id, &artifact).await? {
+            return Err(crate::references::not_found());
+        }
         let limit = rules::page_size(input.limit, MAX_THREAD_PAGE);
         let (mut messages, more) = thread(space.id, &artifact, limit, input.before).await?;
         rules::hide_authors(
             messages.iter_mut(),
-            call.user.id,
+            crate::org::own_person(call.user.id),
             sees_authors(call.user.id, &space).await?,
         );
         Ok(json!({ "artifact": artifact, "messages": to_json(messages)?, "more": more }))

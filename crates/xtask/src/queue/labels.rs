@@ -20,6 +20,9 @@ pub const IN_WORK: &str = "status: in arbeit";
 /// A requirement from a conversation with the owner, not the main task.
 pub const CONVERSATION: &str = "gespräch";
 pub const IN_REVIEW: &str = "in review";
+/// Built; only the acceptance (the bot test round or the owner) is left, so
+/// no thread builds it (2026-12-23 [V], okf/ops/way-of-working.md).
+pub const WAITS_FOR_ACCEPTANCE: &str = "status: abnahme";
 /// Labels of work for later: such an issue does not hold back other bundles.
 pub const LATER: [&str; 2] = ["idea", "in discussion"];
 pub const BUNDLE_PREFIX: &str = "bundle:";

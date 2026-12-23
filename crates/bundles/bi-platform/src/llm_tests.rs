@@ -333,3 +333,15 @@ fn an_answer_without_usage_costs_its_reservation() {
     assert_eq!(charge(usage(0, 1), 700), 1);
     assert_eq!(charge(usage(900, 0), 700), 900);
 }
+
+/// A connection kind names its provider, and only a provider's kind does
+/// (#912).
+#[test]
+fn a_providers_kind_names_the_provider() {
+    assert_eq!(kind("intern"), "llm-intern");
+    assert_eq!(name_of(&kind("intern")), Some("intern"));
+    assert_eq!(name_of("llm-"), Some(""));
+    for other in ["gitlab", "bi-warehouse", "mcp-llm-x", "LLM-intern", ""] {
+        assert_eq!(name_of(other), None, "{other}");
+    }
+}

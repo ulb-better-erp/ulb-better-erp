@@ -174,6 +174,19 @@ restricted that the graph is exactly its structure and nothing else.
   counts as V4: its pipeline leaves the graph and its tables are swept
   (#376, B5). The warehouse holds only zone N data; a V3 warehouse is a
   separate deployment in zone V3.
+* **[V]** Source binding (#604, planned): a source's `api` must name
+  exactly one `GET` command that declares `SourceOf` next to itself;
+  any other path is refused. `SourceOf` says what the answer carries:
+  one catalog service, taken from the command's `ServiceAnswer` and its
+  path parameters (that service must be among the node's `services`), or
+  a fixed class floor for rows of a classed type not tied to one service.
+  The source's class is the highest of the floor, the bound service and
+  the declared services: declared services can raise it, never lower it.
+  The rule is checked in the app (the crate stays pure) at check, save,
+  import, Git import and restore, and again when a stored version is read
+  (a version that breaks it is left out like #866, the list incomplete).
+  Airflow loads only the bound path. The technical account of Airflow runs
+  only declared sources (second step). The class floor holds for zone N.
 * **[V]** A technical account is never a V4 reviewer, even holding
   `core.v4.review`: its token feeds Airflow and zone V3, where a flagged
   artifact must vanish on the next run (#376).
@@ -400,3 +413,4 @@ Grammar of the form (everything else is refused):
 | P8 | Two pipelines write the same table | Deploy refuses a table another deployed pipeline writes, also one left out for a broken source; across curated files `cargo xtask bi-pipelines` | `classes_refuse_what_cannot_be_classed`, `name_key_and_writers_are_checked_across_files`, `a_table_written_by_another_deployed_pipeline_is_refused`, `one_broken_pipeline_never_stops_the_others` |
 | P9 | Probing pipelines by key | Hidden and missing answer the same `404`, on reads, on a save and a deploy; a deploy refusal names no node of a hidden pipeline | `hidden_and_missing_pipelines_answer_alike_req_pipe_09_3_3373`, `a_second_problem_does_not_tell_hidden_from_missing`, `a_refusal_names_no_node_of_a_hidden_pipeline` |
 | P14 | SQL that passed the check is rewritten on the way to the warehouse: Airflow renders task arguments as Jinja templates (#989) | No text of a pipeline is a template: the DAG factory's operator has no templated field, the plan refuses a query that opens one, and saving refuses `{{`, `{%` and `{#` wherever they stand, also inside strings and comments. Single braces stay allowed (`'{}'::jsonb`) | `nothing_opens_a_template_wherever_it_stands`, `no_mix_of_braces_quotes_and_comments_slips_through_or_panics`, `bi/dags/test_ulb_dags.py` |
+| P15 | A source labels the answer of its path with a lower class than the data it carries | The path is bound to a declared `GET` command and the service or class its answer carries; declared services only raise the class | Open, #604 |

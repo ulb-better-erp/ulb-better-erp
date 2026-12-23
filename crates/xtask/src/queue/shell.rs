@@ -52,6 +52,7 @@ pub(super) fn snapshot_from_github(repo: Option<String>) -> Result<Snapshot, Str
         issues: github::read_issues(&Gh, &repo, &owner)?,
         pulls: github::read_pulls(&Gh, &repo)?,
         nightly: github::read_nightly(&Gh, &repo),
+        owner_waits: super::owner_waits::read(&Gh, &repo),
         branches: github::read_branches(&Gh, &repo)?,
         bundles: graph::parse(&read(BUNDLES_PAGE)?).map_err(|error| format!("{BUNDLES_PAGE}: {error}"))?,
         gates: gates(Path::new(".")),

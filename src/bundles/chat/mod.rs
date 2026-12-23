@@ -40,6 +40,27 @@ pub async fn sees_authors(viewer_id: u64, space: &Space) -> laravel::Result<bool
     crate::org::sees_persons_in(viewer_id, Some(space.team_id)).await
 }
 
+/// Whether the thread of `artifact` is kept from the current command's
+/// answer: only for a language model (`v4_flags::through_model`, #1073),
+/// which gets no text kept under an artifact that is flagged as possibly
+/// V4 or classed above its door. People read a thread with its space, so
+/// outside a model's call nothing is kept back. The answer depends on the
+/// flag and the door, not on what else `user_id` may see.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn kept_from_model(user_id: u64, artifact: &str) -> laravel::Result<bool> {
+    if !crate::v4_flags::for_model() {
+        return Ok(false);
+    }
+    let Ok(id) = rules::check_thread(artifact) else {
+        return Ok(true);
+    };
+    let hidden = crate::v4_flags::hidden(user_id, id.prefix(), &[id.number()]).await?;
+    Ok(hidden.contains(&id.number()))
+}
+
 /// What runs after a person's message is stored (the agent answers a
 /// mention, CHT-09.1): the message, written by the person `author_id`.
 pub struct AfterMessage {

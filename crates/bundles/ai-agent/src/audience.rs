@@ -11,10 +11,10 @@ use ulb_core::InformationClass;
 pub enum Speaker {
     /// The asker.
     Asker,
-    /// The agent, answering the asker.
-    AgentForAsker,
-    /// Another person, or the agent answering another person (its text was
-    /// steered by that person).
+    /// The agent: its answer may repeat text of other people (from an
+    /// earlier context or a tool result), whoever asked.
+    Agent,
+    /// Another person.
     Other,
 }
 
@@ -24,20 +24,25 @@ pub const ASKER_FRAME: &str = "asker";
 pub const CHAT_FRAME: &str = "chat";
 
 /// The speaker of a stored entry: `author` is the writing account (none
-/// for the agent), `on_behalf_of` the person the agent answered.
+/// for the agent).
 #[must_use]
-pub fn speaker(asker: u64, author: Option<u64>, by_agent: bool, on_behalf_of: Option<u64>) -> Speaker {
+pub fn speaker(asker: u64, author: Option<u64>, by_agent: bool) -> Speaker {
     if by_agent {
-        if on_behalf_of == Some(asker) {
-            Speaker::AgentForAsker
-        } else {
-            Speaker::Other
-        }
+        Speaker::Agent
     } else if author == Some(asker) {
         Speaker::Asker
     } else {
         Speaker::Other
     }
+}
+
+/// Whether an entry goes into the context. While a turn in a space gets
+/// tools (`only_asker`), the agent's earlier answers are left out: they
+/// are not the asker's words and could steer the tools. Beside other
+/// people's text there are no tools, so everything stays.
+#[must_use]
+pub fn keeps(audience: Audience, speaker: Speaker) -> bool {
+    !(speaker == Speaker::Agent && matches!(audience, Audience::Space { only_asker: true, .. }))
 }
 
 /// The frame of a person's entry: [`ASKER_FRAME`] only for the asker.
@@ -55,8 +60,8 @@ pub fn frame_of(speaker: Speaker) -> &'static str {
 pub enum Audience {
     /// The asker alone (the private conversation).
     AskerAlone,
-    /// Everyone who sees the space; `only_asker` when every entry of the
-    /// context is the asker's or the agent's answer to them.
+    /// Everyone who sees the space; `only_asker` when every person's entry
+    /// of the context is the asker's own.
     Space {
         /// The space of the conversation.
         id: u64,
@@ -129,6 +134,9 @@ pub const fn after_results(tools: Tools) -> Tools {
     }
 }
 
+/// The class of a chat message: what a space's readers may all read.
+pub const SPACE_CLASS: InformationClass = InformationClass::V2;
+
 /// The class up to which a tool result goes into the turn in full: the
 /// provider's clearance, and in a space never above the class of a chat
 /// message (V2). It bounds the class of a service's data; what a reader of
@@ -137,7 +145,7 @@ pub const fn after_results(tools: Tools) -> Tools {
 pub fn ceiling(audience: Audience, provider_cleared: InformationClass) -> InformationClass {
     match audience {
         Audience::AskerAlone => provider_cleared,
-        Audience::Space { .. } => provider_cleared.min(InformationClass::V2),
+        Audience::Space { .. } => provider_cleared.min(SPACE_CLASS),
     }
 }
 

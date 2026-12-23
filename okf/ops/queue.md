@@ -56,7 +56,7 @@ Nothing else from issues or comments goes into a pack.
 | `blocks-ci`, `bug` + `domain:security` | Stage 1: starts without "Geklärt" (as reference). |
 | `ready` | Stage 3: needs "Geklärt". |
 | `follow-up` | Stage 4, without "Geklärt" (as reference). |
-| `frage-owner`, `in progress`, `status: in arbeit`, `in review` | Not buildable; `status: in arbeit` counts as `in progress`, which it replaces. |
+| `frage-owner`, `in progress`, `status: in arbeit`, `in review`, `status: abnahme` | Not buildable; `status: in arbeit` counts as `in progress`, which it replaces; `status: abnahme` = built, only the acceptance is left **[D]** (2026-12-23, #1091). |
 | `gespräch` | **[D]** A requirement from a conversation with the owner: level 1 puts it after the main task. |
 | `idea`, `in discussion` | Work for later: does not hold back other bundles. |
 
@@ -104,7 +104,9 @@ Before 2026-12-17:
    A red nightly run is the last completed run on `main` of `mutation.yml`
    or `dependencies.yml`, scheduled or started by hand, whichever is newer
    **[D]** (2026-12-11): a run by hand that checks a fix clears the entry
-   without waiting for the next night. Tests
+   without waiting for the next night. A run whose only failed jobs wait for
+   the owner (`OWNER_JOBS` in `crates/xtask/src/queue/owner_waits.rs`, each
+   with its open `frage-owner` issue) is not red **[D]** (2026-12-23, #1091). Tests
    `a_run_by_hand_after_the_scheduled_night_is_the_newer_word` and
    `every_nightly_workflow_exists_and_runs_on_a_schedule` in
    `crates/xtask/src/queue/github.rs`.

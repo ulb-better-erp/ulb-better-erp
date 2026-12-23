@@ -18,7 +18,8 @@ use laravel::model::create;
 use laravel::queue::{Queueable, job};
 use serde_json::{Map, Value, json};
 use ulb_bundle_ai_agent::audience::{
-    Audience, Speaker, Tools, after_results, audience_of, ceiling, frame_of, speaker, system_text, tools_for,
+    Audience, SPACE_CLASS, Speaker, Tools, after_results, audience_of, ceiling, frame_of, keeps, speaker, system_text,
+    tools_for,
 };
 use ulb_bundle_ai_agent::rules::{Disclosure, answers, disclosure};
 use ulb_bundle_chat::rules::{MAX_BODY_CHARS, hide_authors};
@@ -136,9 +137,9 @@ pub async fn run(message_id: u64) -> laravel::Result<()> {
     if asker.disabled_at.is_some() {
         return Ok(());
     }
-    let Some(_) = find_visible(asker.id, row.space_id).await? else {
+    if !readable_for_a_model(asker.id, row.space_id, row.thread.as_deref()).await? {
         return Ok(());
-    };
+    }
     if !claim(asker.id, message_id).await? {
         return Ok(());
     }
@@ -202,6 +203,31 @@ async fn post(row: &ChatMessage, asker: &User, name: &str, text: &str) -> larave
     Ok(())
 }
 
+/// Whether the place of the mention may go to a model at all: the asker
+/// sees the space, and neither the space nor the artifact of the thread is
+/// flagged as possibly V4 or above the class of a chat message a provider
+/// may get (V2). Asked as for a model, so a reviewer, who reads
+/// a flagged place, gets no answer there either (#1073).
+///
+/// # Errors
+///
+/// A database error.
+pub async fn readable_for_a_model(asker: u64, space_id: u64, thread: Option<&str>) -> laravel::Result<bool> {
+    let door = crate::references::classes::behind_door(SPACE_CLASS, async {
+        if find_visible(asker, space_id).await?.is_none() {
+            return Ok(false);
+        }
+        let Some(thread) = thread else {
+            return Ok(true);
+        };
+        let Ok(artifact) = ulb_bundle_chat::rules::check_thread(thread) else {
+            return Ok(false);
+        };
+        Ok(crate::references::resolve_one(asker, &artifact).await?.is_some())
+    });
+    crate::v4_flags::through_model(door).await
+}
+
 /// The context: the last entries of the same place, up to the asked
 /// message, as the asker may read them: a person's entry framed, the
 /// asker's own as the question and everyone else's as chat, the agent's
@@ -221,7 +247,7 @@ async fn context(row: &ChatMessage, asker: u64) -> laravel::Result<(Vec<Turn>, A
     rows.reverse();
     let speakers: Vec<Speaker> = rows
         .iter()
-        .map(|entry| speaker(asker, entry.author_id, entry.agent, entry.on_behalf_of))
+        .map(|entry| speaker(asker, entry.author_id, entry.agent))
         .collect();
     let audience = audience_of(row.space_id, &speakers);
     let mut messages = chat::messages(rows).await?;
@@ -232,6 +258,7 @@ async fn context(row: &ChatMessage, asker: u64) -> laravel::Result<(Vec<Turn>, A
     let turns = messages
         .into_iter()
         .zip(speakers)
+        .filter(|(_, speaker)| keeps(audience, *speaker))
         .map(|(message, speaker)| {
             if message.agent {
                 return Turn::new(Role::Assistant, message.body);

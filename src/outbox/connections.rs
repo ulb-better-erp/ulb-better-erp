@@ -28,6 +28,7 @@ pub mod ai_calls;
 pub mod ai_clients;
 mod ai_page;
 pub mod answers;
+pub mod carried;
 pub mod links;
 mod page;
 
@@ -55,6 +56,9 @@ pub struct DataConnection {
     pub cleared_up_to: String,
     pub requested_up_to: Option<String>,
     pub requested_by: Option<u64>,
+    /// What the row was decided for ([`KindSource::target`]); a row for
+    /// another target counts as no row.
+    pub target: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -109,6 +113,9 @@ pub fn kinds() -> Vec<&'static str> {
 /// The future of a [`KindSource`].
 pub type KindsFuture = std::pin::Pin<Box<dyn Future<Output = laravel::Result<Vec<String>>> + Send>>;
 
+/// The future of a [`KindSource::target`].
+pub type TargetFuture = std::pin::Pin<Box<dyn Future<Output = laravel::Result<Option<String>>> + Send>>;
+
 /// Connection kinds that come from configuration, not from a handler: one
 /// per LLM provider of the BI platform (#415). The bundle that owns them
 /// registers one with `inventory::submit!`; they are listed and cleared
@@ -118,6 +125,12 @@ pub struct KindSource {
     pub bundle: &'static str,
     /// The kinds configured now.
     pub kinds: fn() -> KindsFuture,
+    /// What a clearance of the kind stands for (#912): a text that is
+    /// another one whenever an account changed where the kind sends or
+    /// which credential it sends, so a clearance and a waiting request
+    /// hold only for what the two persons saw. `None` for a kind of
+    /// another source, and for a kind no account can point elsewhere.
+    pub target: fn(String) -> TargetFuture,
 }
 
 inventory::collect!(KindSource);
@@ -144,10 +157,29 @@ fn class(text: &str) -> InformationClass {
     text.parse().unwrap_or(InformationClass::V1)
 }
 
-async fn row(kind: &str) -> laravel::Result<Option<DataConnection>> {
-    db::query!("SELECT * FROM data_connections WHERE kind = {kind}")
+/// What a clearance of `kind` stands for now: the first target a
+/// [`KindSource`] names for it.
+///
+/// # Errors
+///
+/// Database errors of a source.
+pub async fn target(kind: &str) -> laravel::Result<Option<String>> {
+    for source in inventory::iter::<KindSource> {
+        if let Some(target) = (source.target)(kind.to_owned()).await? {
+            return Ok(Some(target));
+        }
+    }
+    Ok(None)
+}
+
+/// The row of `kind` if it was decided for `target`, what the kind stands
+/// for now: a clearance or a request for an endpoint or a credential that
+/// was changed since is none.
+async fn row(kind: &str, target: Option<&str>) -> laravel::Result<Option<DataConnection>> {
+    Ok(db::query!("SELECT * FROM data_connections WHERE kind = {kind}")
         .select_one_as::<DataConnection>()
-        .await
+        .await?
+        .filter(|row| row.target.as_deref() == target))
 }
 
 /// Kinds the platform sent to before the rule existed (#369; the AI door
@@ -175,7 +207,18 @@ pub fn start(kind: &str) -> InformationClass {
 ///
 /// Database errors.
 pub async fn cleared(kind: &str) -> laravel::Result<InformationClass> {
-    Ok(row(kind)
+    cleared_for(kind, target(kind).await?.as_deref()).await
+}
+
+/// The class `kind` is cleared for when it stands for `target`: for a
+/// sender that holds the endpoint and credential it is about to use, so
+/// that a change made since it read them counts for nothing.
+///
+/// # Errors
+///
+/// Database errors.
+pub async fn cleared_for(kind: &str, target: Option<&str>) -> laravel::Result<InformationClass> {
+    Ok(row(kind, target)
         .await?
         .map_or_else(|| start(kind), |row| class(&row.cleared_up_to)))
 }
@@ -279,7 +322,7 @@ async fn list(user: &User) -> laravel::Result<Value> {
     let mut connections = Vec::new();
     for kind in every_kind().await? {
         let kind = kind.as_str();
-        let stored = row(kind).await?;
+        let stored = row(kind, target(kind).await?.as_deref()).await?;
         let cleared_up_to = stored
             .as_ref()
             .map_or_else(|| start(kind), |row| class(&row.cleared_up_to));
@@ -374,7 +417,8 @@ fn clear(call: Call) -> CommandFuture {
             .class
             .parse()
             .map_err(|error: ulb_core::UnknownClass| laravel::abort_with(422, error.to_string()))?;
-        let stored = row(kind).await?;
+        let target = target(kind).await?;
+        let stored = row(kind, target.as_deref()).await?;
         let from = stored
             .as_ref()
             .map_or_else(|| start(kind), |row| class(&row.cleared_up_to));
@@ -387,10 +431,11 @@ fn clear(call: Call) -> CommandFuture {
         match rules::check_clearance_change(ZONE, from, to, second_person) {
             Ok(()) => {
                 db::query!(
-                    "INSERT INTO data_connections (kind, cleared_up_to, requested_up_to, requested_by, created_at, updated_at)
-                     VALUES ({kind}, {label}, NULL, NULL, {now}, {now})
+                    "INSERT INTO data_connections (kind, cleared_up_to, requested_up_to, requested_by, target, created_at, updated_at)
+                     VALUES ({kind}, {label}, NULL, NULL, {target}, {now}, {now})
                      ON CONFLICT (kind) DO UPDATE SET cleared_up_to = EXCLUDED.cleared_up_to,
-                         requested_up_to = NULL, requested_by = NULL, updated_at = EXCLUDED.updated_at"
+                         requested_up_to = NULL, requested_by = NULL, target = EXCLUDED.target,
+                         updated_at = EXCLUDED.updated_at"
                 )
                 .update()
                 .await?;
@@ -400,10 +445,13 @@ fn clear(call: Call) -> CommandFuture {
             Err(DataAccessError::SecondPersonNeeded) => {
                 let from = from.label();
                 db::query!(
-                    "INSERT INTO data_connections (kind, cleared_up_to, requested_up_to, requested_by, created_at, updated_at)
-                     VALUES ({kind}, {from}, {label}, {user}, {now}, {now})
-                     ON CONFLICT (kind) DO UPDATE SET requested_up_to = EXCLUDED.requested_up_to,
-                         requested_by = EXCLUDED.requested_by, updated_at = EXCLUDED.updated_at"
+                    "INSERT INTO data_connections (kind, cleared_up_to, requested_up_to, requested_by, target, created_at, updated_at)
+                     VALUES ({kind}, {from}, {label}, {user}, {target}, {now}, {now})
+                     ON CONFLICT (kind) DO UPDATE SET cleared_up_to = CASE
+                             WHEN data_connections.target IS DISTINCT FROM EXCLUDED.target THEN EXCLUDED.cleared_up_to
+                             ELSE data_connections.cleared_up_to END,
+                         requested_up_to = EXCLUDED.requested_up_to, requested_by = EXCLUDED.requested_by,
+                         target = EXCLUDED.target, updated_at = EXCLUDED.updated_at"
                 )
                 .update()
                 .await?;
