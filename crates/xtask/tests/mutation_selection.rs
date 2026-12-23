@@ -126,7 +126,7 @@ fn selection_problems(file: &str, key: &str, job: &str, all: &[(String, String)]
 }
 
 /// Every job that mutates selects its tests the same way: it names its test
-/// programs itself (`-- --lib`, `-- --test`), or it sets up the stand-in with
+/// programs itself (`--cargo-arg=--lib`, `--cargo-arg=--test=x`), or it sets up the stand-in with
 /// the one shared script, starts cargo-mutants as `cargo-mutants mutants`
 /// (`cargo mutants` sets `CARGO` back to cargo and silently drops the
 /// selection), and needs a job of its own run that makes the test map from
@@ -142,7 +142,7 @@ fn every_mutating_job_selects_its_tests_like_the_nightly() {
         let all = jobs(&text);
         for (key, job) in &all {
             let job = code(job);
-            if !mutates(&job) || job.contains(" -- --lib") || job.contains(" -- --test") {
+            if !mutates(&job) || job.contains(" --cargo-arg=--lib") || job.contains(" --cargo-arg=--test=") {
                 continue;
             }
             selecting.push(format!("{file}:{key}"));

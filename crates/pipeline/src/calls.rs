@@ -237,7 +237,8 @@ fn tokens(sql: &str) -> Vec<Token> {
     let mut touching = false;
     while !rest.is_empty() {
         let (len, token) = token(rest);
-        rest = &rest[len..];
+        // At least one character per turn, so no wrong length can loop forever.
+        rest = &rest[len.max(1)..];
         let Some(token) = token else {
             touching = false;
             continue;

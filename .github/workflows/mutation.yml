@@ -247,9 +247,11 @@ jobs:
             - name: Mutate src/zones/ in the V3 build
               env:
                   CARGO_INCREMENTAL: 1
+              # The programs as --cargo-arg: after `--` they reach only the test
+              # run, and each mutant linked every test program (#1101).
               run: >-
                   cargo mutants --package ulb-better-erp --features zone-v3 --file 'src/zones/*.rs' --no-shuffle --timeout 600
-                  -- --lib --test zones_v3 --test proxies_v3 || cargo xtask mutants-exit $?
+                  --cargo-arg=--lib --cargo-arg=--test=zones_v3 --cargo-arg=--test=proxies_v3 || cargo xtask mutants-exit $?
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: mutation-shard-v3
