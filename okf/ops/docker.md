@@ -256,10 +256,17 @@ sources:
   found or created (`first_or_create`); found 2026-12-08 when a second
   `up` failed on the unique e-mail index, test `tests/seeders.rs`.
 
-# Checks in CI (job "Image")
+# Checks in CI (jobs "Image build" and "Image")
 
 * hadolint on the `Dockerfile`, warnings fail.
-* The image is built with Buildx (GitHub Actions cache).
+* The images of both zones are built with Buildx (GitHub Actions cache)
+  side by side in the job "Image build", one runner each; `image-check`
+  runs right after the build, then the job "Image" loads both and runs
+  everything below. **[V]** 2026-12-22 (#667, PR 1028): one after the
+  other they took 34 to 51 minutes, and an image over the budget failed
+  only after 33 to 45; now both jobs take about 33 minutes. Their time
+  limits together fit the 60 minutes the merge queue waits
+  (`crates/xtask/tests/image_jobs.rs`).
 * `cargo xtask image-check` on `docker image inspect`: entry point
   `["/ulb"]`, command `["serve"]`, health check through the CLI, user
   `65532:65532`, size at most `image_bytes` of `budgets.json` (22.5 MB
@@ -268,13 +275,18 @@ sources:
   21 to 38 minutes; the budget sits just above that, so a jump such as
   debug symbols or a shell fails at once and growth by features is looked
   at every few bundles; [D] 2026-12-17: 20.51 MB with `strategy-okr`,
-  raised to 21 MB; [D] 2026-12-19: 21.54 MB with the requirement chain, raised to 22 MB; [D] 2026-12-20: 22.01 MB with the hidden-unit checks of #600, raised to 22.5 MB, PR 754). The budget is raised only with `owner-review`.
+  raised to 21 MB; [D] 2026-12-19: 21.54 MB with the requirement chain, raised to 22 MB; [D] 2026-12-20: 22.01 MB with the hidden-unit checks of #600, raised to 22.5 MB, PR 754;
+  2026-12-22: 22.7 MB, then 22.9 MB, PR 1023). The budget is raised only
+  with `owner-review`. V3 is the larger image, about 25 kB more than N
+  (22.75 MB on 2026-12-23). `image-check` warns when less than 300 kB of
+  room is left, so a raise is prepared before a pull request fails: six
+  runs failed on the budget on 2026-12-22.
 * `/bin/sh` must not start in the image; `ulb list` must answer;
   `ulb healthcheck` must fail without a server.
 * The zone V3 image is built from the same `Dockerfile` with
-  `FEATURES=zone-v3` and passes the same `image-check`. The cargo build
-  uses cache mounts for the registry and `target/`, so the second build of
-  one builder recompiles only what the feature changes.
+  `FEATURES=zone-v3` and passes the same `image-check`. On its own
+  runner it compiles every crate itself: about 8 runner minutes more than
+  after the N build, for the shorter wait.
 * `cargo xtask compose-limits`: every service of the demo configuration
   with zone V3 has a memory limit, and the sum stays within the budget;
   no read-only service gets a config or secret as inline `content` or

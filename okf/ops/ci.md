@@ -25,7 +25,8 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 | Requirement results | after "Rust lint and tests" and "E2E (Playwright)": `cargo xtask requirement-results` reads the libtest output of the Rust tests and the Playwright JSON reports of the N and V3 runs; every `test` criterion needs a test with its current tag that ran green, a red tagged test fails ([acceptance](/requirements/acceptance.md)) |
 | Migrations (upgrade from the last release) | MIG-05: the binary of the newest CalVer tag migrates and seeds a database, this code's `migrate:safe` upgrades it, a second run finds nothing, seed again, `/up` answers; a notice and nothing else while there is no tag ([migrations](/ops/migrations.md)) |
 | Mutation (changed lines) | merge queue only: `cargo mutants --in-diff` on the Rust lines of the merge group (without `src/zones/`) with the nightly's test selection per mutant; job `mutation-map` (15 minutes) makes the test map of the merge group and sets one shard per 12 mutants, at most 8, then the shards (40 minutes) run with `.github/scripts/mutation-select.sh`, the setup the nightly shares; a missed mutant fails the entry, a timeout does not (`cargo xtask mutants-exit --missed-fails`) |
-| Image | hadolint, Buildx build of the scratch image, `cargo xtask image-check` (CLI entry point, non-root, health check, size budget in `budgets.json`), no shell in the image, Trivy on image and repository, CycloneDX SBOM as artifact, for the zone V3 image (`--build-arg FEATURES=zone-v3`) the same `image-check`, no-shell and Trivy checks (the SBOM covers the N image), `cargo xtask compose-limits`, `cargo xtask compose-zones` and `cargo xtask compose-secrets` on the configuration with both zones, `cargo xtask compose-hardening` on every Compose file in every profile, Compose smoke (minimal, demo twice, each with the live smoke through the proxy), zone V3 smoke: N's network reaches nothing of V3, a forged `X-Forwarded-For` gets `403` through the proxy and at the app ([image and Compose](/ops/docker.md)) |
+| Image build | one job per zone (N, and V3 with `--build-arg FEATURES=zone-v3`), side by side: Buildx build of the scratch image, then at once `cargo xtask image-check` (CLI entry point, non-root, health check, size budget in `budgets.json`, a warning below 300 kB of room); hands the image to "Image" |
+| Image | needs "Image build"; hadolint, no shell in the image, Trivy on image and repository, CycloneDX SBOM as artifact, for the zone V3 image the same no-shell and Trivy checks (the SBOM covers the N image), `cargo xtask compose-limits`, `cargo xtask compose-zones` and `cargo xtask compose-secrets` on the configuration with both zones, `cargo xtask compose-hardening` on every Compose file in every profile, Compose smoke (minimal, demo twice, each with the live smoke through the proxy), zone V3 smoke: N's network reaches nothing of V3, a forged `X-Forwarded-For` gets `403` through the proxy and at the app ([image and Compose](/ops/docker.md)) |
 | Merge conflicts | pull requests only: `cargo xtask conflicts`, pairwise with the other open pull requests ([merge conflicts](/ops/merge-conflicts.md)) |
 | Secrets and dependencies | gitleaks on the PR's own commits (whole history on push), `cargo deny check advisories bans sources licenses`; **[D]** licence policy (#183): only permissive licences in `[licenses] allow` of `deny.toml` (public repository under MIT, the image ships the binary), copyleft only as an exception with its reason (`[[licenses.exceptions]]` for crates, `npm-licenses.txt` for npm) |
 
@@ -155,7 +156,13 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
     `--test`); a program that failed or left no profile runs for every
     mutant of its package. Every mutant is still tested every night; only
     programs that cannot notice it are left out, so build and test shrink
-    together. Not seen by coverage: code evaluated at compile time and doc
+    together. `test-map` checks this against the list of mutants (#758,
+    PR 1033, `crates/xtask/src/mutation/covered.rs`), here and in the merge
+    queue: it fails when tests execute a mutant's function but none of its
+    own package does (the shards never start those; add a unit test there),
+    or when no program left coverage, and names the functions no test
+    executes. "0s test" at a missed mutant of a small crate is rounding:
+    its unit tests ran. Not seen by coverage: code evaluated at compile time and doc
     tests; for those, Saturday night (`'13 23 * * 6'`, `'23 21 * * 6'` until 2026-12-16) and a run with
     `full` test without selection, in 64 shards; selected nights use 24.
     First selected run (2026-12-15, by hand, 16 shards): test map 7
