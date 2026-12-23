@@ -10,6 +10,7 @@ use ulb_bundle_board::cells::{Cell, DEFAULT_LANE, Lane, cell_at};
 use ulb_bundle_board::queue::{Ranked, queue_order};
 use ulb_bundle_board::{self as rules, Column, Part, Wip};
 
+use super::definition::{Shaped, definition_of, shape, sync_columns};
 use super::{Board, BoardCard, BoardCell, BoardColumn, BoardLane};
 use crate::bundles::gitlab_sync::ITEMS_WRITE;
 use crate::bundles::gitlab_sync::items::PREFIX;
@@ -62,30 +63,37 @@ pub async fn ensure(space: &Space) -> laravel::Result<Board> {
 
 /// Locks `board` until the transaction ends and raises its version: the
 /// writers of one board run one after the other, so a WIP limit holds.
+/// Returns the board as it stands under the lock.
 ///
 /// # Errors
 ///
 /// A database error.
-pub async fn lock(board: &Board) -> laravel::Result<i64> {
+pub async fn lock(board: &Board) -> laravel::Result<Board> {
     let id = board.id.cast_signed();
     let version: Option<i64> = db::query!("UPDATE boards SET version = version + 1 WHERE id = {id} RETURNING version")
         .scalar()
         .await?;
-    version.ok_or_else(|| laravel::abort_with(500, "the board is gone"))
+    version.ok_or_else(|| laravel::abort_with(500, "the board is gone"))?;
+    Board::first_where(Board::id.eq(board.id))
+        .await?
+        .ok_or_else(|| laravel::abort_with(500, "the board is gone"))
 }
 
-/// The columns of `board`, in order.
+/// The free columns of `board` (not derived from fields), in order.
 ///
 /// # Errors
 ///
 /// A database error.
 pub async fn columns_of(board: &Board) -> laravel::Result<Vec<BoardColumn>> {
-    BoardColumn::query()
+    Ok(BoardColumn::query()
         .filter(BoardColumn::board_id.eq(board.id))
         .order_by(BoardColumn::position)
         .order_by(BoardColumn::id)
         .get()
-        .await
+        .await?
+        .into_iter()
+        .filter(|column| column.value_key.is_none())
+        .collect())
 }
 
 /// The rule's view of a stored column.
@@ -201,23 +209,47 @@ pub async fn store_lanes(
 /// cells by index, with the stored rows beside them.
 #[derive(Debug, Clone)]
 pub struct Layout {
+    /// The active columns: the free ones, or on an axis the derived ones.
     pub columns: Vec<BoardColumn>,
+    /// Per column: in the axis subset (always for free columns).
+    pub selected: Vec<bool>,
     pub lanes: Vec<BoardLane>,
     /// Merged cells that still form a valid rectangle, with their row.
     pub cells: Vec<(BoardCell, Cell)>,
 }
 
 impl Layout {
-    /// Loads the layout of `board`. A merged cell that no longer fits
-    /// (its lanes or columns were reordered into an overlap or a mix of
-    /// open and done) is left out; [`prune_cells`] removes it on the next
-    /// change.
+    /// Loads the layout of `board` with the free columns, or with the
+    /// derived columns of `active` (stored keys in board order, and whether
+    /// each is selected). A merged cell over columns not active stays
+    /// dormant; one that no longer fits (its lanes or columns were
+    /// reordered into an overlap or a mix of open and done) is left out,
+    /// and [`prune_cells`] removes it on the next change.
     ///
     /// # Errors
     ///
     /// A database error.
-    pub async fn load(board: &Board) -> laravel::Result<Self> {
-        let columns = columns_of(board).await?;
+    pub async fn load(board: &Board, active: Option<&[(String, bool)]>) -> laravel::Result<Self> {
+        let (columns, selected) = match active {
+            None => {
+                let columns = columns_of(board).await?;
+                let selected = vec![true; columns.len()];
+                (columns, selected)
+            }
+            Some(keys) => {
+                let rows = BoardColumn::query()
+                    .filter(BoardColumn::board_id.eq(board.id))
+                    .get()
+                    .await?;
+                keys.iter()
+                    .filter_map(|(key, selected)| {
+                        rows.iter()
+                            .find(|row| row.value_key.as_deref() == Some(key.as_str()))
+                            .map(|row| (row.clone(), *selected))
+                    })
+                    .unzip()
+            }
+        };
         let lanes = BoardLane::query()
             .filter(BoardLane::board_id.eq(board.id))
             .order_by(BoardLane::position)
@@ -243,7 +275,12 @@ impl Layout {
                 cells.push((row, cell));
             }
         }
-        Ok(Self { columns, lanes, cells })
+        Ok(Self {
+            columns,
+            selected,
+            lanes,
+            cells,
+        })
     }
 
     /// The rule's view of the columns.
@@ -274,35 +311,67 @@ fn rule_cell(row: &BoardCell, lanes: &[BoardLane], columns: &[BoardColumn]) -> O
     })
 }
 
-/// Removes the merged cells of `board` that [`Layout::load`] leaves out.
+/// Removes the merged cells of `board` that `layout` leaves out although
+/// all their corners are active; cells over inactive columns stay dormant.
 ///
 /// # Errors
 ///
 /// A database error.
-pub async fn prune_cells(board: &Board) -> laravel::Result<()> {
-    let layout = Layout::load(board).await?;
+pub async fn prune_cells(board: &Board, layout: &Layout) -> laravel::Result<()> {
     let valid: Vec<u64> = layout.cells.iter().map(|(row, _)| row.id).collect();
     let all = BoardCell::query()
         .filter(BoardCell::board_id.eq(board.id))
         .get()
         .await?;
-    for row in all.into_iter().filter(|row| !valid.contains(&row.id)) {
+    for row in all
+        .into_iter()
+        .filter(|row| !valid.contains(&row.id) && rule_cell(row, &layout.lanes, &layout.columns).is_some())
+    {
         BoardCell::query().filter(BoardCell::id.eq(row.id)).delete().await?;
     }
     Ok(())
 }
 
-/// Replaces the merged cells of `board` with `cells`, checked against
-/// `layout`.
+/// The layout of `board` (as stored now) with its cards shaped by its
+/// definition: derived columns are made or renamed first.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn layout_of(board: &Board, space: &Space) -> laravel::Result<(Layout, Shaped)> {
+    let shaped = shape(&definition_of(board), space.team_id, items_of(space).await?).await?;
+    let active = match &shaped.derived {
+        Some(derived) => {
+            let keys = sync_columns(board, derived).await?;
+            Some(
+                keys.into_iter()
+                    .zip(derived.iter().map(|column| column.selected))
+                    .collect::<Vec<_>>(),
+            )
+        }
+        None => None,
+    };
+    let layout = Layout::load(board, active.as_deref()).await?;
+    Ok((layout, shaped))
+}
+
+/// Replaces the merged cells of `board` over the columns of `layout` with
+/// `cells`, checked against it; dormant cells over other columns stay.
 ///
 /// # Errors
 ///
 /// A database error.
 pub async fn store_cells(board: &Board, layout: &Layout, cells: &[Cell]) -> laravel::Result<()> {
-    BoardCell::query()
+    let stored = BoardCell::query()
         .filter(BoardCell::board_id.eq(board.id))
-        .delete()
+        .get()
         .await?;
+    for row in stored
+        .iter()
+        .filter(|row| rule_cell(row, &layout.lanes, &layout.columns).is_some())
+    {
+        BoardCell::query().filter(BoardCell::id.eq(row.id)).delete().await?;
+    }
     for cell in cells {
         laravel::model::create!(BoardCell {
             board_id: board.id,
@@ -316,6 +385,41 @@ pub async fn store_cells(board: &Board, layout: &Layout, cells: &[Cell]) -> lara
         .await?;
     }
     Ok(())
+}
+
+/// Where each card stands, and on an axis the other columns a card with
+/// several values stands in too (same lane, sub-column "in Arbeit").
+#[derive(Debug, Clone, Default)]
+pub struct Placements {
+    pub places: BTreeMap<u64, Place>,
+    pub also: BTreeMap<u64, Vec<usize>>,
+}
+
+impl Placements {
+    /// The cards in column `column` besides `except`, counting copies.
+    #[must_use]
+    pub fn in_column(&self, column: usize, except: u64) -> usize {
+        self.places
+            .iter()
+            .filter(|(id, place)| **id != except && place.column == column)
+            .count()
+            + self
+                .also
+                .iter()
+                .filter(|(id, columns)| **id != except && columns.contains(&column))
+                .count()
+    }
+
+    /// Every column the card `id` stands in.
+    #[must_use]
+    pub fn columns_of(&self, id: u64) -> Vec<usize> {
+        self.places
+            .get(&id)
+            .map(|place| place.column)
+            .into_iter()
+            .chain(self.also.get(&id).into_iter().flatten().copied())
+            .collect()
+    }
 }
 
 /// Where a card stands: lane, column (indices) and part.
@@ -338,6 +442,8 @@ pub struct CardView {
     pub blocked: bool,
     /// Ticked and all entries of the work item's checklist (WI-07).
     pub checklist: [usize; 2],
+    /// In how many columns the card stands (a field with several values, #219).
+    pub copies: usize,
 }
 
 /// One part of a field or merged cell with its cards.
@@ -367,6 +473,10 @@ pub struct ColumnView {
     pub wip: String,
     pub over: bool,
     pub parts: Vec<PartHead>,
+    /// Derived from field values (#219): not set up by hand.
+    pub derived: bool,
+    /// In the axis subset; `false` marks a value outside it ("nicht ausgewählt").
+    pub selected: bool,
 }
 
 /// The field of a lane in one column, unless a merged cell covers it.
@@ -413,6 +523,10 @@ pub struct CellView {
 pub struct BoardView {
     pub space: SpaceRef,
     pub version: i64,
+    /// The version of the board's definition (#219), 0 before the first.
+    pub definition_version: i32,
+    /// The labels of the column axis fields; empty for free columns.
+    pub axis: Vec<&'static str>,
     pub columns: Vec<ColumnView>,
     pub lanes: Vec<LaneView>,
     pub cells: Vec<CellView>,
@@ -434,7 +548,8 @@ pub struct SpaceRef {
 /// # Errors
 ///
 /// A database error.
-pub async fn placements(layout: &Layout, items: &[WorkItem]) -> laravel::Result<BTreeMap<u64, Place>> {
+pub async fn placements(layout: &Layout, shaped: &Shaped) -> laravel::Result<Placements> {
+    let items = &shaped.items;
     let ids: Vec<u64> = items.iter().map(|item| item.id).collect();
     let stored: BTreeMap<u64, BoardCard> = if ids.is_empty() {
         BTreeMap::new()
@@ -447,21 +562,51 @@ pub async fn placements(layout: &Layout, items: &[WorkItem]) -> laravel::Result<
             .map(|card| (card.work_item_id, card))
             .collect()
     };
+    let keys: Vec<Option<String>> = layout.columns.iter().map(|column| column.value_key.clone()).collect();
     let rule_columns = layout.rule_columns();
     let rule_cells = layout.rule_cells();
-    let mut places = BTreeMap::new();
+    let mut placed = Placements::default();
     for item in items {
         let card = stored.get(&item.id);
         let at = card.and_then(|card| {
             let index = layout.columns.iter().position(|column| column.id == card.column_id)?;
             Some((index, Part::parse(&card.part).unwrap_or(Part::Doing)))
         });
-        let state = match card {
-            Some(card) if item.sync_state == "pending" => card.state.as_str(),
-            _ => item.state.as_str(),
-        };
-        let Some((column, part)) = rules::place(&rule_columns, state, at) else {
-            continue;
+        let (column, part) = if shaped.derived.is_some() {
+            // On an axis the values place the card: in every column of a key it has.
+            let mut columns: Vec<usize> = shaped
+                .keys
+                .get(&item.id)
+                .into_iter()
+                .flatten()
+                .filter_map(|key| {
+                    let text = super::definition::key_text(key);
+                    keys.iter().position(|stored| stored.as_deref() == Some(text.as_str()))
+                })
+                .collect();
+            columns.dedup();
+            let Some(&first) = columns.first() else {
+                continue;
+            };
+            let column = at.map_or(
+                first,
+                |(stored, _)| if columns.contains(&stored) { stored } else { first },
+            );
+            columns.retain(|other| *other != column);
+            if !columns.is_empty() {
+                placed.also.insert(item.id, columns);
+            }
+            // Value columns are made without sub-columns and cannot be split.
+            (column, Part::Doing)
+        } else {
+            let state = match card {
+                Some(card) if item.sync_state == "pending" => card.state.as_str(),
+                _ => item.state.as_str(),
+            };
+            let Some(place) = rules::place(&rule_columns, state, at) else {
+                continue;
+            };
+            place
         };
         let lane = card
             .and_then(|card| card.lane_id)
@@ -470,7 +615,7 @@ pub async fn placements(layout: &Layout, items: &[WorkItem]) -> laravel::Result<
         let (lane, column) =
             cell_at(&rule_cells, lane, column).map_or((lane, column), |index| rule_cells[index].anchor());
         let rank = card.and_then(|card| card.rank);
-        places.insert(
+        placed.places.insert(
             item.id,
             Place {
                 lane,
@@ -480,7 +625,7 @@ pub async fn placements(layout: &Layout, items: &[WorkItem]) -> laravel::Result<
             },
         );
     }
-    Ok(places)
+    Ok(placed)
 }
 
 /// The newest work items of `space`'s team, at most [`rules::CARDS`].
@@ -546,9 +691,10 @@ fn slot(parts: &[PartView], part: Part) -> usize {
 /// A database error.
 pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
     let board = ensure(space).await?;
-    let layout = Layout::load(&board).await?;
-    let items = items_of(space).await?;
-    let places = placements(&layout, &items).await?;
+    let (layout, shaped) = layout_of(&board, space).await?;
+    let placed = placements(&layout, &shaped).await?;
+    let places = &placed.places;
+    let items = shaped.items;
     let ids: Vec<u64> = items.iter().map(|item| item.id).collect();
     let blocked = crate::bundles::work_items::links::blocked_among(&ids).await?;
     let checklists = checklists_of(&items).await?;
@@ -598,31 +744,39 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
         let Some(&place) = places.get(&item.id) else {
             continue;
         };
+        let also = placed.also.get(&item.id).cloned().unwrap_or_default();
         let card = CardView {
             id: item.id,
             blocked: blocked.contains(&item.id),
             checklist: checklists.get(&item.id).copied().unwrap_or_default(),
+            copies: 1 + also.len(),
             title: item.title,
             state: item.state,
             sync_state: item.sync_state,
         };
-        if let Some(count) = column_counts.get_mut(place.column) {
-            *count += 1;
-        }
         if let Some(lane) = lanes.get_mut(place.lane) {
             lane.count += 1;
         }
-        let parts = match cell_at(&rule_cells, place.lane, place.column) {
-            Some(index) => cells.get_mut(index).map(|cell| &mut cell.parts),
-            None => lanes
-                .get_mut(place.lane)
-                .and_then(|lane| lane.fields.get_mut(place.column))
-                .map(|field| &mut field.parts),
-        };
-        if let Some(parts) = parts {
-            let at = slot(parts, place.part);
-            if let Some(target) = parts.get_mut(at) {
-                target.cards.push(card);
+        let spots =
+            std::iter::once((place.column, place.part)).chain(also.into_iter().map(|column| (column, Part::Doing)));
+        for (column, part) in spots {
+            if let Some(count) = column_counts.get_mut(column) {
+                *count += 1;
+            }
+            let parts = match cell_at(&rule_cells, place.lane, column) {
+                Some(index) => cells.get_mut(index).map(|cell| &mut cell.parts),
+                None => lanes
+                    .get_mut(place.lane)
+                    .and_then(|lane| lane.fields.get_mut(column))
+                    .map(|field| &mut field.parts),
+            };
+            if let Some(parts) = parts {
+                let at = slot(parts, part);
+                if let Some(target) = parts.get_mut(at)
+                    && !target.cards.iter().any(|shown| shown.id == card.id)
+                {
+                    target.cards.push(card.clone());
+                }
             }
         }
     }
@@ -660,7 +814,8 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
         .iter()
         .zip(&rule_columns)
         .zip(column_counts)
-        .map(|((stored, rule), count)| {
+        .zip(&layout.selected)
+        .map(|(((stored, rule), count), selected)| {
             let wip = Wip {
                 count,
                 limit: rule.wip_limit,
@@ -674,6 +829,8 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
                 count,
                 wip: wip.label(),
                 over: wip.over(),
+                derived: stored.value_key.is_some(),
+                selected: *selected,
                 parts: rule
                     .parts()
                     .iter()
@@ -691,6 +848,16 @@ pub async fn view(user: &User, space: &Space) -> laravel::Result<BoardView> {
             name: space.name.clone(),
         },
         version: board.version,
+        definition_version: board.definition_version,
+        axis: definition_of(&board)
+            .axis
+            .map(|axis| {
+                axis.fields
+                    .iter()
+                    .filter_map(|key| crate::registry::fields::field(key).map(|field| field.label))
+                    .collect()
+            })
+            .unwrap_or_default(),
         columns,
         lanes,
         cells,
@@ -706,10 +873,11 @@ async fn progress(space_id: u64) -> laravel::Result<crate::registry::tallies::Ta
     let Some(space) = Space::find(space_id).await? else {
         return Ok(crate::registry::tallies::Tally::default());
     };
-    let layout = Layout::load(&ensure(&space).await?).await?;
-    let items = items_of(&space).await?;
-    let places = placements(&layout, &items).await?;
-    let done = places
+    let (layout, shaped) = layout_of(&ensure(&space).await?, &space).await?;
+    let items = &shaped.items;
+    let placed = placements(&layout, &shaped).await?;
+    let done = placed
+        .places
         .values()
         .filter(|place| layout.columns.get(place.column).is_some_and(|column| column.done))
         .count();

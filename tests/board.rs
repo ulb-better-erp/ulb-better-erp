@@ -380,7 +380,9 @@ async fn moving_needs_the_write_right_a_known_column_and_gitlab_for_a_state_chan
     .await?;
     let other_board = create!(Board {
         space_id: other_space.id,
-        version: 1_i64
+        version: 1_i64,
+        definition: None,
+        definition_version: 0
     })
     .await?;
     let foreign = create!(BoardColumn {
@@ -389,7 +391,8 @@ async fn moving_needs_the_write_right_a_known_column_and_gitlab_for_a_state_chan
         name: "Fremd",
         wip_limit: None,
         split: false,
-        done: false
+        done: false,
+        value_key: None
     })
     .await?;
     let (status, _) = move_card(&app, &org.lead, &org.open, foreign.id, "doing").await;
@@ -958,5 +961,396 @@ async fn a_card_ranked_without_a_row_keeps_its_own_state(app: Application) -> la
             .await?
             .expect("the ranked card has a row");
     assert_eq!((stored.state.as_str(), stored.rank), ("opened", Some(2)));
+    Ok(())
+}
+
+fn column_names(board: &Value) -> Vec<(String, bool)> {
+    board["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .map(|column| {
+            (
+                column["name"].as_str().unwrap_or_default().to_owned(),
+                column["selected"].as_bool().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+async fn define(app: &Application, user: &User, space: &Space, definition: Value) -> (u16, Value) {
+    let mut input = definition;
+    input["space_id"] = json!(space.id);
+    doors::rest(app, user, command("board.definition.update"), &input).await
+}
+
+async fn block(from: &WorkItem, to: &WorkItem) -> laravel::Result<()> {
+    create!(app::bundles::work_items::WorkItemLink {
+        from_item_id: from.id,
+        to_item_id: to.id,
+        kind: "blocks"
+    })
+    .await?;
+    Ok(())
+}
+
+async fn measure(title: &str, items: &[&WorkItem]) -> laravel::Result<()> {
+    let made = create!(app::bundles::work_items::Measure { title: title }).await?;
+    for item in items {
+        create!(app::bundles::work_items::MeasurePart {
+            measure_id: made.id,
+            work_item_id: item.id,
+            org_unit_id: item.org_unit_id,
+            forecast_on: None
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_board_takes_its_columns_from_fields_in_versions_req_brf_01_1_d8f8(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let (status, shown) = both(
+        &app,
+        &org.member,
+        "board.definition.show",
+        &json!({ "space_id": org.space.id }),
+    )
+    .await;
+    assert_eq!((status, shown["version"].as_i64()), (200, Some(0)));
+    let blockers = shown["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .find(|field| field["key"] == "work_items.blockers")
+        .cloned()
+        .expect("the work items register their blockers");
+    assert_eq!(blockers["multi"], json!(true));
+    let state = json!({ "axis": { "fields": ["work_items.state"] } });
+    for (user, expected) in [(&org.member, 403), (&org.stranger, 404)] {
+        let mut input = state.clone();
+        input["space_id"] = json!(org.space.id);
+        let (status, _) = both(&app, user, "board.definition.update", &input).await;
+        assert_eq!(status, expected);
+    }
+    let (status, shown) = define(&app, &org.lead, &org.space, state).await;
+    assert_eq!(status, 200, "{shown}");
+    assert_eq!(
+        layout(&shown),
+        [
+            ("Offen".to_owned(), vec![vec![org.second.id, org.open.id]]),
+            ("Erledigt".to_owned(), vec![vec![org.closed.id]]),
+            ("Ohne Wert".to_owned(), vec![vec![]]),
+        ]
+    );
+    assert_eq!(
+        (shown["definition_version"].as_i64(), &shown["axis"]),
+        (Some(1), &json!(["Status"]))
+    );
+    assert_eq!(shown["columns"][0]["derived"], json!(true));
+    // A tuple shows only the tuples that occur; set through MCP this time.
+    let (status, shown) = doors::tool(
+        &app,
+        &org.lead,
+        command("board.definition.update"),
+        &json!({ "space_id": org.space.id, "axis": { "fields": ["work_items.state", "work_items.blocked"] } }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    assert_eq!(
+        column_names(&shown),
+        [
+            ("Offen · Nicht blockiert".to_owned(), true),
+            ("Erledigt · Nicht blockiert".to_owned(), true)
+        ]
+    );
+    // Several values: a card stands in each of their columns.
+    block(&org.second, &org.open).await?;
+    block(&org.closed, &org.open).await?;
+    let (_, shown) = define(
+        &app,
+        &org.lead,
+        &org.space,
+        json!({ "axis": { "fields": ["work_items.blockers"] } }),
+    )
+    .await;
+    let (by_second, by_closed) = (
+        format!("WI-{} Normdaten", org.second.id),
+        format!("WI-{} Altlast", org.closed.id),
+    );
+    let mut expected = vec![
+        (by_second.clone(), vec![vec![org.open.id]]),
+        (by_closed.clone(), vec![vec![org.open.id]]),
+    ];
+    expected.sort_by_key(|(name, _)| name.clone());
+    expected.push(("Ohne Wert".to_owned(), vec![vec![org.second.id, org.closed.id]]));
+    let mut got = layout(&shown);
+    got[..2].sort_by_key(|(name, _)| name.clone());
+    assert_eq!(got, expected);
+    assert_eq!(
+        shown["lanes"][0]["fields"][0]["parts"][0]["cards"][0]["copies"],
+        json!(2)
+    );
+    // A new value adds its column at once, without editing the board.
+    measure("Umzug", &[&org.open]).await?;
+    let (_, shown) = define(
+        &app,
+        &org.lead,
+        &org.space,
+        json!({ "axis": { "fields": ["work_items.measure"] } }),
+    )
+    .await;
+    assert_eq!(
+        column_names(&shown)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        ["Umzug", "Ohne Wert"]
+    );
+    measure("Neu", &[&org.second]).await?;
+    let names: Vec<String> = column_names(&board(&app, &org.lead, &org.space).await)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["Umzug", "Neu", "Ohne Wert"]);
+    // On an axis cards keep their columns; the hand-made columns cannot be edited meanwhile.
+    let shown = board(&app, &org.lead, &org.space).await;
+    let (status, answer) = move_card(&app, &org.lead, &org.closed, column_id(&shown, "Umzug"), "doing").await;
+    assert_eq!(status, 409, "{answer}");
+    let (status, _) = move_card(&app, &org.lead, &org.open, column_id(&shown, "Umzug"), "doing").await;
+    assert_eq!(status, 200, "a card may move to a column it stands in");
+    assert_eq!(OutboxEntry::query().count().await?, 0, "no state change on an axis");
+    let (status, _) = both(
+        &app,
+        &org.lead,
+        "board.columns.update",
+        &json!({ "space_id": org.space.id, "columns": [{ "name": "A" }, { "name": "B", "done": true }] }),
+    )
+    .await;
+    assert_eq!(status, 422);
+    // Without an axis the columns set up by hand come back, with their cards.
+    let (_, shown) = define(&app, &org.lead, &org.space, json!({ "axis": null })).await;
+    assert_eq!(
+        column_names(&shown)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        ["Bereit", "In Arbeit", "Erledigt"]
+    );
+    let (_, shown) = both(
+        &app,
+        &org.lead,
+        "board.definition.show",
+        &json!({ "space_id": org.space.id }),
+    )
+    .await;
+    assert_eq!(
+        (shown["version"].as_i64(), shown["history"].as_array().map(Vec::len)),
+        (Some(5), Some(5))
+    );
+    assert_eq!(shown["definition"], json!({ "axis": null, "filter": [] }));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_subset_marks_other_values_and_definitions_are_bounded_req_brf_03_1_d05a(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    let (status, shown) = define(
+        &app,
+        &org.lead,
+        &org.space,
+        json!({ "axis": { "fields": ["work_items.state"], "mode": "manual", "subset": [["closed"]] } }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    assert_eq!(
+        column_names(&shown),
+        [("Erledigt".to_owned(), true), ("Offen".to_owned(), false)],
+        "a value outside the subset is marked, its cards never hidden"
+    );
+    assert_eq!(layout(&shown)[1].1, vec![vec![org.second.id, org.open.id]]);
+    // A filter keeps cards out, also on hand-made columns.
+    let (_, shown) = define(
+        &app,
+        &org.lead,
+        &org.space,
+        json!({ "filter": [{ "field": "work_items.state", "values": ["opened", null] }] }),
+    )
+    .await;
+    let shown_ids: Vec<u64> = layout(&shown)
+        .into_iter()
+        .flat_map(|(_, parts)| parts.into_iter().flatten())
+        .collect();
+    assert_eq!(shown_ids, [org.second.id, org.open.id]);
+    let eleven: Vec<Value> = (0..11)
+        .map(|_| json!({ "field": "work_items.state", "values": ["opened"] }))
+        .collect();
+    for (definition, message) in [
+        (
+            json!({ "axis": { "fields": ["owner"] } }),
+            "Das Feld „owner“ gibt es nicht.",
+        ),
+        (
+            json!({ "axis": { "fields": [] } }),
+            "Das Feld „axis.fields“ hat mindestens 1 Einträge.",
+        ),
+        (
+            json!({ "axis": { "fields": ["work_items.state"], "mode": "manual", "subset": [["opened", "x"]] } }),
+            "Die Auswahl der Spalten passt nicht zu den Feldern der Achse.",
+        ),
+        (
+            json!({ "filter": eleven }),
+            "Das Feld „filter“ hat höchstens 10 Einträge.",
+        ),
+    ] {
+        let mut input = definition;
+        input["space_id"] = json!(org.space.id);
+        let (status, answer) = both(&app, &org.lead, "board.definition.update", &input).await;
+        assert_eq!((status, answer["message"].as_str()), (422, Some(message)));
+    }
+    let (_, shown) = both(
+        &app,
+        &org.lead,
+        "board.definition.show",
+        &json!({ "space_id": org.space.id }),
+    )
+    .await;
+    assert_eq!(
+        shown["version"].as_i64(),
+        Some(2),
+        "a refused definition makes no version"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_value_adds_its_column_and_several_values_copy_the_card_req_brf_04_1_f9f2(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    // Several values: a card stands in each of their columns, marked as a copy.
+    block(&org.second, &org.open).await?;
+    block(&org.closed, &org.open).await?;
+    let (status, shown) = define(
+        &app,
+        &org.lead,
+        &org.space,
+        json!({ "axis": { "fields": ["work_items.blockers"] } }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    let mut got = layout(&shown);
+    got[..2].sort_by_key(|(name, _)| name.clone());
+    let mut expected = vec![
+        (format!("WI-{} Normdaten", org.second.id), vec![vec![org.open.id]]),
+        (format!("WI-{} Altlast", org.closed.id), vec![vec![org.open.id]]),
+    ];
+    expected.sort_by_key(|(name, _)| name.clone());
+    expected.push(("Ohne Wert".to_owned(), vec![vec![org.second.id, org.closed.id]]));
+    assert_eq!(got, expected);
+    assert_eq!(
+        shown["lanes"][0]["fields"][0]["parts"][0]["cards"][0]["copies"],
+        json!(2)
+    );
+    // A new value adds its column at once, without editing the board.
+    measure("Umzug", &[&org.open]).await?;
+    define(
+        &app,
+        &org.lead,
+        &org.space,
+        json!({ "axis": { "fields": ["work_items.measure"] } }),
+    )
+    .await;
+    measure("Neu", &[&org.second]).await?;
+    let names: Vec<String> = column_names(&board(&app, &org.lead, &org.space).await)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["Umzug", "Neu", "Ohne Wert"]);
+    let (_, shown) = both(
+        &app,
+        &org.lead,
+        "board.definition.show",
+        &json!({ "space_id": org.space.id }),
+    )
+    .await;
+    assert_eq!(
+        shown["version"].as_i64(),
+        Some(2),
+        "the new column needed no new version"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_definition_over_100_columns_is_refused_with_the_reason_req_brf_04_2_6ee5(
+    app: Application,
+) -> laravel::Result<()> {
+    let org = org().await?;
+    // Over 100 columns: refused with the reason.
+    for n in 0..100 {
+        let blocker = item(&org.team, &format!("Blocker {n}"), "opened", true).await?;
+        block(&blocker, &org.open).await?;
+    }
+    let (status, answer) = define(
+        &app,
+        &org.lead,
+        &org.space,
+        json!({ "axis": { "fields": ["work_items.blockers"] } }),
+    )
+    .await;
+    assert_eq!(status, 422);
+    assert_eq!(
+        answer["message"].as_str(),
+        Some("Das Board hätte 101 Spalten; erlaubt sind höchstens 100. Wählen Sie weniger Werte oder Felder.")
+    );
+    let (_, shown) = both(
+        &app,
+        &org.lead,
+        "board.definition.show",
+        &json!({ "space_id": org.space.id }),
+    )
+    .await;
+    assert_eq!(
+        shown["version"].as_i64(),
+        Some(0),
+        "a refused definition makes no version"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn showing_a_field_board_again_writes_no_unchanged_column(app: Application) -> laravel::Result<()> {
+    let org = org().await?;
+    let (status, shown) = define(
+        &app,
+        &org.lead,
+        &org.space,
+        json!({ "axis": { "fields": ["work_items.state"] } }),
+    )
+    .await;
+    assert_eq!(status, 200, "{shown}");
+    board(&app, &org.lead, &org.space).await;
+    laravel::db::query!("UPDATE board_columns SET updated_at = TIMESTAMP '2000-01-01' WHERE value_key IS NOT NULL")
+        .statement()
+        .await?;
+    board(&app, &org.lead, &org.space).await;
+    let written: Option<i64> = laravel::db::query!(
+        "SELECT count(*) FROM board_columns WHERE value_key IS NOT NULL AND updated_at <> TIMESTAMP '2000-01-01'"
+    )
+    .scalar()
+    .await?;
+    let derived: Option<i64> = laravel::db::query!("SELECT count(*) FROM board_columns WHERE value_key IS NOT NULL")
+        .scalar()
+        .await?;
+    assert!(derived.unwrap_or_default() > 1, "the field board has derived columns");
+    assert_eq!(
+        written,
+        Some(0),
+        "a column already named and placed is not written again"
+    );
     Ok(())
 }

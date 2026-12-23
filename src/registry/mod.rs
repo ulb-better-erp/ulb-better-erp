@@ -14,6 +14,7 @@
 mod commands;
 mod console;
 pub mod demo;
+pub mod fields;
 mod gate;
 pub mod limit;
 mod mcp;
