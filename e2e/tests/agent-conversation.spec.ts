@@ -10,7 +10,7 @@ test.beforeAll(() => {
     cli(['org:join', account().email, 'Team 1.1.1', '--manages']);
 });
 
-test('the chat app reaches the private conversation with the agent and keeps what was written @CHT-09.2:c4a1', async ({
+test('the chat app reaches the private conversation with the agent and keeps what was written @CHT-09.2:5eff', async ({
     page,
 }) => {
     await page.goto('/chat-app/start');
@@ -30,7 +30,7 @@ test('the chat app reaches the private conversation with the agent and keeps wha
     expect(shown.messages.some((message) => message.body === text && !message.from_agent)).toBe(true);
 });
 
-test('the conversation can be deleted after a confirmation @CHT-09.2:0b7e', async ({ page }) => {
+test('the conversation can be deleted after a confirmation @CHT-09.2:5eff', async ({ page }) => {
     await page.goto('/chat-app/start');
     await page.getByRole('button', { name: 'Agent' }).click();
     await page.getByRole('textbox', { name: 'Nachricht an den Agenten' }).fill('Zum Löschen');
