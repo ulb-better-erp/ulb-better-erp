@@ -748,12 +748,20 @@ async fn the_catalog_entry_class_is_the_floor_of_a_bound_source(app: Application
     .await;
     assert_eq!((status, shown["class"].as_str()), (200, Some("V2")), "{shown}");
 
-    // With the entry at V1 too, the source stays V1.
+    // With the entry at V1 too, the source stays V1, also as shown.
     service_with_entry(BOUND_SERVICE, "V1", "V1", &org.team).await;
     assert_eq!(
         gold_schema(&deployed(&app, &second).await, "entry", "gold_entry"),
         "gold_v1"
     );
+    let (status, shown) = doors::rest(
+        &app,
+        &author,
+        command("bi_platform.pipelines.show"),
+        &json!({ "key": "entry" }),
+    )
+    .await;
+    assert_eq!((status, shown["class"].as_str()), (200, Some("V1")), "{shown}");
 }
 
 /// A floored source beside a higher one: the floor raises its own
