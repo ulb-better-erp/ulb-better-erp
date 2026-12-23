@@ -75,4 +75,3 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 | SLC-06 | Verträge und Lieferanten am Dienst (whole requirement, split into criteria when its slice is built) | gap #684 |
 | SLC-07 | Service-Review und Verbesserungsregister (whole requirement, split into criteria when its slice is built) | gap #685 |
 | SLC-08 | Stilllegung eines Dienstes (whole requirement, split into criteria when its slice is built) | gap #686 |
-| SLC-09 | Rollen und Stakeholder-Beteiligung je Phase (whole requirement, split into criteria when its slice is built) | gap #709 |
