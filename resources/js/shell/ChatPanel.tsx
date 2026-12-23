@@ -33,6 +33,7 @@ import {
 } from './chatInput';
 import { loadMembers, loadMentions, markRead, markedRead, unread, type Mention } from './chatMentions';
 import { primaryAction } from '../ui/surfaces';
+import AgentConversation from './AgentConversation';
 
 const storage = () => window.localStorage;
 
@@ -67,6 +68,31 @@ export const MESSAGE_EVENT = '.chat.message';
  * on an artifact's page, that artifact's thread. New messages arrive over the space's channel.
  */
 export default function ChatPanel({ target }: { target: ChatTarget | null }) {
+    const [agent, setAgent] = useState(false);
+    return (
+        <div className="flex h-full flex-col gap-3">
+            <div className="flex flex-wrap gap-2" role="group" aria-label={t('chat.mode')}>
+                <ActionButton
+                    uiId="chat.mode:space"
+                    label={t('chat.modeSpace')}
+                    aria-pressed={!agent}
+                    onPress={() => setAgent(false)}
+                    className={pressable(!agent)}
+                />
+                <ActionButton
+                    uiId="chat.mode:agent"
+                    label={t('agent.open')}
+                    aria-pressed={agent}
+                    onPress={() => setAgent(true)}
+                    className={pressable(agent)}
+                />
+            </div>
+            {agent ? <AgentConversation /> : <SpaceColumn target={target} />}
+        </div>
+    );
+}
+
+function SpaceColumn({ target }: { target: ChatTarget | null }) {
     if (target === null)
         return (
             <div className="flex flex-col gap-3">

@@ -30,7 +30,7 @@ has only a `later` row here.
 | Criterion | What is checked | Release 1 |
 |---|---|---|
 | CHT-09.1 | An `@` mention of the agent in a space chat or thread is answered there | gap #760 |
-| CHT-09.2 | A private conversation with the agent, read only by its person | gap #760 |
+| CHT-09.2 | A private conversation with the agent, read only by its person | test |
 | CHT-09.3 | The agent reads only through commands, with the asking person's rights | gap #760 |
 | CHT-09.4 | A writing command is a proposal card; runs once, only after a confirmation by a person who may run it | gap #760 |
 | CHT-09.5 | The admin configures name, provider, model, instructions and tool allow-list; switched off it does not answer | gap #760 |

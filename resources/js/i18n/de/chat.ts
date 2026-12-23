@@ -20,6 +20,8 @@ const texts = {
     pageIntro:
         'Der Chat dieses Raums steht rechts in der Chat-Spalte. Threads zu Artefakten erscheinen dort als Blöcke, die Sie aufklappen.',
     switch: 'Raum-Chat oder Thread',
+    mode: 'Raumchat oder Agent',
+    modeSpace: 'Raumchat',
     spaceChat: 'Raum-Chat',
     prefill: 'Bezug {artifact} ins Eingabefeld',
     noArtifact: 'Diese Seite zeigt kein Artefakt. Nennen Sie eins: /thread WI-4',
