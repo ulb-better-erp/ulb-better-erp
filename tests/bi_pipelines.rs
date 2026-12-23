@@ -1667,3 +1667,49 @@ fn stored_specs_are_read_through_one_door() {
     );
     assert_eq!(function_of("/// a doc with fn inside"), None);
 }
+
+/// SQL that opens an Airflow template, which PR 990's rule refuses: a
+/// version stored before that rule is neither deployed nor run (#866).
+const STORED_TEMPLATES: [(&str, &str); 3] = [
+    ("an Airflow template", "SELECT '{{ var.value.secret }}' AS s, count(*)"),
+    (
+        "an Airflow statement",
+        "SELECT '{% if true %}x{% endif %}' AS s, count(*)",
+    ),
+    ("an Airflow comment", "SELECT '{# x #}' AS s, count(*)"),
+];
+
+#[laravel::test]
+async fn a_stored_template_is_never_deployed_or_run(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.teams[0]).await;
+    let author = person(&org, &[AUTHOR]).await;
+    let second = person(&org, &[DEPLOY, VIEW]).await;
+    for (index, (what, sql)) in STORED_TEMPLATES.into_iter().enumerate() {
+        let key = format!("template_{index}");
+        let text = file(&key, "Alt", &["component:default/open"]);
+        assert_eq!(import(&app, &author, &text).await.0, 201, "{what}");
+        assert_eq!(deploy_version(&app, &second, &key, 1).await, 201, "{what}: version 1");
+        let spec: String = db::query!(
+            "SELECT v.spec::text FROM bi_pipeline_versions v JOIN bi_pipelines p ON p.id = v.pipeline_id
+             WHERE p.key = {key} AND v.number = 1"
+        )
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap();
+        let bad_spec = spec.replace("SELECT count(*)", sql);
+        let parsed: ulb_bundle_bi_platform::pipeline::Spec = serde_json::from_str(&bad_spec).unwrap();
+        assert!(
+            ulb_bundle_bi_platform::pipeline::validate(&parsed).is_err(),
+            "{what}: today's validator refuses it"
+        );
+        plant(&key, 2, &text.replace("SELECT count(*)", sql), &bad_spec).await;
+        assert_eq!(deploy_version(&app, &second, &key, 2).await, 422, "{what}: deploy");
+        plant_deployment(&key, 2, &second).await;
+    }
+    let (status, body) = read(&app, &second, "bi_platform.pipelines.deployed", &json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["pipelines"], json!([]), "no template reaches Airflow: {body}");
+    assert_eq!(body["complete"], false, "their tables stay until they are replaced");
+}
