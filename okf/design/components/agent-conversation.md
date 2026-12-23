@@ -11,7 +11,7 @@ generated: { by: claude-code/sonnet-5.5, at: 2026-12-23T04:00:00Z }
 
 The panel of the chat column (and so of the chat app) for the private
 conversation with the agent ([slice 4c](/architecture/ai-agent-answering.md)).
-A switch at the top of the column, "Raum-Chat" or "Agent", shows either the
+A switch at the top of the column, "Raumchat" or "Agent", shows either the
 space chat or this panel; the conversation belongs to the person, not to a
 space, so it is the same in every space.
 
