@@ -35,7 +35,7 @@ request that builds the practice.
 | SLC-01.9 | The section Stilllegung shows "Abgekündigt" or "Außer Betrieb", otherwise that nothing is due | test |
 | SLC-01.10 | The section Wissen shows the knowledge articles of the service | gap #687 |
 | SLC-01.11 | A practice without a mandatory service reference stops the start, naming the practice | test |
-| SLC-01.12 | A record without a readable service is refused with `service` named, nothing stored, for every practice | gap #680 |
+| SLC-01.12 | A record without service is refused naming `service`, one of an unreadable service with 404; nothing stored | gap #680 |
 | SLC-01.13 | In phases 1 to 4 only Releases, Changes and, from phase 2, Verträge are offered | test |
 | SLC-01.14 | In phase 5 every practice is offered | test |
 | SLC-01.15 | On a service "Außer Betrieb" every practice is read only | test |

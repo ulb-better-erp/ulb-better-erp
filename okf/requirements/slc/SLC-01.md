@@ -7,7 +7,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-17T13:00:00Z }
 x-ulb-issue: 679
 x-ulb-origin: conversation
 x-ulb-system: service-catalog
-x-ulb-aspects: 4a50b95934fc9d66
+x-ulb-aspects: 8249d362a8b3590b
 sources:
   - id: owner-sm
     resource: project thread "Design docs-as-code concept for GitLab projects", 2026-12-17 12:13 UTC
@@ -61,7 +61,7 @@ Split into one checkable aspect each (rows on [their own acceptance page](/requi
 - **SLC-01.9** (.1) The section Stilllegung shows "Abgekündigt" or "Außer Betrieb" for a service whose end is announced or reached, and that nothing is due otherwise
 - **SLC-01.10** (.1) The section Wissen shows the knowledge articles of this service
 - **SLC-01.11** (.2) A practice whose records do not carry one mandatory reference to a service of the catalog stops the application's start, naming the practice
-- **SLC-01.12** (.2) A caller creates a record of any practice without a service, or with a service they may not read; it is refused with the field `service` named and nothing is stored
+- **SLC-01.12** (.2) A caller creates a record of any practice without a service (refused with the field `service` named) or with a service they may not read (404); nothing is stored
 - **SLC-01.13** (.3) On a service in phases 1 to 4 the page offers Releases and Changes, and Verträge from phase 2, and no other practice
 - **SLC-01.14** (.3) On a service in phase 5 the page offers every practice
 - **SLC-01.15** (.3) On a service "Außer Betrieb" the page shows every practice as read only
@@ -83,7 +83,7 @@ Split into one checkable aspect each (rows on [their own acceptance page](/requi
 * **[V]** 2026-12-23: a lifecycle record names the service by its number (`SV-<n>`); the class default of artefacts that name a software catalog entity stays the CLS-02 rule.
 * **[V]** 2026-12-23: contracts are offered from phase 2, departing from the literal (.3), because SLC-09's missing list asks for contracts before a decision point; changes and releases are offered from phase 1 (narrower limits are the practices' own). "Abgekündigt" still writes; only "Außer Betrieb" is read only.
 * **[V]** 2026-12-23: FitSM processes (FitSM-1 names, shown in English with their abbreviation): Changes Change Management (CHM), Probleme Problem Management (PM), Status und Wartung Service Availability and Continuity Management (SACM), Releases Release and Deployment Management (RDM), Verträge Supplier Relationship Management (SUPPM), Reviews Continual Service Improvement (CSI), Stilllegung Service Portfolio Management (SPM), Wissen Incident and Service Request Management (ISRM).
-* **[V]** 2026-12-23: the overview is its own page reached from the navigation; a practice not yet built or switched off shows no count ("noch nicht verfügbar"), never 0. Counts include only records the reader may read. An unreadable service answers 404, a missing, not offered or read-only service 422 naming `service`.
+* **[V]** 2026-12-23: the overview is its own page reached from the navigation; a practice not yet built or switched off shows no count ("noch nicht verfügbar"), never 0. Counts include only records the reader may read. A missing or unreadable service answers 404, a missing `service` input 422 naming the field, a practice the phase does not offer or a service out of service 422. The registry itself runs the gate before every write a practice names, so no practice can skip it; the start check sees the declaration, and a test over every registered practice checks that the declared column is a NOT NULL reference to the service.
 * **[V]** 2026-12-23: until SLC-08 (#686) builds the retirement steps, tests and demo data set the retirement state directly. The rows of a practice not yet built (.3 to .8, .10, .12, .16, .18 to .20) flip in that practice's pull request; the generic checks of .12 and .16 then cover every later practice without a new row.
 
 Origin: a conversation with the owner. In release 1 by the owner's
