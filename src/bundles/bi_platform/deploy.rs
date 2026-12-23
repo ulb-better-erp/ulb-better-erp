@@ -386,6 +386,11 @@ async fn deployed_versions(pipeline_id: u64) -> laravel::Result<BTreeSet<u64>> {
 /// to `number`, up to and including `number` (#866): none of them may deploy
 /// `number`. Four eyes count the content, not the row: a colleague who saves
 /// the author's file again with a new title does not make it reviewed.
+///
+/// A restore, a Git revert or a re-import saves older content under the
+/// name of who saved it again (#1047): a version in that range whose
+/// content was never deployed also counts every earlier author of the same
+/// content. Content is the file as today's writer gives it, title aside.
 fn authors(versions: &[BiPipelineVersion], deployed: &BTreeSet<u64>, number: i64) -> BTreeSet<u64> {
     let base = versions
         .iter()
@@ -393,11 +398,45 @@ fn authors(versions: &[BiPipelineVersion], deployed: &BTreeSet<u64>, number: i64
         .map(|version| version.number)
         .max()
         .unwrap_or(0);
-    versions
+    let content: BTreeMap<u64, String> = versions
+        .iter()
+        .map(|version| (version.id, content_of(version)))
+        .collect();
+    let reviewed: BTreeSet<&str> = versions
+        .iter()
+        .filter(|version| deployed.contains(&version.id))
+        .map(|version| content[&version.id].as_str())
+        .collect();
+    let mut refused = BTreeSet::new();
+    for version in versions
         .iter()
         .filter(|version| version.number > base && version.number <= number)
-        .map(|version| version.created_by)
-        .collect()
+    {
+        refused.insert(version.created_by);
+        let own = content[&version.id].as_str();
+        if !reviewed.contains(own) {
+            refused.extend(
+                versions
+                    .iter()
+                    .filter(|earlier| earlier.number < version.number && content[&earlier.id] == own)
+                    .map(|earlier| earlier.created_by),
+            );
+        }
+    }
+    refused
+}
+
+/// The content of `version` for four eyes: the file today's writer gives
+/// for its spec with the title left out; its stored text when it no longer
+/// passes today's rules.
+fn content_of(version: &BiPipelineVersion) -> String {
+    match stored_spec(version) {
+        Ok(mut spec) => {
+            spec.title.clear();
+            pipeline::write(&spec)
+        }
+        Err(_) => version.text.clone(),
+    }
 }
 
 /// The pipeline and its versions (by number), if the actor may see them.
@@ -548,7 +587,19 @@ async fn sees_every_version(actor: &Actor, tree: &OrgTree, pipeline_id: u64) -> 
         .collect();
     sources.sort_unstable();
     sources.dedup();
-    visible(actor, tree, &sources).await
+    // A source of an older version that rose above the zone is seen by no
+    // one: it would hide the pipeline from every caller for good, so the
+    // list stays incomplete and the sweep never drops that source's rows
+    // elsewhere (#1046). The deployed version never reads it (`healthy`
+    // drops a pipeline that does); every other source still counts.
+    let mut admitted = Vec::with_capacity(sources.len());
+    for reference in &sources {
+        let source = data_class::source(reference, tree).await?;
+        if crate::zones::ZONE.admits(source.class) {
+            admitted.push(source);
+        }
+    }
+    Ok(access::may_view(actor, tree, crate::zones::ZONE, &admitted))
 }
 
 /// The keys of the deployed `specs` the actor may see: every source of

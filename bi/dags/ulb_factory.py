@@ -228,6 +228,9 @@ def sweep_dag(DAG, PythonOperator):
         start_date=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
         catchup=False,
         tags=["ulb"],
+        # A security duty (B10): never left paused for an operator to
+        # notice, whatever DAGS_ARE_PAUSED_AT_CREATION says (#1045).
+        is_paused_upon_creation=False,
     ) as dag:
         PythonOperator(task_id="sweep", python_callable=run_sweep)
     return dag
