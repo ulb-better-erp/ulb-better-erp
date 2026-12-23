@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::json;
 use ulb_bundle_service_catalog::lifecycle::{Access, Practice, offer};
+use ulb_bundle_service_catalog::parties::Segment;
 use ulb_bundle_service_catalog::phase::Retirement;
 use ulb_core::registry as rules;
 
@@ -83,6 +84,11 @@ pub struct PracticeView {
 /// The practices of a service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Practices {
+    /// The engineering phase, 1 to 5, with its name (SLC-01.1).
+    pub phase: u8,
+    pub phase_label: &'static str,
+    /// The phase group of the handbook (SLC-09.13).
+    pub segment_label: &'static str,
     /// The status of the data set (element 1.13).
     pub status: &'static str,
     pub practices: Vec<PracticeView>,
@@ -117,7 +123,13 @@ pub async fn practices(viewer_id: u64, id: u64) -> laravel::Result<Practices> {
     }
     let status = ulb_bundle_service_catalog::phase::status(phase, retirement)
         .map_err(|error| laravel::abort_with(500, error))?;
-    Ok(Practices { status, practices })
+    Ok(Practices {
+        phase: phase.number(),
+        phase_label: phase.label(),
+        segment_label: Segment::of(phase).label(),
+        status,
+        practices,
+    })
 }
 
 inventory::submit! {

@@ -4,7 +4,7 @@ service_feedback 1
 service_feedback_requests 1
 service_health 1
 service_idea_intakes 1
-service_parties 4
+service_parties 5
 service_projects 1
-service_writers 3
-services 3
+service_writers 4
+services 4

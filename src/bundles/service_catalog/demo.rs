@@ -87,6 +87,33 @@ fn discovery() -> Value {
     })
 }
 
+/// An operated service whose end is announced (SLC-01.9): it holds what
+/// every decision point needed, like Fernleihe.
+fn microfilm() -> Value {
+    let mut values = fernleihe();
+    let overrides = json!({
+        "name": "Mikrofilm-Lesegeräte",
+        "shortDescription": "Mikrofilme und Mikrofiches im Lesesaal lesen und scannen.",
+        "mediumDescription": "Die Lesegeräte werden abgelöst; die Bestände kommen in die Digitalisierung.",
+        "longDescription": "Lesegeräte mit Scanfunktion im Lesesaal, Ausgabe der Filme an der Theke.",
+        "webInfo": "Seite Mikroformen im Webauftritt der ULB",
+        "families": ["Literaturversorgung"],
+        "keywords": ["Mikrofilm", "Mikrofiche", "Lesegerät"],
+        "features": "Filme lesen, Seiten scannen und als PDF speichern.",
+        "variants": "Mikrofilm, Mikrofiche.",
+        "deploymentTime": "Sofort im Lesesaal.",
+        "accessPoint": "Lesesaal der ULB",
+        "operatingHours": "Öffnungszeiten des Lesesaals",
+        "serviceLevel": "Service Level Statement Mikroformen",
+        "price": "kostenlos",
+        "regulations": "Benutzungsordnung der ULB."
+    });
+    if let (Some(values), Some(overrides)) = (values.as_object_mut(), overrides.as_object()) {
+        values.extend(overrides.clone());
+    }
+    values
+}
+
 fn digitisation() -> Value {
     json!({
         "name": "Digitalisierung auf Abruf",
@@ -155,7 +182,7 @@ async fn seed_one(lead: u64, team: u64, values: &Map<String, Value>, phase: Phas
             id
         }
     };
-    if phase == Phase::Operate
+    if name == "Fernleihe"
         && ServiceHealth::first_where(ServiceHealth::service_id.eq(id))
             .await?
             .is_none()
@@ -177,9 +204,17 @@ fn seed_services(_: &DemoContext) -> DemoFuture<'_> {
             (fernleihe(), Phase::Operate),
             (discovery(), Phase::Design),
             (digitisation(), Phase::Idea),
+            (microfilm(), Phase::Operate),
         ] {
             seed_one(lead.id, team.id, &object(values), phase).await?;
         }
+        // Until SLC-08 builds the steps, the demo announces the end directly.
+        laravel::db::query!(
+            "UPDATE services SET retirement = 'announced'
+              WHERE phase = 'operate' AND retirement IS NULL AND field_values->>'name' = 'Mikrofilm-Lesegeräte'"
+        )
+        .statement()
+        .await?;
         // The team takes service ideas from anyone in the library (SLC-09.3).
         super::ideas::set_intake(lead.id, team.id, "Ideen für Team 1.1.1", true).await?;
         // Discovery-Suche, in design, is the project of the team's space (SLC-09.5).

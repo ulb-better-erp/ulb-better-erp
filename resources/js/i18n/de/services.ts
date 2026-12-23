@@ -120,6 +120,22 @@ const texts = {
         sent: 'Danke, Ihre Antwort ist gespeichert.',
         answered_with: 'Ihre Antwort: {answer}',
     },
+    lifecycle: {
+        title: 'Lebenszyklus',
+        phase: 'Phase {number} von 5: {phase} ({segment}) · Status {status}',
+        practice: 'Praxis',
+        fitsm: 'FitSM-Prozess',
+        access_head: 'In dieser Phase',
+        state: 'Stand',
+        access: {
+            write: 'wird geführt',
+            not_offered: 'erst in einer späteren Phase',
+            read_only: 'nur lesbar',
+        },
+        open: '{count} offen',
+        not_built: 'Noch nicht verfügbar.',
+        nothing_due: 'Nichts fällig.',
+    },
 } as const;
 
 export default texts;

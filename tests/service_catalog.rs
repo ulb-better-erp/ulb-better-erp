@@ -314,7 +314,7 @@ async fn every_demo_service_holds_what_its_phase_needed(app: Application) {
     std::fs::remove_file(&path).unwrap();
     let definition = bundled().unwrap();
     let rows = app::bundles::service_catalog::Service::query().get().await.unwrap();
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 4);
     for row in rows {
         let phase = Phase::parse(&row.phase).expect("known phase");
         let gaps: Vec<&str> = missing(&definition, &row.field_values.0, phase.number() - 1)

@@ -24,15 +24,15 @@ request that builds the practice.
 
 | Criterion | What is checked | Release 1 |
 |---|---|---|
-| SLC-01.1 | A service page shows the engineering phase with number, name and phase group in every phase | gap #679 |
-| SLC-01.2 | A service in phase 5 lists the eight practices on its page | gap #679 |
+| SLC-01.1 | A service page shows the engineering phase with number, name and phase group in every phase | test |
+| SLC-01.2 | A service in phase 5 lists the eight practices on its page | test |
 | SLC-01.3 | The section Changes shows the changes of the service | gap #680 |
 | SLC-01.4 | The section Probleme shows the problems of the service | gap #681 |
 | SLC-01.5 | The section Status und Wartung shows status and planned maintenance of the service | gap #682 |
 | SLC-01.6 | The section Releases shows releases and environments of the service | gap #683 |
 | SLC-01.7 | The section Verträge shows the contracts of the service | gap #684 |
 | SLC-01.8 | The section Reviews shows the reviews of the service | gap #685 |
-| SLC-01.9 | The section Stilllegung shows "Abgekündigt" or "Außer Betrieb", otherwise that nothing is due | gap #679 |
+| SLC-01.9 | The section Stilllegung shows "Abgekündigt" or "Außer Betrieb", otherwise that nothing is due | test |
 | SLC-01.10 | The section Wissen shows the knowledge articles of the service | gap #687 |
 | SLC-01.11 | A practice without a mandatory service reference stops the start, naming the practice | test |
 | SLC-01.12 | A record without a readable service is refused with `service` named, nothing stored, for every practice | gap #680 |
@@ -45,5 +45,5 @@ request that builds the practice.
 | SLC-01.19 | The overview shows the open problems of each service | gap #681 |
 | SLC-01.20 | The overview shows the date of the next review of each service | gap #685 |
 | SLC-01.21 | The service page names the FitSM process beside each practice | test |
-| SLC-01.22 | A service in phase 5 still shows the persons and the feedback of SLC-09 | gap #679 |
+| SLC-01.22 | A service in phase 5 still shows the persons and the feedback of SLC-09 | test |
 | SLC-01.23 | A practice with artefacts of its own registers them as classed, else the start stops | test |
