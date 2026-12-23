@@ -17,7 +17,7 @@ use super::{ChatMention, ChatMessage, KEY, messages, sees_authors};
 use crate::models::User;
 use crate::org::OrgUnitMember;
 use crate::registry::{
-    Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
+    Call, Command, CommandFuture, CommandSpace, Method, SameForReaders, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
 use crate::spaces::{Space, require_visible};
 
@@ -181,6 +181,11 @@ pub async fn mentions_of(user_id: u64) -> laravel::Result<Vec<MentionView>> {
             }
         };
         let mut message = found[index].clone();
+        if let Some(artifact) = message.thread.as_deref()
+            && super::kept_from_model(user_id, artifact).await?
+        {
+            continue;
+        }
         rules::hide_authors(std::iter::once(&mut message), user_id, shows);
         views.push(MentionView {
             id: row.id,
@@ -209,6 +214,12 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "chat.members", space: SpaceOf::Path } }
+inventory::submit! {
+    SameForReaders {
+        command: "chat.members",
+        reason: "persons only through `org::persons_seen_by`: empty once persons are hidden",
+    }
+}
 inventory::submit! {
     ShowsNoPersons {
         command: "chat.members",

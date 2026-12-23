@@ -191,7 +191,7 @@ fn source(rng: &mut Rng) -> Kind {
 fn query(rng: &mut Rng, inputs: &[String]) -> String {
     let mut lines = vec![
         "SELECT".to_owned(),
-        "    a.id,".to_owned(),
+        "    t0.id,".to_owned(),
         "    'x \"y\"' AS label".to_owned(),
     ];
     for (at, input) in inputs.iter().enumerate() {

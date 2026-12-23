@@ -139,7 +139,8 @@ fn known_issues_only(mut packages: Vec<Package>, snapshot: &Snapshot) -> Vec<Pac
 }
 
 /// The full run is red: a red nightly or any open `blocks-ci` issue, also one
-/// in progress or named by a pull request (okf/ops/way-of-working.md).
+/// in progress or named by a pull request (okf/ops/way-of-working.md). A
+/// nightly run that only waits for the owner is not red (`owner_waits.rs`).
 fn is_red(snapshot: &Snapshot) -> bool {
     snapshot
         .issues
@@ -148,7 +149,7 @@ fn is_red(snapshot: &Snapshot) -> bool {
         || snapshot
             .nightly
             .iter()
-            .any(|night| night.conclusion == super::model::Conclusion::Failure)
+            .any(|night| super::owner_waits::counts_red(night, snapshot))
 }
 
 /// New work only as far as builders are free (#612): repairs (stage 1) and

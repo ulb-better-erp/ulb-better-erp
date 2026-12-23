@@ -26,6 +26,7 @@ mod diff;
 mod lex;
 mod parse;
 pub mod sample;
+mod tables;
 mod validate;
 mod write;
 
@@ -226,6 +227,10 @@ mod rules_tests;
 #[cfg(test)]
 #[path = "calls_tests.rs"]
 mod calls_tests;
+
+#[cfg(test)]
+#[path = "tables_tests.rs"]
+mod tables_tests;
 
 #[cfg(test)]
 #[path = "diff_tests.rs"]

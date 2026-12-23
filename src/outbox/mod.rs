@@ -252,6 +252,14 @@ async fn attempt(entry: &OutboxEntry) -> Next {
                     laravel::now().timestamp().as_second(),
                 );
             }
+            if let Some(held) = connections::carried::held(handler, &payload).await {
+                return rules::after_attempt(
+                    &RetryPolicy::DEFAULT,
+                    attempt,
+                    Outcome::Retry(held),
+                    laravel::now().timestamp().as_second(),
+                );
+            }
             let delivery = Delivery {
                 id: entry.id,
                 key: entry.dedupe_key.clone(),

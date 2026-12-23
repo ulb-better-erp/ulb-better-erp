@@ -2245,3 +2245,71 @@ async fn git_sync_waits_while_the_gitlab_connection_is_held(app: Application) {
         .expect("the push imports once cleared");
     assert_eq!(versions(&app, &org.reader, "opac_tickets").await.len(), 2);
 }
+
+/// A proposal's file names its source services and what is read from them:
+/// inside the platform only who is cleared for each source sees it. So it
+/// goes to GitLab only while the data class of every source fits GitLab's
+/// clearance (#914): refused at once on both doors, and an entry recorded
+/// before a class was raised waits in the outbox without any contact.
+#[laravel::test(app = with_git)]
+async fn a_proposal_leaves_only_while_every_source_fits_the_gitlab_clearance(app: Application) {
+    let org = org().await;
+    let cleared = person(&org.root, &[AUTHOR, READ_V2]).await;
+    const SECRET: &str = "component:default/personal";
+    service(SECRET, "V2", &org.root).await;
+    clear_gitlab("V1").await;
+    let (status, body) = propose_both(&app, &cleared, "personal_new", &file("personal_new", SECRET)).await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.to_string().contains(SECRET), "the reason names the source: {body}");
+    let waiting = async || {
+        db::query!("SELECT * FROM outbox_entries WHERE kind = 'gitlab.bi-pipelines.merge-request' ORDER BY id")
+            .select_as::<app::outbox::OutboxEntry>()
+            .await
+            .unwrap()
+    };
+    assert_eq!(waiting().await.len(), 0, "nothing recorded");
+
+    // Proposed while the source fits; its class is raised before delivery.
+    clear_gitlab("V2").await;
+    let input = json!({ "key": "personal_new", "file": file("personal_new", SECRET) });
+    let (status, body) = rest(&app, &cleared, PROPOSE, input).await;
+    assert_eq!(status, 202, "{body}");
+    let branch = body["branch"].as_str().expect("branch").to_owned();
+    service(SECRET, "V3", &org.root).await;
+    let contacts = || gitlab().seen().len();
+    let before = contacts();
+    deliver().await;
+    assert_eq!(contacts(), before, "no contact with GitLab while held");
+    let held = waiting().await;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].status, "pending");
+    let reason = held[0].last_error.clone().unwrap_or_default();
+    assert!(reason.contains(SECRET), "the entry names the source: {reason}");
+
+    // Back within the clearance, the same entry goes out.
+    service(SECRET, "V2", &org.root).await;
+    gitlab().answer(
+        &format!(
+            "GET {API}/merge_requests?state=all&source_branch={}&per_page=100&page=1",
+            branch.replace('/', "%2F")
+        ),
+        200,
+        json!([]),
+    );
+    db::query!(
+        "UPDATE outbox_entries SET available_at = to_timestamp(0) WHERE kind = 'gitlab.bi-pipelines.merge-request'"
+    )
+    .statement()
+    .await
+    .unwrap();
+    deliver().await;
+    let commits = received(&format!("POST {API}/repository/commits"));
+    assert_eq!(
+        commits
+            .iter()
+            .filter(|commit| commit["branch"] == branch.as_str())
+            .count(),
+        1,
+        "the merge request goes out once the class fits"
+    );
+}

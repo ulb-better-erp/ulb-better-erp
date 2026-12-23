@@ -30,6 +30,13 @@ pub fn kind(name: &str) -> String {
     format!("llm-{name}")
 }
 
+/// The provider whose connection kind is `kind`, if it is one of a
+/// provider.
+#[must_use]
+pub fn name_of(kind: &str) -> Option<&str> {
+    kind.strip_prefix("llm-")
+}
+
 /// What the admin enters for a provider. The API key is a file on the
 /// server (a secret), never a value.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -76,6 +83,8 @@ pub enum ProviderError {
         "key_file: a file llm-<a-z, 0-9, -> directly in the directory of the LLM keys (ULB_BI_LLM_KEY_DIR, by default /run/secrets) that holds the API key, such as /run/secrets/llm-intern"
     )]
     KeyFile,
+    #[error("key_file: the file holds the key of another provider; each provider has a key file of its own")]
+    KeyOfAnother,
     #[error("daily_tokens_per_person and monthly_tokens: at least 1")]
     Budget,
 }

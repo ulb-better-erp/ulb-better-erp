@@ -202,6 +202,33 @@ pub async fn units_of(user_id: u64) -> laravel::Result<Vec<UnitId>> {
         .await
 }
 
+tokio::task_local! {
+    /// Set while a command runs for readers who may not see persons.
+    static NO_PERSONS: ();
+}
+
+/// Runs `work` as for a reader who sees no person at all (RCH-02): what it
+/// answers is read by people beside the caller, such as everyone in a
+/// space reading the agent's answer (#1073). [`persons_seen_by`] and
+/// [`sees_persons_in`] decide every person view, so both answer "nobody".
+pub async fn without_persons<F: std::future::Future>(work: F) -> F::Output {
+    NO_PERSONS.scope((), work).await
+}
+
+/// Whether the current command runs inside [`without_persons`].
+fn persons_hidden() -> bool {
+    NO_PERSONS.try_with(|()| ()).is_ok()
+}
+
+/// The account a view may name as "the viewer's own" (a view keeps the
+/// viewer's own name where it hides the others): `viewer_id`, and nobody
+/// (`0`, no account) inside [`without_persons`], where others read the
+/// answer too.
+#[must_use]
+pub fn own_person(viewer_id: u64) -> u64 {
+    if persons_hidden() { 0 } else { viewer_id }
+}
+
 /// RCH-02: the accounts among `persons` that `viewer_id` may see as
 /// persons: the viewer themself, and everyone the viewer sees through one
 /// of that person's units (`Actor::sees_person`). For views that name
@@ -211,6 +238,9 @@ pub async fn units_of(user_id: u64) -> laravel::Result<Vec<UnitId>> {
 ///
 /// A database error.
 pub async fn persons_seen_by(viewer_id: u64, persons: &BTreeSet<u64>) -> laravel::Result<BTreeSet<u64>> {
+    if persons_hidden() {
+        return Ok(BTreeSet::new());
+    }
     let mut seen: BTreeSet<u64> = persons.iter().copied().filter(|id| *id == viewer_id).collect();
     let others: Vec<u64> = persons.iter().copied().filter(|id| *id != viewer_id).collect();
     if others.is_empty() {
@@ -247,6 +277,9 @@ pub async fn persons_seen_by(viewer_id: u64, persons: &BTreeSet<u64>) -> laravel
 ///
 /// A database error.
 pub async fn sees_persons_in(viewer_id: u64, unit: Option<UnitId>) -> laravel::Result<bool> {
+    if persons_hidden() {
+        return Ok(false);
+    }
     let tree = load_tree().await?;
     let viewer = crate::roles::actor(viewer_id).await?;
     Ok(viewer.sees_person(&tree, unit.as_slice()))

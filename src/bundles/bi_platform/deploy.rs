@@ -49,7 +49,7 @@ pub const DEPLOY: &str = "bi_platform.pipelines.deploy";
 pub const WAREHOUSE_KIND: &str = "bi-warehouse";
 
 inventory::submit! {
-    crate::outbox::connections::KindSource { bundle: super::KEY, kinds: || Box::pin(async { Ok(vec![WAREHOUSE_KIND.to_owned()]) }) }
+    crate::outbox::connections::KindSource { bundle: super::KEY, kinds: || Box::pin(async { Ok(vec![WAREHOUSE_KIND.to_owned()]) }), target: |_| Box::pin(async { Ok(None) }) }
 }
 
 /// Lock of every deploy, so two deploys at once cannot both pass the graph
