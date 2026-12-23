@@ -246,6 +246,10 @@ fn a_read_or_foreign_command_is_no_write_of_the_practice() {
 fn what_is_known_shows_its_bundles_in_a_debug_line() {
     let none = |_: &str| None;
     let no = |_: &str| false;
-    let known = Known { bundles: &["work-items"], command: &none, classed: &no };
+    let known = Known {
+        bundles: &["work-items"],
+        command: &none,
+        classed: &no,
+    };
     assert_eq!(format!("{known:?}"), r#"Known { bundles: ["work-items"], .. }"#);
 }
