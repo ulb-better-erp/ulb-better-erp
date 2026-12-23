@@ -235,6 +235,15 @@ struct Payload {
     change: u64,
 }
 
+inventory::submit! { crate::outbox::connections::carried::CarriedServices {
+    kind: KIND,
+    services: |payload| Box::pin(async move {
+        let change = payload["change"].as_u64().unwrap_or_default();
+        Ok(CatalogChange::find(change).await?.map(|row| row.entity_ref).into_iter().collect())
+    }),
+    asked_by_handler: true,
+} }
+
 fn deliver(delivery: Delivery) -> HandlerFuture {
     Box::pin(async move {
         let Ok(payload) = serde_json::from_value::<Payload>(delivery.payload) else {
