@@ -114,6 +114,26 @@ fn microfilm() -> Value {
     values
 }
 
+/// An operated service that is out of service (SLC-01.9).
+fn card_catalogue() -> Value {
+    let mut values = microfilm();
+    let overrides = json!({
+        "name": "Zettelkatalog",
+        "shortDescription": "Der alte Zettelkatalog im Lesesaal.",
+        "mediumDescription": "Die Karten sind im Katalog erfasst; der Zettelkatalog ist außer Betrieb.",
+        "longDescription": "Bis 1985 erworbene Bestände, heute vollständig im Online-Katalog.",
+        "webInfo": "Seite Alte Kataloge im Webauftritt der ULB",
+        "keywords": ["Zettelkatalog", "Karten", "Altbestand"],
+        "features": "Karten nachschlagen.",
+        "variants": "Autorenkatalog, Sachkatalog.",
+        "serviceLevel": "Service Level Statement Alte Kataloge"
+    });
+    if let (Some(values), Some(overrides)) = (values.as_object_mut(), overrides.as_object()) {
+        values.extend(overrides.clone());
+    }
+    values
+}
+
 fn digitisation() -> Value {
     json!({
         "name": "Digitalisierung auf Abruf",
@@ -205,16 +225,19 @@ fn seed_services(_: &DemoContext) -> DemoFuture<'_> {
             (discovery(), Phase::Design),
             (digitisation(), Phase::Idea),
             (microfilm(), Phase::Operate),
+            (card_catalogue(), Phase::Operate),
         ] {
             seed_one(lead.id, team.id, &object(values), phase).await?;
         }
-        // Until SLC-08 builds the steps, the demo announces the end directly.
-        laravel::db::query!(
-            "UPDATE services SET retirement = 'announced'
-              WHERE phase = 'operate' AND retirement IS NULL AND field_values->>'name' = 'Mikrofilm-Lesegeräte'"
-        )
-        .statement()
-        .await?;
+        // Until SLC-08 builds the steps, the demo sets the end directly.
+        for (name, retirement) in [("Mikrofilm-Lesegeräte", "announced"), ("Zettelkatalog", "retired")] {
+            laravel::db::query!(
+                "UPDATE services SET retirement = {retirement}
+                  WHERE phase = 'operate' AND retirement IS NULL AND field_values->>'name' = {name}"
+            )
+            .statement()
+            .await?;
+        }
         // The team takes service ideas from anyone in the library (SLC-09.3).
         super::ideas::set_intake(lead.id, team.id, "Ideen für Team 1.1.1", true).await?;
         // Discovery-Suche, in design, is the project of the team's space (SLC-09.5).

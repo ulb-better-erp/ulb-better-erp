@@ -30,6 +30,7 @@ describe('the lifecycle of a service', () => {
             phase_label: 'Betreiben',
             segment_label: 'Service Management',
             status: 'Aktiv',
+            retirement: null,
             practices: [],
         };
         expect(phaseLine(loaded)).toBe('Phase 5 von 5: Betreiben (Service Management) · Status Aktiv');
@@ -41,16 +42,20 @@ describe('the lifecycle of a service', () => {
         expect(accessText(practice('reviews', null, 'read_only'))).toBe('nur lesbar');
     });
 
-    it('names the end of a service, and that nothing is due otherwise', () => {
+    it('names the end of a service by its retirement, and that nothing is due otherwise', () => {
         const retirement = practice('retirement', { open: 0, next_date: null });
-        expect(stateText(retirement, 'Aktiv')).toBe('Nichts fällig.');
-        expect(stateText(retirement, 'Abgekündigt')).toBe('Abgekündigt');
-        expect(stateText(retirement, 'Außer Betrieb')).toBe('Außer Betrieb');
+        expect(stateText(retirement, { retirement: null, status: 'Aktiv' })).toBe('Nichts fällig.');
+        expect(stateText(retirement, { retirement: 'announced', status: 'Abgekündigt' })).toBe('Abgekündigt');
+        expect(stateText(retirement, { retirement: 'retired', status: 'Außer Betrieb' })).toBe('Außer Betrieb');
+        // The status label may change; the retirement decides.
+        expect(stateText(retirement, { retirement: 'retired', status: 'Eingestellt' })).toBe('Eingestellt');
+        expect(stateText(retirement, { retirement: null, status: 'Abgekündigt' })).toBe('Nichts fällig.');
     });
 
     it('counts open records, and never calls a missing practice zero', () => {
-        expect(stateText(practice('changes', { open: 3, next_date: null }), 'Aktiv')).toBe('3 offen');
-        expect(stateText(practice('changes', null), 'Aktiv')).toBe('Noch nicht verfügbar.');
+        const active = { retirement: null, status: 'Aktiv' };
+        expect(stateText(practice('changes', { open: 3, next_date: null }), active)).toBe('3 offen');
+        expect(stateText(practice('changes', null), active)).toBe('Noch nicht verfügbar.');
     });
 });
 
@@ -80,7 +85,7 @@ describe('the lifecycle overview', () => {
         });
         expect(overviewCount(built, 'changes')).toBe('2');
         expect(overviewCount(built, 'problems')).toBe('0');
-        expect(overviewCount(built, 'reviews')).toBe('2027-03-01');
+        expect(overviewCount(built, 'reviews')).toBe('01.03.2027');
         expect(overviewCount(row({ ...built.counts, reviews: { open: 0, next_date: null } }), 'reviews')).toBe(
             'kein Review geplant',
         );

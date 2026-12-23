@@ -3,6 +3,7 @@
 // component is Lifecycle.tsx.
 
 import { t } from '../i18n';
+import { germanDate } from './feedback';
 
 export type Access = 'not_offered' | 'write' | 'read_only';
 
@@ -20,6 +21,8 @@ export interface Lifecycle {
     phase_label: string;
     segment_label: string;
     status: string;
+    /** The end of the service: announced or reached; none while not in sight. */
+    retirement: 'announced' | 'retired' | null;
     practices: Practice[];
 }
 
@@ -46,9 +49,9 @@ export function accessText(practice: Practice): string {
  * What a practice has to say for this service. Retirement names the status of an announced or reached end and that
  * nothing is due otherwise (SLC-01.9); every other practice its open count, or that it is not available yet.
  */
-export function stateText(practice: Practice, status: string): string {
+export function stateText(practice: Practice, loaded: Pick<Lifecycle, 'retirement' | 'status'>): string {
     if (practice.key === 'retirement') {
-        return status === 'Abgekündigt' || status === 'Außer Betrieb' ? status : t('services.lifecycle.nothing_due');
+        return loaded.retirement === null ? t('services.lifecycle.nothing_due') : loaded.status;
     }
     if (practice.count === null) return t('services.lifecycle.not_built');
     return t('services.lifecycle.open', { count: String(practice.count.open) });
@@ -72,6 +75,7 @@ export interface OverviewRow {
 export function overviewCount(row: OverviewRow, key: 'changes' | 'problems' | 'reviews'): string {
     const count = row.counts[key];
     if (count === null) return t('services.lifecycle.not_built');
-    if (key === 'reviews') return count.next_date ?? t('services.lifecycle.no_review');
+    if (key === 'reviews')
+        return count.next_date === null ? t('services.lifecycle.no_review') : germanDate(count.next_date);
     return String(count.open);
 }

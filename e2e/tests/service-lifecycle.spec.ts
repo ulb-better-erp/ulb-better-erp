@@ -30,6 +30,8 @@ test('the page shows phase number, name and group @SLC-01.1:7cb2', async ({ page
     await expect(idea.getByText('Phase 1 von 5: Idee (Service Creation) · Status In Vorbereitung')).toBeVisible();
     const design = await open(page, 'Discovery-Suche');
     await expect(design.getByText('Phase 3 von 5: Konzipieren (Service Engineering)', { exact: false })).toBeVisible();
+    const operated = await open(page, 'Fernleihe');
+    await expect(operated.getByText('Phase 5 von 5: Betreiben (Service Management) · Status Aktiv')).toBeVisible();
 });
 
 test('an operated service lists the eight practices @SLC-01.2:06fe', async ({ page }) => {
@@ -46,10 +48,15 @@ test('an operated service lists the eight practices @SLC-01.2:06fe', async ({ pa
         'Wissen',
     ]);
     for (const row of await rows.all()) await expect(row.getByRole('cell').nth(1)).toHaveText('wird geführt');
-    expect((await new AxeBuilder({ page }).include('#service-lifecycle-title').analyze()).violations).toEqual([]);
+    expect(
+        (await new AxeBuilder({ page }).include('section[aria-labelledby="service-lifecycle-title"]').analyze())
+            .violations,
+    ).toEqual([]);
 });
 
-test('the retirement section names an announced end, nothing due otherwise @SLC-01.9:a58f', async ({ page }) => {
+test('the retirement section names an announced or reached end, nothing due otherwise @SLC-01.9:a58f', async ({
+    page,
+}) => {
     const ending = await open(page, 'Mikrofilm-Lesegeräte');
     await expect(
         ending
@@ -57,6 +64,19 @@ test('the retirement section names an announced end, nothing due otherwise @SLC-
             .getByRole('cell')
             .nth(2),
     ).toHaveText('Abgekündigt');
+    const ended = await open(page, 'Zettelkatalog');
+    await expect(
+        ended
+            .getByRole('row', { name: /Stilllegung/ })
+            .getByRole('cell')
+            .nth(2),
+    ).toHaveText('Außer Betrieb');
+    // Out of service, every practice is read only, in words.
+    const endedRows = ended.getByRole('row').filter({ has: page.getByRole('rowheader') });
+    await expect(endedRows).toHaveCount(8);
+    for (const row of await endedRows.all()) {
+        await expect(row.getByRole('cell').nth(1)).toHaveText('nur lesbar');
+    }
     const operated = await open(page, 'Fernleihe');
     await expect(
         operated
@@ -69,6 +89,8 @@ test('the retirement section names an announced end, nothing due otherwise @SLC-
 test('an operated service keeps its persons and feedback @SLC-01.22:f0af', async ({ page }) => {
     await open(page, 'Fernleihe');
     await expect(page.getByRole('region', { name: 'Lebenszyklus' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Wer den Dienst trägt' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Rückmeldungen' })).toBeVisible();
+    const persons = page.getByRole('region', { name: 'Wer den Dienst trägt' });
+    await expect(persons.getByText(': Product Owner', { exact: false }).first()).toBeVisible();
+    const feedback = page.getByRole('region', { name: 'Rückmeldungen' });
+    await expect(feedback.getByText('Noch keine Frage gestellt.')).toBeVisible();
 });

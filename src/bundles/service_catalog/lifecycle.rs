@@ -91,7 +91,22 @@ pub struct Practices {
     pub segment_label: &'static str,
     /// The status of the data set (element 1.13).
     pub status: &'static str,
+    /// `announced` or `retired`; none while the end is not in sight.
+    pub retirement: Option<Retirement>,
     pub practices: Vec<PracticeView>,
+}
+
+/// The registered practices whose bundle is on, by key: the first that is
+/// on answers for its key.
+async fn active() -> laravel::Result<BTreeMap<&'static str, &'static LifecyclePractice>> {
+    let switches = crate::registry::all_switches().await?;
+    let mut out = BTreeMap::new();
+    for entry in hook::practices() {
+        if rules::is_on(entry.bundle, None, &switches, &crate::registry::depends_on) {
+            out.entry(entry.key).or_insert(entry);
+        }
+    }
+    Ok(out)
 }
 
 /// The eight practices of service `id` for `viewer_id`, who must read it.
@@ -103,15 +118,12 @@ pub async fn practices(viewer_id: u64, id: u64) -> laravel::Result<Practices> {
     let row = find(viewer_id, id).await?;
     let phase = phase_of(&row)?;
     let retirement = retirement_of(&row);
-    let switches = crate::registry::all_switches().await?;
+    let active = active().await?;
     let mut practices = Vec::new();
     for practice in Practice::ALL {
         let mut count = None;
-        for entry in hook::practices() {
-            if entry.key == practice.key() && rules::is_on(entry.bundle, None, &switches, &crate::registry::depends_on)
-            {
-                count = (entry.count)(viewer_id, vec![id]).await?.remove(&id);
-            }
+        if let Some(entry) = active.get(practice.key()) {
+            count = (entry.count)(viewer_id, vec![id]).await?.remove(&id);
         }
         practices.push(PracticeView {
             key: practice.key(),
@@ -128,6 +140,7 @@ pub async fn practices(viewer_id: u64, id: u64) -> laravel::Result<Practices> {
         phase_label: phase.label(),
         segment_label: Segment::of(phase).label(),
         status,
+        retirement,
         practices,
     })
 }
@@ -181,16 +194,13 @@ pub struct OverviewRow {
 pub async fn overview(viewer_id: u64) -> laravel::Result<Vec<OverviewRow>> {
     let services = super::register(viewer_id).await?;
     let ids: Vec<u64> = services.iter().map(|service| service.id).collect();
-    let switches = crate::registry::all_switches().await?;
-    let registered = hook::practices();
+    let active = active().await?;
     let mut counts: BTreeMap<&'static str, Option<BTreeMap<u64, Count>>> = BTreeMap::new();
     for practice in OVERVIEW {
-        let mut found = None;
-        if let Some(entry) = registered.iter().find(|entry| entry.key == practice.key())
-            && rules::is_on(entry.bundle, None, &switches, &crate::registry::depends_on)
-        {
-            found = Some((entry.count)(viewer_id, ids.clone()).await?);
-        }
+        let found = match active.get(practice.key()) {
+            Some(entry) => Some((entry.count)(viewer_id, ids.clone()).await?),
+            None => None,
+        };
         counts.insert(practice.key(), found);
     }
     Ok(services

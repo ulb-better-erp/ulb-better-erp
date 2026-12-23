@@ -19,7 +19,9 @@ export default function Lifecycle({ serviceId, phase }: { serviceId: number; pha
         let current = true;
         void command('GET', path)
             .then((answer) => {
-                if (current) setLoaded(answer as Loaded);
+                if (!current) return;
+                setLoaded(answer as Loaded);
+                setError(null);
             })
             .catch((failure: unknown) => {
                 if (current) setError(failure instanceof CommandError ? failure.message : String(failure));
@@ -30,12 +32,14 @@ export default function Lifecycle({ serviceId, phase }: { serviceId: number; pha
     }, [path, phase]);
 
     if (loaded === null) return error === null ? null : <Alert>{error}</Alert>;
+    const stale = error === null ? null : <Alert className="mb-2">{error}</Alert>;
 
     return (
         <section aria-labelledby="service-lifecycle-title" className={`${sheet} mt-4 text-sm`}>
             <h2 id="service-lifecycle-title" className="mb-2 text-lg font-semibold">
                 {t('services.lifecycle.title')}
             </h2>
+            {stale}
             <p data-lifecycle="phase">{phaseLine(loaded)}</p>
             <table className="mt-4 border-collapse text-sm">
                 <caption className="sr-only">{t('services.lifecycle.title')}</caption>
@@ -63,7 +67,7 @@ export default function Lifecycle({ serviceId, phase }: { serviceId: number; pha
                             </th>
                             <td className={cell}>{practice.fitsm}</td>
                             <td className={cell}>{accessText(practice)}</td>
-                            <td className={cell}>{stateText(practice, loaded.status)}</td>
+                            <td className={cell}>{stateText(practice, loaded)}</td>
                         </tr>
                     ))}
                 </tbody>
