@@ -33,6 +33,7 @@ use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access as access;
 use ulb_core::{Classified, InformationClass};
 
+use super::pipelines::sources::{self, Floors};
 use super::pipelines::{AUTHOR, VIEW, stored_spec};
 use super::{BiPipeline, BiPipelineVersion, visible};
 use crate::bundles::software_catalog::data_class;
@@ -195,7 +196,7 @@ async fn classes_of(specs: &[Spec], tree: &OrgTree) -> laravel::Result<BTreeMap<
     Ok(classes)
 }
 
-/// The node a problem of `pipeline::classes` is about: its first name in
+/// The node a problem of `pipeline::classes_with` is about: its first name in
 /// backticks.
 fn node_of(problem: &str) -> Option<&str> {
     problem.split('`').nth(1)
@@ -208,9 +209,14 @@ fn node_of(problem: &str) -> Option<&str> {
 fn healthy(
     mut specs: Vec<Spec>,
     classes: &BTreeMap<String, InformationClass>,
+    floors: &Floors,
 ) -> (Vec<Spec>, BTreeMap<String, pipeline::Lineage>) {
     loop {
-        match pipeline::classes(&specs, |service| classes.get(&service.to_lowercase()).copied()) {
+        match pipeline::classes_with(
+            &specs,
+            |service| classes.get(&service.to_lowercase()).copied(),
+            |node| floors.of_node(node),
+        ) {
             Ok(lineages) => return (specs, lineages),
             Err(problems) => {
                 let refused: BTreeSet<&str> = problems.iter().filter_map(|problem| node_of(&problem.reason)).collect();
@@ -301,7 +307,10 @@ pub async fn deploy(user_id: u64, key: &str, number: Option<i64>) -> laravel::Re
         let (deployed, _) = valid_specs(&currents);
         let mut classes = classes_of(&deployed, &tree).await?;
         classes.extend(classes_of(std::slice::from_ref(&spec), &tree).await?);
-        fits(&actor, &tree, &spec, &currents, deployed, &classes).await?;
+        let mut every = deployed.clone();
+        every.push(spec.clone());
+        let floors = Floors::of(&every).await?;
+        fits(&actor, &tree, &spec, &currents, deployed, &classes, &floors).await?;
         record(pipeline.id, &version, user_id).await
     })
     .await
@@ -341,18 +350,22 @@ async fn fits(
     currents: &[Current],
     deployed: Vec<Spec>,
     classes: &BTreeMap<String, InformationClass>,
+    floors: &Floors,
 ) -> laravel::Result<()> {
     let class_of = |service: &str| classes.get(&service.to_lowercase()).copied();
+    let floor_of = |node: &pipeline::Node| floors.of_node(node);
     let taken = node_names(currents, &spec.key);
-    let (mut all, lineages) = healthy(deployed, classes);
-    let shown = seen_keys(actor, tree, currents, &all, &lineages).await?;
+    let (mut all, lineages) = healthy(deployed, classes, floors);
+    let shown = seen_keys(actor, tree, currents, &all, &lineages, floors).await?;
     all.retain(|other| other.key != spec.key);
     let mut seen: Vec<Spec> = all.iter().filter(|other| shown.contains(&other.key)).cloned().collect();
     seen.push(spec.clone());
-    pipeline::classes(&seen, class_of)
+    pipeline::classes_with(&seen, class_of, floor_of)
         .map_err(|problems| refused(spec, problems.iter().map(|problem| problem.reason.clone())))?;
     all.push(spec.clone());
-    if spec.nodes.iter().any(|node| taken.contains(&node.name)) || pipeline::classes(&all, class_of).is_err() {
+    if spec.nodes.iter().any(|node| taken.contains(&node.name))
+        || pipeline::classes_with(&all, class_of, floor_of).is_err()
+    {
         return Err(refused(spec, std::iter::empty()));
     }
     Ok(())
@@ -461,8 +474,9 @@ pub async fn deployed(user_id: u64) -> laravel::Result<(Vec<Deployed>, bool)> {
     let all = current().await?;
     let (specs, every_valid) = valid_specs(&all);
     let classes = classes_of(&specs, &tree).await?;
-    let (specs, lineages) = healthy(specs, &classes);
-    let seen = seen_keys(&actor, &tree, &all, &specs, &lineages).await?;
+    let floors = Floors::of(&specs).await?;
+    let (specs, lineages) = healthy(specs, &classes, &floors);
+    let seen = seen_keys(&actor, &tree, &all, &specs, &lineages, &floors).await?;
     let ceiling = warehouse_ceiling(user_id).await?;
     let mut shown = Vec::new();
     let mut above = 0;
@@ -547,6 +561,7 @@ async fn seen_keys(
     currents: &[Current],
     specs: &[Spec],
     lineages: &BTreeMap<String, pipeline::Lineage>,
+    floors: &Floors,
 ) -> laravel::Result<BTreeSet<String>> {
     let mut seen = BTreeSet::new();
     for spec in specs {
@@ -555,6 +570,7 @@ async fn seen_keys(
         };
         if sees_every_version(actor, tree, current.pipeline_id).await?
             && visible(actor, tree, &upstream(spec, lineages)).await?
+            && sources::cleared(actor, tree, spec, floors).await?
         {
             seen.insert(spec.key.clone());
         }

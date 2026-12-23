@@ -29,7 +29,7 @@ pub mod sample;
 mod validate;
 mod write;
 
-pub use classes::{GoldTable, Lineage, classes, gold_tables, schema};
+pub use classes::{GoldTable, Lineage, classes, classes_with, gold_tables, gold_tables_with, schema};
 pub use diff::{Change, What, diff};
 pub use parse::parse;
 pub use validate::validate;

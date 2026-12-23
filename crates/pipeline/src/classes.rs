@@ -44,6 +44,21 @@ pub fn classes(
     specs: &[Spec],
     class_of: impl Fn(&str) -> Option<InformationClass>,
 ) -> Result<BTreeMap<String, Lineage>, Vec<Problem>> {
+    classes_with(specs, class_of, |_| None)
+}
+
+/// As [`classes`], with `floor_of` the lowest class of a source node's own
+/// data whatever its services say (the class its path's answer carries,
+/// #604): a source is never below it, nor is anything downstream.
+///
+/// # Errors
+///
+/// As [`classes`].
+pub fn classes_with(
+    specs: &[Spec],
+    class_of: impl Fn(&str) -> Option<InformationClass>,
+    floor_of: impl Fn(&Node) -> Option<InformationClass>,
+) -> Result<BTreeMap<String, Lineage>, Vec<Problem>> {
     let mut nodes: BTreeMap<&str, &Node> = BTreeMap::new();
     let mut problems = Vec::new();
     for spec in specs {
@@ -57,7 +72,7 @@ pub fn classes(
     let mut pending: Vec<&str> = nodes.keys().copied().collect();
     while !pending.is_empty() {
         let before = pending.len();
-        pending.retain(|name| match lineage(nodes[name], &nodes, &done, &class_of) {
+        pending.retain(|name| match lineage(nodes[name], &nodes, &done, &class_of, &floor_of) {
             Step::Done(found) => {
                 done.insert((*name).to_owned(), found);
                 false
@@ -91,10 +106,12 @@ fn lineage(
     nodes: &BTreeMap<&str, &Node>,
     done: &BTreeMap<String, Lineage>,
     class_of: &impl Fn(&str) -> Option<InformationClass>,
+    floor_of: &impl Fn(&Node) -> Option<InformationClass>,
 ) -> Step {
     let mut class = None;
     let mut services = BTreeSet::new();
     if let Kind::Source { services: own, .. } = &node.kind {
+        class = floor_of(node);
         for service in own {
             let Some(found) = class_of(service) else {
                 return Step::Refuse(format!("service `{service}` is not in the catalog"));
@@ -130,7 +147,20 @@ pub fn gold_tables(
     specs: &[Spec],
     class_of: impl Fn(&str) -> Option<InformationClass>,
 ) -> Result<Vec<GoldTable>, Vec<Problem>> {
-    let lineages = classes(specs, class_of)?;
+    gold_tables_with(specs, class_of, |_| None)
+}
+
+/// As [`gold_tables`], with the source floors of [`classes_with`].
+///
+/// # Errors
+///
+/// As [`classes`].
+pub fn gold_tables_with(
+    specs: &[Spec],
+    class_of: impl Fn(&str) -> Option<InformationClass>,
+    floor_of: impl Fn(&Node) -> Option<InformationClass>,
+) -> Result<Vec<GoldTable>, Vec<Problem>> {
+    let lineages = classes_with(specs, class_of, floor_of)?;
     let mut tables: Vec<GoldTable> = specs
         .iter()
         .flat_map(|spec| spec.nodes.iter().map(move |node| (spec, node)))
@@ -155,3 +185,7 @@ pub fn gold_tables(
 pub fn schema(class: InformationClass) -> String {
     format!("gold_{}", class.label().to_ascii_lowercase())
 }
+
+#[cfg(test)]
+#[path = "floor_tests.rs"]
+mod floor_tests;
