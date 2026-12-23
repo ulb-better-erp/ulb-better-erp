@@ -21,6 +21,7 @@ use serde::Serialize;
 use serde_json::Value;
 use ulb_bundle_bi_platform::pipeline::{self, Spec};
 use ulb_bundle_bi_platform::{MAX_PIPELINES, MAX_VERSIONS, pipeline_sources};
+use ulb_core::InformationClass;
 use ulb_core::org::OrgTree;
 use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access as access;
@@ -32,10 +33,18 @@ use crate::org::load_tree;
 
 // Secrets of imports (PIPE-16) live beside the pipelines that will name
 // them, declared here so the slice leaves the bundle's `mod.rs` alone.
+// The editor (#422): the draft check and the pages.
+#[path = "drafts.rs"]
+pub mod drafts;
+#[path = "pipeline_page.rs"]
+pub mod page;
 #[path = "secret_commands.rs"]
 mod secret_commands;
 #[path = "secrets.rs"]
 pub mod secrets;
+// A source bound to the command its path names (#604), declared here too.
+#[path = "sources.rs"]
+pub mod sources;
 
 /// The key that lets an account see pipelines (on the root).
 pub const VIEW: &str = "bi_platform.pipelines.view";
@@ -137,13 +146,21 @@ async fn readable(user_id: u64, key: &str) -> laravel::Result<(BiPipeline, Vec<B
     Ok((pipeline, versions, tree))
 }
 
-async fn class_of(sources: &[String], tree: &OrgTree) -> laravel::Result<String> {
+/// The class of `version`: the highest of its services and of the floors
+/// of its source paths (#604); V4 when a service is unknown. A version
+/// failing today's rules never runs: its services alone name its class.
+async fn class_of(sources: &[String], version: &BiPipelineVersion, tree: &OrgTree) -> laravel::Result<String> {
     let mut classed = Vec::with_capacity(sources.len());
     for reference in sources {
         classed.push(data_class::source(reference, tree).await?);
     }
+    let floor = match stored_spec(version) {
+        Ok(spec) => sources::Floors::of(std::slice::from_ref(&spec)).await?.highest(&spec),
+        Err(_) => None,
+    };
     Ok(access::dataset_class(&classed)
-        .map_or("V4", |class| class.label())
+        .map_or(InformationClass::V4, |class| class.max(floor.unwrap_or(class)))
+        .label()
         .to_owned())
 }
 
@@ -155,7 +172,7 @@ async fn view(pipeline: &BiPipeline, latest: &BiPipelineVersion, tree: &OrgTree)
         version: latest.number,
         schedule,
         sources: latest.sources.0.clone(),
-        class: class_of(&latest.sources.0, tree).await?,
+        class: class_of(&latest.sources.0, latest, tree).await?,
     })
 }
 
@@ -272,14 +289,8 @@ pub async fn check(user_id: u64, text: &str) -> laravel::Result<Checked> {
         ));
     }
     let spec = pipeline::parse(text).map_err(|problems| refused(&problems))?;
-    python_allowed(&actor, &tree, &spec)?;
-    let sources = pipeline_sources(&spec);
-    if !visible(&actor, &tree, &sources).await? {
-        return Err(laravel::abort_with(
-            403,
-            "a source service of this pipeline is above your clearance, or not in the catalog",
-        ));
-    }
+    let sources = savable(&actor, &tree, &spec).await?;
+    bound(&spec)?;
     let mut git_path = None;
     if let Some(existing) = BiPipeline::first_where(BiPipeline::key.eq(spec.key.as_str())).await? {
         let versions = versions_of(&existing).await?;
@@ -293,6 +304,21 @@ pub async fn check(user_id: u64, text: &str) -> laravel::Result<Checked> {
         sources,
         git_path,
     })
+}
+
+/// The source services of `spec` when `actor`, who holds [`AUTHOR`], may
+/// save it: [`PYTHON`] for a Python node and the clearance for every source
+/// service (P2).
+async fn savable(actor: &Actor, tree: &OrgTree, spec: &Spec) -> laravel::Result<Vec<String>> {
+    python_allowed(actor, tree, spec)?;
+    let sources = pipeline_sources(spec);
+    if !visible(actor, tree, &sources).await? {
+        return Err(laravel::abort_with(
+            403,
+            "a source service of this pipeline is above your clearance, or not in the catalog",
+        ));
+    }
+    Ok(sources)
 }
 
 /// Whether the latest version of the pipeline of `spec` is `spec`'s
@@ -326,18 +352,28 @@ fn git_linked() -> laravel::Error {
 
 /// Reads, checks and saves `text` as the next version of the pipeline its
 /// header names (see [`check`]); `409` when the pipeline is Git-linked
-/// (change it with `bi_platform.pipelines.propose`) or the limits are
-/// reached.
+/// (change it with `bi_platform.pipelines.propose`), the limits are
+/// reached, or the latest version is not `base` (`0`: the pipeline is new;
+/// `None`: any), so two authors never hide each other's change (#422).
+///
+/// # Errors
+///
+/// `403`, `404`, `409`, `422`; a database error.
+pub async fn import_on(user_id: u64, text: &str, base: Option<i64>) -> laravel::Result<PipelineFile> {
+    let checked = check(user_id, text).await?;
+    if checked.git_path.is_some() {
+        return Err(git_linked());
+    }
+    save_on(user_id, &checked.spec, &checked.sources, None, base).await
+}
+
+/// [`import_on`] any latest version.
 ///
 /// # Errors
 ///
 /// `403`, `404`, `409`, `422`; a database error.
 pub async fn import(user_id: u64, text: &str) -> laravel::Result<PipelineFile> {
-    let checked = check(user_id, text).await?;
-    if checked.git_path.is_some() {
-        return Err(git_linked());
-    }
-    save(user_id, &checked.spec, &checked.sources).await
+    import_on(user_id, text, None).await
 }
 
 /// `403` when `spec` holds a Python node and `actor` lacks [`PYTHON`] on
@@ -393,7 +429,33 @@ pub(super) fn stored_spec(version: &BiPipelineVersion) -> laravel::Result<Spec> 
             format!("version {} fails today's rules: {}", version.number, reasons.join("; ")),
         )
     })?;
+    let problems = sources::path_problems(&spec);
+    if !problems.is_empty() {
+        return Err(laravel::abort_with(
+            422,
+            format!(
+                "version {} fails today's rules: {}",
+                version.number,
+                problems.join("; ")
+            ),
+        ));
+    }
     Ok(spec)
+}
+
+/// `422` when a source of `spec` is not bound to a declared source command
+/// (#604, [`sources`]).
+///
+/// # Errors
+///
+/// `422`.
+pub(super) fn bound(spec: &Spec) -> laravel::Result<()> {
+    let problems = sources::path_problems(spec);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(laravel::abort_with(422, problems.join("\n")))
+    }
 }
 
 /// What changed from version `from` to version `to` (the latest when
@@ -476,16 +538,42 @@ pub async fn save_linked(
     sources: &[String],
     link: Option<GitLink<'_>>,
 ) -> laravel::Result<PipelineFile> {
+    save_on(user_id, spec, sources, link, None).await
+}
+
+/// [`save_linked`], only when the latest version is `base`, if given (`0`:
+/// no version yet). One transaction: a refused save leaves no title behind,
+/// and the row of the pipeline makes saves at once wait for each other.
+async fn save_on(
+    user_id: u64,
+    spec: &Spec,
+    sources: &[String],
+    link: Option<GitLink<'_>>,
+    base: Option<i64>,
+) -> laravel::Result<PipelineFile> {
+    bound(spec)?;
     let file = pipeline::write(spec);
-    let json = serde_json::to_string(spec).map_err(|error| laravel::abort_with(500, error.to_string()))?;
-    let sources_json = serde_json::to_string(sources).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    let stored = serde_json::to_value(spec).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    let number = laravel::db::transaction(async |_| {
+        let id = store_pipeline(user_id, spec, link).await?;
+        store_version(id, user_id, (&file, &stored, sources), link, base).await
+    })
+    .await?;
+    Ok(PipelineFile {
+        key: spec.key.clone(),
+        version: number,
+        file,
+        spec: stored,
+    })
+}
+
+/// The row of the pipeline, created or with its new title; its id.
+async fn store_pipeline(user_id: u64, spec: &Spec, link: Option<GitLink<'_>>) -> laravel::Result<i64> {
     let now = laravel::now().timestamp();
     let (key, title) = (&spec.key, &spec.title);
     let git_path = link.map(|link| link.path);
-    let git_commit = link.map(|link| link.commit);
     let pipelines = i64::try_from(MAX_PIPELINES).unwrap_or(i64::MAX);
-    let versions = i64::try_from(MAX_VERSIONS).unwrap_or(i64::MAX);
-    let pipeline_id: Option<i64> = laravel::db::query!(
+    let id: Option<i64> = laravel::db::query!(
         "INSERT INTO bi_pipelines (key, title, git_path, created_by, created_at, updated_at)
          SELECT {key}, {title}, {git_path}, {user_id}, {now}, {now}
          WHERE EXISTS (SELECT 1 FROM bi_pipelines WHERE key = {key})
@@ -496,30 +584,39 @@ pub async fn save_linked(
     )
     .scalar()
     .await?;
-    let pipeline_id = pipeline_id
-        .ok_or_else(|| laravel::abort_with(409, format!("the warehouse holds {MAX_PIPELINES} pipelines")))?;
+    id.ok_or_else(|| laravel::abort_with(409, format!("the warehouse holds {MAX_PIPELINES} pipelines")))
+}
+
+/// The next version of pipeline `id` with `(file, spec, sources)`; its
+/// number.
+async fn store_version(
+    id: i64,
+    user_id: u64,
+    (file, spec, sources): (&str, &Value, &[String]),
+    link: Option<GitLink<'_>>,
+    base: Option<i64>,
+) -> laravel::Result<i64> {
+    let json = spec.to_string();
+    let sources = serde_json::to_string(sources).map_err(|error| laravel::abort_with(500, error.to_string()))?;
+    let now = laravel::now().timestamp();
+    let git_commit = link.map(|link| link.commit);
+    let versions = i64::try_from(MAX_VERSIONS).unwrap_or(i64::MAX);
     let number: Option<i64> = laravel::db::query!(
         "INSERT INTO bi_pipeline_versions (pipeline_id, number, text, spec, sources, git_commit, created_by, saved_at)
-         SELECT {pipeline_id}, coalesce(max(number), 0) + 1, {file}, CAST({json} AS jsonb),
-                CAST({sources_json} AS jsonb), {git_commit}, {user_id}, {now}
-         FROM bi_pipeline_versions WHERE pipeline_id = {pipeline_id}
+         SELECT {id}, coalesce(max(number), 0) + 1, {file}, CAST({json} AS jsonb),
+                CAST({sources} AS jsonb), {git_commit}, {user_id}, {now}
+         FROM bi_pipeline_versions WHERE pipeline_id = {id}
          HAVING count(*) < {versions}
+            AND coalesce(max(number), 0) = coalesce({base}, max(number), 0)
          ON CONFLICT (pipeline_id, number) DO NOTHING
          RETURNING number"
     )
     .scalar()
     .await?;
-    let number = number.ok_or_else(|| {
+    number.ok_or_else(|| {
         laravel::abort_with(
             409,
-            format!("pipeline `{key}` was saved at the same moment, or holds {MAX_VERSIONS} versions"),
+            format!("another version of this pipeline was saved meanwhile, or it holds {MAX_VERSIONS} versions"),
         )
-    })?;
-    let spec = serde_json::from_str(&json).map_err(|error| laravel::abort_with(500, error.to_string()))?;
-    Ok(PipelineFile {
-        key: key.clone(),
-        version: number,
-        file,
-        spec,
     })
 }

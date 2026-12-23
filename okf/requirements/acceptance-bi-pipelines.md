@@ -18,9 +18,9 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 
 | Criterion | What is checked | Release 1 |
 |---|---|---|
-| PIPE-01 | Developers build Airflow pipelines inside the platform (node editor page) | gap #422 |
+| PIPE-01.1 | A developer writes, checks and saves a pipeline on a page of the platform; nodes and code turn into each other there | test |
 | PIPE-02.1 | A pipeline's nodes and edges are the functions and parameters of one Python file | gap #783 |
-| PIPE-02.2 | Nodes are built visually in the platform | gap #422 |
+| PIPE-02.2 | Nodes are built visually in the platform | test |
 | PIPE-03.1 | A file written in an IDE is read as it was written, or refused with line and reason | gap #783 |
 | PIPE-03.2 | A file is imported into the platform on every door | test |
 | PIPE-03.3 | A file is imported, versioned and exported on REST and MCP alike | test |
@@ -28,7 +28,7 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-05.1 | Airflow runs every deployed pipeline through one DAG factory | test |
 | PIPE-06.1 | The warehouse has the layers bronze, silver and gold; each data class reads gold only through its own reader | test |
 | PIPE-06.2 | A pipeline written as code fills a layer | test |
-| PIPE-06.3 | A pipeline built with nodes fills a layer | gap #422 |
+| PIPE-06.3 | A pipeline built with nodes fills a layer | test |
 | PIPE-07.1 | The platform writes one canonical form a formatter leaves unchanged | gap #783 |
 | PIPE-08.1 | Reading a file runs nothing | gap #783 |
 | PIPE-09.1 | A gold table lands in the schema of its computed class | gap #783 |
@@ -38,7 +38,8 @@ The requirements are on [BI pipelines](/requirements/bi-pipelines.md).
 | PIPE-10.2 | A version reaches Airflow only after a second person deploys it | test |
 | PIPE-10.3 | A saved version is never changed or deleted | test |
 | PIPE-11 | Python nodes run isolated | gap #423 |
-| PIPE-12 | The editor works by keyboard and screen reader | gap #422 |
+| PIPE-12.1 | The list view builds the pipeline of the canvas with the keyboard alone | test |
+| PIPE-12.2 | Every view of the editor passes the accessibility check (axe) | test |
 | PIPE-14.1 | The local runner fills the demo gold table from fixtures on plain PostgreSQL | test |
 | PIPE-15 | Neuer Import: Rohdaten per Wizard nach Bronze (whole requirement, split into criteria when its slice is built) | gap #766 |
 | PIPE-17 | Zielstrukturen für Silver vorab im UI festlegen (whole requirement, split into criteria when its slice is built) | gap #768 |

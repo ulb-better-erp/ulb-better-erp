@@ -6,13 +6,15 @@
 
 /// Reads of the dashboards, the spec (#413) and the chat (#416), gated like
 /// [`super::GATED_READS`]: each answers only through [`super::visible`]
-/// (`spec.validate` is a `POST`, it takes the spec as its body).
-pub const DASHBOARD_READS: [&str; 6] = [
+/// (`spec.validate` and the draft of the pipeline editor, #422, are `POST`s
+/// with a spec as their body).
+pub const DASHBOARD_READS: [&str; 7] = [
     "bi_platform.chat.ask",
     "bi_platform.dashboards.diff",
     "bi_platform.dashboards.history",
     "bi_platform.dashboards.index",
     "bi_platform.dashboards.show",
+    "bi_platform.pipelines.draft",
     "bi_platform.spec.validate",
 ];
 
