@@ -33,6 +33,7 @@ import {
 } from './chatInput';
 import { loadMembers, loadMentions, markRead, markedRead, unread, type Mention } from './chatMentions';
 import { primaryAction } from '../ui/surfaces';
+import AgentConversation from './AgentConversation';
 
 const storage = () => window.localStorage;
 
@@ -66,7 +67,38 @@ export const MESSAGE_EVENT = '.chat.message';
  * The content of the chat column (CHT-01): the space chat with threads as expandable blocks, or,
  * on an artifact's page, that artifact's thread. New messages arrive over the space's channel.
  */
-export default function ChatPanel({ target }: { target: ChatTarget | null }) {
+/**
+ * `shown` is false while the column is collapsed (its content is `hidden`): the switch is then not
+ * rendered, because the headless host cannot see a hidden ancestor (headless.spec.ts). The state stays.
+ */
+export default function ChatPanel({ target, shown = true }: { target: ChatTarget | null; shown?: boolean }) {
+    const [agent, setAgent] = useState(false);
+    return (
+        <div className="flex h-full flex-col gap-3">
+            {shown && (
+                <div className="flex flex-wrap gap-2" role="group" aria-label={t('chat.mode')}>
+                    <ActionButton
+                        uiId="chat.mode:space"
+                        label={t('chat.modeSpace')}
+                        aria-pressed={!agent}
+                        onPress={() => setAgent(false)}
+                        className={pressable(!agent)}
+                    />
+                    <ActionButton
+                        uiId="chat.mode:agent"
+                        label={t('agent.open')}
+                        aria-pressed={agent}
+                        onPress={() => setAgent(true)}
+                        className={pressable(agent)}
+                    />
+                </div>
+            )}
+            {agent ? <AgentConversation /> : <SpaceColumn target={target} />}
+        </div>
+    );
+}
+
+function SpaceColumn({ target }: { target: ChatTarget | null }) {
     if (target === null)
         return (
             <div className="flex flex-col gap-3">

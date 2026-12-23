@@ -384,7 +384,7 @@ function ChatColumn({ open, onToggle }: { open: boolean; onToggle: () => void })
             </div>
             <div id="chat-inhalt" hidden={!open} className="flex-1 overflow-y-auto p-3 text-sm">
                 {/* Stays mounted while collapsed, so a draft and an expanded thread survive. */}
-                <ChatPanel target={target} />
+                <ChatPanel target={target} shown={open} />
             </div>
         </aside>
     );
