@@ -163,14 +163,22 @@ fn node_names(currents: &[Current], except: &str) -> BTreeSet<String> {
 }
 
 /// The data class of every catalog service the specs read; a service
-/// missing from the catalog counts as V2 of the root (#370).
+/// missing from the catalog counts as V2 of the root (#370). A class this
+/// zone does not admit counts as V4, which no pipeline processes (B5,
+/// #376): a source that rose above the zone after the deploy is dropped
+/// from the graph with everything reading it, so the list stays complete
+/// and the next sweep removes its tables from every layer.
 async fn classes_of(specs: &[Spec], tree: &OrgTree) -> laravel::Result<BTreeMap<String, InformationClass>> {
     let mut classes = BTreeMap::new();
     for spec in specs {
         for service in ulb_bundle_bi_platform::pipeline_sources(spec) {
             if let Entry::Vacant(entry) = classes.entry(service) {
                 let source = data_class::source(entry.key(), tree).await?;
-                entry.insert(access::dataset_class(&[source]).unwrap_or(InformationClass::V4));
+                let class = access::dataset_class(&[source])
+                    .ok()
+                    .filter(|class| crate::zones::ZONE.admits(*class))
+                    .unwrap_or(InformationClass::V4);
+                entry.insert(class);
             }
         }
     }

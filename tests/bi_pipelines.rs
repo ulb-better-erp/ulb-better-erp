@@ -1713,3 +1713,48 @@ async fn a_stored_template_is_never_deployed_or_run(app: Application) {
     assert_eq!(body["pipelines"], json!([]), "no template reaches Airflow: {body}");
     assert_eq!(body["complete"], false, "their tables stay until they are replaced");
 }
+
+/// A source that rises to a class the zone does not admit after its
+/// pipeline was deployed leaves the graph with everything reading it: the
+/// list stays complete for Airflow, and the next run removes its tables
+/// from every layer (B5, #376).
+#[laravel::test]
+async fn a_source_risen_above_the_zone_leaves_every_layer_on_the_next_run(app: Application) {
+    let org = org().await;
+    let second = two_classes(&app, &org).await;
+    let mut lake = Lake::open().await;
+    lake.run(&plan_script(&deployed(&app, &second).await)).await;
+    assert!(lake.tables().await.iter().any(|table| table.contains("tickets")));
+    let zone = app::zones::ZONE;
+    for class in [ulb_core::InformationClass::V3, ulb_core::InformationClass::V4] {
+        if zone.admits(class) {
+            continue;
+        }
+        service("component:default/opac", class.label(), &org.teams[0]).await;
+        let (status, body) = read(&app, &second, "bi_platform.pipelines.deployed", &json!({})).await;
+        assert_eq!(status, 200, "{body}");
+        let keys: Vec<&str> = body["pipelines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pipeline| pipeline["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            keys,
+            ["open_rows"],
+            "{}: only the pipeline the zone admits",
+            class.label()
+        );
+        assert_eq!(body["complete"], true, "{}: the sweep may run", class.label());
+        lake.run(&plan_script(&body["pipelines"])).await;
+        let kept = lake.tables().await;
+        assert!(
+            !kept.iter().any(|table| table.contains("tickets")),
+            "{}: no layer keeps the risen source: {kept:?}",
+            class.label()
+        );
+        service("component:default/opac", "V2", &org.teams[0]).await;
+        lake.run(&plan_script(&deployed(&app, &second).await)).await;
+    }
+    lake.close().await;
+}
