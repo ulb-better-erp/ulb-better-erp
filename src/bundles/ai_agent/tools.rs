@@ -13,7 +13,7 @@
 //! when it addresses the space of the conversation ([`Tools::OfSpace`]).
 
 use serde_json::{Map, Value, json};
-use ulb_bundle_ai_agent::audience::{Tools, may_call, offers};
+use ulb_bundle_ai_agent::audience::{SPACE_CLASS, Tools, may_call, offers};
 use ulb_bundle_ai_agent::rules::{Method, Route, route, select_tools};
 
 use crate::models::User;
@@ -81,13 +81,20 @@ pub async fn tools_in(user: &User, tools: Tools) -> laravel::Result<Vec<ToolSpec
     Ok(offered(user, tools).await?.into_iter().map(spec).collect())
 }
 
-/// Whether the command declares that it finds a space by path or by
-/// object (the object may still belong to none: then the call is refused).
+/// Whether the command fits a turn in a space: it declares that it finds
+/// a space by path or by object (the object may still belong to none: then
+/// the call is refused), and a read also declares that every reader of
+/// the space gets the same answer ([`SameForReaders`]). A write only
+/// becomes a proposal the asker confirms.
 fn addresses_space(command: &Command) -> bool {
-    matches!(
+    let finds = matches!(
         registry::space_of(command.name),
         Some(SpaceOf::Path | SpaceOf::Object(_))
-    )
+    );
+    let alike = registry::same_for_readers()
+        .iter()
+        .any(|entry| entry.command == command.name);
+    finds && (command.method != registry::Method::Get || alike)
 }
 
 /// The space the call addresses, as the registry finds it before a
@@ -186,10 +193,43 @@ pub async fn call_in(user: User, name: &str, arguments: Value, tools: Tools) -> 
         .await?;
         return Ok(outcome);
     };
+    // Nothing flagged as possibly V4 goes to a model, also not for a
+    // reviewer; in a space the readers see neither persons nor anything
+    // above the class of a chat message (#1073).
+    crate::v4_flags::through_model(async move {
+        if let Tools::OfSpace(_) = tools {
+            let door = crate::references::classes::behind_door(SPACE_CLASS, run(user, command, input, tools));
+            return Box::pin(crate::org::without_persons(door)).await;
+        }
+        Box::pin(run(user, command, input, tools)).await
+    })
+    .await
+}
+
+/// The call itself, after the name and the arguments were checked.
+async fn run(
+    user: User,
+    command: &'static Command,
+    input: Map<String, Value>,
+    tools: Tools,
+) -> laravel::Result<Outcome> {
+    let (user_id, name) = (user.id, command.name);
     let call = Call { user, input };
     if let Tools::OfSpace(_) = tools {
         let space = match called_space(command, &call).await {
             Ok(space) => space,
+            // Whether the asker sees the object is theirs to know, not the
+            // space's: a refusal reads like an object of another space.
+            Err(error) if error.status().as_u16() < 500 => {
+                let status = error.status().as_u16();
+                log(
+                    user_id,
+                    "tool.refused",
+                    json!({ "tool": name, "outcome": "elsewhere", "status": status }),
+                )
+                .await?;
+                return Ok(Outcome::Elsewhere);
+            }
             Err(error) => return refused(user_id, name, error).await,
         };
         if !may_call(tools, space) {

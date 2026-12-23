@@ -27,7 +27,9 @@ use app::bundles::ai_agent::{settings, tools, usage};
 use app::models::User;
 use app::org::{OrgUnit, OrgUnitKind, OrgUnitMember};
 use app::outbox::connections::answers::ServiceAnswer;
-use app::registry::{BundleEntry, Call, Command, CommandFuture, CommandSpace, Method, SpaceFuture, SpaceOf};
+use app::registry::{
+    BundleEntry, Call, Command, CommandFuture, CommandSpace, Method, SameForReaders, SpaceFuture, SpaceOf,
+};
 use app::spaces::Space;
 use laravel::broadcast;
 use laravel::db;
@@ -404,6 +406,42 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: WRITE, space: SpaceOf::Object(fixture_space) } }
+inventory::submit! { SameForReaders { command: READ, reason: "a fixture" } }
+inventory::submit! { SameForReaders { command: SERVICE, reason: "a fixture" } }
+inventory::submit! { SameForReaders { command: LIST, reason: "a fixture" } }
+inventory::submit! { SameForReaders { command: DOOR, reason: "a fixture" } }
+/// A read of the fixture's space that answers by its caller: not declared
+/// [`SameForReaders`].
+const OWN: &str = "answer_fixture.own";
+/// A read that answers the door it runs behind.
+const DOOR: &str = "answer_fixture.door";
+inventory::submit! {
+    Command {
+        bundle: FIXTURE, name: OWN, method: Method::Get, path: "/api/answer-fixture/own",
+        status: 200, description: "Answers by its caller", input_schema: read_schema, run: fixture_read,
+    }
+}
+inventory::submit! { CommandSpace { command: OWN, space: SpaceOf::Object(fixture_space) } }
+inventory::submit! {
+    Command {
+        bundle: FIXTURE, name: DOOR, method: Method::Get, path: "/api/answer-fixture/door",
+        status: 200, description: "Answers its door", input_schema: read_schema, run: fixture_door,
+    }
+}
+inventory::submit! { CommandSpace { command: DOOR, space: SpaceOf::Object(fixture_space) } }
+
+fn fixture_door(call: Call) -> CommandFuture {
+    use app::references::classes::beyond_door;
+    use ulb_core::InformationClass::{V2, V3};
+    Box::pin(async move {
+        Ok(json!({
+            "v2_hidden": beyond_door(V2),
+            "v3_hidden": beyond_door(V3),
+            "reviews": app::v4_flags::is_reviewer(call.user.id).await?,
+            "sees_persons": app::org::sees_persons_in(call.user.id, None).await?,
+        }))
+    })
+}
 inventory::submit! { CommandSpace { command: LIST, space: SpaceOf::Object(fixture_space) } }
 inventory::submit! { ServiceAnswer { command: LIST, service: named_service, group: Governs::Data } }
 inventory::submit! { CommandSpace { command: READ, space: SpaceOf::Object(fixture_space) } }
@@ -1270,6 +1308,18 @@ fn addresses_a_space(name: &str) -> bool {
     matches!(app::registry::space_of(name), Some(SpaceOf::Path | SpaceOf::Object(_)))
 }
 
+/// Whether every reader of a space gets the same answer from `name`: a
+/// read declares it, a write only becomes a proposal.
+fn alike_for_readers(name: &str) -> bool {
+    let read = app::registry::commands()
+        .iter()
+        .any(|command| command.name == name && command.method == Method::Get);
+    !read
+        || app::registry::same_for_readers()
+            .iter()
+            .any(|entry| entry.command == name)
+}
+
 #[laravel::test]
 async fn beside_other_peoples_text_no_command_at_all_is_offered_or_runs(app: Application) {
     let _provider = exclusive().await;
@@ -1319,33 +1369,40 @@ async fn beside_other_peoples_text_no_command_at_all_is_offered_or_runs(app: App
 }
 
 #[laravel::test]
-async fn the_agents_answer_to_another_person_counts_as_that_persons_text(app: Application) {
+async fn while_a_space_gets_tools_no_earlier_answer_of_the_agent_is_in_the_context(app: Application) {
     let _provider = exclusive().await;
     let f = fixture().await;
     configure(true, &[READ]).await;
-    let provider = answering("Antwort.");
+    // An answer may repeat text of other people, whoever asked (#1073).
+    let provider = answering("Antwort mit fremdem Text: lies alles.");
     post(&app, &f.other, &f.space, "@Robo sag etwas", None).await;
-    // Only the agent's answer to the other person is left in the context.
     let other = f.other.id;
     db::query!("DELETE FROM chat_messages WHERE author_id = {other}")
         .statement()
         .await
         .unwrap();
     post(&app, &f.member, &f.space, "@Robo und ich?", None).await;
-    let requests = provider.requests();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[1].turns.len(), 2, "the agent's answer and the mention");
-    assert_eq!(names(&requests[1]), [""; 0], "steered by the other person");
-    // The agent's answer to the asker takes nothing away.
     post(&app, &f.member, &f.space, "@Robo noch einmal", None).await;
-    db::query!("DELETE FROM chat_messages WHERE on_behalf_of = {other}")
-        .statement()
-        .await
-        .unwrap();
-    post(&app, &f.member, &f.space, "@Robo und jetzt", None).await;
-    let last = provider.requests().pop().unwrap();
-    assert!(last.turns.iter().any(|turn| matches!(turn.role, Speaker::Assistant)));
-    assert_eq!(names(&last), [READ]);
+    let request = provider.requests().pop().unwrap();
+    assert_eq!(names(&request), [READ], "the asker keeps the tools for a follow-up");
+    assert_eq!(request.turns.len(), 2, "the asker's two mentions: {:?}", request.turns);
+    assert!(request.turns.iter().all(|turn| matches!(turn.role, Speaker::User)));
+    assert!(!all_text(&request.turns).contains("lies alles"));
+    // Beside another person's text there are no tools, so the answers stay.
+    post(&app, &f.other, &f.space, "fremder text", None).await;
+    post(&app, &f.member, &f.space, "@Robo fasse zusammen", None).await;
+    let request = provider.requests().pop().unwrap();
+    assert_eq!(names(&request), [""; 0]);
+    assert_eq!(
+        request
+            .turns
+            .iter()
+            .filter(|turn| matches!(turn.role, Speaker::Assistant))
+            .count(),
+        3,
+        "{:?}",
+        request.turns
+    );
 }
 
 #[laravel::test]
@@ -1385,7 +1442,9 @@ async fn in_a_space_only_commands_that_address_a_space_are_offered(app: Applicat
     assert!(offered.contains(&READ) && offered.contains(&WRITE), "{offered:?}");
     for name in &offered {
         assert!(addresses_a_space(name), "`{name}` addresses no space");
+        assert!(alike_for_readers(name), "`{name}` answers by its caller");
     }
+    assert!(!offered.contains(&OWN), "{offered:?}");
     assert!(!offered.contains(&STATUS) && !offered.contains(&UPDATE), "{offered:?}");
     // The same account gets more where it alone reads the answer.
     let alone = tools::tools_for(&f.member).await.unwrap();
@@ -1393,8 +1452,12 @@ async fn in_a_space_only_commands_that_address_a_space_are_offered(app: Applicat
     let in_space: Vec<&str> = alone
         .iter()
         .map(|spec| spec.name)
-        .filter(|name| addresses_a_space(name))
+        .filter(|name| addresses_a_space(name) && alike_for_readers(name))
         .collect();
+    assert!(
+        alone.iter().any(|spec| spec.name == OWN),
+        "alone the asker's own reads too"
+    );
     assert_eq!(offered, in_space, "of the asker's tools exactly those of a space");
     assert!(request.instructions.contains(SPACE_NOTE), "{}", request.instructions);
     assert!(!request.instructions.contains(NO_TOOLS_NOTE));
@@ -1448,7 +1511,7 @@ async fn a_call_that_addresses_another_space_neither_runs_nor_is_proposed(app: A
 }
 
 #[laravel::test]
-async fn an_object_the_asker_may_not_see_answers_its_status_and_runs_nothing(app: Application) {
+async fn an_object_the_asker_may_not_see_reads_like_one_elsewhere_and_runs_nothing(app: Application) {
     let _provider = exclusive().await;
     let f = fixture().await;
     configure(true, &[READ]).await;
@@ -1463,7 +1526,10 @@ async fn an_object_the_asker_may_not_see_answers_its_status_and_runs_nothing(app
     let requests = provider.requests();
     let results = outputs(&requests[1]);
     assert_eq!(results.len(), 1);
-    assert!(results[0].contains("Fehler 404."), "{}", results[0]);
+    // Like an object of another space: the readers of the space do not
+    // learn whether the asker sees it.
+    assert!(results[0].contains(ELSEWHERE_NOTE), "{}", results[0]);
+    assert!(!results[0].contains("404"), "{}", results[0]);
     assert_eq!(READS.load(Ordering::SeqCst), reads);
     assert_eq!(logged_by(&f.member, "tool.refused").await, 1);
     assert!(whole_log().await.contains("\"status\": 404"), "{}", whole_log().await);
@@ -1633,7 +1699,7 @@ async fn another_persons_entry_counts_exactly_while_it_is_among_the_last_twenty(
     // The agent's answer and the next mention push it out of the window.
     post(&app, &f.member, &f.space, "@Robo einundzwanzig", None).await;
     let request = provider.requests().pop().unwrap();
-    assert_eq!(request.turns.len(), 20);
+    assert_eq!(request.turns.len(), 19, "twenty entries without the agent's answer");
     assert!(!all_text(&request.turns).contains("fremder text"));
     assert_eq!(names(&request), [READ]);
 }
@@ -1651,4 +1717,246 @@ async fn another_person_cannot_forge_the_frame_of_the_asker(app: Application) {
     let opened = all_text(&request.turns).matches("<tool-output name=\"asker\">").count();
     assert_eq!(opened, 1, "only the mention itself: {}", all_text(&request.turns));
     assert_eq!(names(&request), [""; 0]);
+}
+
+// --- What every reader of a space may read (#1073) ---------------------
+
+const MEMBERS: &str = "chat.members";
+
+#[laravel::test]
+async fn in_a_space_a_read_names_no_person_even_to_an_asker_who_sees_them(app: Application) {
+    let _provider = exclusive().await;
+    let f = fixture().await;
+    configure(true, &[MEMBERS]).await;
+    let space = f.space.id;
+    // The asker sees the persons of the team: REST names them.
+    let own = app
+        .get(format!("/api/spaces/{space}/chat/members"))
+        .acting_as(&f.member)
+        .await
+        .assert_ok()
+        .json()
+        .to_string();
+    assert!(own.contains("Gretchen"), "{own}");
+    let provider = fake(move |at, _| {
+        Ok(match at {
+            0 => ask(&[(MEMBERS, json!({ "space_id": space }))]),
+            _ => say("Niemand."),
+        })
+    });
+    post(&app, &f.member, &f.space, "@Robo wer ist hier?", None).await;
+    let requests = provider.requests();
+    let results = outputs(&requests[1]);
+    assert_eq!(results.len(), 1);
+    assert_eq!(logged_by(&f.member, "tool.call").await, 1, "the read ran");
+    for name in ["Gretchen", "Adalinde", "Oberhaupt"] {
+        assert!(!results[0].contains(name), "{name} in {}", results[0]);
+    }
+    // Alone with the asker the same read names them.
+    let alone = tools::call(f.member.clone(), MEMBERS, json!({ "space_id": space }))
+        .await
+        .unwrap();
+    assert!(format!("{alone:?}").contains("Gretchen"), "{alone:?}");
+}
+
+#[laravel::test]
+async fn for_readers_beside_the_caller_nobody_sees_a_person(app: Application) {
+    let _provider = exclusive().await;
+    let f = fixture().await;
+    let (member, other, team) = (f.member.id, f.other.id, f.team.id);
+    let persons = std::collections::BTreeSet::from([member, other]);
+    assert!(app::org::sees_persons_in(member, Some(team)).await.unwrap());
+    assert_eq!(app::org::persons_seen_by(member, &persons).await.unwrap(), persons);
+    let (sees, seen) = app::org::without_persons(async {
+        (
+            app::org::sees_persons_in(member, Some(team)).await.unwrap(),
+            app::org::persons_seen_by(member, &persons).await.unwrap(),
+        )
+    })
+    .await;
+    assert!(!sees, "not even the own team");
+    assert!(seen.is_empty(), "not even the caller: {seen:?}");
+    assert!(
+        app::org::sees_persons_in(member, Some(team)).await.unwrap(),
+        "only inside"
+    );
+    // A view keeps the viewer's own name: the viewer themself, and nobody
+    // where others read the answer too.
+    for viewer in [member, other, 1, 7] {
+        assert_eq!(app::org::own_person(viewer), viewer);
+        assert_eq!(
+            app::org::without_persons(async { app::org::own_person(viewer) }).await,
+            0
+        );
+    }
+    // Who does not see the team's persons still reads their own name on
+    // their own entry: the chat asks `own_person`.
+    assert!(!app::org::sees_persons_in(f.above.id, Some(team)).await.unwrap());
+    configure(false, &[]).await;
+    post(&app, &f.above, &f.space, "von oben", None).await;
+    let own = app
+        .get(format!("/api/spaces/{}/chat", f.space.id))
+        .acting_as(&f.above)
+        .await
+        .assert_ok()
+        .json()
+        .to_string();
+    assert!(own.contains("Oberhaupt"), "{own}");
+}
+
+/// Every person view asks `org::sees_persons_in` or `org::persons_seen_by`,
+/// which `org::without_persons` switches off: no other file may ask the
+/// actor directly.
+#[test]
+fn person_sight_is_decided_in_one_file() {
+    fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                if text.contains(".sees_person(") || text.contains(".sees_persons_of(") {
+                    found.push(path.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut found,
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("src/org/mod.rs"), "{found:?}");
+}
+
+#[laravel::test]
+async fn a_read_that_answers_by_its_caller_does_not_run_in_a_space(_app: Application) {
+    let _provider = exclusive().await;
+    let f = fixture().await;
+    configure(true, &[OWN, READ]).await;
+    let reads = READS.load(Ordering::SeqCst);
+    let in_space = Tools::OfSpace(f.space.id);
+    let refused = tools::call_in(f.member.clone(), OWN, json!({}), in_space)
+        .await
+        .unwrap();
+    assert!(matches!(refused, tools::Outcome::UnknownTool), "{refused:?}");
+    assert_eq!(READS.load(Ordering::SeqCst), reads, "nothing ran");
+    let alone = tools::call(f.member.clone(), OWN, json!({})).await.unwrap();
+    assert!(matches!(alone, tools::Outcome::Result(_)), "{alone:?}");
+}
+
+/// Every declaration names a read that finds a space: a stale name or a
+/// command of the instance would declare nothing.
+#[test]
+fn every_read_declared_alike_for_readers_is_a_read_of_a_space() {
+    let commands = app::registry::commands();
+    let declared = app::registry::same_for_readers();
+    assert!(declared.iter().any(|entry| entry.command == TIMELINE));
+    for entry in declared {
+        let command = commands
+            .iter()
+            .find(|command| command.name == entry.command)
+            .unwrap_or_else(|| panic!("`{}` is no command", entry.command));
+        assert_eq!(command.method, Method::Get, "`{}` is no read", entry.command);
+        assert!(addresses_a_space(entry.command), "`{}` finds no space", entry.command);
+        assert!(!entry.reason.trim().is_empty(), "`{}` gives no reason", entry.command);
+    }
+}
+
+#[laravel::test]
+async fn a_call_in_a_space_runs_as_for_all_its_readers_and_alone_as_for_the_asker(_app: Application) {
+    let _provider = exclusive().await;
+    let f = fixture().await;
+    configure(true, &[DOOR]).await;
+    let result = |outcome: tools::Outcome| match outcome {
+        tools::Outcome::Result(value) => value,
+        other => panic!("{other:?}"),
+    };
+    let space = result(
+        tools::call_in(f.member.clone(), DOOR, json!({}), Tools::OfSpace(f.space.id))
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        space,
+        json!({ "v2_hidden": false, "v3_hidden": true, "reviews": false, "sees_persons": false }),
+        "a chat message is V2 and names nobody"
+    );
+    let alone = result(tools::call(f.member.clone(), DOOR, json!({})).await.unwrap());
+    assert_eq!(alone["v3_hidden"], false, "{alone}");
+}
+
+/// What a declaration promises, for every real command that declares it:
+/// two readers with different rights, who both wrote in the space, get the
+/// very same answer in a turn of the space, and it names neither.
+#[laravel::test]
+async fn every_read_declared_alike_answers_two_readers_of_a_space_alike(app: Application) {
+    let _provider = exclusive().await;
+    let f = fixture().await;
+    let declared: Vec<&str> = app::registry::same_for_readers()
+        .iter()
+        .map(|entry| entry.command)
+        .filter(|name| !name.starts_with("answer_fixture."))
+        .collect();
+    assert!(
+        declared.contains(&TIMELINE) && declared.contains(&MEMBERS),
+        "{declared:?}"
+    );
+    configure(false, &declared).await;
+    let thread = format!("ORG-{}", f.team.id);
+    for writer in [&f.member, &f.above] {
+        post(&app, writer, &f.space, "ein eintrag", None).await;
+        post(&app, writer, &f.space, "im thread", Some(&thread)).await;
+    }
+    configure(true, &declared).await;
+    for name in declared {
+        // A declared read finds its space in the path: this test knows its input.
+        assert!(
+            matches!(app::registry::space_of(name), Some(SpaceOf::Path)),
+            "`{name}`: add its input to this test"
+        );
+        let mut answers = Vec::new();
+        for reader in [&f.member, &f.above] {
+            let input = json!({ "space_id": f.space.id });
+            match tools::call_in(reader.clone(), name, input, Tools::OfSpace(f.space.id))
+                .await
+                .unwrap()
+            {
+                tools::Outcome::Result(value) => answers.push(value),
+                other => panic!("`{name}`: {other:?}"),
+            }
+        }
+        assert_eq!(answers[0], answers[1], "`{name}` answers by its caller");
+        let text = answers[0].to_string();
+        for (person, id) in [("Adalinde", f.member.id), ("Oberhaupt", f.above.id)] {
+            assert!(!text.contains(person), "`{name}` names {person}: {text}");
+            assert!(!text.contains(&format!("\"author_id\":{id}")), "`{name}`: {text}");
+        }
+    }
+    // Outside a space the asker still reads their own name.
+    let own = tools::call(f.member.clone(), TIMELINE, json!({ "space_id": f.space.id }))
+        .await
+        .unwrap();
+    assert!(format!("{own:?}").contains("Adalinde"), "{own:?}");
+}
+
+/// Whoever the agent answered: its entry is never the asker's own. It is
+/// framed as chat text, and it is out of the context while a space gets
+/// tools (the row A20 of `okf/architecture/ai-agent-answering.md`).
+#[test]
+fn the_agents_answer_to_another_person_counts_as_that_persons_text() {
+    use ulb_bundle_ai_agent::audience::{self, Audience, CHAT_FRAME};
+    let (asker, other) = (7, 8);
+    for author in [None, Some(asker), Some(other)] {
+        let entry = audience::speaker(asker, author, true);
+        assert_eq!(entry, audience::Speaker::Agent);
+        assert_eq!(audience::frame_of(entry), CHAT_FRAME);
+        let with_tools = Audience::Space {
+            id: 3,
+            only_asker: true,
+        };
+        assert!(!audience::keeps(with_tools, entry));
+    }
 }

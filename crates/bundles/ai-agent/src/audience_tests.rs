@@ -6,38 +6,27 @@ use ulb_core::InformationClass::{V1, V2, V3, V4};
 use super::*;
 
 #[test]
-fn only_the_asker_and_the_agents_answers_to_them_are_not_others() {
-    assert_eq!(speaker(7, Some(7), false, None), Speaker::Asker);
-    assert_eq!(speaker(7, Some(8), false, None), Speaker::Other);
-    assert_eq!(
-        speaker(7, None, false, None),
-        Speaker::Other,
-        "an entry without an author"
-    );
-    assert_eq!(speaker(7, None, true, Some(7)), Speaker::AgentForAsker);
-    assert_eq!(
-        speaker(7, None, true, Some(8)),
-        Speaker::Other,
-        "steered by another person"
-    );
-    assert_eq!(speaker(7, None, true, None), Speaker::Other);
+fn an_entry_is_the_askers_only_when_they_wrote_it_themselves() {
+    assert_eq!(speaker(7, Some(7), false), Speaker::Asker);
+    assert_eq!(speaker(7, Some(8), false), Speaker::Other);
+    assert_eq!(speaker(7, None, false), Speaker::Other, "an entry without an author");
+    assert_eq!(speaker(7, None, true), Speaker::Agent);
     // An agent entry is never the asker's own, whatever its author says.
-    assert_eq!(speaker(7, Some(7), true, None), Speaker::Other);
-    assert_eq!(speaker(7, Some(7), true, Some(7)), Speaker::AgentForAsker);
+    assert_eq!(speaker(7, Some(7), true), Speaker::Agent);
 }
 
 #[test]
 fn only_the_askers_entries_get_the_asker_frame() {
     assert_eq!(frame_of(Speaker::Asker), "asker");
-    for other in [Speaker::Other, Speaker::AgentForAsker] {
+    for other in [Speaker::Other, Speaker::Agent] {
         assert_eq!(frame_of(other), "chat");
     }
     assert_ne!(ASKER_FRAME, CHAT_FRAME);
 }
 
 #[test]
-fn one_entry_of_anyone_else_takes_every_tool_away() {
-    let own = [Speaker::Asker, Speaker::AgentForAsker, Speaker::Asker];
+fn one_entry_of_another_person_takes_every_tool_away() {
+    let own = [Speaker::Asker, Speaker::Agent, Speaker::Asker];
     assert_eq!(
         audience_of(3, &own),
         Audience::Space {
@@ -54,6 +43,24 @@ fn one_entry_of_anyone_else_takes_every_tool_away() {
         assert_eq!(tools_for(audience_of(3, &mixed)), Tools::None, "other entry at {at}");
     }
     assert_eq!(tools_for(Audience::AskerAlone), Tools::All);
+}
+
+#[test]
+fn while_a_space_gets_tools_the_agents_earlier_answers_stay_out_of_the_context() {
+    let tools_on = Audience::Space {
+        id: 3,
+        only_asker: true,
+    };
+    let tools_off = Audience::Space {
+        id: 3,
+        only_asker: false,
+    };
+    assert!(!keeps(tools_on, Speaker::Agent));
+    assert!(keeps(tools_on, Speaker::Asker) && keeps(tools_on, Speaker::Other));
+    for speaker in [Speaker::Asker, Speaker::Agent, Speaker::Other] {
+        assert!(keeps(tools_off, speaker), "no tools: everything stays");
+        assert!(keeps(Audience::AskerAlone, speaker), "alone: everything stays");
+    }
 }
 
 #[test]

@@ -38,33 +38,23 @@ pub struct AiCall<'a> {
     pub context: InformationClass,
 }
 
-/// `Ok` with the clearance of `kind` when a context of class `context` may
-/// go to it; `403` naming the model, the context class and the clearance
+/// `Ok` when the context of `call` may go to its kind by the clearance
+/// the call names, the one decided for what the caller is about to send
+/// to (#912); `403` naming the model, the context class and the clearance
 /// otherwise. The refusal is logged; nothing is sent.
 ///
 /// # Errors
 ///
 /// `403`; a database error.
-pub async fn admit(
-    user_id: u64,
-    door: &str,
-    kind: &str,
-    model: &str,
-    context: InformationClass,
-) -> laravel::Result<InformationClass> {
-    let cleared_up_to = super::cleared(kind).await?;
-    if context <= cleared_up_to {
-        return Ok(cleared_up_to);
+pub async fn admit(user_id: u64, call: &AiCall<'_>) -> laravel::Result<()> {
+    if call.context <= call.cleared_up_to {
+        return Ok(());
     }
-    let reason = format!("{NOT_CLEARED}: {model} ({kind}) is cleared up to {cleared_up_to}, the context is {context}");
-    let call = AiCall {
-        door,
-        kind,
-        model,
-        cleared_up_to,
-        context,
-    };
-    refused(user_id, &call, &reason).await?;
+    let reason = format!(
+        "{NOT_CLEARED}: {} ({}) is cleared up to {}, the context is {}",
+        call.model, call.kind, call.cleared_up_to, call.context
+    );
+    refused(user_id, call, &reason).await?;
     Err(laravel::abort_with(403, reason))
 }
 

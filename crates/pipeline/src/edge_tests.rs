@@ -309,15 +309,14 @@ fn select(sql: &str) -> impl Fn(&mut Spec) {
 
 #[test]
 fn schema_names_are_found_after_every_kind_of_token() {
-    for fine in [
-        "'{}'::jsonb",
-        "'{X-1}'",
-        "gold_v.x",
-        "gold_vx.t",
-        "'s' || 'bronze.x'",
-        "\"open",
-    ] {
+    for fine in ["'{}'::jsonb", "'{X-1}'", "'s' || 'bronze.x'"] {
         assert!(ok(select(&format!("SELECT {fine}\nFROM {{bronze_a}}"))), "{fine}");
+    }
+    for alias in ["gold_v", "gold_vx"] {
+        assert!(
+            ok(select(&format!("SELECT {alias}.x\nFROM {{bronze_a}} AS {alias}"))),
+            "{alias}"
+        );
     }
     let hidden = [
         "/* c */ bronze.t",
