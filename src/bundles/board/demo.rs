@@ -2,11 +2,15 @@
 //! columns, one card in "In Arbeit" and one in its sub-column "fertig",
 //! and a priority queue lane "Dringend" (BRD-02) whose fields "Bereit" and
 //! "In Arbeit" form the merged cell "Eilt" with its own WIP limit (BRD-01).
+//! The board of the viewer's team takes its columns from the field
+//! "Status" (#219); its own columns stay dormant.
 
 use ulb_bundle_board::Part;
 use ulb_bundle_board::cells::{Cell, Lane};
 
 use super::KEY;
+use super::definition::{AxisDef, Definition, ModeKey};
+use super::setup::store_definition;
 use super::view::{Layout, columns_of, ensure, store_cells, store_lanes};
 use super::{Board, BoardCard};
 use crate::bundles::gitlab_sync::models::WorkItem;
@@ -60,6 +64,17 @@ fn seed_board(_: &DemoContext) -> DemoFuture<'_> {
                 })
                 .await?;
             }
+            if title == PLACED[0].0 && board.definition_version == 0 {
+                let definition = Definition {
+                    axis: Some(AxisDef {
+                        fields: vec!["work_items.state".to_owned()],
+                        mode: ModeKey::All,
+                        subset: Vec::new(),
+                    }),
+                    filter: Vec::new(),
+                };
+                store_definition(&board, &definition, None).await?;
+            }
         }
         Ok(())
     })
@@ -68,7 +83,7 @@ fn seed_board(_: &DemoContext) -> DemoFuture<'_> {
 /// Adds the queue lane "Dringend" with the merged cell "Eilt" over "Bereit" and
 /// "In Arbeit", once.
 async fn urgent_lane(board: &Board) -> laravel::Result<()> {
-    let layout = Layout::load(board).await?;
+    let layout = Layout::load(board, None).await?;
     if layout.lanes.len() > 1 {
         return Ok(());
     }
@@ -86,7 +101,7 @@ async fn urgent_lane(board: &Board) -> laravel::Result<()> {
         queue: true,
     });
     store_lanes(board, &layout.lanes, &wanted, &ids).await?;
-    let layout = Layout::load(board).await?;
+    let layout = Layout::load(board, None).await?;
     let cell = Cell {
         name: "Eilt".to_owned(),
         lanes: (1, 1),

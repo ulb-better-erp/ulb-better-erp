@@ -15,6 +15,7 @@ import {
     targetsOf,
 } from '../../board/moves';
 import { type Density, densityOf, storeDensity } from '../../board/density';
+import Setup from '../../board/Setup';
 import type { Board, BoardCard, BoardPart } from '../../board/types';
 import { command, CommandError } from '../../http/command';
 import { t } from '../../i18n';
@@ -34,6 +35,7 @@ interface Props {
 export default function Show({ board }: Props) {
     const [error, setError] = useState<string | null>(null);
     const [choosing, setChoosing] = useState<number | null>(null);
+    const [setup, setSetup] = useState(false);
     const [density, setDensity] = useState<Density>(() => densityOf(window.localStorage));
     const toggleDensity = () => {
         const next: Density = density === 'compact' ? 'normal' : 'compact';
@@ -115,6 +117,27 @@ export default function Show({ board }: Props) {
                 onPress={toggleDensity}
                 className="mb-4 rounded-md border border-zinc-400 px-3 py-1 aria-checked:bg-sky-100 dark:aria-checked:bg-sky-900"
             />
+            {board.may_manage && (
+                <ActionButton
+                    uiId="board.setup"
+                    label={t('board.setup.open')}
+                    expanded={setup}
+                    onPress={() => setSetup(!setup)}
+                    className="mb-4 rounded-md border border-zinc-400 px-3 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                />
+            )}
+            {setup && (
+                <Setup
+                    space={board.space.id}
+                    onSaved={() => {
+                        setSetup(false);
+                        router.reload({ only: ['board'] });
+                    }}
+                />
+            )}
+            {board.axis.length > 0 && (
+                <p className="mb-2 text-sm">{t('board.axis', { fields: board.axis.join(' · ') })}</p>
+            )}
             {error !== null && <Alert className="mb-4">{error}</Alert>}
             <div className="overflow-x-auto pb-2">
                 <table aria-label={t('board.columns')} className="text-left">
@@ -135,6 +158,9 @@ export default function Show({ board }: Props) {
                                         <span>{column.name}</span>
                                         <Wip wip={column.wip} over={column.over} />
                                     </span>
+                                    {!column.selected && (
+                                        <span className="block text-xs font-medium">{t('board.unselected')}</span>
+                                    )}
                                 </th>
                             ))}
                         </tr>
@@ -271,6 +297,7 @@ function Card({
                     <span className="font-semibold text-red-700 dark:text-red-300">{t('workItems.blocked')}</span>
                 )}
                 {!compact && card.sync_state === 'pending' && <span>{t('board.pending')}</span>}
+                {card.copies > 1 && <span>{t('board.copies', { count: String(card.copies) })}</span>}
                 <ActionButton
                     uiId={`board.move:${card.id}`}
                     label={t('board.move', { ref: `WI-${card.id}` })}
