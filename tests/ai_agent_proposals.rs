@@ -435,7 +435,7 @@ async fn a_room_does_not_get_a_card_for_a_command_of_no_space(app: Application) 
 // --- Confirming (A20, A21) ------------------------------------------------
 
 #[laravel::test]
-async fn confirming_runs_the_command_once_as_the_confirming_person(app: Application) {
+async fn confirming_runs_the_command_once_as_the_confirming_person_req_cht_09_4_860a(app: Application) {
     let _provider = exclusive().await;
     let f = fixture().await;
     let id = proposed_in_room(&app, &f, json!({})).await;
