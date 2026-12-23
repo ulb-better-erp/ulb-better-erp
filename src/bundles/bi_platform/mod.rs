@@ -164,7 +164,7 @@ impl Classified for BiLlmProvider {
 }
 
 inventory::submit! {
-    crate::outbox::connections::KindSource { bundle: KEY, kinds: || Box::pin(llm::connection_kinds()) }
+    crate::outbox::connections::KindSource { bundle: KEY, kinds: || Box::pin(llm::connection_kinds()), target: |kind| Box::pin(llm::connection_target(kind)) }
 }
 
 inventory::submit! {

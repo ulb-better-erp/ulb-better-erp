@@ -405,7 +405,7 @@ pub async fn remove_model(user: &User, model: &str) -> laravel::Result<()> {
 }
 
 inventory::submit! {
-    super::KindSource { bundle: CORE, kinds: || Box::pin(async { Ok(models().await?.iter().map(|model| kind_of(model)).collect()) }) }
+    super::KindSource { bundle: CORE, kinds: || Box::pin(async { Ok(models().await?.iter().map(|model| kind_of(model)).collect()) }), target: |_| Box::pin(async { Ok(None) }) }
 }
 
 inventory::submit! {

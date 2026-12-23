@@ -107,6 +107,12 @@ async fn cleared_for_v2(name: &str) {
     .statement()
     .await
     .unwrap();
+    // The clearance holds for the provider's address and key file (#912).
+    let target = app::outbox::connections::target(&kind).await.unwrap();
+    laravel::db::query!("UPDATE data_connections SET target = {target} WHERE kind = {kind}")
+        .statement()
+        .await
+        .unwrap();
 }
 
 fn spec() -> ToolSpec {
