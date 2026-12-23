@@ -1841,3 +1841,67 @@ async fn every_pipeline_file_runs_on_both_databases(app: Application) {
     }
     lake.close().await;
 }
+
+/// The keys of a deployed list, in order.
+fn keys_of(list: &Value) -> Vec<&str> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|pipeline| pipeline["key"].as_str().unwrap())
+        .collect()
+}
+
+/// A technical account (Airflow's) gets a deployed pipeline only up to the
+/// clearance of the warehouse connection (#369, B6); the list stays
+/// complete, so the sweep drops the tables of a pipeline above it. A
+/// person's list is limited by their own clearance only.
+#[laravel::test]
+async fn the_warehouse_loads_only_up_to_its_connections_clearance(app: Application) {
+    let org = org().await;
+    let second = two_classes(&app, &org).await;
+    let airflow = person(&org, &[VIEW, READ_V2]).await;
+    db::query!("UPDATE users SET kind = 'technical' WHERE id = {airflow.id}")
+        .statement()
+        .await
+        .unwrap();
+    let every = deployed(&app, &second).await;
+    assert_eq!(keys_of(&every).len(), 2, "a person sees both classes");
+    let token = app::registry::reader::issue(&airflow.email, "Airflow")
+        .await
+        .unwrap()
+        .unwrap();
+    let state = || {
+        let app = &app;
+        let token = &token;
+        async move {
+            // As Airflow reads it: with the technical account's token.
+            let response = app
+                .get("/api/bi/deployed-pipelines")
+                .header("authorization", format!("Bearer {token}"))
+                .await;
+            assert_eq!(response.status().as_u16(), 200, "{}", response.text());
+            response.json()
+        }
+    };
+    let start = state().await;
+    assert_eq!(
+        keys_of(&start["pipelines"]),
+        ["open_rows"],
+        "a new warehouse connection is cleared for V1"
+    );
+    assert_eq!(start["complete"], true, "the V2 pipeline's tables are swept");
+    let now = laravel::now().timestamp();
+    db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) VALUES ('bi-warehouse', 'V2', {now}, {now})"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let cleared = state().await;
+    let mut keys = keys_of(&cleared["pipelines"]);
+    keys.sort_unstable();
+    assert_eq!(keys, ["opac_tickets", "open_rows"]);
+    assert_eq!(cleared["complete"], true);
+    let kinds = app::outbox::connections::every_kind().await.unwrap();
+    assert!(kinds.iter().any(|kind| kind == "bi-warehouse"), "admins can clear it");
+}
