@@ -12,6 +12,7 @@ use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use ulb_bundle_ai_agent::audience::{ASKER_FRAME, Audience};
 use ulb_bundle_chat::rules::{self, MAX_BODY_CHARS, check_body};
 use ulb_core::agent::tool_output_frame;
 
@@ -216,7 +217,7 @@ async fn context(row: &AgentMessage) -> laravel::Result<Vec<Turn>> {
             if message.from_agent {
                 Turn::new(Role::Assistant, message.body)
             } else {
-                Turn::new(Role::User, tool_output_frame("chat", &message.body))
+                Turn::new(Role::User, tool_output_frame(ASKER_FRAME, &message.body))
             }
         })
         .collect())
@@ -262,7 +263,7 @@ pub async fn run(message_id: u64) -> laravel::Result<()> {
         return Ok(());
     }
     let result = match context(&row).await {
-        Ok(turns) => turn(&asker, turns, &settings).await,
+        Ok(turns) => turn(&asker, turns, &settings, Audience::AskerAlone).await,
         Err(_) => Err(super::answer::Failure::Failed("database")),
     };
     let (text, outcome) = said(result);

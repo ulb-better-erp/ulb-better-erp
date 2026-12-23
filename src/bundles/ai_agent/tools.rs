@@ -7,12 +7,17 @@
 //! only becomes a proposal and never runs here. Every call is logged
 //! ([`super::audit`]) without the arguments' values or the result data.
 //! Commands of a bundle that is switched off are not offered.
+//!
+//! In a space the answer is read by everyone there (#994): only commands
+//! that address a space are offered, and a call runs or is proposed only
+//! when it addresses the space of the conversation ([`Tools::OfSpace`]).
 
 use serde_json::{Map, Value, json};
+use ulb_bundle_ai_agent::audience::{Tools, may_call, offers};
 use ulb_bundle_ai_agent::rules::{Method, Route, route, select_tools};
 
 use crate::models::User;
-use crate::registry::{self, Command};
+use crate::registry::{self, Call, Command, SpaceOf};
 
 /// A tool as the model sees it: one registry command.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +55,9 @@ pub enum Outcome {
     },
     /// The name is not one of the tools offered to the asker; nothing ran.
     UnknownTool,
+    /// The call addresses another space than the conversation's, or an
+    /// object of no space; nothing ran and nothing is proposed.
+    Elsewhere,
 }
 
 /// The tools offered to `user`: empty while the agent is off; else the
@@ -60,10 +68,39 @@ pub enum Outcome {
 ///
 /// A database error.
 pub async fn tools_for(user: &User) -> laravel::Result<Vec<ToolSpec>> {
-    Ok(offered(user).await?.into_iter().map(spec).collect())
+    tools_in(user, Tools::All).await
 }
 
-async fn offered(user: &User) -> laravel::Result<Vec<&'static Command>> {
+/// The tools offered to `user` for a turn that gets `tools`: of those
+/// [`tools_for`] offers, in a space only the commands that address a space.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn tools_in(user: &User, tools: Tools) -> laravel::Result<Vec<ToolSpec>> {
+    Ok(offered(user, tools).await?.into_iter().map(spec).collect())
+}
+
+/// Whether the command declares that it finds a space by path or by
+/// object (the object may still belong to none: then the call is refused).
+fn addresses_space(command: &Command) -> bool {
+    matches!(
+        registry::space_of(command.name),
+        Some(SpaceOf::Path | SpaceOf::Object(_))
+    )
+}
+
+/// The space the call addresses, as the registry finds it before a
+/// command runs; `None` for a command of the instance or of the core.
+async fn called_space(command: &Command, call: &Call) -> laravel::Result<Option<u64>> {
+    match registry::space_of(command.name) {
+        Some(SpaceOf::Path) => Ok(ulb_core::registry::space_of(&call.input)),
+        Some(SpaceOf::Object(find)) => find(call).await,
+        Some(SpaceOf::Instance) | None => Ok(None),
+    }
+}
+
+async fn offered(user: &User, tools: Tools) -> laravel::Result<Vec<&'static Command>> {
     let settings = super::settings::load().await?;
     if !settings.enabled {
         return Ok(Vec::new());
@@ -77,6 +114,7 @@ async fn offered(user: &User) -> laravel::Result<Vec<&'static Command>> {
             ulb_core::registry::is_on(command.bundle, None, &switches, &registry::depends_on)
                 && registry::may_run(user, command)
                 && !registry::never_for_agent(command.name)
+                && offers(tools, addresses_space(command))
         })
         .map(|command| command.name)
         .collect();
@@ -111,8 +149,21 @@ const fn rule_method(method: registry::Method) -> Method {
 ///
 /// A database error (refusals are [`Outcome::Error`]).
 pub async fn call(user: User, name: &str, arguments: Value) -> laravel::Result<Outcome> {
+    call_in(user, name, arguments, Tools::All).await
+}
+
+/// Like [`call`], for a turn that gets `tools`: a call that addresses
+/// another space than the conversation's (or none) is [`Outcome::Elsewhere`].
+///
+/// # Errors
+///
+/// A database error (refusals are [`Outcome::Error`]).
+pub async fn call_in(user: User, name: &str, arguments: Value, tools: Tools) -> laravel::Result<Outcome> {
     let user_id = user.id;
-    let tool = offered(&user).await?.into_iter().find(|command| command.name == name);
+    let tool = offered(&user, tools)
+        .await?
+        .into_iter()
+        .find(|command| command.name == name);
     let Some(command) = tool else {
         log(
             user_id,
@@ -135,6 +186,18 @@ pub async fn call(user: User, name: &str, arguments: Value) -> laravel::Result<O
         .await?;
         return Ok(outcome);
     };
+    let call = Call { user, input };
+    if let Tools::OfSpace(_) = tools {
+        let space = match called_space(command, &call).await {
+            Ok(space) => space,
+            Err(error) => return refused(user_id, name, error).await,
+        };
+        if !may_call(tools, space) {
+            log(user_id, "tool.refused", json!({ "tool": name, "outcome": "elsewhere" })).await?;
+            return Ok(Outcome::Elsewhere);
+        }
+    }
+    let Call { user, input } = call;
     if route(rule_method(command.method)) == Route::Propose {
         log(user_id, "tool.proposed", json!({ "tool": name, "outcome": "proposal" })).await?;
         return Ok(Outcome::Proposal {
@@ -147,30 +210,33 @@ pub async fn call(user: User, name: &str, arguments: Value) -> laravel::Result<O
             log(user_id, "tool.call", json!({ "tool": name, "outcome": "result" })).await?;
             Ok(Outcome::Result(result))
         }
-        Err(error) if error.status().as_u16() < 500 => {
-            let status = error.status().as_u16();
-            log(
-                user_id,
-                "tool.refused",
-                json!({ "tool": name, "outcome": "error", "status": status }),
-            )
-            .await?;
-            Ok(Outcome::Error {
-                status,
-                message: error.to_string(),
-            })
-        }
-        Err(error) => {
-            let status = error.status().as_u16();
-            log(
-                user_id,
-                "tool.failed",
-                json!({ "tool": name, "outcome": "error", "status": status }),
-            )
-            .await?;
-            Err(error)
-        }
+        Err(error) => refused(user_id, name, error).await,
     }
+}
+
+/// A refusal of the registry as the tool answers and logs it: below `500`
+/// an [`Outcome::Error`], else the error itself.
+async fn refused(user_id: u64, name: &str, error: laravel::Error) -> laravel::Result<Outcome> {
+    let status = error.status().as_u16();
+    if status < 500 {
+        log(
+            user_id,
+            "tool.refused",
+            json!({ "tool": name, "outcome": "error", "status": status }),
+        )
+        .await?;
+        return Ok(Outcome::Error {
+            status,
+            message: error.to_string(),
+        });
+    }
+    log(
+        user_id,
+        "tool.failed",
+        json!({ "tool": name, "outcome": "error", "status": status }),
+    )
+    .await?;
+    Err(error)
 }
 
 /// The name as the log may keep it: only a name shaped like a command name
