@@ -32,12 +32,16 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-08T17:30:00Z }
 * Separate workflows: `codeql.yml` (Rust, TypeScript, Actions;
   `security-extended`; on pull requests and the queue while the ruleset's code scanning rule needs it, and every night), `mutation.yml` (the daily full run: every
   night on `main` at 23:13 UTC (21:23 until 2026-12-16), with CodeQL, or
-  started by hand; a release needs it green on its commit), `dependencies.yml` (**[D]** `cargo deny` on `main`
-  every day at 05:17 UTC, so a crate yanked or flagged while `main` does
-  not change is found before work starts; a red run opens or updates the
+  started by hand; a release needs it green on its commit), `dependencies.yml` (**[D]** every
+  advisory check of the CI (`cargo deny`, `npm audit`, Trivy on the lock
+  files) on `main` every day at 05:17 UTC, so a crate or npm package yanked
+  or flagged while `main` does not change is found before work starts;
+  `crates/xtask/tests/daily_advisories.rs` fails when `ci.yml` runs an
+  advisory tool that the daily run lacks; a red run opens or updates the
   issue "Dependency check failed on main" with the label `blocks-ci`, and
   `cargo xtask queue` reads it as a nightly; found 2026-12-08 when the
-  yanked serde 1.0.229 turned every pull request red at once; a second
+  yanked serde 1.0.229 turned every pull request red at once, again
+  2026-12-22 with an advisory on es-toolkit (npm, #1030); a second
   job checks that Renovate runs, see the owner settings below).
 
 # A red main goes first [D]
