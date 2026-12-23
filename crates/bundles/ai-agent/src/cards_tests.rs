@@ -77,3 +77,11 @@ fn only_a_waiting_card_offers_buttons_and_only_to_one_who_may_run_the_command() 
         assert!(!offers_decision(state, true));
     }
 }
+
+#[test]
+fn decided_cards_are_listed_for_exactly_seven_days() {
+    assert_eq!(LISTED_FOR_SECS, 604_800);
+    let now = 10_000_000;
+    assert!(listed(now - 604_799, now));
+    assert!(!listed(now - 604_800, now));
+}
