@@ -47,11 +47,12 @@ async fn join(unit: &OrgUnit) -> User {
     user
 }
 
-/// A lead of team Ausleihe and a member of an isolated institute, who
+/// A lead of team Ausleihe, a colleague in the team, and a member of an isolated institute, who
 /// reads none of the team's private drafts.
 struct Org {
     lending: OrgUnit,
     lead: User,
+    colleague: User,
     outsider: User,
 }
 
@@ -64,6 +65,7 @@ async fn org() -> Org {
         .await
         .unwrap();
     Org {
+        colleague: join(&lending).await,
         outsider: join(&institute).await,
         lead,
         lending,
@@ -133,6 +135,7 @@ async fn before_operation_only_releases_changes_and_contracts_are_offered_req_sl
     let list = access(&app, &org.lead, id).await;
     assert_eq!(list.len(), 8);
     assert_eq!(offered(&list, "write"), ["changes", "releases"], "phase 1");
+    assert_eq!(offered(&list, "not_offered").len(), 6, "phase 1");
     for phase in [Phase::Concretise, Phase::Design, Phase::Implement] {
         stand(id, phase, None).await;
         let list = access(&app, &org.lead, id).await;
@@ -225,10 +228,14 @@ async fn an_announced_end_is_the_one_open_matter_of_retirement(app: Application)
 /// unreadable 404, a practice the phase does not offer and a service out
 /// of service 422, otherwise where the service stands.
 #[laravel::test]
-async fn every_write_passes_the_one_gate(_app: Application) {
+async fn every_write_passes_the_one_gate(app: Application) {
     let org = org().await;
-    let id = draft(&_app, &org).await;
+    let id = draft(&app, &org).await;
     let refused = |result: laravel::Result<Standing>| result.expect_err("refused").status().as_u16();
+    let message = |result: laravel::Result<Standing>| result.expect_err("refused").to_string();
+    assert!(
+        message(lifecycle::admit(org.lead.id, id, Practice::Reviews).await).contains("erst in einer späteren Phase")
+    );
     assert_eq!(
         refused(lifecycle::admit(org.outsider.id, id, Practice::Changes).await),
         404
@@ -257,11 +264,67 @@ async fn every_write_passes_the_one_gate(_app: Application) {
     stand(id, Phase::Operate, Some(Retirement::Announced)).await;
     let standing = lifecycle::admit(org.lead.id, id, Practice::Reviews).await.unwrap();
     assert_eq!(standing.retirement, Some(Retirement::Announced));
+    app::registry::set_switch("service-catalog", 0, false).await.unwrap();
+    assert_eq!(
+        refused(lifecycle::admit(org.lead.id, id, Practice::Reviews).await),
+        404,
+        "the catalog is off"
+    );
+    assert_eq!(lifecycle::standing(org.lead.id, id).await.unwrap(), None);
 }
 
-/// Every practice that keeps records refuses one without service and one
-/// that its phase does not offer; empty until the first practice with
-/// records is built (SLC-02).
+async fn flag(prefix: &str, number: u64, by: &User) {
+    let (now, by) = (laravel::now().timestamp(), by.id);
+    laravel::db::query!(
+        "INSERT INTO v4_flags (artifact_prefix, artifact_number, state, flagged_by, created_at, updated_at)
+         VALUES ({prefix}, {number}, 'flagged', {by}, {now}, {now})"
+    )
+    .statement()
+    .await
+    .unwrap();
+}
+
+/// Whether the gate and the catalog's page both let `user` read `id`.
+async fn sight(app: &Application, user: &User, id: u64) -> (bool, bool) {
+    let gate = lifecycle::standing(user.id, id).await.unwrap().is_some();
+    let page = practices(app, user, id).await.0 == 200;
+    (gate, page)
+}
+
+/// The gate sees a service exactly as the catalog does: a service flagged
+/// "möglicherweise V4" and one of a hidden unit are unknown to both.
+#[laravel::test]
+async fn the_gate_and_the_catalog_agree_on_who_reads_a_service(app: Application) {
+    let org = org().await;
+    let id = draft(&app, &org).await;
+    assert_eq!(sight(&app, &org.colleague, id).await, (true, true));
+    assert_eq!(sight(&app, &org.outsider, id).await, (false, false));
+    flag("SV", id, &org.lead).await;
+    assert_eq!(sight(&app, &org.colleague, id).await, (false, false), "flagged V4");
+    let other = draft(&app, &org).await;
+    assert_eq!(sight(&app, &org.colleague, other).await, (true, true));
+    flag("ORG", org.lending.id, &org.lead).await;
+    assert_eq!(sight(&app, &org.colleague, other).await, (false, false), "hidden unit");
+}
+
+/// Counts of a practice include only services the viewer reads.
+#[laravel::test]
+async fn a_count_leaves_out_services_the_viewer_does_not_read(app: Application) {
+    let org = org().await;
+    let id = draft(&app, &org).await;
+    stand(id, Phase::Operate, Some(Retirement::Announced)).await;
+    let retirement = lifecycle::practices()
+        .into_iter()
+        .find(|p| p.key == "retirement")
+        .unwrap();
+    assert_eq!((retirement.count)(org.lead.id, vec![id]).await.unwrap()[&id].open, 1);
+    assert!((retirement.count)(org.outsider.id, vec![id]).await.unwrap().is_empty());
+}
+
+/// The records of every practice name their service by a NOT NULL
+/// reference to `services(id)`; the start check sees only the declaration,
+/// this check the table. Empty until the first practice with records is
+/// built (SLC-02).
 #[laravel::test]
 async fn every_practice_with_records_names_a_mandatory_service(_app: Application) {
     for entry in lifecycle::practices() {
@@ -273,7 +336,7 @@ async fn every_practice_with_records_names_a_mandatory_service(_app: Application
                JOIN information_schema.key_column_usage k ON k.table_name = c.table_name AND k.column_name = c.column_name
                JOIN information_schema.referential_constraints r ON r.constraint_name = k.constraint_name
                JOIN information_schema.constraint_column_usage u ON u.constraint_name = r.unique_constraint_name
-              WHERE c.table_name = {table} AND c.column_name = {column} AND c.is_nullable = 'NO'
+              WHERE c.table_schema = current_schema() AND c.table_name = {table} AND c.column_name = {column} AND c.is_nullable = 'NO'
                 AND u.table_name = 'services' AND u.column_name = 'id'"
         )
         .scalar()

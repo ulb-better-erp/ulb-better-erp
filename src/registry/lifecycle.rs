@@ -14,8 +14,11 @@
 
 use std::collections::BTreeMap;
 
-use ulb_bundle_service_catalog::lifecycle::{self as rules, Access, Declared, DeclaredRecords, Known, Practice};
+use ulb_bundle_service_catalog::lifecycle::{
+    self as rules, Access, CommandFacts, Declared, DeclaredRecords, Known, Practice,
+};
 use ulb_bundle_service_catalog::phase::{Phase, Retirement};
+use ulb_core::registry as switch_rules;
 
 /// The records of a practice.
 #[derive(Debug)]
@@ -88,15 +91,18 @@ pub fn practices() -> Vec<&'static LifecyclePractice> {
     all
 }
 
-/// Whether the command `name` requires the integer `service`; `None` for
-/// an unknown command.
-fn takes_service(name: &str) -> Option<bool> {
+/// The command `name` as the start check sees it.
+fn facts(name: &str) -> Option<CommandFacts> {
     let command = super::command(name)?;
     let schema = (command.input_schema)();
     let required = schema["required"]
         .as_array()
         .is_some_and(|list| list.iter().any(|key| key.as_str() == Some("service")));
-    Some(required && schema["properties"]["service"]["type"] == "integer")
+    Some(CommandFacts {
+        bundle: command.bundle,
+        read: command.method == super::Method::Get,
+        takes_service: required && schema["properties"]["service"]["type"] == "integer",
+    })
 }
 
 /// Every problem of the registered practices (SLC-01.11, SLC-01.23).
@@ -119,7 +125,7 @@ pub fn problems() -> Vec<String> {
     let classed = |prefix: &str| crate::references::classes::classed_type(prefix).is_some();
     let known = Known {
         bundles: &bundles,
-        takes_service: &takes_service,
+        command: &facts,
         classed: &classed,
     };
     let mut out = rules::problems(&declared, &known);
@@ -136,29 +142,42 @@ pub fn problems() -> Vec<String> {
 ///
 /// A database error.
 pub async fn standing(viewer: u64, service: u64) -> laravel::Result<Option<Standing>> {
-    match inventory::iter::<ServiceGate>.into_iter().next() {
-        Some(gate) => (gate.standing)(viewer, service).await,
-        None => Ok(None),
+    let Some(gate) = inventory::iter::<ServiceGate>.into_iter().next() else {
+        return Ok(None);
+    };
+    if !on(gate.bundle).await? {
+        return Ok(None);
     }
+    (gate.standing)(viewer, service).await
+}
+
+async fn on(bundle: &str) -> laravel::Result<bool> {
+    let switches = super::all_switches().await?;
+    Ok(switch_rules::is_on(bundle, None, &switches, &super::depends_on))
 }
 
 /// Lets `viewer` write a record of `practice` for `service`, the check
-/// every practice makes before it stores or changes one: 404 when they may
-/// not read the service, 422 naming `service` when its phase does not
-/// offer the practice or it is out of service.
+/// every write of a practice passes before it runs ([`enforce`]): 404 when
+/// they may not read the service, or the catalog or the practice's bundle
+/// is off; 422 when its phase does not offer the practice or it is out of
+/// service.
 ///
 /// # Errors
 ///
 /// The refusals above, or a database error.
 pub async fn admit(viewer: u64, service: u64, practice: Practice) -> laravel::Result<Standing> {
-    let Some(standing) = standing(viewer, service).await? else {
+    let practice_on = match practices().into_iter().find(|entry| entry.key == practice.key()) {
+        Some(entry) => on(entry.bundle).await?,
+        None => true,
+    };
+    let Some(standing) = standing(viewer, service).await?.filter(|_| practice_on) else {
         return Err(laravel::abort(404));
     };
     match rules::offer(practice, standing.phase, standing.retirement) {
         Access::Write => Ok(standing),
         Access::ReadOnly => Err(laravel::abort_with(
             422,
-            "Der Dienst (service) ist außer Betrieb; er nimmt nichts Neues mehr an.",
+            "Der Dienst ist außer Betrieb; er nimmt nichts Neues mehr an.",
         )),
         Access::NotOffered => Err(laravel::abort_with(
             422,
@@ -168,4 +187,30 @@ pub async fn admit(viewer: u64, service: u64, practice: Practice) -> laravel::Re
             ),
         )),
     }
+}
+
+/// Runs [`admit`] for `command` when a practice names it as a write, with
+/// the `service` of its input; the registry calls it before every command,
+/// so no practice can write past the gate.
+///
+/// # Errors
+///
+/// The refusals of [`admit`], or a database error.
+pub async fn enforce(
+    command: &super::Command,
+    user: u64,
+    input: &serde_json::Map<String, serde_json::Value>,
+) -> laravel::Result<()> {
+    for entry in practices() {
+        let Some(records) = &entry.records else { continue };
+        if records.writes.contains(&command.name) {
+            let practice = Practice::parse(entry.key).ok_or_else(|| laravel::abort(500))?;
+            let service = input
+                .get("service")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| laravel::abort(422))?;
+            admit(user, service, practice).await?;
+        }
+    }
+    Ok(())
 }

@@ -1,4 +1,6 @@
-use crate::lifecycle::{Access, Declared, DeclaredRecords, Known, Practice, offer, out_of_service, problems};
+use crate::lifecycle::{
+    Access, CommandFacts, Declared, DeclaredRecords, Known, Practice, offer, out_of_service, problems,
+};
 use crate::phase::{Phase, Retirement};
 
 fn expected(practice: Practice, phase: Phase) -> Access {
@@ -80,15 +82,26 @@ fn records<'a>(table: &'a str, column: &'a str, prefix: Option<&'a str>) -> Decl
 }
 
 fn check(declared: &[Declared<'_>]) -> Vec<String> {
-    let takes = |name: &str| match name {
-        "work_items.change.create" => Some(true),
-        "work_items.change.note" => Some(false),
-        _ => None,
+    let facts = |name: &str| {
+        let fact = |bundle, read, takes_service| {
+            Some(CommandFacts {
+                bundle,
+                read,
+                takes_service,
+            })
+        };
+        match name {
+            "work_items.change.create" => fact("work-items", false, true),
+            "work_items.change.note" => fact("work-items", false, false),
+            "work_items.change.index" => fact("work-items", true, true),
+            "tickets.problem.create" => fact("tickets", false, true),
+            _ => None,
+        }
     };
     let classed = |prefix: &str| prefix == "CH";
     let known = Known {
         bundles: &["work-items", "service-catalog"],
-        takes_service: &takes,
+        command: &facts,
         classed: &classed,
     };
     problems(declared, &known)
@@ -207,4 +220,24 @@ fn own_artefacts_without_class_are_a_problem() {
     }]);
     assert_eq!(found.len(), 1);
     assert!(found[0].contains("`XX` have no class"));
+}
+
+#[test]
+fn a_read_or_foreign_command_is_no_write_of_the_practice() {
+    let bad = DeclaredRecords {
+        writes: &["work_items.change.index", "tickets.problem.create"],
+        ..records("service_changes", "service_id", None)
+    };
+    let found = check(&[Declared {
+        bundle: "work-items",
+        key: "changes",
+        records: Some(bad),
+    }]);
+    assert_eq!(
+        found,
+        [
+            "lifecycle practice `changes`: command `work_items.change.index` is a GET and writes nothing",
+            "lifecycle practice `changes`: command `tickets.problem.create` belongs to `tickets`, not to `work-items`",
+        ]
+    );
 }

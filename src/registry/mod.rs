@@ -557,6 +557,7 @@ pub async fn execute_checked(
         before(command, &call).await?;
     }
     gate::check_input(command, &call)?;
+    lifecycle::enforce(command, call.user.id, &call.input).await?;
     (command.run)(call).await
 }
 

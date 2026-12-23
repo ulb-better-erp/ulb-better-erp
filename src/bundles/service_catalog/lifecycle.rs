@@ -21,26 +21,18 @@ use ulb_bundle_service_catalog::lifecycle::{Access, Practice, offer};
 use ulb_bundle_service_catalog::phase::Retirement;
 use ulb_core::registry as rules;
 
-use super::{KEY, PREFIX, Service, find, phase_of, readable, retirement_of};
-use crate::org::{load_tree, units_of};
+use super::{KEY, find, phase_of, retirement_of};
 use crate::registry::lifecycle::{self as hook, Count, LifecyclePractice, ServiceGate, Standing};
 use crate::registry::{Command, CommandSpace, DeclarationCheck, Method, ShowsNoPersons, SpaceOf, to_json};
 
+/// Where service `id` stands for `viewer`: the sight of [`find`], so the
+/// gate and the catalog agree on who reads a service.
 async fn standing(viewer: u64, id: u64) -> laravel::Result<Option<Standing>> {
-    let Some(row) = Service::find(id).await? else {
-        return Ok(None);
+    let row = match find(viewer, id).await {
+        Ok(row) => row,
+        Err(error) if error.status().as_u16() == 404 => return Ok(None),
+        Err(error) => return Err(error),
     };
-    let tree = load_tree().await?;
-    let units = units_of(viewer).await?;
-    if !readable(&tree, &units, &row) || crate::org::hidden_by_flag(viewer).await?.contains(&row.owner_unit_id) {
-        return Ok(None);
-    }
-    if crate::v4_flags::retain_visible(viewer, PREFIX, vec![row.id], |id| *id)
-        .await?
-        .is_empty()
-    {
-        return Ok(None);
-    }
     Ok(Some(Standing {
         phase: phase_of(&row)?,
         retirement: retirement_of(&row),
@@ -53,12 +45,13 @@ inventory::submit! {
 
 inventory::submit! { DeclarationCheck { bundle: KEY, problems: hook::problems } }
 
-/// An announced end is one open matter of the service.
-async fn retirement_count(services: Vec<u64>) -> laravel::Result<BTreeMap<u64, Count>> {
+/// An announced end is one open matter of the service; only services the
+/// viewer reads are counted.
+async fn retirement_count(viewer: u64, services: Vec<u64>) -> laravel::Result<BTreeMap<u64, Count>> {
     let mut out = BTreeMap::new();
     for id in services {
-        if let Some(row) = Service::find(id).await? {
-            let open = u64::from(retirement_of(&row) == Some(Retirement::Announced));
+        if let Some(standing) = standing(viewer, id).await? {
+            let open = u64::from(standing.retirement == Some(Retirement::Announced));
             out.insert(id, Count { open, next_date: None });
         }
     }
@@ -70,7 +63,7 @@ inventory::submit! {
         bundle: KEY,
         key: "retirement",
         records: None,
-        count: |_viewer, services| Box::pin(retirement_count(services)),
+        count: |viewer, services| Box::pin(retirement_count(viewer, services)),
     }
 }
 

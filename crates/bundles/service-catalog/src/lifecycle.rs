@@ -160,11 +160,21 @@ pub struct DeclaredRecords<'a> {
     pub writes: &'a [&'a str],
 }
 
+/// A command as the start check sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandFacts {
+    pub bundle: &'static str,
+    /// A `GET` command, which writes nothing.
+    pub read: bool,
+    /// Whether its input requires the integer `service`.
+    pub takes_service: bool,
+}
+
 /// What the platform knows to check a declaration against.
 pub struct Known<'a> {
     pub bundles: &'a [&'a str],
-    /// Whether the command `name` takes a required integer `service`.
-    pub takes_service: &'a dyn Fn(&str) -> Option<bool>,
+    /// The command `name`; `None` for an unknown one.
+    pub command: &'a dyn Fn(&str) -> Option<CommandFacts>,
     /// Whether the artefact prefix is registered as classed (CLS-02).
     pub classed: &'a dyn Fn(&str) -> bool,
 }
@@ -184,6 +194,55 @@ fn is_name(text: &str) -> bool {
         && text
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn write_problems(key: &str, bundle: &str, command: &str, known: &Known<'_>, out: &mut Vec<String>) {
+    let Some(facts) = (known.command)(command) else {
+        out.push(format!(
+            "lifecycle practice `{key}` names the unknown command `{command}`"
+        ));
+        return;
+    };
+    if facts.bundle != bundle {
+        out.push(format!(
+            "lifecycle practice `{key}`: command `{command}` belongs to `{}`, not to `{bundle}`",
+            facts.bundle
+        ));
+    }
+    if facts.read {
+        out.push(format!(
+            "lifecycle practice `{key}`: command `{command}` is a GET and writes nothing"
+        ));
+    }
+    if !facts.takes_service {
+        out.push(format!(
+            "lifecycle practice `{key}`: command `{command}` does not require the integer `service`"
+        ));
+    }
+}
+
+fn records_problems(practice: &Declared<'_>, records: &DeclaredRecords<'_>, known: &Known<'_>, out: &mut Vec<String>) {
+    let key = practice.key;
+    if !is_name(records.table) || !is_name(records.service_column) {
+        out.push(format!(
+            "lifecycle practice `{key}` must name the table of its records and their mandatory service column"
+        ));
+    }
+    if records.writes.is_empty() {
+        out.push(format!(
+            "lifecycle practice `{key}` keeps records but names no command that writes them"
+        ));
+    }
+    for command in records.writes {
+        write_problems(key, practice.bundle, command, known, out);
+    }
+    if let Some(prefix) = records.prefix
+        && !(known.classed)(prefix)
+    {
+        out.push(format!(
+            "lifecycle practice `{key}`: its artefacts `{prefix}` have no class (CLS-02)"
+        ));
+    }
 }
 
 /// Every problem of the practices as registered, one line each
@@ -209,34 +268,8 @@ pub fn problems(declared: &[Declared<'_>], known: &Known<'_>) -> Vec<String> {
                 practice.bundle
             ));
         }
-        let Some(records) = &practice.records else { continue };
-        if !is_name(records.table) || !is_name(records.service_column) {
-            out.push(format!(
-                "lifecycle practice `{key}` must name the table of its records and their mandatory service column"
-            ));
-        }
-        if records.writes.is_empty() {
-            out.push(format!(
-                "lifecycle practice `{key}` keeps records but names no command that writes them"
-            ));
-        }
-        for command in records.writes {
-            match (known.takes_service)(command) {
-                None => out.push(format!(
-                    "lifecycle practice `{key}` names the unknown command `{command}`"
-                )),
-                Some(false) => out.push(format!(
-                    "lifecycle practice `{key}`: command `{command}` does not require the integer `service`"
-                )),
-                Some(true) => {}
-            }
-        }
-        if let Some(prefix) = records.prefix
-            && !(known.classed)(prefix)
-        {
-            out.push(format!(
-                "lifecycle practice `{key}`: its artefacts `{prefix}` have no class (CLS-02)"
-            ));
+        if let Some(records) = &practice.records {
+            records_problems(practice, records, known, &mut out);
         }
     }
     out

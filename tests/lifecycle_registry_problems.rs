@@ -71,14 +71,21 @@ fn a_practice_with_unclassed_artefacts_stops_the_start_req_slc_01_23_2ae2() {
         ),
         "{found}"
     );
-    // The planted practice that is right apart from its class has no other problem.
-    assert_eq!(found.matches("practice `contracts`").count(), 1, "{found}");
+    // Its write is a GET of the catalog, which writes nothing.
+    assert!(
+        found.contains(
+            "bundle `service-catalog`: lifecycle practice `contracts`: command `service_catalog.practices` is a GET \
+             and writes nothing"
+        ),
+        "{found}"
+    );
+    assert_eq!(found.matches("practice `contracts`").count(), 2, "{found}");
 }
 
 #[test]
 fn only_the_planted_practices_have_problems() {
     let problems = app::registry::lifecycle::problems();
-    assert_eq!(problems.len(), 3, "{problems:?}");
+    assert_eq!(problems.len(), 5, "{problems:?}");
     assert!(
         problems
             .iter()
