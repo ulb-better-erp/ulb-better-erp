@@ -1,4 +1,5 @@
 ai_agent_messages 2
+ai_agent_proposals 1
 ai_agent_settings 1
 ai_agent_turns 1
 ai_agent_usage 1

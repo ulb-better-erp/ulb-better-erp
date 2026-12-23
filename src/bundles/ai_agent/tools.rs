@@ -107,6 +107,30 @@ async fn called_space(command: &Command, call: &Call) -> laravel::Result<Option<
     }
 }
 
+/// The commands the agent may use for `user` anywhere (also what a person
+/// may confirm of its proposals).
+pub(super) async fn offered_to(user: &User) -> laravel::Result<Vec<&'static Command>> {
+    offered(user, Tools::All).await
+}
+
+/// Whether `command` called with `input` by `user` addresses `space` and no
+/// other (what a proposal of a room was checked for when it was made).
+pub(super) async fn in_space(
+    command: &Command,
+    user: &User,
+    input: &Map<String, Value>,
+    space: u64,
+) -> laravel::Result<bool> {
+    if !addresses_space(command) {
+        return Ok(false);
+    }
+    let call = Call {
+        user: user.clone(),
+        input: input.clone(),
+    };
+    Ok(called_space(command, &call).await? == Some(space))
+}
+
 async fn offered(user: &User, tools: Tools) -> laravel::Result<Vec<&'static Command>> {
     let settings = super::settings::load().await?;
     if !settings.enabled {

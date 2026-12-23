@@ -18,6 +18,18 @@ const texts = {
     clearConfirm: 'Gespräch endgültig löschen',
     clearCancel: 'Abbrechen',
     cleared: 'Das Gespräch ist gelöscht.',
+    proposals: 'Vorschläge des Agenten',
+    proposalsIntro:
+        'Der Agent ändert nichts selbst. Ein Vorschlag läuft erst, wenn eine berechtigte Person ihn bestätigt.',
+    confirm: 'Bestätigen',
+    reject: 'Ablehnen',
+    pending: 'Wartet auf Bestätigung',
+    confirmed: 'Bestätigt und ausgeführt',
+    failed: 'Fehlgeschlagen (Status {status})',
+    rejected: 'Abgelehnt',
+    expired: 'Abgelaufen',
+    arguments: 'Werte',
+    decideFailed: 'Das ging nicht: {reason}',
 };
 export default texts;
 

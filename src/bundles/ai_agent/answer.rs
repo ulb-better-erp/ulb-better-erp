@@ -48,6 +48,8 @@ pub const BUDGET_USED_UP: &str = "Dein Tageslimit an Tokens ist aufgebraucht.";
 pub const FAILED: &str = "Das hat leider nicht geklappt.";
 /// What the model hears about a writing command: it only proposes.
 pub const PROPOSED_NOTE: &str = "Vorgeschlagen: Der Befehl läuft erst, wenn eine berechtigte Person ihn bestätigt.";
+/// What the model hears when the asker already has too many proposals waiting.
+pub const TOO_MANY_PROPOSALS: &str = "Fehler 429.";
 /// What the model hears about a tool that is not offered.
 const UNKNOWN_NOTE: &str = "Dieses Werkzeug gibt es nicht.";
 /// What the model hears about a call after a round of results in a space.
@@ -411,7 +413,17 @@ async fn run_tool(
             let shown = if full { value } else { summary(&value) };
             (shown.to_string(), true)
         }
-        Ok(Outcome::Proposal { .. }) => (PROPOSED_NOTE.to_owned(), true),
+        Ok(Outcome::Proposal { command, input }) => {
+            let space = match offer {
+                Tools::OfSpace(space) => Some(space),
+                Tools::All | Tools::None => None,
+            };
+            match super::proposals::store(asker.id, command, &input, space).await {
+                Ok(Some(_)) => (PROPOSED_NOTE.to_owned(), true),
+                Ok(None) => (TOO_MANY_PROPOSALS.to_owned(), true),
+                Err(_) => ("Interner Fehler.".to_owned(), true),
+            }
+        }
         Ok(Outcome::Error { status, .. }) => (format!("Fehler {status}."), true),
         Ok(Outcome::UnknownTool) => (UNKNOWN_NOTE.to_owned(), false),
         Ok(Outcome::Elsewhere) => (ELSEWHERE_NOTE.to_owned(), true),

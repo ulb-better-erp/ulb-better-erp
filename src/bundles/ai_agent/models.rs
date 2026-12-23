@@ -32,3 +32,22 @@ pub struct AgentMessage {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
+
+/// A writing tool call of the agent, stored as a card (#826): the asker,
+/// the command, the arguments as the model sent them, and its state.
+/// Whoever sees the space (or only the asker, in the private conversation)
+/// reads it; a person who may run the command confirms it.
+#[model(table = "ai_agent_proposals")]
+pub struct AgentProposal {
+    pub id: u64,
+    pub user_id: u64,
+    pub space_id: Option<u64>,
+    pub command: String,
+    pub input: Json<serde_json::Value>,
+    pub state: String,
+    pub decided_by: Option<u64>,
+    pub decided_at: Option<Timestamp>,
+    pub status: Option<i32>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
