@@ -2,5 +2,6 @@
 //! through bundle commands as tools and turns every writing command into a
 //! proposal a person confirms (`okf/requirements/cht/CHT-09.md`).
 
+pub mod audience;
 pub mod rules;
 pub mod settings;

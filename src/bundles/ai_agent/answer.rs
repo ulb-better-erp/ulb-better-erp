@@ -6,10 +6,20 @@
 //! recorded per reply and per tool call. The answer is an agent message in
 //! the same place, published live. Every failure is one plain message and
 //! one `turn.failed` row; nothing is retried.
+//!
+//! The answer is read by everyone in the space (#994,
+//! `ulb_bundle_ai_agent::audience`): only the asker's entries are framed as
+//! the question, tools are offered only while the context holds no text of
+//! anyone else, then only for this space and for one round (a result may
+//! hold other people's text), and a result goes in full only up to the
+//! class of a chat message.
 
 use laravel::model::create;
 use laravel::queue::{Queueable, job};
 use serde_json::{Map, Value, json};
+use ulb_bundle_ai_agent::audience::{
+    Audience, Speaker, Tools, after_results, audience_of, ceiling, frame_of, speaker, system_text, tools_for,
+};
 use ulb_bundle_ai_agent::rules::{Disclosure, answers, disclosure};
 use ulb_bundle_chat::rules::{MAX_BODY_CHARS, hide_authors};
 use ulb_core::InformationClass;
@@ -39,6 +49,12 @@ pub const FAILED: &str = "Das hat leider nicht geklappt.";
 pub const PROPOSED_NOTE: &str = "Vorgeschlagen: Der Befehl läuft erst, wenn eine berechtigte Person ihn bestätigt.";
 /// What the model hears about a tool that is not offered.
 const UNKNOWN_NOTE: &str = "Dieses Werkzeug gibt es nicht.";
+/// What the model hears about a call after a round of results in a space.
+pub const AFTER_RESULTS_NOTE: &str =
+    "Nach einem Ergebnis gibt es im Raum kein weiteres Werkzeug. Verweise auf das private Gespräch.";
+/// What the model hears about a call that leaves the space of the chat.
+pub const ELSEWHERE_NOTE: &str =
+    "Das geht hier nicht: Die Antwort lesen alle im Raum. Verweise auf das private Gespräch.";
 /// Entries of the same place the model gets as context.
 const CONTEXT_ENTRIES: u64 = 20;
 /// Tokens every tool call costs.
@@ -124,8 +140,8 @@ pub async fn run(message_id: u64) -> laravel::Result<()> {
     if !claim(asker.id, message_id).await? {
         return Ok(());
     }
-    let result = match context(&row).await {
-        Ok(turns) => turn(&asker, turns, &settings).await,
+    let result = match context(&row, asker.id).await {
+        Ok((turns, audience)) => turn(&asker, turns, &settings, audience).await,
         Err(_) => Err(Failure::Failed("database")),
     };
     let (text, outcome) = said(result);
@@ -185,8 +201,11 @@ async fn post(row: &ChatMessage, asker: &User, name: &str, text: &str) -> larave
 }
 
 /// The context: the last entries of the same place, up to the asked
-/// message, as the asker may read them, each framed as data.
-async fn context(row: &ChatMessage) -> laravel::Result<Vec<Turn>> {
+/// message, as the asker may read them: a person's entry framed, the
+/// asker's own as the question and everyone else's as chat, the agent's
+/// as its own words. With them the audience:
+/// the space, and whether anyone but the asker steered an entry.
+async fn context(row: &ChatMessage, asker: u64) -> laravel::Result<(Vec<Turn>, Audience)> {
     let mut query = ChatMessage::query().filter(ChatMessage::space_id.eq(row.space_id) & ChatMessage::id.le(row.id));
     query = match &row.thread {
         Some(artifact) => query.filter(ChatMessage::thread.eq(artifact.as_str())),
@@ -198,19 +217,27 @@ async fn context(row: &ChatMessage) -> laravel::Result<Vec<Turn>> {
         .get()
         .await?;
     rows.reverse();
+    let speakers: Vec<Speaker> = rows
+        .iter()
+        .map(|entry| speaker(asker, entry.author_id, entry.agent, entry.on_behalf_of))
+        .collect();
+    let audience = audience_of(row.space_id, &speakers);
     let mut messages = chat::messages(rows).await?;
     // The answer is read by everyone in the space, also by those who may
     // not see the persons of the team (RCH-02): no name goes to the model.
     hide_authors(messages.iter_mut(), 0, false);
-    Ok(messages
+    debug_assert_eq!(messages.len(), speakers.len(), "one view per row");
+    let turns = messages
         .into_iter()
-        .map(|message| {
+        .zip(speakers)
+        .map(|(message, speaker)| {
             if message.agent {
                 return Turn::new(Role::Assistant, message.body);
             }
-            Turn::new(Role::User, tool_output_frame("chat", &message.body))
+            Turn::new(Role::User, tool_output_frame(frame_of(speaker), &message.body))
         })
-        .collect())
+        .collect();
+    Ok((turns, audience))
 }
 
 /// The BI platform's provider named in the settings, asked for `asker`;
@@ -231,13 +258,14 @@ async fn configured(
     )))
 }
 
-/// The model's answer for `asker` to the conversation `turns`: the loop
-/// with tools, clearance gate and budget (shared by a mention and the
-/// private conversation).
+/// The model's answer for `asker` to the conversation `turns`, read by
+/// `audience`: the loop with tools, clearance gate and budget (shared by a
+/// mention and the private conversation).
 pub(super) async fn turn(
     asker: &User,
     turns: Vec<Turn>,
     settings: &ulb_bundle_ai_agent::settings::Settings,
+    audience: Audience,
 ) -> Result<String, Failure> {
     let failed = |_: laravel::Error| Failure::Failed("database");
     let provider = match provider::current() {
@@ -248,7 +276,8 @@ pub(super) async fn turn(
     if left == 0 {
         return Err(Failure::BudgetUsedUp);
     }
-    let tools = tools::tools_for(asker).await.map_err(failed)?;
+    let mut offer = tools_for(audience);
+    let tools = tools::tools_in(asker, offer).await.map_err(failed)?;
     let mut turns = turns;
     let cleared_for = cleared(&format!("llm-{}", settings.provider))
         .await
@@ -266,7 +295,7 @@ pub(super) async fn turn(
         }
         let request = Request {
             model: settings.model.clone(),
-            instructions: settings.instructions.clone(),
+            instructions: system_text(offer, &settings.instructions),
             turns: turns.clone(),
             tools: tools.clone(),
         };
@@ -292,18 +321,40 @@ pub(super) async fn turn(
         let mut asked = Turn::new(Role::Assistant, String::new());
         asked.calls.clone_from(&calls);
         turns.push(asked);
-        let mut refused = 0_u64;
+        let (mut refused, mut late) = (0_u64, 0_u64);
         for call in calls {
             if !tools.iter().any(|tool| tool.name == call.name) {
                 refused += 1;
                 turns.push(Turn::new(Role::ToolOutput, tool_output_frame(&call.name, UNKNOWN_NOTE)));
                 continue;
             }
-            let (text, charged) = run_tool(asker, &call.name, call.arguments, cleared_for).await;
+            // The tools stay in the request (a provider may refuse tool
+            // history without them); after a round of results in a space a
+            // call is answered here and never runs.
+            if let Tools::None = offer {
+                late += 1;
+                turns.push(Turn::new(
+                    Role::ToolOutput,
+                    tool_output_frame(&call.name, AFTER_RESULTS_NOTE),
+                ));
+                continue;
+            }
+            let full_up_to = ceiling(audience, cleared_for);
+            let (text, charged) = run_tool(asker, &call.name, call.arguments, full_up_to, offer).await;
             if charged {
                 usage::record(asker.id, TOOL_CALL_TOKENS).await.map_err(failed)?;
             }
             turns.push(Turn::new(Role::ToolOutput, tool_output_frame(&call.name, &text)));
+        }
+        offer = after_results(offer);
+        if late > 0 {
+            audit::record(
+                asker.id,
+                "tool.refused",
+                json!({ "outcome": "after_results", "count": late }),
+            )
+            .await
+            .map_err(failed)?;
         }
         if refused > 0 {
             audit::record(
@@ -318,9 +369,15 @@ pub(super) async fn turn(
 }
 
 /// One tool call as the model hears of it, and whether it costs tokens.
-async fn run_tool(asker: &User, name: &str, arguments: Value, cleared_for: InformationClass) -> (String, bool) {
+async fn run_tool(
+    asker: &User,
+    name: &str,
+    arguments: Value,
+    cleared_for: InformationClass,
+    offer: Tools,
+) -> (String, bool) {
     let input = arguments.as_object().cloned().unwrap_or_default();
-    match tools::call(asker.clone(), name, arguments).await {
+    match tools::call_in(asker.clone(), name, arguments, offer).await {
         Ok(Outcome::Result(value)) => {
             let class = class_of(name, &input).await;
             let full = disclosure(cleared_for, class) == Disclosure::Full && may_transfer(ZONE, class, cleared_for);
@@ -330,6 +387,7 @@ async fn run_tool(asker: &User, name: &str, arguments: Value, cleared_for: Infor
         Ok(Outcome::Proposal { .. }) => (PROPOSED_NOTE.to_owned(), true),
         Ok(Outcome::Error { status, .. }) => (format!("Fehler {status}."), true),
         Ok(Outcome::UnknownTool) => (UNKNOWN_NOTE.to_owned(), false),
+        Ok(Outcome::Elsewhere) => (ELSEWHERE_NOTE.to_owned(), true),
         Err(_) => ("Interner Fehler.".to_owned(), true),
     }
 }

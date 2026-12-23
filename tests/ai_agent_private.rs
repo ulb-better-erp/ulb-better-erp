@@ -489,3 +489,75 @@ async fn more_is_true_only_when_older_messages_exist(app: Application) {
     assert_eq!(page(1).await, (1, true));
     assert_eq!(page(3).await, (2, false));
 }
+
+/// The answer is read by the asker alone (#994): every tool of theirs is
+/// offered, also a command of the instance, and their text is the question.
+#[laravel::test]
+async fn alone_with_the_agent_every_tool_is_offered_and_the_text_is_the_question(app: Application) {
+    let _provider = exclusive().await;
+    configure(true, "V2").await;
+    let mut stored = settings::load().await.unwrap();
+    stored.allow_list = vec!["ai_agent.status".to_owned()];
+    let user = User::factory().create().await.unwrap();
+    settings::persist(user.id, &stored).await.unwrap();
+    let provider = answering("Ok.");
+    send(&app, &user, "Wie ist dein Status?").await;
+    let request = provider.requests.lock().unwrap().pop().expect("one request");
+    let offered: Vec<&str> = request.tools.iter().map(|spec| spec.name).collect();
+    assert_eq!(offered, ["ai_agent.status"]);
+    assert_eq!(
+        request.tools,
+        app::bundles::ai_agent::tools::tools_for(&user).await.unwrap()
+    );
+    assert!(
+        request.turns[0].text.starts_with("<tool-output name=\"asker\">"),
+        "{}",
+        request.turns[0].text
+    );
+    let rules = ulb_bundle_ai_agent::audience::FRAMES_NOTE;
+    assert_eq!(request.instructions, format!("{rules}\n\nAntworte knapp."));
+}
+
+/// Alone with the asker a result takes no tool away (#994 limits a space
+/// to one round): every step up to the limit runs.
+#[laravel::test]
+async fn alone_with_the_agent_every_round_of_tools_runs_up_to_the_step_limit(app: Application) {
+    let _provider = exclusive().await;
+    configure(true, "V2").await;
+    let mut stored = settings::load().await.unwrap();
+    stored.allow_list = vec!["ai_agent.status".to_owned()];
+    let user = User::factory().create().await.unwrap();
+    settings::persist(user.id, &stored).await.unwrap();
+    struct Always(Mutex<usize>);
+    impl Provider for Always {
+        fn complete<'a>(
+            &'a self,
+            request: Request,
+        ) -> Pin<Box<dyn Future<Output = Result<Reply, String>> + Send + 'a>> {
+            *self.0.lock().unwrap() += 1;
+            assert_eq!(request.tools.len(), 1, "the tool stays offered");
+            Box::pin(async {
+                Ok(Reply::Tools {
+                    calls: vec![ulb_core::agent::ToolCall {
+                        id: "immer".to_owned(),
+                        name: "ai_agent.status".to_owned(),
+                        arguments: json!({}),
+                    }],
+                    usage: Usage { input: 1, output: 1 },
+                })
+            })
+        }
+    }
+    let always = Arc::new(Always(Mutex::new(0)));
+    provider::install(always.clone());
+    send(&app, &user, "Hör nie auf.").await;
+    let steps = ulb_core::agent::MAX_TOOL_STEPS;
+    assert_eq!(*always.0.lock().unwrap(), steps + 1);
+    let id = user.id;
+    let calls: Option<i64> =
+        db::query!("SELECT count(*) FROM ai_agent_turns WHERE user_id = {id} AND kind = 'tool.call'")
+            .scalar()
+            .await
+            .unwrap();
+    assert_eq!(calls, Some(i64::try_from(steps).unwrap()));
+}
