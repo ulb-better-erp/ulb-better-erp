@@ -1,0 +1,18 @@
+{
+    "name": "service-lifecycle",
+    "goal": "A member sees where every service stands in its lifecycle: phase, retirement and open matters.",
+    "requirements": ["SLC-01"],
+    "persona": "staff",
+    "optimalSteps": 1,
+    "pagesNeeded": 2,
+    "steps": [
+        {
+            "press": "shell.nav:services_2f_lifecycle"
+        },
+        {
+            "expect": {
+                "page": "services/Lifecycle"
+            }
+        }
+    ]
+}

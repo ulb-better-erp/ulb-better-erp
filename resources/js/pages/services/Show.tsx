@@ -23,6 +23,7 @@ import {
     type Health,
 } from '../../services/types';
 import Feedback from '../../services/Feedback';
+import Lifecycle from '../../services/Lifecycle';
 import Parties from '../../services/Parties';
 import Project from '../../services/Project';
 import Page from '../../shell/Page';
@@ -315,6 +316,7 @@ export default function Show({ service, fields }: Props) {
                     unit: service.owner_unit,
                 })}
             </p>
+            <Lifecycle serviceId={service.id} phase={service.phase} />
             <Parties serviceId={service.id} />
             <Project serviceId={service.id} phase={service.phase} />
             <Feedback serviceId={service.id} />
