@@ -390,49 +390,83 @@ async fn deployed_versions(pipeline_id: u64) -> laravel::Result<BTreeSet<u64>> {
 /// A restore, a Git revert or a re-import saves older content under the
 /// name of who saved it again (#1047): a version in that range whose
 /// content was never deployed also counts every earlier author of the same
-/// content. Content is the file as today's writer gives it, title aside.
+/// content. Content is the file as today's writer gives it, title and
+/// docstrings aside.
 fn authors(versions: &[BiPipelineVersion], deployed: &BTreeSet<u64>, number: i64) -> BTreeSet<u64> {
-    let base = versions
+    let rows: Vec<Saved> = versions
         .iter()
-        .filter(|version| version.number <= number && deployed.contains(&version.id))
-        .map(|version| version.number)
+        .map(|version| Saved {
+            id: version.id,
+            number: version.number,
+            by: version.created_by,
+        })
+        .collect();
+    authors_in(&rows, deployed, number, |at| content_of(&versions[at]))
+}
+
+/// What four eyes read of a version beside its content.
+#[derive(Debug, Clone, Copy)]
+struct Saved {
+    id: u64,
+    number: i64,
+    by: u64,
+}
+
+/// [`authors`] over `rows`, with `content` the content of the row at an
+/// index, computed only where it decides something: the rows in the range
+/// and the deployed ones, the others only when a row in the range holds
+/// content that was never deployed.
+fn authors_in(
+    rows: &[Saved],
+    deployed: &BTreeSet<u64>,
+    number: i64,
+    content: impl Fn(usize) -> String,
+) -> BTreeSet<u64> {
+    let base = rows
+        .iter()
+        .filter(|row| row.number <= number && deployed.contains(&row.id))
+        .map(|row| row.number)
         .max()
         .unwrap_or(0);
-    let content: BTreeMap<u64, String> = versions
-        .iter()
-        .map(|version| (version.id, content_of(version)))
-        .collect();
-    let reviewed: BTreeSet<&str> = versions
-        .iter()
-        .filter(|version| deployed.contains(&version.id))
-        .map(|version| content[&version.id].as_str())
+    let reviewed: BTreeSet<String> = (0..rows.len())
+        .filter(|&at| deployed.contains(&rows[at].id))
+        .map(&content)
         .collect();
     let mut refused = BTreeSet::new();
-    for version in versions
-        .iter()
-        .filter(|version| version.number > base && version.number <= number)
-    {
-        refused.insert(version.created_by);
-        let own = content[&version.id].as_str();
-        if !reviewed.contains(own) {
-            refused.extend(
-                versions
-                    .iter()
-                    .filter(|earlier| earlier.number < version.number && content[&earlier.id] == own)
-                    .map(|earlier| earlier.created_by),
-            );
+    let mut earlier: Option<Vec<(i64, u64, String)>> = None;
+    for at in (0..rows.len()).filter(|&at| rows[at].number > base && rows[at].number <= number) {
+        refused.insert(rows[at].by);
+        let own = content(at);
+        if reviewed.contains(&own) {
+            continue;
         }
+        let earlier = earlier.get_or_insert_with(|| {
+            (0..rows.len())
+                .filter(|&other| rows[other].number <= number)
+                .map(|other| (rows[other].number, rows[other].by, content(other)))
+                .collect()
+        });
+        refused.extend(
+            earlier
+                .iter()
+                .filter(|(saved_at, _, text)| *saved_at < rows[at].number && *text == own)
+                .map(|(_, by, _)| *by),
+        );
     }
     refused
 }
 
 /// The content of `version` for four eyes: the file today's writer gives
-/// for its spec with the title left out; its stored text when it no longer
-/// passes today's rules.
+/// for its spec with the title and docstrings left out; its stored text
+/// when it no longer passes today's rules.
 fn content_of(version: &BiPipelineVersion) -> String {
     match stored_spec(version) {
         Ok(mut spec) => {
             spec.title.clear();
+            spec.doc.clear();
+            for node in &mut spec.nodes {
+                node.doc.clear();
+            }
             pipeline::write(&spec)
         }
         Err(_) => version.text.clone(),
@@ -655,3 +689,7 @@ async fn seen_keys(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "four_eyes_tests.rs"]
+mod four_eyes_tests;
