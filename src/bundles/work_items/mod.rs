@@ -147,6 +147,23 @@ fn refused(refusal: FilesRefusal) -> laravel::Error {
     laravel::abort_with(refusal.status(), refusal.to_string())
 }
 
+inventory::submit! {
+    files::FileHolder { origin: Origin::WorkItem.key(), prefix: crate::bundles::gitlab_sync::items::PREFIX, held: held_files }
+}
+
+/// The work items the files `ids` are attached to.
+fn held_files(ids: &[u64]) -> files::HeldFuture<'_> {
+    Box::pin(async move {
+        Ok(WorkItemFile::query()
+            .filter(WorkItemFile::space_file_id.is_in(ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|row| (row.space_file_id, row.work_item_id))
+            .collect())
+    })
+}
+
 /// The space that holds the files of `item` for `user_id`.
 ///
 /// # Errors

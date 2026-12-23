@@ -66,6 +66,50 @@ impl Classified for SpaceFile {
     const CLASS: InformationClass = InformationClass::V2;
 }
 
+/// The artifacts a file is attached to: `(file id, artifact number)`.
+pub type HeldFuture<'a> = std::pin::Pin<Box<dyn Future<Output = laravel::Result<Vec<(u64, u64)>>> + Send + 'a>>;
+
+/// A bundle that attaches files of a space to its artifacts (a work item,
+/// a wiki page) declares it here. Such a file is hidden with its artifact:
+/// while the artifact is hidden for a reader (flagged as possibly V4, or
+/// classed above the reader's clearance), the file is neither listed nor
+/// downloaded in the space's files (#995).
+pub struct FileHolder {
+    /// The origin the bundle uploads with (`Origin::key`).
+    pub origin: &'static str,
+    /// The prefix of the holding artifact type, such as `WI`.
+    pub prefix: &'static str,
+    /// The holders among the files `ids`.
+    pub held: for<'a> fn(&'a [u64]) -> HeldFuture<'a>,
+}
+
+inventory::collect!(FileHolder);
+
+/// Every [`FileHolder`] declaration.
+#[must_use]
+pub fn holders() -> Vec<&'static FileHolder> {
+    inventory::iter::<FileHolder>.into_iter().collect()
+}
+
+/// The files among `ids` whose holding artifact is hidden for `user_id`.
+async fn hidden_with_holder(user_id: u64, ids: &[u64]) -> laravel::Result<BTreeSet<u64>> {
+    let mut hidden = BTreeSet::new();
+    if ids.is_empty() {
+        return Ok(hidden);
+    }
+    for holder in holders() {
+        let held = (holder.held)(ids).await?;
+        let numbers: Vec<u64> = held.iter().map(|(_, number)| *number).collect();
+        let gone = crate::v4_flags::hidden(user_id, holder.prefix, &numbers).await?;
+        hidden.extend(
+            held.iter()
+                .filter(|(_, number)| gone.contains(number))
+                .map(|(file, _)| *file),
+        );
+    }
+    Ok(hidden)
+}
+
 /// A file as the list and the commands show it. The details (size, type,
 /// uploader, time) are what the list shows on hover.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -150,10 +194,13 @@ async fn views_of(viewer_id: u64, files: Vec<SpaceFile>) -> laravel::Result<Vec<
 /// `404` when the space is hidden; a database error.
 pub async fn list(user_id: u64, space_id: u64, sort: Sort) -> laravel::Result<Vec<FileView>> {
     let space = require_visible(user_id, space_id).await?;
-    let rows = SpaceFile::query()
+    let mut rows = SpaceFile::query()
         .filter(SpaceFile::space_id.eq(space.id))
         .get()
         .await?;
+    let ids: Vec<u64> = rows.iter().map(|row| row.id).collect();
+    let hidden = hidden_with_holder(user_id, &ids).await?;
+    rows.retain(|row| !hidden.contains(&row.id));
     let mut views = views_of(user_id, rows).await?;
     rules::order(&mut views, sort, |view| SortFields {
         id: view.id,
@@ -209,14 +256,18 @@ pub async fn upload(
 ///
 /// # Errors
 ///
-/// `404` for a hidden space or a file of another space; a store or
-/// database error.
+/// `404` for a hidden space, a file of another space or a file whose
+/// holder is hidden; a store or database error.
 pub async fn download(user_id: u64, space_id: u64, file_id: u64) -> laravel::Result<(FileView, Vec<u8>)> {
     let space = require_visible(user_id, space_id).await?;
     let file = SpaceFile::find(file_id)
         .await?
         .filter(|file| file.space_id == space.id)
         .ok_or_else(|| laravel::abort(404))?;
+    // A file of a hidden holder answers like a missing one.
+    if !hidden_with_holder(user_id, &[file.id]).await?.is_empty() {
+        return Err(laravel::abort(404));
+    }
     let bytes = store::get(&rules::storage_path(space.id, file.id)).await?;
     let view = views_of(user_id, vec![file])
         .await?
