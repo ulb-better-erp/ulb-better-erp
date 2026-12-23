@@ -446,7 +446,9 @@ pub(crate) async fn record(pipeline_id: u64, version: &BiPipelineVersion, user_i
 /// sees every pipeline that is listed for anyone. Only a complete list may
 /// decide which tables leave the warehouse (B10): a lost role or clearance
 /// must not wipe the layers (#376 review). A deployed version that fails
-/// today's rules is left out and makes the list incomplete (#866).
+/// today's rules is left out and makes the list incomplete (#866). For a
+/// technical account a pipeline above the clearance of [`WAREHOUSE_KIND`]
+/// is left out too, and counts as seen: the sweep drops its tables (B6).
 ///
 /// # Errors
 ///
@@ -496,10 +498,14 @@ pub async fn deployed(user_id: u64) -> laravel::Result<(Vec<Deployed>, bool)> {
 /// clearance of [`WAREHOUSE_KIND`]; `None` for a person, whose own
 /// clearance already limits what they see.
 async fn warehouse_ceiling(user_id: u64) -> laravel::Result<Option<InformationClass>> {
-    let technical = crate::models::User::find(user_id)
+    use crate::identity::account::AccountKind;
+    // Only a person known as one goes without the ceiling: a missing user
+    // or an unknown kind is held to it (closed side).
+    let person = crate::models::User::find(user_id)
         .await?
-        .is_none_or(|user| user.account_kind() == crate::identity::account::AccountKind::Technical);
-    if !technical {
+        .and_then(|user| AccountKind::parse(&user.kind))
+        .is_some_and(|kind| kind != AccountKind::Technical);
+    if person {
         return Ok(None);
     }
     Ok(Some(crate::outbox::connections::cleared(WAREHOUSE_KIND).await?))

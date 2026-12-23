@@ -1882,7 +1882,8 @@ async fn contents(lake: &mut Lake, list: &Value) -> Vec<(String, Vec<String>)> {
 /// review: `tests/v4_flags_doors.rs`, `a_technical_account_never_reviews_even_with_the_key`),
 /// is in no layer after one run (#376, AC6, B10): for every pipeline file,
 /// a run without the first record of each source leaves every table
-/// exactly as a warehouse built from the shorter answer alone.
+/// exactly as a warehouse built from the shorter answer alone. Plain
+/// PostgreSQL here; DuckLake's snapshot expiry is `tests/bi/smoke.sh`'s.
 #[laravel::test]
 async fn a_flagged_or_deleted_artifact_is_in_no_layer_after_one_run(app: Application) {
     let (list, files) = every_file_deployed(&app).await;
@@ -1919,7 +1920,11 @@ async fn a_flagged_or_deleted_artifact_is_in_no_layer_after_one_run(app: Applica
     let after = contents(&mut lake, &list).await;
     lake.close().await;
     std::fs::remove_dir_all(&shorter).unwrap();
-    assert_ne!(before, after, "the first records reached the warehouse before");
+    for ((table, rows_before), (_, rows_after)) in before.iter().zip(&after) {
+        if table.starts_with("bronze.") {
+            assert_ne!(rows_before, rows_after, "{table}: the first record reached it before");
+        }
+    }
     assert_eq!(
         after, expected,
         "nothing of a record the API no longer answers stays in a layer"
@@ -1988,4 +1993,114 @@ async fn the_warehouse_loads_only_up_to_its_connections_clearance(app: Applicati
     assert_eq!(cleared["complete"], true);
     let kinds = app::outbox::connections::every_kind().await.unwrap();
     assert!(kinds.iter().any(|kind| kind == "bi-warehouse"), "admins can clear it");
+}
+
+/// A technical account with a reader token, holding `keys`.
+async fn technical(org: &Org, keys: &[&str]) -> String {
+    let user = person(org, keys).await;
+    db::query!("UPDATE users SET kind = 'technical' WHERE id = {user.id}")
+        .statement()
+        .await
+        .unwrap();
+    app::registry::reader::issue(&user.email, "Airflow")
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+/// The deployed list as Airflow reads it, with the reader `token`.
+async fn airflow_reads(app: &Application, token: &str) -> Value {
+    let response = app
+        .get("/api/bi/deployed-pipelines")
+        .header("authorization", format!("Bearer {token}"))
+        .await;
+    assert_eq!(response.status().as_u16(), 200, "{}", response.text());
+    response.json()
+}
+
+/// The sorted keys of an answer and its `complete` flag.
+fn keys_and_flag(answer: &Value) -> (Vec<String>, Value) {
+    let mut keys: Vec<String> = keys_of(&answer["pipelines"]).into_iter().map(str::to_owned).collect();
+    keys.sort();
+    (keys, answer["complete"].clone())
+}
+
+/// The warehouse clearance holds for a pipeline by its highest node (one
+/// V1 and one V2 source make it V2); a technical account that does not see
+/// a pipeline below the clearance still gets an incomplete list; and once
+/// the clearance is lowered, one run drops every table of the pipelines
+/// above it (B6).
+#[laravel::test]
+async fn the_warehouse_clearance_holds_by_the_highest_node_and_the_sweep_follows_it(app: Application) {
+    let org = org().await;
+    let second = two_classes(&app, &org).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let mixed = "\"\"\"Both classes.\"\"\"\n\nfrom ulb_pipelines import pipeline, source, sql\n\n\
+        pipeline(key=\"mixed\", title=\"Gemischt\")\n\n\n\
+        @source(api=\"/api/tickets\", services=[\"component:default/open\"])\ndef bronze_low(): ...\n\n\n\
+        @source(api=\"/api/tickets\", services=[\"component:default/opac\"])\ndef bronze_high(): ...\n\n\n\
+        @sql(layer=\"gold\")\ndef gold_mixed(bronze_low, bronze_high):\n    \"\"\"Rows.\"\"\"\n    return \"\"\"\n        \
+        SELECT count(*) AS n FROM {bronze_low} CROSS JOIN {bronze_high}\n        \"\"\"\n";
+    assert_eq!(import(&app, &author, mixed).await.0, 201);
+    assert_eq!(deploy(&app, &second, "mixed").await.0, 201);
+    let cleared = technical(&org, &[VIEW, READ_V2]).await;
+    let blind = technical(&org, &[VIEW]).await;
+    let all =
+        |keys: &[&str]| -> (Vec<String>, Value) { (keys.iter().map(|key| (*key).to_owned()).collect(), json!(true)) };
+    assert_eq!(
+        keys_and_flag(&airflow_reads(&app, &cleared).await),
+        all(&["open_rows"]),
+        "V1: the mixed pipeline is V2"
+    );
+    assert_eq!(keys_and_flag(&airflow_reads(&app, &blind).await), all(&["open_rows"]));
+    let now = laravel::now().timestamp();
+    db::query!(
+        "INSERT INTO data_connections (kind, cleared_up_to, created_at, updated_at) VALUES ('bi-warehouse', 'V2', {now}, {now})"
+    )
+    .statement()
+    .await
+    .unwrap();
+    let full = airflow_reads(&app, &cleared).await;
+    assert_eq!(keys_and_flag(&full), all(&["mixed", "opac_tickets", "open_rows"]));
+    assert_eq!(
+        keys_and_flag(&airflow_reads(&app, &blind).await),
+        (vec!["open_rows".to_owned()], json!(false)),
+        "a technical account that does not see a pipeline below the clearance blocks the sweep"
+    );
+    db::query!("UPDATE data_connections SET cleared_up_to = 'V1' WHERE kind = 'bi-warehouse'")
+        .statement()
+        .await
+        .unwrap();
+    let lowered = airflow_reads(&app, &cleared).await;
+    assert_eq!(keys_and_flag(&lowered), all(&["open_rows"]));
+    let mut lake = Lake::open().await;
+    lake.run(&plan_with(&full["pipelines"], "bi/pipelines/fixtures")).await;
+    let high = |tables: &[String]| -> Vec<String> {
+        tables
+            .iter()
+            .filter(|table| {
+                [
+                    "bronze.tickets",
+                    "silver.tickets",
+                    "gold_v2.opac_tickets_per_day",
+                    "bronze.low",
+                    "bronze.high",
+                    "gold_v2.mixed",
+                ]
+                .contains(&table.as_str())
+            })
+            .cloned()
+            .collect()
+    };
+    assert_eq!(high(&lake.tables().await).len(), 6, "{:?}", lake.tables().await);
+    lake.run(&plan_with(&lowered["pipelines"], "bi/pipelines/fixtures"))
+        .await;
+    let left = lake.tables().await;
+    lake.close().await;
+    assert_eq!(
+        high(&left),
+        Vec::<String>::new(),
+        "one run drops every table above the clearance"
+    );
+    assert!(left.iter().any(|table| table.starts_with("gold_v1.")), "{left:?}");
 }
