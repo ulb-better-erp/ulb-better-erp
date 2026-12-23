@@ -36,7 +36,7 @@ export default function CheckIns({ overview }: Props) {
                     <h3 id={`okr-report-${unit.id}`} className="text-lg font-semibold">
                         {unit.name} <span className={muted}>({unit.kind})</span>
                     </h3>
-                    <div className="overflow-x-auto">
+                    <div className="overflow-x-auto" tabIndex={0}>
                         <table className="mt-2 w-full text-left text-sm">
                             <thead>
                                 <tr>
