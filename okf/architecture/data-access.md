@@ -86,10 +86,12 @@ property test over all classes and generated trees.
   connection list, an event in the history. It resumes when the classes
   fit again.
 * Every outgoing outbox kind and every inbound sync declares which
-  connection kind it uses (`DataFlow { kind, connection }`, declared next
-  to the handler with `inventory::submit!`). A kind without a declaration
-  fails the test `every_data_flow_declares_its_connection`, so a new
-  integration cannot bypass the rule.
+  connection kind it uses. As built, the declaration is the required field
+  `connection` of `OutboxHandler` and `Webhook` and a `ScheduledFlow` next
+  to every job (see "Built" below), not a separate `DataFlow`; the tests
+  `every_handler_declares_its_connection_and_the_known_kinds_are_listed`
+  and `every_job_declares_its_flow_and_external_ones_ask_first` keep a new
+  integration from bypassing the rule.
 * AI clients over MCP are connections too: an MCP answer carrying service
   data obeys the same rule as a webhook.
 
@@ -112,13 +114,20 @@ property test over all classes and generated trees.
   and `data_access.connections.clear` (`PUT /api/data-connections/{kind}`),
   key `data_access.connections.clear` at the root. Raising: the first call
   is a request, the same class by another key holder applies it; lowering
-  applies at once. Who asked is never listed (RCH-02).
+  applies at once. Who asked is never listed (RCH-02). [V] As built, the
+  table has one row per kind and no address column (one configured
+  system per kind), and the second person is this request and confirm
+  pair, not the approvals bundle.
 * **Incoming data (second part):** every queued job declares a
   `ScheduledFlow { job, connection }` next to itself; an external job
   calls `connections::admit("<its name>")` first and reads nothing while
   held (logged). Every webhook declares its `connection` (required field
   of `Webhook`); a call while held answers `404`, like a switched-off
-  bundle. The test `every_job_declares_its_flow_and_external_ones_ask_first`
+  bundle; GitLab does not send it again, so a push to the pipelines
+  repository during a hold is not imported: push again once cleared. A
+  pipeline import already queued fails and runs again (backoff, for 24
+  hours, a day inside the push-event window) instead of dropping
+  the push (#424). The test `every_job_declares_its_flow_and_external_ones_ask_first`
   scans `src/` for `#[job(name = ...)]`, so a new job cannot skip it.
 * **Configured kinds (#415, planned):** kinds that come from configuration, not
   from a handler (one `llm-<name>` per LLM provider of the BI platform,
@@ -241,7 +250,7 @@ plus a per-service narrowing.
 |---|---|---|
 | DAC-S1 | Core rules `ulb_core::zone::data_access` (dataset class, may_transfer, clearance, suspension state), permission keys, property tests | - |
 | DAC-S2 | Catalog: `governs: data` on the confidentiality field type; `software_catalog::data_class::data_class(service)`, change listeners (built, #368) | PR 363 |
-| DAC-S3 | Connections: table, commands, four-eyes clearance, link and suspension, `DataFlow` declaration for every outbox kind and sync, check at transfer | S1, S2 |
+| DAC-S3 | Connections: table, commands, four-eyes clearance, link and suspension, connection declared by every outbox handler, webhook and job, check at transfer | S1, S2 |
 | DAC-S4 | BI datasets: registration with source services, display gate, classification test of BI read commands | S1, S2, metrics-reports bundle |
 | DAC-S5 | Per-service narrowing of clearance (Q-DAC-1) | S1, S2 |
 
