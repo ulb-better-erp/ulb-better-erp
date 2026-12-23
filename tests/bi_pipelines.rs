@@ -1780,6 +1780,34 @@ fn pipeline_files() -> Vec<(String, String)> {
 /// pg_ducklake in the smoke test, whose pinned list names every file.
 #[laravel::test]
 async fn every_pipeline_file_runs_on_both_databases(app: Application) {
+    let (list, files) = every_file_deployed(&app).await;
+    let pinned: Value = serde_json::from_str(&std::fs::read_to_string("tests/bi/deployed-demo.json").unwrap()).unwrap();
+    let keys = |list: &Value| -> Vec<String> {
+        let mut keys: Vec<String> = keys_of(list).into_iter().map(str::to_owned).collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(keys(&list), files, "every file is deployed");
+    assert_eq!(keys(&pinned), files, "the smoke test on pg_ducklake runs every file");
+    let mut lake = Lake::open().await;
+    lake.run(&plan_with(&list, "bi/pipelines/fixtures")).await;
+    for table in layer_tables(&list) {
+        if !table.starts_with("gold_") {
+            continue;
+        }
+        let count: i64 = db::sqlx::query_scalar(db::sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+            .fetch_one(lake.session.as_mut().unwrap())
+            .await
+            .unwrap();
+        assert!(count > 0, "{table} is filled from its pipeline's fixtures");
+    }
+    lake.close().await;
+}
+
+/// Imports and deploys every pipeline file of `bi/pipelines/` (its sources
+/// V2) and checks each has a fixture per source; the deployed list and the
+/// files' keys, sorted.
+async fn every_file_deployed(app: &Application) -> (Value, Vec<String>) {
     let org = org().await;
     let author = person(&org, &[AUTHOR, READ_V2]).await;
     let second = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
@@ -1796,50 +1824,106 @@ async fn every_pipeline_file_runs_on_both_databases(app: Application) {
                 assert!(std::path::Path::new(&fixture).is_file(), "{key}: no fixture {fixture}");
             }
         }
-        assert_eq!(import(&app, &author, text).await.0, 201, "{key}");
-        assert_eq!(deploy(&app, &second, key).await.0, 201, "{key}");
+        assert_eq!(import(app, &author, text).await.0, 201, "{key}");
+        assert_eq!(deploy(app, &second, key).await.0, 201, "{key}");
     }
-    let list = deployed(&app, &second).await;
-    let pinned: Value = serde_json::from_str(&std::fs::read_to_string("tests/bi/deployed-demo.json").unwrap()).unwrap();
-    let keys = |list: &Value| -> Vec<String> {
-        let mut keys: Vec<String> = list
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|pipeline| pipeline["key"].as_str().unwrap().to_owned())
-            .collect();
-        keys.sort();
-        keys
-    };
-    let files: Vec<String> = files.into_iter().map(|(key, _)| key).collect();
-    assert_eq!(keys(&list), files, "every file is deployed");
-    assert_eq!(keys(&pinned), files, "the smoke test on pg_ducklake runs every file");
-    let path = std::env::temp_dir().join(format!("ulb-every-{}.json", std::process::id()));
+    let list = deployed(app, &second).await;
+    (list, files.into_iter().map(|(key, _)| key).collect())
+}
+
+/// The SQL of one run of the deployed `list` on plain PostgreSQL, loading
+/// the sources from the fixtures root `fixtures`.
+fn plan_with(list: &Value, fixtures: &str) -> String {
+    let path = std::env::temp_dir().join(format!("ulb-plan-{}-{}.json", std::process::id(), rand_suffix()));
     std::fs::write(&path, list.to_string()).unwrap();
     let out = std::process::Command::new("python3")
         .args(["-I", "-B", "bi/dags/ulb_plan.py", path.to_str().unwrap()])
-        .args(["--plain", "--fixtures", "bi/pipelines/fixtures"])
+        .args(["--plain", "--fixtures", fixtures])
         .output()
         .expect("python3 runs");
     std::fs::remove_file(&path).unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let mut lake = Lake::open().await;
-    lake.run(&String::from_utf8(out.stdout).unwrap()).await;
-    for pipeline in list.as_array().unwrap() {
-        for target in pipeline["targets"].as_array().unwrap() {
-            let schema = target["schema"].as_str().unwrap();
-            if !schema.starts_with("gold_") {
-                continue;
-            }
-            let table = format!("{schema}.{}", target["table"].as_str().unwrap());
-            let count: i64 = db::sqlx::query_scalar(db::sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-                .fetch_one(lake.session.as_mut().unwrap())
-                .await
-                .unwrap();
-            assert!(count > 0, "{table} is filled from its pipeline's fixtures");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// Every table the deployed `list` writes, as `schema.table`.
+fn layer_tables(list: &Value) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|pipeline| pipeline["targets"].as_array().unwrap())
+        .map(|target| {
+            format!(
+                "{}.{}",
+                target["schema"].as_str().unwrap(),
+                target["table"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+/// The rows of every table of `list`, each table's rows as sorted text.
+async fn contents(lake: &mut Lake, list: &Value) -> Vec<(String, Vec<String>)> {
+    let mut contents = Vec::new();
+    for table in layer_tables(list) {
+        let rows: Vec<String> = db::sqlx::query_scalar(db::sqlx::AssertSqlSafe(format!(
+            "SELECT t::text FROM {table} t ORDER BY 1"
+        )))
+        .fetch_all(lake.session.as_mut().unwrap())
+        .await
+        .unwrap();
+        contents.push((table, rows));
+    }
+    contents
+}
+
+/// A record the API no longer answers, because its artifact was flagged
+/// V4 or deleted (the API hides both from technical accounts, which never
+/// review: `tests/v4_flags_doors.rs`, `a_technical_account_never_reviews_even_with_the_key`),
+/// is in no layer after one run (#376, AC6, B10): for every pipeline file,
+/// a run without the first record of each source leaves every table
+/// exactly as a warehouse built from the shorter answer alone.
+#[laravel::test]
+async fn a_flagged_or_deleted_artifact_is_in_no_layer_after_one_run(app: Application) {
+    let (list, files) = every_file_deployed(&app).await;
+    let shorter = std::env::temp_dir().join(format!("ulb-shorter-{}-{}", std::process::id(), rand_suffix()));
+    for key in &files {
+        std::fs::create_dir_all(shorter.join(key)).unwrap();
+        for entry in std::fs::read_dir(format!("bi/pipelines/fixtures/{key}")).unwrap() {
+            let path = entry.unwrap().path();
+            let mut records: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert!(
+                records.len() > 1,
+                "{}: a fixture holds at least two records",
+                path.display()
+            );
+            records.remove(0);
+            std::fs::write(
+                shorter.join(key).join(path.file_name().unwrap()),
+                Value::from(records).to_string(),
+            )
+            .unwrap();
         }
     }
+    let shorter_root = shorter.to_str().unwrap().to_owned();
+    // One warehouse at a time: each holds the server's roles in its
+    // transaction until it is closed.
+    let mut fresh = Lake::open().await;
+    fresh.run(&plan_with(&list, &shorter_root)).await;
+    let expected = contents(&mut fresh, &list).await;
+    fresh.close().await;
+    let mut lake = Lake::open().await;
+    lake.run(&plan_with(&list, "bi/pipelines/fixtures")).await;
+    let before = contents(&mut lake, &list).await;
+    lake.run(&plan_with(&list, &shorter_root)).await;
+    let after = contents(&mut lake, &list).await;
     lake.close().await;
+    std::fs::remove_dir_all(&shorter).unwrap();
+    assert_ne!(before, after, "the first records reached the warehouse before");
+    assert_eq!(
+        after, expected,
+        "nothing of a record the API no longer answers stays in a layer"
+    );
 }
 
 /// The keys of a deployed list, in order.
