@@ -352,3 +352,23 @@ async fn every_practice_with_records_names_a_mandatory_service(_app: Application
     let keys: Vec<&str> = lifecycle::practices().iter().map(|p| p.key).collect();
     assert!(keys.contains(&"retirement"), "{keys:?}");
 }
+
+/// A database error is no refusal: the gate passes it on as such, and does
+/// not turn it into "no such service" (404).
+#[laravel::test]
+async fn a_database_error_in_the_gate_is_no_missing_service(app: Application) {
+    let org = org().await;
+    let id = draft(&app, &org).await;
+    // The sight of the catalog reads the org tree after the service row.
+    laravel::db::query!("ALTER TABLE org_units RENAME TO org_units_away")
+        .statement()
+        .await
+        .unwrap();
+    let result = lifecycle::admit(org.lead.id, id, Practice::Changes).await;
+    laravel::db::query!("ALTER TABLE org_units_away RENAME TO org_units")
+        .statement()
+        .await
+        .unwrap();
+    let status = result.expect_err("a database error").status().as_u16();
+    assert!((500..600).contains(&status), "no refusal: {status}");
+}
