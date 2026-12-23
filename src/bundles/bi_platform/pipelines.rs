@@ -21,6 +21,7 @@ use serde::Serialize;
 use serde_json::Value;
 use ulb_bundle_bi_platform::pipeline::{self, Spec};
 use ulb_bundle_bi_platform::{MAX_PIPELINES, MAX_VERSIONS, pipeline_sources};
+use ulb_core::InformationClass;
 use ulb_core::org::OrgTree;
 use ulb_core::org::roles::Actor;
 use ulb_core::zone::data_access as access;
@@ -140,13 +141,21 @@ async fn readable(user_id: u64, key: &str) -> laravel::Result<(BiPipeline, Vec<B
     Ok((pipeline, versions, tree))
 }
 
-async fn class_of(sources: &[String], tree: &OrgTree) -> laravel::Result<String> {
+/// The class of `version`: the highest of its services and of the floors
+/// of its source paths (#604); V4 when a service is unknown. A version
+/// failing today's rules never runs: its services alone name its class.
+async fn class_of(sources: &[String], version: &BiPipelineVersion, tree: &OrgTree) -> laravel::Result<String> {
     let mut classed = Vec::with_capacity(sources.len());
     for reference in sources {
         classed.push(data_class::source(reference, tree).await?);
     }
+    let floor = match stored_spec(version) {
+        Ok(spec) => sources::Floors::of(std::slice::from_ref(&spec)).await?.highest(&spec),
+        Err(_) => None,
+    };
     Ok(access::dataset_class(&classed)
-        .map_or("V4", |class| class.label())
+        .map_or(InformationClass::V4, |class| class.max(floor.unwrap_or(class)))
+        .label()
         .to_owned())
 }
 
@@ -158,7 +167,7 @@ async fn view(pipeline: &BiPipeline, latest: &BiPipelineVersion, tree: &OrgTree)
         version: latest.number,
         schedule,
         sources: latest.sources.0.clone(),
-        class: class_of(&latest.sources.0, tree).await?,
+        class: class_of(&latest.sources.0, latest, tree).await?,
     })
 }
 

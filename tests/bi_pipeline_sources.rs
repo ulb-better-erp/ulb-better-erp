@@ -77,6 +77,17 @@ inventory::submit! { CommandSpace { command: PLAIN, space: SpaceOf::Object(no_sp
 inventory::submit! { ServiceAnswer { command: BOUND, service: system_in, group: Governs::Data } }
 inventory::submit! { SourceOf { command: BOUND, carries: Carries::Service } }
 inventory::submit! { SourceOf { command: FLOORED, carries: Carries::Class(InformationClass::V2) } }
+/// Answers rows of class V3, which zone N does not process.
+const FLOORED_V3: &str = "source_fixture.floored_v3";
+const FLOORED_V3_PATH: &str = "/api/source-fixture/secret-rows";
+inventory::submit! {
+    Command {
+        bundle: FIXTURE, name: FLOORED_V3, method: Method::Get, path: FLOORED_V3_PATH,
+        status: 200, description: "Answers rows of class V3", input_schema: no_input, run: answer_nothing,
+    }
+}
+inventory::submit! { CommandSpace { command: FLOORED_V3, space: SpaceOf::Instance } }
+inventory::submit! { SourceOf { command: FLOORED_V3, carries: Carries::Class(InformationClass::V3) } }
 
 fn path_schema() -> Value {
     json!({
@@ -627,4 +638,175 @@ async fn every_curated_pipeline_file_binds(app: Application) {
         "every source names exactly one declared GET command:\n{}",
         unbound.join("\n")
     );
+}
+
+// --- the floors in detail (Fable review of #604)
+
+/// Stores service `reference` with data class `data` and entry class
+/// `entry`, owned by `owner`.
+async fn service_with_entry(reference: &str, data: &str, entry: &str, owner: &OrgUnit) {
+    let mut values = Map::new();
+    values.insert("confidentiality_data".to_owned(), json!(data));
+    values.insert("confidentiality_code".to_owned(), json!(entry));
+    values.insert("confidentiality_docs".to_owned(), json!("V1"));
+    values.insert("owning_unit".to_owned(), json!(owner.id));
+    app::bundles::software_catalog::meta::store(reference, &values)
+        .await
+        .unwrap();
+}
+
+/// The gold schema `deployed` names for node `node` of pipeline `key`.
+fn gold_schema(list: &Value, key: &str, node: &str) -> String {
+    let pipeline = list["pipelines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pipeline| pipeline["key"] == key)
+        .unwrap_or_else(|| panic!("{key} not deployed: {list}"));
+    pipeline["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|target| target["node"] == node)
+        .and_then(|target| target["schema"].as_str())
+        .unwrap_or_else(|| panic!("no target {node}: {pipeline}"))
+        .to_owned()
+}
+
+fn keys(list: &Value) -> Vec<String> {
+    list["pipelines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pipeline| pipeline["key"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A member of the root cleared for V2 only on `unit`, holding `keys` on
+/// the root.
+async fn person_cleared_on(org: &Org, keys: &[&str], unit: &OrgUnit) -> User {
+    let user = person(org, keys).await;
+    let role = create!(Role {
+        org_unit_id: unit.id,
+        name: format!("v2_{}", user.id)
+    })
+    .await
+    .unwrap();
+    create!(RolePermission {
+        role_id: role.id,
+        permission: READ_V2
+    })
+    .await
+    .unwrap();
+    create!(RoleAssignment {
+        role_id: role.id,
+        user_id: user.id,
+        org_unit_id: unit.id
+    })
+    .await
+    .unwrap();
+    user
+}
+
+/// The real source declarations: the caller's tickets are V2 rows, the
+/// catalog entry of a service answers that service.
+#[test]
+fn the_platforms_sources_are_declared_as_they_answer() {
+    let declared = |command: &str| {
+        inventory::iter::<SourceOf>
+            .into_iter()
+            .find(|source| source.command == command)
+            .map(|source| source.carries)
+    };
+    assert_eq!(declared("tickets.mine"), Some(Carries::Class(InformationClass::V2)));
+    assert_eq!(declared("software_catalog.show"), Some(Carries::Service));
+}
+
+/// A path that answers a catalog entry carries the entry's fields, owner
+/// and relations: the entry's class is the source's floor, also above the
+/// service's data class, in the gold schema and in the class shown.
+#[laravel::test]
+async fn the_catalog_entry_class_is_the_floor_of_a_bound_source(app: Application) {
+    let org = org().await;
+    service_with_entry(BOUND_SERVICE, "V1", "V2", &org.team).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let second = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    let (status, body) = import(&app, &author, &file("entry", BOUND_API, &[BOUND_SERVICE])).await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = deploy_version(&app, &second, "entry", 1).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        gold_schema(&deployed(&app, &second).await, "entry", "gold_entry"),
+        "gold_v2"
+    );
+    let (status, shown) = doors::rest(
+        &app,
+        &author,
+        command("bi_platform.pipelines.show"),
+        &json!({ "key": "entry" }),
+    )
+    .await;
+    assert_eq!((status, shown["class"].as_str()), (200, Some("V2")), "{shown}");
+
+    // With the entry at V1 too, the source stays V1.
+    service_with_entry(BOUND_SERVICE, "V1", "V1", &org.team).await;
+    assert_eq!(
+        gold_schema(&deployed(&app, &second).await, "entry", "gold_entry"),
+        "gold_v1"
+    );
+}
+
+/// A floored source beside a higher one: the floor raises its own
+/// services, so a reader needs V2 on the unit owning the low service too,
+/// not only on the unit owning the high one.
+#[laravel::test]
+async fn a_floor_raises_its_own_services_beside_a_higher_source(app: Application) {
+    let org = org().await;
+    let other = unit(Some(&org.root), "team-b").await;
+    service("component:default/low", "V1", &org.team).await;
+    service(BOUND_SERVICE, "V2", &other).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let second = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    let text = format!(
+        "\"\"\"Two sources.\"\"\"\n\nfrom ulb_pipelines import pipeline, source, sql\n\n\
+         pipeline(key=\"mixed\", title=\"Gemischt\")\n\n\n\
+         @source(api=\"{FLOORED_PATH}\", services=[\"component:default/low\"])\ndef bronze_rows(): ...\n\n\n\
+         @source(api=\"{BOUND_API}\", services=[\"{BOUND_SERVICE}\"])\ndef bronze_bound(): ...\n\n\n\
+         @sql(layer=\"gold\")\ndef gold_mixed(bronze_rows, bronze_bound):\n    \"\"\"Rows.\"\"\"\n    return \"\"\"\n        \
+         SELECT count(*) AS n FROM {{bronze_rows}} JOIN {{bronze_bound}} ON true\n        \"\"\"\n"
+    );
+    let (status, body) = import(&app, &author, &text).await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = deploy_version(&app, &second, "mixed", 1).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        gold_schema(&deployed(&app, &second).await, "mixed", "gold_mixed"),
+        "gold_v2"
+    );
+
+    let high_only = person_cleared_on(&org, &[VIEW], &other).await;
+    assert!(!keys(&deployed(&app, &high_only).await).contains(&"mixed".to_owned()));
+    let both = person_cleared_on(&org, &[VIEW], &org.root).await;
+    assert!(keys(&deployed(&app, &both).await).contains(&"mixed".to_owned()));
+}
+
+/// A floor this zone does not admit counts as V4: such a source is never
+/// deployed (in zone N; a V3 zone admits it).
+#[laravel::test]
+async fn a_floor_above_the_zone_is_never_processed(app: Application) {
+    let org = org().await;
+    service("component:default/open", "V1", &org.team).await;
+    let author = person(&org, &[AUTHOR, READ_V2]).await;
+    let second = person(&org, &[DEPLOY, VIEW, READ_V2]).await;
+    let (status, body) = import(
+        &app,
+        &author,
+        &file("secret", FLOORED_V3_PATH, &["component:default/open"]),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = deploy_version(&app, &second, "secret", 1).await;
+    let admitted = app::zones::ZONE.admits(InformationClass::V3);
+    assert_eq!(status, if admitted { 201 } else { 422 }, "{body}");
+    assert_eq!(deployment_count().await, i64::from(admitted));
 }
