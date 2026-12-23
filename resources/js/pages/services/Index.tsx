@@ -147,7 +147,7 @@ function PhaseColumn({ column }: { column: Column }) {
     const phase = t(`services.phases.${column.phase}`);
     return (
         <li className="flex min-w-0 flex-col gap-3 rounded-md bg-zinc-100 p-2 dark:bg-zinc-800">
-            <p className="text-xs font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-400">
+            <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
                 {t(`services.segments.${SEGMENT_OF[column.phase]}`)}
             </p>
             <h2 className="font-semibold">{phase}</h2>
