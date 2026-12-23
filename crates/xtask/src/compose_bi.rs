@@ -14,8 +14,13 @@
 //!   with the platform's database or app; the one exception is a network
 //!   labelled `ulb.bi.readers: a,b` (the platform reading gold, #412): it is
 //!   `internal`, names only the platform's app (never its database or a
-//!   BI service), joins exactly one BI service and, besides it, only `a`
-//!   and `b`;
+//!   BI service), joins exactly one BI service, the warehouse, and
+//!   besides it only `a` and `b`;
+//! * the warehouse is the one service labelled `ulb.bi.role: warehouse`;
+//!   it mounts the warehouse's data volume where the server keeps its
+//!   data and, of the secrets, only the warehouse's directory, and nobody
+//!   else mounts either, so the label cannot be moved to a service that
+//!   only reaches the warehouse (Airflow, with the pipeline login);
 //! * a service labelled `ulb.bi.only: a,b` shares networks only with `a` and
 //!   `b` (for a server that Airflow, whose pipeline login can read the
 //!   warehouse server's files, must not meet);
@@ -41,6 +46,13 @@ const READERS: &str = "ulb.bi.readers";
 const MAY_READ: [&str; 1] = ["app"];
 const BI_ROLE: &str = "ulb.bi.role";
 const SECRETS_VOLUME: &str = "bi-secrets";
+/// The role of the one service a reader network may join (#1048), and the
+/// volume that holds its data.
+const WAREHOUSE: &str = "warehouse";
+const WAREHOUSE_VOLUME: &str = "bi-db";
+/// Where the warehouse keeps its data, and its directory of the secrets.
+const WAREHOUSE_DATA: &str = "/var/lib/postgresql";
+const WAREHOUSE_SECRETS: &str = "bi-db";
 const SECRET_WORDS: [&str; 4] = ["PASSWORD", "SECRET", "KEY", "TOKEN"];
 /// Components the owner replaced, with what replaced them; matched without
 /// case in a service's name, image and Dockerfile.
@@ -200,6 +212,124 @@ fn check_secret_mounts(name: &str, service: &Value, problems: &mut Vec<String>) 
     }
 }
 
+fn is_warehouse(service: &Value) -> bool {
+    label(service, BI_ROLE) == Some(WAREHOUSE)
+}
+
+/// The name Docker knows volume `key` by: its `name`, else the key.
+fn volume_name<'a>(config: &'a Value, key: &'a str) -> &'a str {
+    config
+        .pointer(&format!("/volumes/{key}/name"))
+        .and_then(Value::as_str)
+        .unwrap_or(key)
+}
+
+/// The mounts of `service` from the volume Docker knows as `volume`,
+/// under whichever key.
+fn mounts_of<'a>(config: &'a Value, service: &'a Value, volume: &'a str) -> impl Iterator<Item = &'a Value> {
+    service
+        .get("volumes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(move |mount| {
+            mount
+                .get("source")
+                .and_then(Value::as_str)
+                .is_some_and(|source| volume_name(config, source) == volume)
+        })
+}
+
+/// The directories of the secrets volume `service` mounts; the whole
+/// volume as the empty name.
+fn secret_directories<'a>(config: &'a Value, service: &'a Value) -> Vec<&'a str> {
+    mounts_of(config, service, volume_name(config, SECRETS_VOLUME))
+        .map(|mount| {
+            mount
+                .pointer("/volume/subpath")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// At most one service is the warehouse, and it is the one that is the
+/// warehouse by what it holds, not by what it calls itself: it mounts the
+/// warehouse's data volume where the server keeps its data, nobody else
+/// mounts that volume under any key, and of the secrets it has the
+/// warehouse's directory and no other (not Airflow's, with the pipeline
+/// login), which nobody else has.
+fn check_warehouse(config: &Value, services: &[(&String, &Value)], problems: &mut Vec<String>) {
+    let labelled = services.iter().filter(|(_, service)| is_warehouse(service)).count();
+    if labelled > 1 {
+        problems.push(format!(
+            "{labelled} services are labelled `{BI_ROLE}: {WAREHOUSE}`, at most one may be"
+        ));
+    }
+    let data = volume_name(config, WAREHOUSE_VOLUME);
+    if !data.ends_with(WAREHOUSE_VOLUME)
+        || config.pointer(&format!("/volumes/{WAREHOUSE_VOLUME}/external")) == Some(&Value::Bool(true))
+    {
+        problems.push(format!(
+            "the volume `{WAREHOUSE_VOLUME}` is another one (`{data}`, or external); it holds the warehouse's data under its own name"
+        ));
+    }
+    let warehouses: Vec<&str> = services
+        .iter()
+        .filter(|(_, service)| is_warehouse(service))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    for (name, service) in services {
+        for from in strings(service.get("volumes_from")) {
+            let source = from.split(':').next().unwrap_or(from);
+            if warehouses.contains(&source) {
+                problems.push(format!(
+                    "service `{name}` takes the volumes of the warehouse `{source}` (`volumes_from`)"
+                ));
+            }
+        }
+        let mounted: Vec<&Value> = mounts_of(config, service, data).collect();
+        let secrets = secret_directories(config, service);
+        if is_warehouse(service) {
+            check_is_warehouse(name, &mounted, &secrets, problems);
+        } else {
+            check_is_no_warehouse(name, &mounted, &secrets, problems);
+        }
+    }
+}
+
+/// A service that is not the warehouse has neither its data nor its secrets.
+fn check_is_no_warehouse(name: &str, mounted: &[&Value], secrets: &[&str], problems: &mut Vec<String>) {
+    if !mounted.is_empty() {
+        problems.push(format!(
+            "service `{name}` mounts the warehouse's volume `{WAREHOUSE_VOLUME}` without being the warehouse"
+        ));
+    }
+    if secrets.contains(&WAREHOUSE_SECRETS) {
+        problems.push(format!(
+            "service `{name}` mounts the warehouse's secrets `{WAREHOUSE_SECRETS}` without being the warehouse"
+        ));
+    }
+}
+
+/// The warehouse has its data where the server keeps it and only its own
+/// secrets.
+fn check_is_warehouse(name: &str, mounted: &[&Value], secrets: &[&str], problems: &mut Vec<String>) {
+    if !mounted
+        .iter()
+        .any(|mount| mount.get("target").and_then(Value::as_str) == Some(WAREHOUSE_DATA))
+    {
+        problems.push(format!(
+            "service `{name}` is labelled `{BI_ROLE}: {WAREHOUSE}` but does not mount the volume `{WAREHOUSE_VOLUME}` at `{WAREHOUSE_DATA}`"
+        ));
+    }
+    if secrets != [WAREHOUSE_SECRETS] {
+        problems.push(format!(
+            "service `{name}` is labelled `{BI_ROLE}: {WAREHOUSE}` but mounts the secrets {secrets:?}, not only `{WAREHOUSE_SECRETS}`"
+        ));
+    }
+}
+
 /// The reader networks of the config: name and the services its
 /// `ulb.bi.readers` label names.
 fn reader_networks(config: &Value) -> Vec<(&str, Vec<&str>)> {
@@ -215,8 +345,8 @@ fn reader_networks(config: &Value) -> Vec<(&str, Vec<&str>)> {
         .collect()
 }
 
-/// A reader network is internal, joins one BI service and, besides it,
-/// only the readers it names.
+/// A reader network is internal, joins one BI service, the warehouse, and
+/// besides it only the readers it names.
 fn check_reader_networks(config: &Value, services: &[(&String, &Value)], problems: &mut Vec<String>) {
     for (network, readers) in reader_networks(config) {
         for reader in readers.iter().filter(|reader| !MAY_READ.contains(reader)) {
@@ -235,6 +365,15 @@ fn check_reader_networks(config: &Value, services: &[(&String, &Value)], problem
         let bi = members.iter().filter(|(_, service)| is_bi(service)).count();
         if bi != 1 {
             problems.push(format!("reader network `{network}` joins {bi} BI services, not one"));
+        }
+        // With one BI service, which one: the warehouse.
+        for (name, _) in members
+            .iter()
+            .filter(|(_, service)| bi == 1 && is_bi(service) && !is_warehouse(service))
+        {
+            problems.push(format!(
+                "reader network `{network}` joins `{name}`, which is not the warehouse (`{BI_ROLE}: {WAREHOUSE}`)"
+            ));
         }
         for (name, _) in members
             .iter()
@@ -306,6 +445,7 @@ pub fn check(config: &Value, budget_bytes: u64, dockerfiles: &[(String, String)]
         )];
     }
     let readers = reader_networks(config);
+    check_warehouse(config, &services, &mut problems);
     check_reader_networks(config, &services, &mut problems);
     let mut total = 0_u64;
     for (name, service) in services.iter().filter(|(_, service)| is_bi(service)) {

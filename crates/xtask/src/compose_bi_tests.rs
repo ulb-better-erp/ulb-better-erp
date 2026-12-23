@@ -30,13 +30,19 @@ fn config() -> Value {
     writer["labels"]["ulb.bi.role"] = json!("secrets");
     writer["cap_add"] = json!(["CHOWN", "FOWNER"]);
     writer["volumes"] = json!([{ "type": "volume", "source": "bi-secrets", "target": "/run/bi-secrets" }]);
+    let mut warehouse = service(&["bi", "bi-gold"]);
+    warehouse["labels"]["ulb.bi.role"] = json!("warehouse");
+    warehouse["volumes"] = json!([
+        { "type": "volume", "source": "bi-secrets", "target": "/run/bi-secrets", "volume": { "subpath": "bi-db" } },
+        { "type": "volume", "source": "bi-db", "target": "/var/lib/postgresql" }
+    ]);
     json!({
         "services": {
             "db": { "image": "postgres:18-alpine", "labels": { "ulb.zone": "n" }, "networks": { "default": null } },
             "app": { "image": "ulb:local", "labels": { "ulb.zone": "n" }, "networks": { "default": null, "bi-gold": null } },
             "proxy": { "image": "caddy", "labels": { "ulb.zone": "n", "ulb.role": "proxy" }, "networks": { "default": null, "bi": null } },
             "bi-secrets": writer,
-            "bi-db": service(&["bi", "bi-gold"]),
+            "bi-db": warehouse,
             "airflow": service(&["bi"]),
             "tool": tool,
             "tool-db": tool_db
@@ -310,5 +316,184 @@ fn a_replaced_component_cannot_come_back() {
             .iter()
             .any(|problem| problem.contains("runs `superset`, which was replaced")),
         "{found:?}"
+    );
+}
+
+/// #1048: the BI service of a reader network is the warehouse by what it
+/// is, not any single BI service. Whichever BI service takes the
+/// warehouse's place on the network, with or without its label, is
+/// refused; so is a second warehouse and one without the data.
+#[test]
+fn only_the_warehouse_joins_a_reader_network() {
+    let others: Vec<String> = config()["services"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(name, service)| service["labels"]["ulb.stack"] == "bi" && *name != "bi-db")
+        .map(|(name, _)| name.clone())
+        .collect();
+    assert!(others.len() >= 4, "{others:?}");
+    for other in &others {
+        // The other service instead of the warehouse.
+        let moved = with(|c| {
+            c["services"]["bi-db"]["networks"] = json!({ "bi": null });
+            c["services"][other]["networks"]["bi-gold"] = Value::Null;
+        });
+        assert!(
+            moved.contains(&format!(
+                "reader network `bi-gold` joins `{other}`, which is not the warehouse (`ulb.bi.role: warehouse`)"
+            )),
+            "{other}: {moved:?}"
+        );
+        // The same with the label moved along: the data stays where it is.
+        let relabelled = with(|c| {
+            c["services"]["bi-db"]["networks"] = json!({ "bi": null });
+            c["services"]["bi-db"]["labels"]["ulb.bi.role"] = Value::Null;
+            c["services"][other]["networks"]["bi-gold"] = Value::Null;
+            c["services"][other]["labels"]["ulb.bi.role"] = json!("warehouse");
+        });
+        assert!(
+            relabelled.contains(&format!(
+                "service `{other}` is labelled `ulb.bi.role: warehouse` but does not mount the volume `bi-db` at `/var/lib/postgresql`"
+            )) && relabelled.contains(
+                &"service `bi-db` mounts the warehouse's volume `bi-db` without being the warehouse".to_owned()
+            ),
+            "{other}: {relabelled:?}"
+        );
+        // A second service that calls itself the warehouse, with the data.
+        let second = with(|c| {
+            c["services"][other]["labels"]["ulb.bi.role"] = json!("warehouse");
+            c["services"][other]["volumes"] = c["services"]["bi-db"]["volumes"].clone();
+        });
+        assert!(
+            second.contains(&"2 services are labelled `ulb.bi.role: warehouse`, at most one may be".to_owned()),
+            "{other}: {second:?}"
+        );
+    }
+    assert_eq!(
+        with(|c| c["services"]["bi-db"]["labels"]["ulb.bi.role"] = Value::Null),
+        vec![
+            "service `bi-db` mounts the warehouse's volume `bi-db` without being the warehouse",
+            "service `bi-db` mounts the warehouse's secrets `bi-db` without being the warehouse",
+            "reader network `bi-gold` joins `bi-db`, which is not the warehouse (`ulb.bi.role: warehouse`)",
+        ]
+    );
+}
+
+fn data_mount() -> Value {
+    json!({ "type": "volume", "source": "bi-db", "target": "/var/lib/postgresql" })
+}
+
+fn secrets_mount(subpath: &str) -> Value {
+    json!({ "type": "volume", "source": "bi-secrets", "target": "/run/bi-secrets", "volume": { "subpath": subpath } })
+}
+
+fn refused(problems: &[String], part: &str) {
+    assert!(
+        problems.iter().any(|problem| problem.contains(part)),
+        "{part}: {problems:?}"
+    );
+}
+
+/// The warehouse is the warehouse by what it holds: the label on a
+/// service that got the data volume's key, a renamed or foreign volume or
+/// other secrets is refused.
+#[test]
+fn the_warehouse_role_follows_the_data_and_the_secrets() {
+    // The real data under another key, the key's volume mounted aside by
+    // the service that took the label and the network.
+    let renamed = with(|c| {
+        c["services"]["bi-db"]["networks"] = json!({ "bi": null });
+        c["services"]["bi-db"]["labels"]["ulb.bi.role"] = Value::Null;
+        c["services"]["bi-db"]["volumes"][1]["source"] = json!("bi-data");
+        c["services"]["airflow"]["networks"]["bi-gold"] = Value::Null;
+        c["services"]["airflow"]["labels"]["ulb.bi.role"] = json!("warehouse");
+        c["services"]["airflow"]["volumes"] = json!([
+            { "type": "volume", "source": "bi-db", "target": "/mnt/unused" },
+            secrets_mount("airflow")
+        ]);
+    });
+    refused(
+        &renamed,
+        "service `airflow` is labelled `ulb.bi.role: warehouse` but does not mount the volume `bi-db` at",
+    );
+    refused(
+        &renamed,
+        "service `airflow` is labelled `ulb.bi.role: warehouse` but mounts the secrets [\"airflow\"]",
+    );
+    refused(
+        &renamed,
+        "service `bi-db` mounts the warehouse's secrets `bi-db` without being the warehouse",
+    );
+    // The data where the server keeps it, but Airflow's secrets beside the
+    // warehouse's.
+    let both = with(|c| {
+        c["services"]["bi-db"]["volumes"]
+            .as_array_mut()
+            .unwrap()
+            .push(secrets_mount("airflow"));
+    });
+    assert_eq!(
+        both,
+        vec![
+            "service `bi-db` is labelled `ulb.bi.role: warehouse` but mounts the secrets [\"bi-db\", \"airflow\"], not only `bi-db`"
+        ]
+    );
+    // The key names another volume, or one from outside.
+    for volume in [
+        json!({ "name": "ulb_decoy" }),
+        json!({ "name": "ulb_bi-db", "external": true }),
+    ] {
+        let foreign = with(|c| c["volumes"] = json!({ "bi-db": volume }));
+        refused(&foreign, "the volume `bi-db` is another one");
+    }
+    // The rendered name with the project in front is the volume itself.
+    assert_eq!(
+        with(|c| c["volumes"] = json!({ "bi-db": { "name": "ulb_bi-db" } })),
+        Vec::<String>::new()
+    );
+}
+
+/// Nobody else has the warehouse's data, its secrets, its volumes or its
+/// role, in the BI stack or not, under whichever key.
+#[test]
+fn nobody_else_holds_what_makes_the_warehouse() {
+    for other in ["airflow", "tool", "app", "db"] {
+        let with_data = with(|c| c["services"][other]["volumes"] = json!([data_mount()]));
+        refused(
+            &with_data,
+            &format!("service `{other}` mounts the warehouse's volume `bi-db` without being the warehouse"),
+        );
+        let with_secrets = with(|c| c["services"][other]["volumes"] = json!([secrets_mount("bi-db")]));
+        refused(
+            &with_secrets,
+            &format!("service `{other}` mounts the warehouse's secrets `bi-db` without being the warehouse"),
+        );
+        let labelled = with(|c| c["services"][other]["labels"]["ulb.bi.role"] = json!("warehouse"));
+        refused(
+            &labelled,
+            "2 services are labelled `ulb.bi.role: warehouse`, at most one may be",
+        );
+        for from in ["bi-db", "bi-db:ro"] {
+            let taken = with(|c| c["services"][other]["volumes_from"] = json!([from]));
+            refused(
+                &taken,
+                &format!("service `{other}` takes the volumes of the warehouse `bi-db` (`volumes_from`)"),
+            );
+        }
+    }
+    // A second key for the same volume.
+    let aliased = with(|c| {
+        c["volumes"] = json!({ "bi-db": { "name": "ulb_bi-db" }, "copy": { "name": "ulb_bi-db" } });
+        c["services"]["airflow"]["volumes"] = json!([{ "type": "volume", "source": "copy", "target": "/mnt/copy" }]);
+    });
+    assert_eq!(
+        aliased,
+        vec!["service `airflow` mounts the warehouse's volume `bi-db` without being the warehouse"]
+    );
+    // The volumes of a service that is not the warehouse are not this rule's.
+    assert_eq!(
+        with(|c| c["services"]["tool"]["volumes_from"] = json!(["airflow"])),
+        Vec::<String>::new()
     );
 }

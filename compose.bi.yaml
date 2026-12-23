@@ -78,6 +78,8 @@ services:
     bi-db:
         <<: *bi
         image: *bi-db-image
+        # The one service a reader network may join (`cargo xtask bi-compose`).
+        labels: { ulb.zone: n, ulb.stack: bi, ulb.bi.role: warehouse }
         networks: [bi, bi-gold]
         environment:
             # The image creates pg_ducklake in this database at the first start.
