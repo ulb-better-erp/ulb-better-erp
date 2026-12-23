@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { accessText, type Lifecycle, lifecyclePath, type Practice, phaseLine, stateText } from './lifecycle';
+import {
+    accessText,
+    type Lifecycle,
+    lifecyclePath,
+    type OverviewRow,
+    overviewCount,
+    type Practice,
+    phaseLine,
+    stateText,
+} from './lifecycle';
 
 const practice = (key: string, count: Practice['count'], access: Practice['access'] = 'write'): Practice => ({
     key,
@@ -42,5 +51,38 @@ describe('the lifecycle of a service', () => {
     it('counts open records, and never calls a missing practice zero', () => {
         expect(stateText(practice('changes', { open: 3, next_date: null }), 'Aktiv')).toBe('3 offen');
         expect(stateText(practice('changes', null), 'Aktiv')).toBe('Noch nicht verfügbar.');
+    });
+});
+
+describe('the lifecycle overview', () => {
+    const row = (counts: OverviewRow['counts']): OverviewRow => ({
+        id: 1,
+        service_id: 'SV-1',
+        name: 'Fernleihe',
+        phase_number: 5,
+        phase_label: 'Betreiben',
+        status: 'Aktiv',
+        counts,
+    });
+
+    it('never calls a practice that is not built zero', () => {
+        const none = row({ changes: null, problems: null, reviews: null });
+        for (const key of ['changes', 'problems', 'reviews'] as const) {
+            expect(overviewCount(none, key)).toBe('Noch nicht verfügbar.');
+        }
+    });
+
+    it('shows open counts and the date of the next review', () => {
+        const built = row({
+            changes: { open: 2, next_date: null },
+            problems: { open: 0, next_date: null },
+            reviews: { open: 0, next_date: '2027-03-01' },
+        });
+        expect(overviewCount(built, 'changes')).toBe('2');
+        expect(overviewCount(built, 'problems')).toBe('0');
+        expect(overviewCount(built, 'reviews')).toBe('2027-03-01');
+        expect(overviewCount(row({ ...built.counts, reviews: { open: 0, next_date: null } }), 'reviews')).toBe(
+            'kein Review geplant',
+        );
     });
 });

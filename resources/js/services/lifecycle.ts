@@ -53,3 +53,25 @@ export function stateText(practice: Practice, status: string): string {
     if (practice.count === null) return t('services.lifecycle.not_built');
     return t('services.lifecycle.open', { count: String(practice.count.open) });
 }
+
+/** One service of the lifecycle overview (SLC-01.4). */
+export interface OverviewRow {
+    id: number;
+    service_id: string;
+    name: string;
+    phase_number: number;
+    phase_label: string;
+    status: string;
+    counts: Record<'changes' | 'problems' | 'reviews', Practice['count']>;
+}
+
+/**
+ * A count of the overview: open changes and problems as a number, the next review as its date; a practice that is not
+ * built yet says so instead of 0.
+ */
+export function overviewCount(row: OverviewRow, key: 'changes' | 'problems' | 'reviews'): string {
+    const count = row.counts[key];
+    if (count === null) return t('services.lifecycle.not_built');
+    if (key === 'reviews') return count.next_date ?? t('services.lifecycle.no_review');
+    return String(count.open);
+}

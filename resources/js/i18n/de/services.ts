@@ -135,6 +135,18 @@ const texts = {
         open: '{count} offen',
         not_built: 'Noch nicht verfügbar.',
         nothing_due: 'Nichts fällig.',
+        overview: 'Dienst-Lebenszyklus',
+        no_services: 'Sie sehen noch keinen Dienst.',
+        phase_short: '{number} {phase}',
+        no_review: 'kein Review geplant',
+        columns: {
+            service: 'Dienst',
+            phase_head: 'Phase',
+            status: 'Status',
+            changes: 'Offene Changes',
+            problems: 'Offene Probleme',
+            review: 'Nächstes Review',
+        },
     },
 } as const;
 

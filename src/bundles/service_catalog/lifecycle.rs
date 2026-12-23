@@ -155,3 +155,77 @@ inventory::submit! {
 inventory::submit! {
     ShowsNoPersons { command: "service_catalog.practices", reason: "practices and counts, never an account" }
 }
+
+/// The keys of the practices the overview counts (SLC-01.18 to .20).
+const OVERVIEW: [Practice; 3] = [Practice::Changes, Practice::Problems, Practice::Reviews];
+
+/// One service in the lifecycle overview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OverviewRow {
+    #[serde(flatten)]
+    pub summary: super::Summary,
+    /// The engineering phase, 1 to 5.
+    pub phase_number: u8,
+    /// Open changes, open problems and the next review, by practice key;
+    /// `None` while that practice is not built or off, never 0.
+    pub counts: BTreeMap<&'static str, Option<Count>>,
+}
+
+/// Every service `viewer_id` may read with phase, retirement status and
+/// the counts of the practices that are built (SLC-01.4); each practice is
+/// asked once for all services.
+///
+/// # Errors
+///
+/// A database error.
+pub async fn overview(viewer_id: u64) -> laravel::Result<Vec<OverviewRow>> {
+    let services = super::register(viewer_id).await?;
+    let ids: Vec<u64> = services.iter().map(|service| service.id).collect();
+    let switches = crate::registry::all_switches().await?;
+    let registered = hook::practices();
+    let mut counts: BTreeMap<&'static str, Option<BTreeMap<u64, Count>>> = BTreeMap::new();
+    for practice in OVERVIEW {
+        let mut found = None;
+        if let Some(entry) = registered.iter().find(|entry| entry.key == practice.key())
+            && rules::is_on(entry.bundle, None, &switches, &crate::registry::depends_on)
+        {
+            found = Some((entry.count)(viewer_id, ids.clone()).await?);
+        }
+        counts.insert(practice.key(), found);
+    }
+    Ok(services
+        .into_iter()
+        .map(|summary| {
+            let id = summary.id;
+            OverviewRow {
+                phase_number: summary.phase.number(),
+                counts: counts
+                    .iter()
+                    .map(|(key, found)| {
+                        (
+                            *key,
+                            found.as_ref().map(|map| map.get(&id).cloned().unwrap_or_default()),
+                        )
+                    })
+                    .collect(),
+                summary,
+            }
+        })
+        .collect())
+}
+
+inventory::submit! {
+    Command {
+        bundle: KEY, name: "service_catalog.lifecycle", method: Method::Get, path: "/api/service-lifecycle",
+        status: 200,
+        description: "The lifecycle overview (SLC-01.4): every service the caller may read with its phase, its \
+            retirement status, and per built practice its open changes, open problems and next review; a \
+            practice not built yet counts null, never 0.",
+        input_schema: || json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+        run: |call| Box::pin(async move { to_json(overview(call.user.id).await?) }),
+    }
+}
+inventory::submit! { CommandSpace { command: "service_catalog.lifecycle", space: SpaceOf::Instance } }
+inventory::submit! {
+    ShowsNoPersons { command: "service_catalog.lifecycle", reason: "services, units and counts, never an account" }
+}

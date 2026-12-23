@@ -40,7 +40,7 @@ request that builds the practice.
 | SLC-01.14 | In phase 5 every practice is offered | test |
 | SLC-01.15 | On a service "Außer Betrieb" every practice is read only | test |
 | SLC-01.16 | A write the phase does not offer, or on a service "Außer Betrieb", is refused for every practice | gap #680 |
-| SLC-01.17 | The overview lists every readable service with phase and retirement status, never a hidden one | gap #679 |
+| SLC-01.17 | The overview lists every readable service with phase and retirement status, never a hidden one | test |
 | SLC-01.18 | The overview shows the open changes of each service | gap #680 |
 | SLC-01.19 | The overview shows the open problems of each service | gap #681 |
 | SLC-01.20 | The overview shows the date of the next review of each service | gap #685 |
