@@ -109,10 +109,16 @@ fn file(key: &str, title: &str, services: &[&str]) -> String {
     format!(
         "\"\"\"A test pipeline.\"\"\"\n\nfrom ulb_pipelines import pipeline, source, sql\n\n\
          pipeline(key=\"{key}\", title=\"{title}\")\n\n\n\
-         @source(api=\"/api/tickets\", services=[{list}])\ndef bronze_{key}(): ...\n\n\n\
+         @source(api=\"{api}\", services=[{list}])\ndef bronze_{key}(): ...\n\n\n\
          @sql(layer=\"gold\")\ndef gold_{key}(bronze_{key}):\n    \"\"\"Rows.\"\"\"\n    return \"\"\"\n        \
-         SELECT count(*) AS n FROM {{bronze_{key}}}\n        \"\"\"\n"
+         SELECT count(*) AS n FROM {{bronze_{key}}}\n        \"\"\"\n",
+        api = catalog_api(services[0])
     )
+}
+
+/// The catalog path that answers the data of `service` (#604).
+fn catalog_api(service: &str) -> String {
+    format!("/api/catalog/{}", service.replacen(':', "/", 1))
 }
 
 fn command(name: &str) -> &'static Command {
@@ -236,7 +242,9 @@ async fn a_file_is_imported_versioned_and_exported_on_both_doors_req_pipe_03_3_b
             shown["class"].as_str(),
             shown["schedule"].as_str()
         ),
-        (Some(2), Some("V1"), Some("@daily"))
+        // The demo loads the caller's tickets, V2 rows whatever the V1
+        // service says (#604).
+        (Some(2), Some("V2"), Some("@daily"))
     );
 }
 
@@ -784,7 +792,7 @@ async fn a_second_problem_does_not_tell_hidden_from_missing(app: Application) {
                 &format!("FROM {{bronze_{key}}}"),
                 &format!("FROM {{bronze_{key}}}, {{{input}}}"),
             )
-            + "\n\n@source(api=\"/api/tickets\", services=[\"component:default/open\"])\ndef bronze_taken(): ...\n"
+            + "\n\n@source(api=\"/api/catalog/component/default/open\", services=[\"component:default/open\"])\ndef bronze_taken(): ...\n"
     };
     for (key, input) in [("lower", "gold_upper"), ("lonely", "gold_nowhere")] {
         let (status, body) = import(&app, &author, &reads(key, input)).await;
@@ -2037,8 +2045,8 @@ async fn the_warehouse_clearance_holds_by_the_highest_node_and_the_sweep_follows
     let author = person(&org, &[AUTHOR, READ_V2]).await;
     let mixed = "\"\"\"Both classes.\"\"\"\n\nfrom ulb_pipelines import pipeline, source, sql\n\n\
         pipeline(key=\"mixed\", title=\"Gemischt\")\n\n\n\
-        @source(api=\"/api/tickets\", services=[\"component:default/open\"])\ndef bronze_low(): ...\n\n\n\
-        @source(api=\"/api/tickets\", services=[\"component:default/opac\"])\ndef bronze_high(): ...\n\n\n\
+        @source(api=\"/api/catalog/component/default/open\", services=[\"component:default/open\"])\ndef bronze_low(): ...\n\n\n\
+        @source(api=\"/api/catalog/component/default/opac\", services=[\"component:default/opac\"])\ndef bronze_high(): ...\n\n\n\
         @sql(layer=\"gold\")\ndef gold_mixed(bronze_low, bronze_high):\n    \"\"\"Rows.\"\"\"\n    return \"\"\"\n        \
         SELECT count(*) AS n FROM {bronze_low} CROSS JOIN {bronze_high}\n        \"\"\"\n";
     assert_eq!(import(&app, &author, mixed).await.0, 201);
