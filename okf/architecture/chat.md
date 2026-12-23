@@ -159,4 +159,7 @@ sources:
   those who may. Who writes about a hidden artifact in a broader space
   chooses that, as in any text.
 * V3 content in a V2 space is a user's error the chat cannot detect; the
-  V4 flag (#116) applies to artifacts, not to chat text yet.
+  V4 flag (#116) applies to artifacts, not to chat text yet. One
+  exception: for a language model the chat's reads leave out the thread
+  of a flagged artifact (`chat::kept_from_model`, #1073); people read a
+  thread with its space as before.
