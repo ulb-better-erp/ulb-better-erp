@@ -160,6 +160,20 @@ restricted that the graph is exactly its structure and nothing else.
   hidden pipelines exist, accepted. An account that does not see every
   pipeline blocks the sweep; only the failed task says so (follow-up).
   A node's table must be a plain name (`bronze_1x` is refused).
+* **[V]** Warehouse clearance (#376, B6): the warehouse is the
+  connection kind `bi-warehouse` (#369). A technical account gets a
+  deployed pipeline only when the highest class of its nodes is cleared
+  for that kind; one above it counts as seen, so `complete` stays true and
+  the sweep drops its tables. The kind starts at V1 like every new kind
+  (D1), so after the update two persons clear it for V2; pause the DAGs
+  before. A user whose account kind is unknown is held to it too. The
+  ceiling keys on the account kind: Airflow must read with the token of
+  `bi:airflow-token`, which is always a technical account; a person's token
+  gets the person's list (accepted).
+* **[V]** A source whose class the zone does not admit (V3 in zone N)
+  counts as V4: its pipeline leaves the graph and its tables are swept
+  (#376, B5). The warehouse holds only zone N data; a V3 warehouse is a
+  separate deployment in zone V3.
 * **[V]** A technical account is never a V4 reviewer, even holding
   `core.v4.review`: its token feeds Airflow and zone V3, where a flagged
   artifact must vanish on the next run (#376).
@@ -375,7 +389,7 @@ Grammar of the form (everything else is refused):
 | P1 | Code runs on the platform when a file is imported | The file is parsed, never run; no Python in our image | `the_pipeline_module_runs_nothing_and_reads_nothing` |
 | P2 | An author reads data above their clearance through a pipeline | Saving checks the class of every source upstream against the author's clearance; deploy checks again for the deployer, also through other pipelines and their older versions | `saving_needs_the_clearance_for_every_source_req_pipe_09_2_7787`, `an_input_from_a_hidden_pipeline_answers_like_a_missing_one`, `an_older_version_upstream_keeps_its_readers_hidden` |
 | P3 | A gold table lands in a schema below its class | Schema computed from the class, never written | `a_gold_table_is_never_below_the_class_of_a_source_upstream` |
-| P4 | SQL reads a table not declared as an edge, or reaches files, settings or other SQL | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused; calls only of allowlisted functions, no writing keyword, no `pg_` catalog name, no nested comment, no field selected from a bracket or a string (#376). The boundary of a login without file roles stays open | `every_way_to_name_a_schema_in_sql_is_refused`, `a_query_reaching_files_settings_or_writes_is_refused_before_saving`; the login: open, #376 |
+| P4 | SQL reads a table not declared as an edge, or reaches files, settings or other SQL | Warehouse schema names in SQL text refused, also quoted or split by line breaks and comments, and `$` quoting and `U&` escapes refused; calls only of allowlisted functions, no writing keyword, no `pg_` catalog name, no nested comment, no field selected from a bracket or a string (#376). The login keeps its file roles (DuckLake needs them) | `every_way_to_name_a_schema_in_sql_is_refused`, `a_query_reaching_files_settings_or_writes_is_refused_before_saving`; the login: [V] the validator is the boundary (DuckLake allows no per-pipeline role), a second barrier in the warehouse waits for #989 |
 | P5 | One person writes and deploys a pipeline | Deploy needs a second person with `.deploy` who wrote no version since the last deployed one, naming the version reviewed; stored versions are checked again by today's rules | `a_version_reaches_airflow_only_after_a_second_person_deploys_it_req_pipe_10_2_a50e`, `four_eyes_count_per_version`, `four_eyes_cover_every_author_since_the_last_deployed_version`, `deploy_names_the_version_the_reviewer_saw`, `every_consumer_of_a_stored_spec_runs_todays_validator` |
 | P6 | A Python node reads credentials or calls out | Isolated runner without secrets and network | Open, #423 |
 | P11 | Someone with the webhook token, or a replayed event, imports content as another account or rolls a pipeline back | The payload is a pointer: commit on the default branch, push event of that author, paths from GitLab's compare, files read at that commit, ancestors of the newest commit seen skipped | `a_forged_push_without_its_push_event_imports_nothing_and_posts_no_comment`, `a_commit_not_on_the_default_branch_imports_nothing_and_posts_no_comment`, `a_payload_naming_more_files_than_the_comparison_imports_only_the_comparisons`, `a_push_older_than_a_revert_already_seen_adds_no_version`, `a_later_push_is_never_imported_under_an_earlier_pushers_rights`, `no_payload_field_decides_an_import`, `a_push_with_an_odd_file_name_is_refused_with_a_comment` |
