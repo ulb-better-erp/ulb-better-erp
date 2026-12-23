@@ -67,7 +67,6 @@ issues carry no `gespräch` (the queue ranks them as the main task). Release
 | KNW-07 | Partner, Verbünde und Förderprojekte (whole requirement, split into criteria when its slice is built) | gap #693 |
 | KNW-08 | Ansprechpartner je Thema (whole requirement, split into criteria when its slice is built) | gap #694 |
 | KNW-09 | Vorlagen und eingebettete Listen im Wiki (whole requirement, split into criteria when its slice is built) | gap #710 |
-| SLC-01 | Durchgängiger Lebenszyklus am Dienst (whole requirement, split into criteria when its slice is built) | gap #679 |
 | SLC-02 | Leichtgewichtiges Change Management (whole requirement, split into criteria when its slice is built) | gap #680 |
 | SLC-03 | Problem Management und bekannte Fehler (whole requirement, split into criteria when its slice is built) | gap #681 |
 | SLC-04 | Statusseite, Wartung und Notfallplan je Dienst (whole requirement, split into criteria when its slice is built) | gap #682 |
