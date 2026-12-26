@@ -116,7 +116,7 @@ export default function Show({ board }: Props) {
                 className="mb-4 rounded-md border border-zinc-400 px-3 py-1 aria-checked:bg-sky-100 dark:aria-checked:bg-sky-900"
             />
             {error !== null && <Alert className="mb-4">{error}</Alert>}
-            <div className="overflow-x-auto pb-2">
+            <div className="overflow-x-auto pb-2" tabIndex={0}>
                 <table aria-label={t('board.columns')} className="text-left">
                     <thead>
                         <tr>

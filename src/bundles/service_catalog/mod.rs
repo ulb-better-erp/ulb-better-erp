@@ -27,6 +27,7 @@ mod demo;
 pub mod feedback;
 pub mod health;
 pub mod ideas;
+pub mod lifecycle;
 mod models;
 mod page;
 pub mod parties;

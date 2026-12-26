@@ -327,7 +327,10 @@ fn measure_sql(measure: &crate::semantic::Measure) -> String {
     }
 }
 
-/// The `SELECT` list and the `GROUP BY` names of `query`.
+/// The `SELECT` list of `query` and the positions in it to group and order
+/// by. Positions, since a name would mean a column of the table first
+/// where the table has one of that name, and then not the group the
+/// answer shows.
 fn columns(model: &Model, query: &TileQuery) -> (Vec<String>, Vec<String>) {
     let mut select = Vec::new();
     let mut group = Vec::new();
@@ -337,11 +340,11 @@ fn columns(model: &Model, query: &TileQuery) -> (Vec<String>, Vec<String>) {
             grain.key(),
             quote(&time.column)
         ));
-        group.push("\"time\"".to_owned());
+        group.push(select.len().to_string());
     }
     for name in &query.dimensions {
         select.push(format!("{} AS {}", quote(&model.dimensions[name].column), quote(name)));
-        group.push(quote(name));
+        group.push(select.len().to_string());
     }
     for name in &query.measures {
         select.push(format!("{} AS {}", measure_sql(&model.measures[name]), quote(name)));
@@ -381,21 +384,10 @@ fn conditions(model: &Model, query: &TileQuery, today: &str, params: &mut Vec<St
     conditions
 }
 
-/// Compiles `query` for `model`; `today` (`YYYY-MM-DD`) anchors the range.
-#[must_use]
-pub fn compile(model: &Model, query: &TileQuery, today: &str) -> Compiled {
-    compile_with_minimum(model, query, today, None)
-}
-
-/// Compiles `query` as [`compile`]; with `min_rows` every group (or the
-/// whole result without a grouping) that holds fewer rows is left out
-/// (CLS-01.4: a person cleared only for the KPI class gets aggregates of at
-/// least that many rows).
-#[must_use]
-pub fn compile_with_minimum(model: &Model, query: &TileQuery, today: &str, min_rows: Option<u64>) -> Compiled {
-    let mut params: Vec<String> = Vec::new();
+/// The statement of `query` without the wrapping of the answer.
+fn statement(model: &Model, query: &TileQuery, today: &str, params: &mut Vec<String>) -> String {
     let (select, group) = columns(model, query);
-    let conditions = conditions(model, query, today, &mut params);
+    let conditions = conditions(model, query, today, params);
     let mut sql = format!(
         "SELECT {} FROM {}.{}",
         select.join(", "),
@@ -405,18 +397,182 @@ pub fn compile_with_minimum(model: &Model, query: &TileQuery, today: &str, min_r
     if !conditions.is_empty() {
         sql = format!("{sql} WHERE {}", conditions.join(" AND "));
     }
-    let having = min_rows.map_or_else(String::new, |least| format!(" HAVING COUNT(*) >= {least}"));
-    if group.is_empty() {
-        sql.push_str(&having);
-    } else {
+    if !group.is_empty() {
         let names = group.join(", ");
-        sql = format!("{sql} GROUP BY {names}{having} ORDER BY {names}");
+        sql = format!("{sql} GROUP BY {names} ORDER BY {names}");
     }
+    format!(
+        "SELECT coalesce(json_agg(q), '[]'::json)::text FROM ({sql} LIMIT {}) q",
+        query.limit
+    )
+}
+
+/// Compiles `query` for `model`; `today` (`YYYY-MM-DD`) anchors the range.
+#[must_use]
+pub fn compile(model: &Model, query: &TileQuery, today: &str) -> Compiled {
+    let mut params = Vec::new();
+    let sql = statement(model, query, today, &mut params);
+    Compiled { sql, params }
+}
+
+/// The aggregates a person cleared only for the KPI class may ask for
+/// (CLS-01.4): `min` and `max` are the value of one record, however large
+/// the group. A new aggregate is decided here.
+const fn hides_single_records(aggregate: crate::semantic::Aggregate) -> bool {
+    use crate::semantic::Aggregate;
+    match aggregate {
+        Aggregate::Sum | Aggregate::Count | Aggregate::CountDistinct | Aggregate::Avg => true,
+        Aggregate::Min | Aggregate::Max => false,
+    }
+}
+
+/// Whether `query` asks only for measures that tell nothing of a single
+/// record (CLS-01.4), for a person who gets aggregates only.
+///
+/// # Errors
+///
+/// The first measure that is one record's value, with its path.
+pub fn aggregates_only(model: &Model, query: &TileQuery) -> Result<(), QueryError> {
+    let single = query
+        .measures
+        .iter()
+        .position(|name| !hides_single_records(model.measures[name].aggregate));
+    single.map_or(Ok(()), |index| {
+        Err(refuse(
+            format!("measures[{index}]"),
+            format!(
+                "`{}` is the value of a single record; your clearance covers sums, counts and averages only",
+                query.measures[index]
+            ),
+        ))
+    })
+}
+
+/// The groups the minimum is counted over: every dimension of the model,
+/// whatever the query groups or filters by, each column once and as the
+/// text a filter compares (values that are equal but written differently
+/// are groups of their own), and the query's time grain. A week is cut at
+/// the month too, so that every grain's groups are made of the groups of
+/// each finer grain.
+fn finest_grouping(model: &Model, query: &TileQuery) -> Vec<String> {
+    let mut group = Vec::new();
+    for dimension in model.dimensions.values() {
+        let column = format!("CAST({} AS text)", quote(&dimension.column));
+        if !group.contains(&column) {
+            group.push(column);
+        }
+    }
+    if let (Some(grain), Some(time)) = (query.grain, &model.time) {
+        let column = quote(&time.column);
+        group.push(format!("date_trunc('{}', {column})", grain.key()));
+        if grain == Grain::Week {
+            group.push(format!("date_trunc('month', {column})"));
+        }
+    }
+    group
+}
+
+/// The days of the offered ranges, ascending: where the ranges cut time.
+fn cuts() -> Vec<u16> {
+    let mut cuts: Vec<u16> = Range::ALL
+        .iter()
+        .filter_map(|(_, range)| match range {
+            Range::Days(days) => Some(*days),
+            Range::All => None,
+        })
+        .collect();
+    cuts.sort_unstable();
+    cuts
+}
+
+/// One count per slice of time between two cuts of the offered ranges:
+/// the rows within the shortest range, between each range and the next
+/// longer one, and outside the longest (also those without a time). The
+/// slices and the groups together are the parts every answer is made of.
+fn slices(time: &str, today: usize) -> Vec<String> {
+    let within = |days: u16| format!("{time} > CAST(${today} AS date) - {days}");
+    let cuts = cuts();
+    let mut slices = Vec::new();
+    let mut outside: Option<String> = None;
+    for days in cuts {
+        let condition = match &outside {
+            None => within(days),
+            Some(outside) => format!("{} AND {outside}", within(days)),
+        };
+        slices.push(format!("count(*) FILTER (WHERE {condition})"));
+        outside = Some(format!("NOT {}", within(days)));
+    }
+    let rest = outside.map_or_else(String::new, |outside| {
+        format!(" FILTER (WHERE {outside} OR {time} IS NULL)")
+    });
+    slices.push(format!("count(*){rest}"));
+    slices
+}
+
+/// Whether the guard of `query` counts per slice of time: a query that
+/// names a range or a grain is cut by time, and so is what it differs by
+/// from one that is not.
+fn cut_by_time(model: &Model, query: &TileQuery) -> bool {
+    model.time.is_some() && (query.range != Range::All || query.grain.is_some())
+}
+
+/// The statement that counts the groups which keep `query` from being
+/// answered with a minimum of `least` rows; see [`compile_guarded`].
+fn guard(model: &Model, query: &TileQuery, least: u64, today: usize) -> String {
+    let counts = match &model.time {
+        Some(time) if cut_by_time(model, query) => slices(&quote(&time.column), today),
+        _ => vec!["count(*)".to_owned()],
+    };
+    // No row is no group; fewer than the minimum is one too small.
+    let too_small: Vec<String> = counts
+        .iter()
+        .map(|count| format!("{count} BETWEEN 1 AND {}", least - 1))
+        .collect();
+    let group = finest_grouping(model, query);
+    let by = if group.is_empty() {
+        String::new()
+    } else {
+        format!(" GROUP BY {}", group.join(", "))
+    };
+    format!(
+        "SELECT count(*) FROM (SELECT 1 FROM {}.{}{by} HAVING {}) small",
+        quote(&model.schema),
+        quote(&model.table),
+        too_small.join(" OR ")
+    )
+}
+
+/// Compiles `query` for a person who gets aggregates only (CLS-01.4), with
+/// a minimum of `least` rows (at least 2). The statement answers the JSON
+/// `null` instead of rows, so nothing at all, unless every part of the
+/// table holds no row or at least `least` rows. The parts are the groups
+/// of all dimensions of the model together with the query's time grain,
+/// each cut into the slices of time between the offered ranges when the
+/// query names a range or a grain.
+///
+/// So every answer is a union of parts without a small one, and the parts
+/// of any two queries are comparable: the dimensions are always all, and
+/// the time partitions form a chain (none, slices, year, quarter, month,
+/// week within month, day). Of any answers the finest has counted the
+/// parts all of them are made of, so whatever is added and subtracted is
+/// a union of such parts: a filter, another grouping, grain or range
+/// isolates no group below the minimum (#951). Counting only what the
+/// query itself groups and filters by is not enough: three answers over
+/// different dimensions and times can meet in one row. Whether a query is
+/// answered depends on its time grain and on whether it names a time at
+/// all, never on its dimensions, its filters or which range it names.
+#[must_use]
+pub fn compile_guarded(model: &Model, query: &TileQuery, today: &str, least: u64) -> Compiled {
+    let mut params = Vec::new();
+    let answer = statement(model, query, today, &mut params);
+    if cut_by_time(model, query) {
+        // Only the slices count back from today; an unused parameter has
+        // no type.
+        params.push(today.to_owned());
+    }
+    let guard = guard(model, query, least.max(2), params.len());
     Compiled {
-        sql: format!(
-            "SELECT coalesce(json_agg(q), '[]'::json)::text FROM ({sql} LIMIT {}) q",
-            query.limit
-        ),
+        sql: format!("SELECT CASE WHEN ({guard}) > 0 THEN 'null' ELSE ({answer}) END"),
         params,
     }
 }

@@ -189,6 +189,7 @@ function Navigation() {
         <nav
             id="hauptnavigation"
             aria-label={t('shell.navigation')}
+            tabIndex={0}
             className={`flex min-h-0 flex-col gap-1 overflow-y-auto border-r border-zinc-200 p-3 max-md:border-r-0 max-md:border-b dark:border-zinc-700 ${panel}`}
         >
             {navigation.map((entry) => {
@@ -382,7 +383,7 @@ function ChatColumn({ open, onToggle }: { open: boolean; onToggle: () => void })
                     <Icon name={open ? 'collapse' : 'expand'} />
                 </ActionButton>
             </div>
-            <div id="chat-inhalt" hidden={!open} className="flex-1 overflow-y-auto p-3 text-sm">
+            <div id="chat-inhalt" hidden={!open} tabIndex={0} className="flex-1 overflow-y-auto p-3 text-sm">
                 {/* Stays mounted while collapsed, so a draft and an expanded thread survive. */}
                 <ChatPanel target={target} shown={open} />
             </div>
