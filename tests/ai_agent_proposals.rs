@@ -413,6 +413,10 @@ async fn a_write_call_in_the_private_conversation_is_a_card_only_its_asker_sees(
     assert_eq!(missing.0, foreign.0);
     assert_eq!(decide(&app, &f.other, REJECT, id).await.0, 404);
     assert_eq!(state_of(id).await.0, "pending");
+    // Its asker reaches it: the private card is theirs.
+    let own = decide(&app, &f.asker, REJECT, id).await;
+    assert_eq!(own.0, 200, "{own:?}");
+    assert_eq!(state_of(id).await.0, "rejected");
 }
 
 #[laravel::test]
