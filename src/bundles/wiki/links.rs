@@ -76,6 +76,23 @@ fn refused(refusal: LinkRefusal) -> laravel::Error {
     laravel::abort_with(refusal.status(), refusal.to_string())
 }
 
+inventory::submit! {
+    files::FileHolder { origin: Origin::Wiki.key(), prefix: super::PREFIX, held: held_files }
+}
+
+/// The pages the files `ids` are attached to.
+fn held_files(ids: &[u64]) -> files::HeldFuture<'_> {
+    Box::pin(async move {
+        Ok(WikiPageFile::query()
+            .filter(WikiPageFile::space_file_id.is_in(ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|row| (row.space_file_id, row.wiki_page_id))
+            .collect())
+    })
+}
+
 /// The own files of `page`, newest first, at most [`MAX_FILES`]; `None`
 /// while files are off in its space.
 async fn own_files(page: &WikiPage) -> laravel::Result<Option<Vec<ItemFileView>>> {

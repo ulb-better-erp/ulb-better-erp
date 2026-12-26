@@ -18,12 +18,17 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    NavEntry { bundle: KEY, path: "/services/lifecycle", label: "Dienst-Lebenszyklus", icon: "catalog" }
+}
+
+inventory::submit! {
     Views {
         bundle: KEY,
         prefix: "/services",
         routes: |route| {
             route.middleware(Authenticate).group(|route| {
                 route.get("/", index);
+                route.get("/lifecycle", lifecycle);
                 route.get("/{service}", show);
             });
         },
@@ -39,6 +44,14 @@ async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page
             services => register(user.id).await?,
             owners => owner_choices(user.id).await?,
         },
+    ))
+}
+
+/// `GET /services/lifecycle`: the lifecycle overview (SLC-01.4).
+async fn lifecycle(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render(
+        "services/Lifecycle",
+        props! { services => super::lifecycle::overview(user.id).await? },
     ))
 }
 

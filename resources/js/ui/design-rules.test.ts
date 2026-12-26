@@ -269,6 +269,28 @@ export function emptiedFieldHits(source: string): Hit[] {
         );
 }
 
+const SCROLLS = /(?:^|[\s'"`:])overflow(?:-[xy])?-(?:auto|scroll)(?=[\s'"`]|$)/;
+const OPENING_TAG = /<([A-Za-z][\w.]*)((?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)>/g;
+
+/**
+ * DS-A11Y-01 (axe `scrollable-region-focusable`, WCAG 2.1.1): an element that scrolls its content
+ * (`overflow-auto`, `overflow-x-auto`, `overflow-y-scroll`, …) is focusable with `tabIndex={0}` (or a
+ * `tabIndex` that is 0 whenever it scrolls), so
+ * the keyboard can scroll it. axe reports it only when the content really overflows and holds nothing
+ * focusable, which depends on the data and the screen width; this rule holds on every page.
+ */
+export function scrollRegionHits(source: string): Hit[] {
+    // Comments blanked but their line breaks kept, so the lines stay those of the file.
+    const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, (comment) => comment.replace(/[^\n]/g, ' '));
+    return [...text.matchAll(OPENING_TAG)]
+        .filter((match) => SCROLLS.test(match[2]!) && !/\btabIndex=\{(?!-1\})/.test(match[2]!))
+        .map((match) => ({
+            line: text.slice(0, match.index).split('\n').length,
+            rule: 'DS-A11Y-01',
+            what: `<${match[1]}> scrolls but is not focusable; add tabIndex={0} (axe scrollable-region-focusable)`,
+        }));
+}
+
 function report(check: (source: string) => Hit[], files: string[]): string[] {
     return files.flatMap((path) =>
         check(readFileSync(path, 'utf8')).map(
@@ -335,6 +357,23 @@ describe('design rules: more checks', () => {
         expect(emptiedFieldHits('setText(clearSent(sent));')).toEqual([]);
         expect(emptiedFieldHits("setError(null); reset('');")).toEqual([]);
         expect(emptiedFieldHits("// setText('') in a comment")).toEqual([]);
+    });
+
+    it('DS-A11Y-01 finds a scrolling element the keyboard cannot reach', () => {
+        expect(scrollRegionHits('<div className="overflow-x-auto">').map((hit) => hit.rule)).toEqual(['DS-A11Y-01']);
+        expect(scrollRegionHits('<main\n  className={`min-h-0 overflow-y-auto ${sheet}`}\n>')).toHaveLength(1);
+        expect(scrollRegionHits("<div className={'overflow-auto'} tabIndex={-1}>")).toHaveLength(1);
+        expect(scrollRegionHits('<div className="pb-2 overflow-scroll">')).toHaveLength(1);
+        expect(scrollRegionHits('<div className="overflow-x-auto" tabIndex={0}>')).toEqual([]);
+        expect(
+            scrollRegionHits(
+                "<div className={a ? 'overflow-hidden' : 'overflow-y-auto'} tabIndex={a ? undefined : 0}>",
+            ),
+        ).toEqual([]);
+        expect(scrollRegionHits('<main className={`overflow-y-auto ${sheet}`} tabIndex={0}>')).toEqual([]);
+        expect(scrollRegionHits('<div className="overflow-hidden overflow-x-clip">')).toEqual([]);
+        expect(scrollRegionHits('{/* <div className="overflow-auto"> */}')).toEqual([]);
+        expect(scrollRegionHits('// a note\n<div\n  className="overflow-auto">')[0]?.line).toBe(2);
     });
 
     it('DS-A11Y-02 finds segmented date and time fields', () => {
@@ -411,6 +450,10 @@ describe('design rules: the web client', () => {
 
     it('DS-FRM-05 no field emptied without clearSent', () => {
         expect(report(emptiedFieldHits, files)).toEqual([]);
+    });
+
+    it('DS-A11Y-01 every scrolling element is focusable', () => {
+        expect(report(scrollRegionHits, files)).toEqual([]);
     });
 
     it('DS-A11Y-02 no segmented date or time field', () => {

@@ -1216,35 +1216,56 @@ async fn a_reader_of_the_kpi_class_only_gets_groups_of_the_minimum_req_cls_01_4_
     let (status, body) = asked(&app, &full, grouped.clone()).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["row_count"], 4, "cleared for the data class: every group");
+    // The table holds groups of fewer than 5 rows, so nothing of it is
+    // answered, not even a total: what one answer leaves out shows in the
+    // difference to others (#951, `tests/bi_aggregates.rs`).
+    let total = json!({ "model": "opac_tickets_per_day", "measures": ["days_with_tickets"] });
+    for query in [grouped.clone(), total.clone()] {
+        let (status, body) = asked(&app, &kpi_only, query).await;
+        assert_eq!(status, 422, "{body}");
+        assert!(body.to_string().contains("fewer rows than"), "{body}");
+    }
+    // With 5 mail days of each state, every group holds the minimum.
+    laravel::db::query!(
+        "INSERT INTO gold_v2.opac_tickets_per_day
+            SELECT CAST(now() AT TIME ZONE 'UTC' AS date) - 50 - d,
+                CASE WHEN d < 2 THEN 'open' ELSE 'solved' END, 'mail', 1
+              FROM generate_series(0, 4) d"
+    )
+    .update()
+    .await
+    .unwrap();
     let (status, body) = asked(&app, &kpi_only, grouped).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(
         body["rows"],
         json!([
+            { "channel": "mail", "state": "open", "days_with_tickets": 5 },
+            { "channel": "mail", "state": "solved", "days_with_tickets": 5 },
             { "channel": "portal", "state": "open", "days_with_tickets": 17 },
             { "channel": "portal", "state": "solved", "days_with_tickets": 18 },
         ]),
-        "groups of fewer than 5 rows are left out"
+        "a group of exactly the minimum is answered"
     );
-    // A group of exactly the minimum stays.
-    let five = json!({
-        "model": "opac_tickets_per_day",
-        "measures": ["days_with_tickets"],
-        "where": [{ "dimension": "channel", "op": "in", "values": ["mail"] }],
-    });
-    let (_, body) = asked(&app, &kpi_only, five).await;
-    assert_eq!(body["rows"], json!([{ "days_with_tickets": 5 }]));
-    // A total over fewer rows than the minimum is left out as well.
-    let small = json!({
+    // A filter picks among the groups; the answer is the same person's as
+    // with the data class.
+    let picked = json!({
         "model": "opac_tickets_per_day",
         "measures": ["tickets"],
         "where": [{ "dimension": "channel", "op": "in", "values": ["mail"] }, { "dimension": "state", "op": "in", "values": ["solved"] }],
     });
-    let (_, body) = asked(&app, &full, small.clone()).await;
-    assert_eq!(body["rows"], json!([{ "tickets": 6 }]));
-    let (status, body) = asked(&app, &kpi_only, small).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["row_count"], 0, "{body}");
+    let (_, by_class) = asked(&app, &full, picked.clone()).await;
+    assert_eq!(by_class["rows"], json!([{ "tickets": 9 }]));
+    let (status, body) = asked(&app, &kpi_only, picked).await;
+    assert_eq!((status, &body["rows"]), (200, &by_class["rows"]), "{body}");
+    // A time range cuts the groups into parts that are too small here.
+    let recent = json!({
+        "model": "opac_tickets_per_day",
+        "measures": ["days_with_tickets"],
+        "time": { "range": "last_7_days" },
+    });
+    assert_eq!(asked(&app, &full, recent.clone()).await.0, 200);
+    assert_eq!(asked(&app, &kpi_only, recent).await.0, 422);
     // Below the KPI class: no read at all.
     service_with_kpi("component:default/opac", "V2", "V2", a).await;
     let question = json!({ "model": "opac_tickets_per_day", "measures": ["tickets"] });

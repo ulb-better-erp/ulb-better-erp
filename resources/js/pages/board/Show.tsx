@@ -139,7 +139,7 @@ export default function Show({ board }: Props) {
                 <p className="mb-2 text-sm">{t('board.axis', { fields: board.axis.join(' · ') })}</p>
             )}
             {error !== null && <Alert className="mb-4">{error}</Alert>}
-            <div className="overflow-x-auto pb-2">
+            <div className="overflow-x-auto pb-2" tabIndex={0}>
                 <table aria-label={t('board.columns')} className="text-left">
                     <thead>
                         <tr>

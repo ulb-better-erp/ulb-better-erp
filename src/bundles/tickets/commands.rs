@@ -104,6 +104,11 @@ inventory::submit! {
     }
 }
 inventory::submit! { CommandSpace { command: "tickets.mine", space: SpaceOf::Instance } }
+// The caller's own requests are tickets, V2 whatever service they name: a
+// pipeline source on this path is never below V2 (#604).
+inventory::submit! {
+    crate::registry::SourceOf { command: "tickets.mine", carries: crate::registry::Carries::Class(ulb_core::InformationClass::V2) }
+}
 
 inventory::submit! {
     Command {

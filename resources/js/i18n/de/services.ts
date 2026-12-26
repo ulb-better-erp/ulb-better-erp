@@ -120,6 +120,34 @@ const texts = {
         sent: 'Danke, Ihre Antwort ist gespeichert.',
         answered_with: 'Ihre Antwort: {answer}',
     },
+    lifecycle: {
+        title: 'Lebenszyklus',
+        phase: 'Phase {number} von 5: {phase} ({segment}) · Status {status}',
+        practice: 'Praxis',
+        fitsm: 'FitSM-Prozess',
+        access_head: 'In dieser Phase',
+        state: 'Stand',
+        access: {
+            write: 'wird geführt',
+            not_offered: 'erst in einer späteren Phase',
+            read_only: 'nur lesbar',
+        },
+        open: '{count} offen',
+        not_built: 'Noch nicht verfügbar.',
+        nothing_due: 'Nichts fällig.',
+        overview: 'Dienst-Lebenszyklus',
+        no_services: 'Sie sehen noch keinen Dienst.',
+        phase_short: '{number} {phase}',
+        no_review: 'kein Review geplant',
+        columns: {
+            service: 'Dienst',
+            phase_head: 'Phase',
+            status: 'Status',
+            changes: 'Offene Changes',
+            problems: 'Offene Probleme',
+            review: 'Nächstes Review',
+        },
+    },
 } as const;
 
 export default texts;

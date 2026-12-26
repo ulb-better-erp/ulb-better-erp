@@ -165,3 +165,35 @@ fn a_nested_comment_hides_no_schema() {
     }
     assert_eq!(validate(&spec), Ok(()));
 }
+
+/// The reason names what is wrong: a table of the server's catalog is not
+/// just another table outside the inputs.
+#[test]
+fn a_catalog_name_is_refused_as_one_in_any_spelling() {
+    for (sql, name) in [
+        ("SELECT setting FROM pg_settings", "pg_settings"),
+        ("SELECT setting FROM PG_Settings", "pg_settings"),
+        ("SELECT * FROM \"PG_Stat_Activity\"", "PG_Stat_Activity"),
+        ("SELECT * FROM information_schema.tables", "information_schema"),
+        ("SELECT * FROM \"Information_Schema\".tables", "Information_Schema"),
+    ] {
+        assert_eq!(
+            forbidden(sql),
+            Some(format!(
+                "the query names `{name}` of the server's catalog; read tables only through inputs"
+            )),
+            "{sql}"
+        );
+    }
+}
+
+/// The factory replaces only `{name}`; other braces reach the server as
+/// they stand, so they are no table of the query.
+#[test]
+fn braces_without_an_input_name_are_no_table() {
+    for braces in ["{}", "{ a }", "{A}", "{a-b}", "{pg_read_file('x')}", "{a"] {
+        let sql = format!("SELECT a FROM {braces}");
+        assert!(forbidden(&sql).is_some(), "{sql} passed");
+    }
+    assert_eq!(forbidden("SELECT a FROM {a}"), None);
+}

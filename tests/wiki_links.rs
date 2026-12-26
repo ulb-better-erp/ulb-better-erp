@@ -666,3 +666,147 @@ async fn a_work_items_wiki_pages_carry_their_class(app: Application) -> laravel:
     assert_eq!(pages["pages"][1]["class"], "V1");
     Ok(())
 }
+
+// --- A file is hidden with the artifact that holds it (#995) ------------
+
+/// What the space's files show `user`: the names in the list, and for
+/// `file` the status of `files.show` and of the download page.
+async fn files_seen(app: &Application, user: &User, space: &Space, file: u64) -> (Vec<String>, u16, u16) {
+    let (status, list) = both(app, user, "files.index", &json!({ "space_id": space.id })).await;
+    assert_eq!(status, 200, "{list}");
+    let (shown, _) = both(
+        app,
+        user,
+        "files.show",
+        &json!({ "space_id": space.id, "file_id": file }),
+    )
+    .await;
+    let page = app
+        .get(format!("/files/spaces/{}/{file}", space.id))
+        .acting_as(user)
+        .await
+        .status();
+    (names(&list), shown, page.as_u16())
+}
+
+#[laravel::test]
+async fn a_file_is_hidden_in_the_spaces_files_with_the_artifact_that_holds_it(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let org = org().await?;
+    let id = |file: &Value| file["id"].as_u64().expect("id");
+    let (_, of_page) = both(&app, &org.lead, "wiki.files.store", &page_file(&org.page, "ablauf.txt")).await;
+    let (_, of_item) = both(
+        &app,
+        &org.lead,
+        "work_items.files.store",
+        &item_file(&org.item, "gutachten.txt"),
+    )
+    .await;
+    let plain = json!({ "space_id": org.space.id, "name": "frei.txt", "content": ulb_bundle_files::encode(b"Hallo") });
+    let (status, plain) = both(&app, &org.lead, "files.store", &plain).await;
+    assert_eq!(status, 201, "{plain}");
+    let (all, shown, page) = files_seen(&app, &org.member, &org.space, id(&of_item)).await;
+    assert_eq!((shown, page), (200, 200));
+    for name in ["ablauf.txt", "gutachten.txt", "frei.txt"] {
+        assert!(all.iter().any(|listed| listed == name), "{name} in {all:?}");
+    }
+    let unknown = files_seen(&app, &org.member, &org.space, 999_999_999).await;
+
+    // The work item is flagged as possibly V4: its file goes with it.
+    let flag = json!({ "reference": format!("WI-{}", org.item.id) });
+    app.post("/api/v4-flags")
+        .acting_as(&org.member)
+        .json(&flag)
+        .await
+        .assert_status(201);
+    for reader in [&org.member, &org.lead] {
+        let (listed, shown, page) = files_seen(&app, reader, &org.space, id(&of_item)).await;
+        assert!(!listed.iter().any(|name| name == "gutachten.txt"), "{listed:?}");
+        assert_eq!((shown, page), (unknown.1, unknown.2), "like a file that does not exist");
+        assert!(listed.iter().any(|name| name == "ablauf.txt") && listed.iter().any(|name| name == "frei.txt"));
+        let (_, shown, page) = files_seen(&app, reader, &org.space, id(&of_page)).await;
+        assert_eq!((shown, page), (200, 200), "the page's file stays");
+    }
+
+    // Hidden and unknown answer alike, word for word.
+    let hidden = both(
+        &app,
+        &org.member,
+        "files.show",
+        &json!({ "space_id": org.space.id, "file_id": id(&of_item) }),
+    )
+    .await;
+    let missing = both(
+        &app,
+        &org.member,
+        "files.show",
+        &json!({ "space_id": org.space.id, "file_id": 999_999_999 }),
+    )
+    .await;
+    assert_eq!(hidden, missing);
+    // A wiki page takes no flag and is classed at most like its space, so
+    // today it is hidden only with the space; its declaration still names
+    // the page of each file, as the work items' names the item.
+    for (origin, file, number) in [
+        ("wiki", id(&of_page), org.page.id),
+        ("work-item", id(&of_item), org.item.id),
+    ] {
+        let holders = app::bundles::files::holders();
+        let holder = holders
+            .iter()
+            .find(|holder| holder.origin == origin)
+            .unwrap_or_else(|| panic!("no holder for {origin}"));
+        let asked = [file, id(&plain)];
+        assert_eq!((holder.held)(&asked).await?, [(file, number)], "{origin}");
+    }
+    let (_, shown, page) = files_seen(&app, &org.lead, &org.space, id(&plain)).await;
+    assert_eq!((shown, page), (200, 200));
+    Ok(())
+}
+
+/// Every origin a bundle uploads with, other than a plain upload, has a
+/// declared holder: a new kind of attachment cannot forget the rule.
+#[test]
+fn every_origin_a_bundle_uploads_with_declares_its_holder() {
+    fn walk(dir: &std::path::Path, text: &mut String) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, text);
+            } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("files/demo.rs") {
+                // The files' own demo set shows every badge without a holder.
+                text.push_str(&std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let mut source = String::new();
+    walk(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut source,
+    );
+    let declared: Vec<&str> = app::bundles::files::holders()
+        .iter()
+        .map(|holder| holder.origin)
+        .collect();
+    let mut used = 0;
+    for origin in ulb_bundle_files::Origin::ALL {
+        if origin == ulb_bundle_files::Origin::Upload {
+            continue;
+        }
+        let variant = format!("Origin::{origin:?}");
+        if source.contains(&format!("{variant})")) || source.contains(&format!("{variant},")) {
+            used += 1;
+            assert!(
+                declared.contains(&origin.key()),
+                "{variant} is uploaded with but declares no FileHolder"
+            );
+        }
+    }
+    assert!(used >= 2, "the scan finds the work item and the wiki uploads");
+    for origin in &declared {
+        assert!(
+            ulb_bundle_files::Origin::ALL.iter().any(|known| known.key() == *origin),
+            "{origin}"
+        );
+    }
+}
