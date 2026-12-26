@@ -85,6 +85,9 @@ pub fn configure() -> ApplicationBuilder {
             let untrimmed = crate::bundles::bi_platform::pipelines::secrets::VALUE_FIELDS;
             middleware.replace(laravel::http::middleware::TrimStrings::except(untrimmed));
             middleware.replace(laravel::http::middleware::ConvertEmptyStringsToNull::except(untrimmed));
+            // A pipeline draft keeps its spaces and empty texts (#422).
+            middleware.prepend(crate::bundles::bi_platform::pipelines::drafts::wrap_spec);
+            middleware.append(crate::bundles::bi_platform::pipelines::drafts::unwrap_spec);
             middleware.prepend(zones::zone_networks);
             // Policy violation reports, after the network check, before any session (#272).
             middleware.append(crate::http::handlers::csp_reports::csp_reports);

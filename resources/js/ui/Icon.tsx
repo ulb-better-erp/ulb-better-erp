@@ -15,6 +15,8 @@ export const icons = {
     collapse: 'm7 6 6 6-6 6M13 6l6 6-6 6',
     expand: 'm17 6-6 6 6 6M11 6l-6 6 6 6',
     remove: 'M6 6l12 12M18 6 6 18',
+    up: 'm6 15 6-6 6 6',
+    down: 'm6 9 6 6 6-6',
     inbox: 'M4 13.5 6.5 5h11l2.5 8.5V19H4ZM4 13.5h5l1 2h4l1-2h5',
     catalog: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
     chart: 'M4 20h16M7 16v-5M12 16V7M17 16v-8',

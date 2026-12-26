@@ -93,7 +93,9 @@ pub async fn append(event: NewEvent) -> laravel::Result<Result<ArtifactEvent, Ap
         db::query!(tx, "SELECT pg_advisory_xact_lock({class}, {key})")
             .statement()
             .await?;
-        store(checked).await
+        // On the heap: an append sits at the end of the deepest calls (a change,
+        // its listeners, their transactions), which overflowed a thread's stack.
+        Box::pin(store(checked)).await
     })
     .await
 }

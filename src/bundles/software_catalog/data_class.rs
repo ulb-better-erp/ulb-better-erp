@@ -82,13 +82,22 @@ pub async fn highest_class(reference: &str, given: Option<&Map<String, Value>>) 
 ///
 /// A database error; `500` without an organisation.
 pub async fn source(reference: &str, tree: &ulb_core::org::OrgTree) -> laravel::Result<Source> {
-    let values = meta::values_of(reference).await?;
-    let owner = ulb_bundle_software_catalog::meta::owner_of(&values)
+    source_in(&meta::values_of(reference).await?, tree)
+}
+
+/// [`source`] from the stored `values` of the service, for a list that
+/// reads them all at once.
+///
+/// # Errors
+///
+/// `500` without an organisation.
+pub fn source_in(values: &Map<String, Value>, tree: &ulb_core::org::OrgTree) -> laravel::Result<Source> {
+    let owner = ulb_bundle_software_catalog::meta::owner_of(values)
         .filter(|unit| tree.contains(*unit))
         .or_else(|| tree.root())
         .ok_or_else(|| laravel::abort_with(500, "no organisation yet"))?;
     Ok(Source {
-        class: class_in(&values),
+        class: class_in(values),
         owner,
     })
 }

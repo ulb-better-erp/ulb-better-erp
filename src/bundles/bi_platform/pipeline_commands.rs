@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::KEY;
 use super::deploy::{deploy, deployed};
 use super::git::propose;
-use super::pipelines::{diff, export, import, index, restore, show, versions};
+use super::pipelines::{diff, export, import_on, index, restore, show, versions};
 use crate::registry::{
     Call, Command, CommandFuture, CommandSpace, Method, ShowsNoPersons, SpaceFuture, SpaceOf, to_json,
 };
@@ -61,6 +61,10 @@ fn import_schema() -> Value {
             "file": {
                 "type": "string", "minLength": 1, "maxLength": ulb_bundle_bi_platform::pipeline::MAX_BYTES,
                 "description": "The pipeline file (Python, format ulb-pipeline/1), as written in an IDE or exported"
+            },
+            "base": {
+                "type": "integer", "minimum": 0,
+                "description": "The version the file was made from, 0 for a new pipeline: 409 when another one is the latest"
             },
         },
         "required": ["file"],
@@ -295,12 +299,13 @@ fn run_export(call: Call) -> CommandFuture {
 #[derive(Debug, Deserialize)]
 struct ImportInput {
     file: String,
+    base: Option<i64>,
 }
 
 fn run_import(call: Call) -> CommandFuture {
     Box::pin(async move {
         let input: ImportInput = call.input()?;
-        to_json(import(call.user.id, &input.file).await?)
+        to_json(import_on(call.user.id, &input.file, input.base).await?)
     })
 }
 

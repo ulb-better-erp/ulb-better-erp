@@ -1,0 +1,25 @@
+{
+    "name": "bi-pipeline-editor",
+    "goal": "An administrator starts a new pipeline, pastes its file and sees it as nodes in the list.",
+    "goals": ["Open the dashboards", "Start a new pipeline", "See the file as nodes"],
+    "requirements": ["PIPE-01", "PIPE-02"],
+    "persona": "org-admin",
+    "optimalSteps": 6,
+    "pagesNeeded": 2,
+    "steps": [
+        { "press": "shell.nav:bi" },
+        { "expect": { "page": "bi/Index" } },
+        { "press": "bi.pipeline.new" },
+        { "expect": { "page": "bi/PipelineEditor" } },
+        { "press": "bi.pipeline.view:code" },
+        {
+            "fill": {
+                "field": "bi.pipeline.code",
+                "value": "\"\"\"Tickets.\"\"\"\n\nfrom ulb_pipelines import pipeline, source\n\npipeline(key=\"szenario\", title=\"Szenario\", schedule=None)\n\n\n@source(api=\"/api/catalog/component/default/opac\", services=[\"component:default/opac\"])\ndef bronze_tickets(): ...\n"
+            }
+        },
+        { "press": "bi.pipeline.view:list" },
+        { "press": "bi.pipeline.node:bronze_5f_tickets" },
+        { "expect": { "action": { "id": "bi.pipeline.node:bronze_5f_tickets", "enabled": true } } }
+    ]
+}

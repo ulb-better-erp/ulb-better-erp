@@ -120,7 +120,7 @@ async fn settle(link: &DataConnectionLink, reason: Option<String>) -> laravel::R
             }
             None => tracing::info!(kind = %link.kind, service = %link.service, "connection link resumed"),
         }
-        record(link, reason.as_deref()).await
+        Box::pin(record(link, reason.as_deref())).await
     })
     .await
 }
@@ -202,7 +202,7 @@ pub async fn refresh_service(reference: &str, class: InformationClass) -> larave
         .await?;
     for link in rows {
         let cleared = cleared(&link.kind).await?;
-        settle(&link, reason_above(&link.kind, class, cleared)).await?;
+        Box::pin(settle(&link, reason_above(&link.kind, class, cleared))).await?;
     }
     Ok(())
 }
@@ -219,7 +219,7 @@ pub async fn refresh_kind(kind: &str) -> laravel::Result<()> {
         .await?;
     for link in rows {
         let class = data_class(&link.service).await?;
-        settle(&link, reason_above(kind, class, cleared)).await?;
+        Box::pin(settle(&link, reason_above(kind, class, cleared))).await?;
     }
     Ok(())
 }

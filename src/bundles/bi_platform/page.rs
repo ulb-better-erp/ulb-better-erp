@@ -29,9 +29,14 @@ inventory::submit! {
                 route.get("/", index);
                 route.get("/builder", builder);
                 route.get("/dashboards/{dashboard_id}", show);
+                route.get("/new-pipeline", super::pipelines::page::create);
+                route.get("/pipelines/{key}", super::pipelines::page::edit);
             });
         },
-        params: &[ViewParam { name: "dashboard_id", space: SpaceOf::Object(super::commands::space_of_dashboard) }],
+        params: &[
+            ViewParam { name: "dashboard_id", space: SpaceOf::Object(super::commands::space_of_dashboard) },
+            ViewParam { name: "key", space: SpaceOf::Object(super::pipelines::page::no_space) },
+        ],
     }
 }
 
@@ -168,11 +173,14 @@ async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page
     let on = switched_on().await?;
     let mut shown = dashboards::index(user.id, None).await?;
     shown.retain(|dashboard| on(dashboard.space_id));
+    let (pipelines, author) = super::pipelines::page::overview(user.id).await?;
     Ok(inertia::render(
         "bi/Index",
         props! {
             dashboards => shown,
             editableSpaces => editable_spaces(user.id).await?,
+            pipelines => pipelines,
+            mayAuthorPipelines => author,
         },
     ))
 }

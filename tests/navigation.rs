@@ -40,6 +40,7 @@ const NO_ENTRY: &[(&str, &str)] = &[
         "/bi/builder",
         "linked from /bi and each dashboard page with `?space=` or `?dashboard=` (#414)",
     ),
+    ("/bi/new-pipeline", "linked from /bi for authors of pipelines (#422)"),
 ];
 
 /// Pages of one space that are no slot, with the page that links them.
