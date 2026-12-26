@@ -386,18 +386,88 @@ async fn deployed_versions(pipeline_id: u64) -> laravel::Result<BTreeSet<u64>> {
 /// to `number`, up to and including `number` (#866): none of them may deploy
 /// `number`. Four eyes count the content, not the row: a colleague who saves
 /// the author's file again with a new title does not make it reviewed.
+///
+/// A restore, a Git revert or a re-import saves older content under the
+/// name of who saved it again (#1047): a version in that range whose
+/// content was never deployed also counts every earlier author of the same
+/// content. Content is the file as today's writer gives it, title and
+/// docstrings aside.
 fn authors(versions: &[BiPipelineVersion], deployed: &BTreeSet<u64>, number: i64) -> BTreeSet<u64> {
-    let base = versions
+    let rows: Vec<Saved> = versions
         .iter()
-        .filter(|version| version.number <= number && deployed.contains(&version.id))
-        .map(|version| version.number)
+        .map(|version| Saved {
+            id: version.id,
+            number: version.number,
+            by: version.created_by,
+        })
+        .collect();
+    authors_in(&rows, deployed, number, |at| content_of(&versions[at]))
+}
+
+/// What four eyes read of a version beside its content.
+#[derive(Debug, Clone, Copy)]
+struct Saved {
+    id: u64,
+    number: i64,
+    by: u64,
+}
+
+/// [`authors`] over `rows`, with `content` the content of the row at an
+/// index, computed only where it decides something: the rows in the range
+/// and the deployed ones, the others only when a row in the range holds
+/// content that was never deployed.
+fn authors_in(
+    rows: &[Saved],
+    deployed: &BTreeSet<u64>,
+    number: i64,
+    content: impl Fn(usize) -> String,
+) -> BTreeSet<u64> {
+    let base = rows
+        .iter()
+        .filter(|row| row.number <= number && deployed.contains(&row.id))
+        .map(|row| row.number)
         .max()
         .unwrap_or(0);
-    versions
-        .iter()
-        .filter(|version| version.number > base && version.number <= number)
-        .map(|version| version.created_by)
-        .collect()
+    let reviewed: BTreeSet<String> = (0..rows.len())
+        .filter(|&at| deployed.contains(&rows[at].id))
+        .map(&content)
+        .collect();
+    let mut refused = BTreeSet::new();
+    let mut earlier: Option<Vec<(u64, String)>> = None;
+    for at in (0..rows.len()).filter(|&at| rows[at].number > base && rows[at].number <= number) {
+        refused.insert(rows[at].by);
+        let own = content(at);
+        if reviewed.contains(&own) {
+            continue;
+        }
+        // Every version up to `number` with that content: those after this
+        // one are in the range, their authors refused already.
+        let earlier = earlier.get_or_insert_with(|| {
+            (0..rows.len())
+                .filter(|&other| rows[other].number <= number)
+                .map(|other| (rows[other].by, content(other)))
+                .collect()
+        });
+        refused.extend(earlier.iter().filter(|(_, text)| *text == own).map(|(by, _)| *by));
+    }
+    refused
+}
+
+/// The content of `version` for four eyes: the file today's writer gives
+/// for its spec with the title and docstrings left out; its stored text
+/// when it no longer passes today's rules.
+fn content_of(version: &BiPipelineVersion) -> String {
+    match stored_spec(version) {
+        Ok(mut spec) => {
+            spec.title.clear();
+            spec.doc.clear();
+            for node in &mut spec.nodes {
+                node.doc.clear();
+            }
+            pipeline::write(&spec)
+        }
+        Err(_) => version.text.clone(),
+    }
 }
 
 /// The pipeline and its versions (by number), if the actor may see them.
@@ -548,7 +618,19 @@ async fn sees_every_version(actor: &Actor, tree: &OrgTree, pipeline_id: u64) -> 
         .collect();
     sources.sort_unstable();
     sources.dedup();
-    visible(actor, tree, &sources).await
+    // A source of an older version that rose above the zone is seen by no
+    // one: it would hide the pipeline from every caller for good, so the
+    // list stays incomplete and the sweep never drops that source's rows
+    // elsewhere (#1046). The deployed version never reads it (`healthy`
+    // drops a pipeline that does); every other source still counts.
+    let mut admitted = Vec::with_capacity(sources.len());
+    for reference in &sources {
+        let source = data_class::source(reference, tree).await?;
+        if crate::zones::ZONE.admits(source.class) {
+            admitted.push(source);
+        }
+    }
+    Ok(access::may_view(actor, tree, crate::zones::ZONE, &admitted))
 }
 
 /// The keys of the deployed `specs` the actor may see: every source of
@@ -604,3 +686,7 @@ async fn seen_keys(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "four_eyes_tests.rs"]
+mod four_eyes_tests;

@@ -520,5 +520,41 @@ class Fixtures(unittest.TestCase):
             self.assertIsNone(ulb_plan.fixture(root, "ulb_first", ""))
 
 
+class SecurityDuties(unittest.TestCase):
+    """#1045: a DAG that carries a security duty runs on a fresh stack.
+    compose.bi.yaml pauses new DAGs, so such a DAG must be created
+    unpaused, or the control is scheduled but never active."""
+
+    DUTIES: typing.ClassVar[set] = {"run_sweep"}
+
+    def duty_dags(self, f):
+        """Every DAG the factory made that holds a task whose callable is a
+        security duty (the DAG opened last before the task)."""
+        found, current = {}, None
+        for made in Stand.made:
+            if hasattr(made, "dag_id"):
+                current = made
+            elif hasattr(made, "task_id"):
+                callable_ = getattr(made, "python_callable", None)
+                if getattr(callable_, "__name__", None) in self.DUTIES:
+                    self.assertIsNotNone(current, made.task_id)
+                    found[current.dag_id] = current
+        return found
+
+    def test_every_dag_with_a_security_duty_is_created_unpaused(self):
+        f = factory()
+        f.listed = lambda: [GOOD]
+        f.build()
+        duties = self.duty_dags(f)
+        self.assertIn(ulb_plan.SWEEP_DAG, duties, "the sweep carries a duty")
+        self.assertIs(vars(f)[ulb_plan.SWEEP_DAG], duties[ulb_plan.SWEEP_DAG])
+        for dag_id, dag in duties.items():
+            self.assertIs(
+                getattr(dag, "is_paused_upon_creation", None),
+                False,
+                f"{dag_id} must be created unpaused",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
