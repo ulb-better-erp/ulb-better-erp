@@ -94,6 +94,11 @@ inventory::submit! { CommandSpace { command: "software_catalog.show", space: Spa
 inventory::submit! {
     ServiceAnswer { command: "software_catalog.show", service: entity_in, group: Governs::Data }
 }
+// The answer is the data of the one service the path names: a pipeline
+// source on this path names that service (#604).
+inventory::submit! {
+    crate::registry::SourceOf { command: "software_catalog.show", carries: crate::registry::Carries::Service }
+}
 inventory::submit! {
     ServiceCorrection { command: "software_catalog.show", after: show_without_held }
 }

@@ -1,11 +1,17 @@
 -- Fernleihe operates, Discovery-Suche is in design, Digitalisierung auf
--- Abruf is an idea ready for its decision point (#90); role Leitung approves
--- the decision points of every service, by DACI.
+-- Abruf is an idea ready for its decision point (#90); the end of
+-- Mikrofilm-Lesegeräte is announced and Zettelkatalog is out of service
+-- (SLC-01.9); role Leitung approves the
+-- decision points of every service, by DACI.
 SELECT (
     SELECT string_agg((field_values ->> 'name') || ' / ' || phase || ' / ' || step, ', '
         ORDER BY field_values ->> 'name')
     FROM services
-) = 'Digitalisierung auf Abruf / idea / ready, Discovery-Suche / design / working, Fernleihe / operate / working'
+) = 'Digitalisierung auf Abruf / idea / ready, Discovery-Suche / design / working, Fernleihe / operate / working, Mikrofilm-Lesegeräte / operate / working, Zettelkatalog / operate / working'
+AND (
+    SELECT string_agg((field_values ->> 'name') || ' / ' || retirement, ', ' ORDER BY field_values ->> 'name')
+    FROM services WHERE retirement IS NOT NULL
+) = 'Mikrofilm-Lesegeräte / announced, Zettelkatalog / retired'
 AND (
     SELECT count(*) = 1 FROM approval_rules a JOIN roles r ON r.id = a.role_id
     WHERE r.name = 'Leitung' AND a.artifact_type = 'SV' AND a.space_id IS NULL AND a.part = 'approve'
