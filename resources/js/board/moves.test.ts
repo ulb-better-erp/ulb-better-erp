@@ -11,6 +11,7 @@ function card(id: number) {
         sync_state: 'synced',
         blocked: false,
         checklist: [0, 0] as [number, number],
+        copies: 1,
     };
 }
 
@@ -21,7 +22,19 @@ function column(id: number, name: string, split: boolean, done = false): BoardCo
               { key: 'done' as const, label: 'fertig' },
           ]
         : [{ key: 'doing' as const, label: 'in Arbeit' }];
-    return { id, name, wip_limit: null, split, done, count: 0, wip: '0', over: false, parts };
+    return {
+        id,
+        name,
+        wip_limit: null,
+        split,
+        done,
+        count: 0,
+        wip: '0',
+        over: false,
+        parts,
+        derived: false,
+        selected: true,
+    };
 }
 
 function parts(split: boolean, doing: number[] = [], done: number[] = []): BoardPart[] {
@@ -34,6 +47,8 @@ const columns = [column(10, 'Bereit', false), column(11, 'In Arbeit', true), col
 const single: Board = {
     space: { id: 1, name: 'Web' },
     version: 1,
+    definition_version: 0,
+    axis: [],
     may_move: true,
     may_manage: false,
     columns,

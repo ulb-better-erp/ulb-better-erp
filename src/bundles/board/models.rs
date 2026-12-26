@@ -10,6 +10,10 @@ pub struct Board {
     pub id: u64,
     pub space_id: u64,
     pub version: i64,
+    /// The definition as JSON (#219): column axis and filter; `None` free columns.
+    pub definition: Option<String>,
+    /// Raised with every new definition.
+    pub definition_version: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -24,6 +28,8 @@ pub struct BoardColumn {
     pub wip_limit: Option<i32>,
     pub split: bool,
     pub done: bool,
+    /// A column derived from field values (#219): the JSON array of its keys.
+    pub value_key: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -70,6 +76,19 @@ pub struct BoardCell {
     pub column_from_id: u64,
     pub column_to_id: u64,
     pub wip_limit: Option<i32>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// Version `version` of the definition of board `board_id`, as it was set
+/// by `user_id` (#219).
+#[model(table = "board_definitions")]
+pub struct BoardDefinition {
+    pub id: u64,
+    pub board_id: u64,
+    pub version: i32,
+    pub definition: String,
+    pub user_id: Option<u64>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

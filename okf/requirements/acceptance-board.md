@@ -22,16 +22,16 @@ on [Board](/architecture/board.md).
 | BRD-01.2 | A merged cell has its own WIP limit; its cards stand in it together and a drop over its limit is refused with the reason | test |
 | BRD-02.1 | A lane can be marked as priority queue; the cards of each of its places stand in rank order, unranked ones after them | test |
 | BRD-02.2 | The rank changes by drag and drop, by keyboard and through REST and MCP; a place is ranked anew on every change | test |
-| BRF-01.1 | The columns of a board come from any field of the field catalogue or a tuple of up to three fields; empty values stand in "Ohne Wert"; the definition is versioned and set through UI, REST and MCP | gap #219 |
+| BRF-01.1 | The columns of a board come from any field of the field catalogue or a tuple of up to three fields; empty values stand in "Ohne Wert"; the definition is versioned and set through UI, REST and MCP | test |
 | BRF-01.2 | DocTypes as the source of a board | gap #224 |
 | BRF-02.1 | A drop sets every field of the target column's value(s) in one change and records one event with the values before and after; a field stored in GitLab goes through the outbox | gap #220 |
 | BRF-02.2 | A refusal of one field refuses the whole drop; a field that follows from other data cannot be set by a drop | gap #220 |
 | BRF-02.3 | In a field with several values a drop from column A to column B replaces A by B and keeps the other values | gap #220 |
 | BRF-02.4 | A drop needs the write right, alike on REST and MCP; a drop based on a stale card version is refused | gap #220 |
-| BRF-03.1 | A board shows every value or a chosen subset as columns; a card with a value outside the subset stands in a column marked "nicht ausgewählt", never hidden | gap #219 |
+| BRF-03.1 | A board shows every value or a chosen subset as columns; a card with a value outside the subset stands in a column marked "nicht ausgewählt", never hidden | test |
 | BRF-03.2 | With a subset, dragging sets only the chosen values | gap #220 |
-| BRF-04.1 | A new value of a field adds its column without editing the board; a card with several values stands in each of their columns, marked | gap #219 |
-| BRF-04.2 | A definition over 100 columns is refused with the reason | gap #219 |
+| BRF-04.1 | A new value of a field adds its column without editing the board; a card with several values stands in each of their columns, marked | test |
+| BRF-04.2 | A definition over 100 columns is refused with the reason | test |
 | BRF-05.1 | Rule columns with conditions of the board filter language (values, or ranges of days from today and of numbers) are set through UI, REST and MCP; malformed rules are refused with the reason | gap #221 |
 | BRF-05.2 | A card meeting several rule columns stands in the first in board order; cards meeting none stand in the value columns, or in "Sonstige" without axis | gap #221 |
 | BRF-05.3 | A drop on a rule column sets its drop values; without any it is refused with "Regelspalte ohne Zielwert" | gap #221 |

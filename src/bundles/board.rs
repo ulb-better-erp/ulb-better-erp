@@ -13,14 +13,16 @@
 //!   history with its column (flow, WI-07).
 
 mod commands;
+mod definition;
 mod demo;
 mod models;
 mod page;
+mod setup;
 mod view;
 
 use ulb_core::{Classified, InformationClass};
 
-pub use models::{Board, BoardCard, BoardCell, BoardColumn, BoardLane};
+pub use models::{Board, BoardCard, BoardCell, BoardColumn, BoardDefinition, BoardLane};
 pub use view::{BoardView, CardView, ColumnView};
 
 use crate::registry::BundleEntry;
@@ -66,5 +68,10 @@ impl Classified for BoardLane {
 
 /// Merged cells of a team's board: intranet [D].
 impl Classified for BoardCell {
+    const CLASS: InformationClass = InformationClass::V2;
+}
+
+/// Past definitions of a team's board: intranet [D].
+impl Classified for BoardDefinition {
     const CLASS: InformationClass = InformationClass::V2;
 }

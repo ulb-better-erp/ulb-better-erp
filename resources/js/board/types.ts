@@ -7,6 +7,8 @@ export interface BoardCard {
     blocked: boolean;
     /** Ticked and all entries of the work item's checklist. */
     checklist: [number, number];
+    /** In how many columns the card stands (a field with several values). */
+    copies: number;
 }
 
 /** The key of a part: `doing` ("in Arbeit") or `done` ("fertig"). */
@@ -31,6 +33,10 @@ export interface BoardColumn {
     wip: string;
     over: boolean;
     parts: { key: PartKey; label: string }[];
+    /** Derived from field values (#219). */
+    derived: boolean;
+    /** In the axis subset; `false`: a value outside it, no drop target. */
+    selected: boolean;
 }
 
 /** The field of a lane in one column; `cell` names the merged cell that covers it. */
@@ -71,6 +77,10 @@ export interface BoardCell {
 export interface Board {
     space: { id: number; name: string };
     version: number;
+    /** The version of the board's definition (#219). */
+    definition_version: number;
+    /** The labels of the column axis fields; empty for columns set up by hand. */
+    axis: string[];
     columns: BoardColumn[];
     lanes: BoardLane[];
     cells: BoardCell[];

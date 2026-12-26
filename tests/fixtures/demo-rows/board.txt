@@ -1,5 +1,6 @@
 board_cards 2
 board_cells 2
 board_columns 6
+board_definitions 1
 board_lanes 4
 boards 2

@@ -172,3 +172,33 @@ test('a manager reorders a queue place by keyboard and by drag @BRD-02.2:4cec', 
     await moveTo(page, second, 'Alle Karten · Bereit');
     await expect(cell.getByRole('link')).toHaveCount(0);
 });
+
+test('a manager takes the columns from a field and goes back to the own columns @BRF-01.1:d8f8', async ({
+    page,
+}, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'the shared board is set up by one project only');
+    await openBoard(page);
+    const table = page.getByRole('table', { name: 'Spalten des Boards' });
+    await page.getByRole('button', { name: 'Board einrichten' }).click();
+    await page.getByLabel('Spalten aus Feld').selectOption({ label: 'Status' });
+    await page.getByRole('button', { name: 'Definition speichern' }).click();
+    await expect(page.getByText('Spalten aus: Status')).toBeVisible();
+    await expect(table.getByRole('columnheader')).toHaveText([/Zeile/, /^Offen/, /^Erledigt/, /^Ohne Wert/]);
+    await expect(part(page, 'Offen').getByRole('link', { name: new RegExp(TITLE) })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    // Only "Offen" chosen: the closed card's column stays, marked.
+    await page.getByRole('button', { name: 'Board einrichten' }).click();
+    await page.getByLabel('Ausgewählte Werte').check();
+    await page.getByRole('checkbox', { name: 'Offen' }).check();
+    await page.getByRole('button', { name: 'Definition speichern' }).click();
+    await expect(table.getByRole('columnheader', { name: /Erledigt/ })).toContainText('nicht ausgewählt');
+    await expect(table.getByRole('columnheader', { name: /^Offen/ })).not.toContainText('nicht ausgewählt');
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+    await page.getByRole('button', { name: 'Board einrichten' }).click();
+    await page.getByLabel('Spalten aus Feld').selectOption({ label: 'Eigene Spalten' });
+    await page.getByRole('button', { name: 'Definition speichern' }).click();
+    await expect(table.getByRole('columnheader')).toHaveText([/Zeile/, /^Bereit/, /^In Arbeit/, /^Erledigt/]);
+    await expect(page.getByText(/^Spalten aus:/)).toHaveCount(0);
+});

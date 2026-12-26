@@ -11,7 +11,8 @@ use ulb_bundle_gitlab_sync::items::{Change, State};
 use ulb_core::events::{Actor, NewEvent, PLATFORM};
 
 use super::KEY;
-use super::view::{self, Layout, columns_of, ensure, lock, placements, prune_cells, rule_column};
+use super::definition::definition_of;
+use super::view::{self, Layout, columns_of, ensure, layout_of, lock, placements, prune_cells, rule_column};
 use crate::bundles::gitlab_sync::items::{append, queue_change, ref_id, visible_item};
 use crate::bundles::work_items::{item_space, visible_space};
 use crate::models::User;
@@ -26,7 +27,7 @@ fn cell_refused(error: &CellError) -> laravel::Error {
     laravel::abort_with(422, error.to_string())
 }
 
-fn space_schema(extra: Value, required: &[&str]) -> Value {
+pub(super) fn space_schema(extra: Value, required: &[&str]) -> Value {
     let mut properties = json!({ "space_id": { "type": "integer", "minimum": 1 } });
     if let (Some(target), Some(extra)) = (properties.as_object_mut(), extra.as_object()) {
         target.extend(extra.clone());
@@ -224,7 +225,7 @@ struct ColumnsInput {
     columns: Vec<ColumnInput>,
 }
 
-async fn require_manager(user: &User, space: &Space) -> laravel::Result<()> {
+pub(super) async fn require_manager(user: &User, space: &Space) -> laravel::Result<()> {
     let tree = crate::org::load_tree().await?;
     crate::roles::actor(user.id)
         .await?
@@ -253,7 +254,13 @@ fn update_columns(call: Call) -> CommandFuture {
         .map_err(|error| refused(&error))?;
         let board = ensure(&space).await?;
         laravel::db::transaction(async |_| {
-            lock(&board).await?;
+            let board = lock(&board).await?;
+            if definition_of(&board).axis.is_some() {
+                return Err(laravel::abort_with(
+                    422,
+                    "Die Spalten dieses Boards kommen aus Feldern; ändern Sie dafür die Definition des Boards.",
+                ));
+            }
             let stored = columns_of(&board).await?;
             // An id must name a column of this board, once.
             let mut seen = Vec::new();
@@ -262,7 +269,7 @@ fn update_columns(call: Call) -> CommandFuture {
                 seen.push(*id);
             }
             view::store_columns(&board, &stored, &wanted, &ids).await?;
-            prune_cells(&board).await
+            prune_cells(&board, &Layout::load(&board, None).await?).await
         })
         .await?;
         to_json(view::view(&call.user, &space).await?)
@@ -302,15 +309,15 @@ fn update_lanes(call: Call) -> CommandFuture {
         .map_err(|error| cell_refused(&error))?;
         let board = ensure(&space).await?;
         laravel::db::transaction(async |_| {
-            lock(&board).await?;
-            let stored = Layout::load(&board).await?.lanes;
+            let board = lock(&board).await?;
+            let stored = layout_of(&board, &space).await?.0.lanes;
             let mut seen = Vec::new();
             for id in ids.iter().flatten() {
                 laravel::abort_unless(stored.iter().any(|lane| lane.id == *id) && !seen.contains(id), 422)?;
                 seen.push(*id);
             }
             view::store_lanes(&board, &stored, &wanted, &ids).await?;
-            prune_cells(&board).await
+            prune_cells(&board, &layout_of(&board, &space).await?.0).await
         })
         .await?;
         to_json(view::view(&call.user, &space).await?)
@@ -342,8 +349,8 @@ fn update_cells(call: Call) -> CommandFuture {
         let input: CellsInput = call.input()?;
         let board = ensure(&space).await?;
         laravel::db::transaction(async |_| {
-            lock(&board).await?;
-            let layout = Layout::load(&board).await?;
+            let board = lock(&board).await?;
+            let (layout, _) = layout_of(&board, &space).await?;
             let unknown = || laravel::abort_with(422, "Diese Zeile oder Spalte gibt es auf dem Board nicht.");
             let lane = |id: u64| layout.lanes.iter().position(|lane| lane.id == id).ok_or_else(unknown);
             let column = |id: u64| {
@@ -401,15 +408,16 @@ fn move_card(call: Call) -> CommandFuture {
         let board = ensure(&space).await?;
         let user = call.user.id;
         let moved = laravel::db::transaction(async |_| {
-            lock(&board).await?;
-            let layout = Layout::load(&board).await?;
+            let board = lock(&board).await?;
+            let (layout, shaped) = layout_of(&board, &space).await?;
             let column = layout
                 .columns
                 .iter()
                 .position(|column| column.id == input.column_id)
                 .ok_or_else(|| laravel::abort_with(422, "Diese Spalte gibt es auf dem Board nicht."))?;
-            let items = view::items_of(&space).await?;
-            let places = placements(&layout, &items).await?;
+            let placed = placements(&layout, &shaped).await?;
+            let places = &placed.places;
+            let items = &shaped.items;
             let before = places.get(&item.id).copied();
             let lane = match input.lane_id {
                 Some(id) => layout
@@ -424,11 +432,17 @@ fn move_card(call: Call) -> CommandFuture {
             // A card dropped anywhere into a merged cell stands at its anchor.
             let (lane, index) = cell.map_or((lane, column), |cell| rule_cells[cell].anchor());
             let columns = &layout.columns;
+            let derived = columns[index].value_key.is_some();
+            // On an axis the values place the card; a drop into another column would set them (#220).
+            if derived && !placed.columns_of(item.id).contains(&index) {
+                return Err(laravel::abort_with(
+                    409,
+                    "Die Spalten dieses Boards kommen aus Feldern. Karten bleiben in ihren Spalten; Zeile und \
+                     Rang lassen sich ändern.",
+                ));
+            }
             let target = rule_column(&columns[index]);
-            let others = places
-                .iter()
-                .filter(|(id, place)| **id != item.id && place.column == index)
-                .count();
+            let others = placed.in_column(index, item.id);
             rules::check_drop(&target, part, others).map_err(|error| refused(&error))?;
             if let Some(cell) = cell {
                 let anchor = rule_cells[cell].anchor();
@@ -440,7 +454,7 @@ fn move_card(call: Call) -> CommandFuture {
             }
             let mut item = item;
             let mut state = item.state.clone();
-            if let Some(next) = rules::state_after(&item.state, &target) {
+            if let Some(next) = rules::state_after(&item.state, &target).filter(|_| !derived) {
                 let next_state = if next == "closed" { State::Closed } else { State::Opened };
                 let change = Change {
                     title: None,

@@ -20,6 +20,25 @@ const texts = {
     rank: 'Platz {rank}',
     rankUp: '{ref} einen Platz höher',
     rankDown: '{ref} einen Platz tiefer',
+    axis: 'Spalten aus: {fields}',
+    unselected: 'nicht ausgewählt',
+    copies: 'in {count} Spalten',
+    setup: {
+        open: 'Board einrichten',
+        loading: 'Einstellungen werden geladen …',
+        title: 'Board einrichten (Version {version})',
+        columnsFrom: 'Spalten aus Feld',
+        andField: 'und Feld',
+        noField: 'Eigene Spalten',
+        mode: 'Welche Werte',
+        all: 'Alle Werte',
+        manual: 'Ausgewählte Werte',
+        subset: 'Spalten für',
+        tupleSubset: 'Die Auswahl über mehrere Felder setzen Sie über REST oder MCP.',
+        filter: 'Nur Karten mit Feld',
+        filterValues: 'Erlaubte Werte',
+        save: 'Definition speichern',
+    },
 } as const;
 
 export default texts;

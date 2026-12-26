@@ -17,6 +17,7 @@
 pub mod checklists;
 mod commands;
 mod demo;
+mod fields;
 pub mod flow;
 pub mod links;
 pub mod measures;

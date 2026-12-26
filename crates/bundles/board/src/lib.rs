@@ -4,6 +4,7 @@
 //! (`okf/architecture/board.md`). This crate holds the rules free of the
 //! web framework, the glue is `app::bundles::board`.
 
+pub mod axis;
 pub mod cells;
 pub mod queue;
 
