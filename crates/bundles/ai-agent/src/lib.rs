@@ -3,5 +3,6 @@
 //! proposal a person confirms (`okf/requirements/cht/CHT-09.md`).
 
 pub mod audience;
+pub mod cards;
 pub mod rules;
 pub mod settings;

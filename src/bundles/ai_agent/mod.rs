@@ -22,12 +22,13 @@ pub mod audit;
 pub mod llm;
 mod models;
 pub mod private;
+pub mod proposals;
 pub mod provider;
 pub mod settings;
 pub mod tools;
 pub mod usage;
 
-pub use models::{AgentMessage, AgentSettings};
+pub use models::{AgentMessage, AgentProposal, AgentSettings};
 
 /// The agent's instructions and allow-list are internal, never public.
 impl ulb_core::Classified for AgentSettings {
@@ -35,6 +36,10 @@ impl ulb_core::Classified for AgentSettings {
 }
 
 impl ulb_core::Classified for AgentMessage {
+    const CLASS: ulb_core::InformationClass = ulb_core::InformationClass::V2;
+}
+
+impl ulb_core::Classified for AgentProposal {
     const CLASS: ulb_core::InformationClass = ulb_core::InformationClass::V2;
 }
 
@@ -227,6 +232,14 @@ fn seed_agent(_: &DemoContext) -> DemoFuture<'_> {
                 })
                 .await?;
             }
+            // A card waiting in the private conversation (CHT-09.4).
+            create!(AgentProposal {
+                user_id: admin.id,
+                command: "ai_agent.settings.update",
+                input: laravel::db::Json(json!({ "name": "Bibo", "enabled": true })),
+                state: "pending"
+            })
+            .await?;
             Ok::<_, laravel::Error>(())
         })
         .await

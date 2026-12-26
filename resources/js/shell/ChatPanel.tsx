@@ -34,6 +34,7 @@ import {
 import { loadMembers, loadMentions, markRead, markedRead, unread, type Mention } from './chatMentions';
 import { primaryAction } from '../ui/surfaces';
 import AgentConversation from './AgentConversation';
+import ProposalCards from './ProposalCards';
 
 const storage = () => window.localStorage;
 
@@ -195,6 +196,7 @@ function ChatColumn({ target }: { target: ChatTarget }) {
                     {notice}
                 </p>
             )}
+            {view === null && <ProposalCards space={target.spaceId} />}
             {view === null ? (
                 <SpaceChat
                     spaceId={target.spaceId}

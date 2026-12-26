@@ -21,6 +21,7 @@ import {
     type Conversation,
 } from './agentApi';
 import { LiveChannel, useLiveEnabled } from './live';
+import ProposalCards from './ProposalCards';
 import { userId } from './props';
 
 /** Without live delivery the conversation reloads on this timer; while an answer is awaited, faster. */
@@ -150,6 +151,7 @@ export default function AgentConversation() {
                     {t('agent.waiting')}
                 </p>
             )}
+            <ProposalCards space={null} version={conversation?.messages.at(-1)?.id ?? 0} />
             <form onSubmit={submit} className="mt-auto flex flex-col gap-1">
                 <div className="flex gap-2">
                     <Field
